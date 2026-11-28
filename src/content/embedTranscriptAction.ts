@@ -8,6 +8,7 @@
 // from; it never throws. Nothing here touches the current article.
 import { addToLibrary } from "../ingestion/addToLibrary";
 import { mapReasonToCopy } from "../ingestion/ingestCopy";
+import type { IngestionFailureReason } from "../ingestion/types";
 import { extractYouTubeVideoId } from "../ingestion/youtube";
 import type { EmbedCard } from "./embedCard";
 import type { CanonicalArticle } from "./schema";
@@ -23,6 +24,25 @@ export type CardTranscriptOutcome =
 
 export const CARD_TRANSCRIPT_REQUEST_FAILED =
   "Couldn't add the transcript. Nothing was changed — try again later.";
+
+/** The action's own calm voice for the catalog reasons whose shipped
+ * phrases assume an article page (the mapFeedReasonToCopy precedent): the
+ * reader asked for a video's transcript, not a page. Everything else is
+ * already video-shaped or neutral. */
+export function mapCardTranscriptReasonToCopy(reason: IngestionFailureReason): string {
+  switch (reason) {
+    case "fetch-failed":
+      return "Couldn't reach YouTube for this video's transcript. Nothing was changed — try again later.";
+    case "response-too-large":
+      return "This video's transcript is too large to add.";
+    case "unsupported-content-type":
+    case "extraction-unsupported":
+    case "round-trip-anchor-failed":
+      return "Couldn't reliably read this video's transcript.";
+    default:
+      return mapReasonToCopy(reason);
+  }
+}
 
 /** The video id of a card that offers the action — a YouTube card whose
  * URL names a valid video — or null for every other card. */
@@ -59,7 +79,7 @@ export async function addCardTranscript(card: EmbedCard): Promise<CardTranscript
           ? { outcome: "already-in-library", articleId: outcome.existingArticleId }
           : { outcome: "already-in-library" };
       }
-      return { outcome: "failed", message: mapReasonToCopy(outcome.reason) };
+      return { outcome: "failed", message: mapCardTranscriptReasonToCopy(outcome.reason) };
     }
     // The url arm never yields a book.
     return { outcome: "failed", message: CARD_TRANSCRIPT_REQUEST_FAILED };
