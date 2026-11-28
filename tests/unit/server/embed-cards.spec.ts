@@ -4,10 +4,35 @@
 // embed, video or audio with an http(s) source becomes an embed card where it
 // stood. Fixtures are small real-world-shaped snippets pinned by the cards
 // they produce — never by detection internals or intermediate markup.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ingest } from "../../../server/ingest";
 import { extractAndNormalize } from "../../../server/htmlToBlocks";
 import type { Block, CanonicalArticle } from "../../../src/content/types";
+
+// No network: since #85 the embed stage looks YouTube and Vimeo cards up at
+// ingest. Here every lookup fails (DNS faked public, fetch refuses), so the
+// cards stay exactly as detection made them — the from-markup baseline.
+vi.mock("node:dns", () => ({
+  default: {
+    promises: {
+      resolve4: vi.fn(async () => ["93.184.216.34"]),
+      resolve6: vi.fn(async () => []),
+    },
+  },
+}));
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new TypeError("network disabled in this spec");
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const FILLER =
   "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.";
