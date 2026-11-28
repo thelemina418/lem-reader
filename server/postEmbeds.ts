@@ -19,14 +19,11 @@
 //     not-captured link cards until a lookup (#85) supplies content.
 //
 // Pure DOM reading: nothing is fetched or executed.
-import type { EmbedCard, EmbedRecognizer, SourceProvider } from "./embedCards";
+import type { EmbedCard } from "../src/content/embedCard";
+import type { EmbedRecognizer, SourceProvider } from "./embedCards";
+import { hostIs } from "./embedHosts";
 
 type Author = NonNullable<EmbedCard["author"]>;
-
-function hostIs(url: URL, ...hosts: string[]): boolean {
-  const host = url.hostname.toLowerCase();
-  return hosts.some((h) => host === h || host === `www.${h}` || host === `m.${h}`);
-}
 
 /** Plain text, whitespace collapsed and trimmed. */
 function plain(text: string | null | undefined): string {

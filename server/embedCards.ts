@@ -28,11 +28,10 @@
 // iframes are one level deeper: `SOURCE_PROVIDERS` maps an embed's source
 // URL to its provider, kind and canonical original URL; a source no entry
 // claims becomes an "other" card named after its host.
-import type { Block, InlineRun } from "../src/content/types";
-import { embedCardLabel } from "../src/content/embedCard";
+import type { InlineRun } from "../src/content/types";
+import { embedCardLabel, type EmbedCard } from "../src/content/embedCard";
 import { POST_RECOGNIZERS, POST_SOURCE_PROVIDERS } from "./postEmbeds";
-
-export type EmbedCard = Extract<Block, { kind: "embed-card" }>;
+import { hostIs } from "./embedHosts";
 
 /** The controlled placeholder href for card `n` (1-based). */
 export function embedHref(n: number): string {
@@ -58,11 +57,6 @@ export interface SourceMatch {
 /** One provider's source-URL recognizer: claim the URL (returning its
  * canonical form) or decline with null. */
 export type SourceProvider = (src: URL) => SourceMatch | null;
-
-function hostIs(url: URL, ...hosts: string[]): boolean {
-  const host = url.hostname.toLowerCase();
-  return hosts.some((h) => host === h || host === `www.${h}` || host === `m.${h}`);
-}
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
