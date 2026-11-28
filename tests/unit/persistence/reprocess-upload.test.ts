@@ -129,3 +129,52 @@ describe("reprocessing an uploaded article", () => {
     ).rejects.toBeInstanceOf(ReprocessRefusal);
   });
 });
+
+// Spec #81 / issue #90 — an uploaded HTML article gains its embed cards when
+// the reader re-chooses its original file: the preview lists them, a
+// not-captured one included (it has no text for the passage diff to show).
+describe("reprocessing brings embed cards to an uploaded HTML article", () => {
+  const htmlSaved = ArticleSchema.parse({
+    ...saved,
+    id: "html-page-0123456789ab",
+    blocks: [para("Before the film."), para("After the film.")],
+    ingestionMeta: { ...saved.ingestionMeta!, source: "html-upload", origin: "upload" },
+  });
+  const card = {
+    kind: "embed-card" as const,
+    embedKind: "post" as const,
+    provider: { id: "mastodon" as const, name: "Mastodon" },
+    url: "https://social.example.coop/@calmreader/113456789012345678",
+    capture: "not-captured" as const,
+  };
+
+  it("previews the cards the page's embeds now become, and applying writes them", async () => {
+    const { previewUploadReprocess, applyReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+    const { db } = await import("../../../src/persistence/db");
+    await db.articles.put(htmlSaved);
+    const seen: string[] = [];
+    const preview = await previewUploadReprocess(
+      htmlSaved.id,
+      new File(["<p>Before</p>"], "page.html"),
+      async (_f, source) => {
+        seen.push(source);
+        return {
+          article: ArticleSchema.parse({
+            ...htmlSaved,
+            blocks: [para("Before the film."), card, para("After the film.")],
+          }),
+          confidence: { state: "confident" },
+          assets: [],
+        };
+      },
+    );
+    expect(seen).toEqual(["html-upload"]);
+    expect(preview.changes).toEqual([]);
+    expect(preview.cards).toEqual([{ kind: "added", label: "Mastodon post, not captured" }]);
+    expect(ArticleSchema.parse(await db.articles.get(htmlSaved.id))).toEqual(htmlSaved);
+
+    await applyReprocess(preview);
+    expect(ArticleSchema.parse(await db.articles.get(htmlSaved.id)).blocks[1]).toEqual(card);
+  });
+});
