@@ -15,3 +15,7 @@ We chose captured cards because live embeds would break what the reader is for: 
 - Ingestion may contact known providers' public oEmbed and thumbnail endpoints (YouTube, Vimeo, X, Bluesky, Mastodon first). These requests go through the existing protections against reaching private or internal addresses, and count toward the existing size and time limits. When a lookup fails, the card is built from the page's own markup, still with a link.
 - A card that could not capture its content (an Instagram post with only a link, an unrecognized embed) says so on itself. That alone does not flag the article, because the card discloses the limit where it occurs.
 - Articles already in the library gain cards only through reprocessing, which is always the reader's explicit choice.
+
+## Addendum: Mastodon is looked up through its status API (#87)
+
+A Mastodon instance's oEmbed `html` is an iframe with no post text, so it gives the card nothing to capture. The lookup asks the post's own instance for the status instead, at its public `/api/v1/statuses/<id>` endpoint on the card's host. That request goes through the same guards as every other lookup: an instance at a private, internal or cloud-metadata address is refused, every redirect hop is re-checked, and the usual byte cap, timeout, lookup cap and shared media deadline apply. The response is untrusted data: the status `content` goes through the article sanitizer, and the account names, content warning and timestamp are read as plain text.
