@@ -36,9 +36,8 @@ import { EmbedCardBlock } from "../src/content/schema";
 import { forEachEmbedCard, mapEmbedCards, type EmbedCard } from "../src/content/embedCard";
 import { JSDOM } from "jsdom";
 import { safeJsonFetch } from "./safeFetch";
-import { detectEmbedCards } from "./embedCards";
 import { POST_RECOGNIZERS } from "./postEmbeds";
-import { postTextParagraphs } from "./htmlToBlocks";
+import { detectEmbedCardsWithPostText, postTextParagraphs } from "./htmlToBlocks";
 import { EMBED_LOOKUP_CONCURRENCY, MAX_EMBED_LOOKUPS_PER_ARTICLE } from "./limits";
 
 /** What a lookup's response made of a card. */
@@ -212,9 +211,7 @@ function postFromBlockquote(
   card: EmbedCard,
   document: Document,
 ): Pick<EmbedCard, "author" | "text" | "mediaNotShown"> | null {
-  const found = detectEmbedCards(document, POST_RECOGNIZERS, {
-    postText: (html) => postTextParagraphs(html),
-  });
+  const found = detectEmbedCardsWithPostText(document, undefined, POST_RECOGNIZERS);
   return found.find((c) => c.provider.id === card.provider.id && c.text !== undefined) ?? null;
 }
 
