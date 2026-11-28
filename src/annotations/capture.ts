@@ -205,10 +205,10 @@ function isEligibleBlock(block: Block): boolean {
     case "unsupported":
       return false;
     case "embed-card":
-      // Spec #81 / #83: a card's chrome (provider label, notice, link) is not
-      // reading text. Until card title/post text get their own capture
-      // windows (#84), a selection inside a card refuses rather than mis-map.
-      return false;
+      // Spec #81 / #84: a card's title and post text are reading text. Its
+      // chrome (label, author line, notices, link) is not — an endpoint
+      // there refuses in resolveSelectionEndpoint (the card's text window).
+      return true;
   }
 }
 
@@ -414,6 +414,23 @@ function resolveSelectionEndpoint(
     }
   }
 
+  // 2b. EMBED CARD TEXT WINDOW (spec #81 / issue #84). A card's stream is
+  //     its reading text only (title, then post paragraphs), rendered inside
+  //     the [data-embed-card-text] wrapper; the label, author line, notices
+  //     and open link around it are chrome with NO substrate coordinates.
+  //     An endpoint in the wrapper aligns against the wrapper's text (the
+  //     blockquote rule: paragraph text nodes, separators absorbed by the
+  //     raw→norm map), offset by a paginated slice's start below; an
+  //     endpoint anywhere else in the card refuses whole.
+  let textEl: HTMLElement = blockEl;
+  if (block.kind === "embed-card") {
+    const wrapper = blockEl.querySelector<HTMLElement>("[data-embed-card-text]");
+    if (wrapper === null || !wrapper.contains(container)) {
+      return { ok: false, reason: "ineligible" };
+    }
+    textEl = wrapper;
+  }
+
   // 3. D5-08 paginated-mode slicing: the block element may carry
   //    data-block-grapheme-start when it is a SLICE of a split block (the
   //    page fragment renders slices, not whole blocks, when D4-01 booklike
@@ -449,7 +466,7 @@ function resolveSelectionEndpoint(
   const normClusters =
     windowStart > 0 ? fullNormClusters.slice(windowStart, windowEnd) : fullNormClusters;
   const windowedOffset = domPointToIntraBlockGraphemeOffset(
-    blockEl,
+    textEl,
     container,
     offset,
     article.lang,

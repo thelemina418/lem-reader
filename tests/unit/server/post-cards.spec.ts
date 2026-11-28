@@ -80,7 +80,10 @@ describe("tweet blockquotes become X post cards (issue #84)", () => {
           {
             text: "#calm",
             marks: [
-              { type: "link", href: "https://twitter.com/hashtag/calm?src=hash&ref_src=twsrc%5Etfw" },
+              {
+                type: "link",
+                href: "https://twitter.com/hashtag/calm?src=hash&ref_src=twsrc%5Etfw",
+              },
             ],
           },
         ],
@@ -229,6 +232,11 @@ describe("post text is sanitized like article text (issue #84, mXSS)", () => {
     expect(serialized).not.toMatch(/onerror|onclick|javascript:|<img|<svg|<style|mailto:/i);
     const links = (card.text ?? []).flat().flatMap((r) => r.marks);
     expect(links).toEqual([{ type: "link", href: "https://ok.example/" }]);
-    expect((card.text ?? []).flat().map((r) => r.text).join("")).toContain("bold");
+    expect(
+      (card.text ?? [])
+        .flat()
+        .map((r) => r.text)
+        .join(""),
+    ).toContain("bold");
   });
 });

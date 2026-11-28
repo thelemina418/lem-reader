@@ -85,7 +85,13 @@ import { ImageIcon } from "../../ui/icons";
 // page fragments use — never a fork).
 import { footnoteBodyBlock, resolveBlockSlice } from "../../pagination/splitBlock";
 import { FootnoteReturns, footnoteMarkerLabel } from "./FootnoteReturns";
-import { embedCardLabel, embedCardLinkText, embedCardNotice } from "../embedCard";
+import {
+  embedCardGroupName,
+  embedCardLabel,
+  embedCardLinkText,
+  embedCardNotice,
+  embedCardSliceParts,
+} from "../embedCard";
 
 /**
  * The subset of a ResolvedHighlight the renderer needs. Defined locally so
@@ -458,7 +464,14 @@ export function BlockView({
         </details>
       );
     case "embed-card":
-      return <EmbedCardView card={block} inert={inert} elementProps={elementProps} />;
+      return (
+        <EmbedCardView
+          card={block}
+          inert={inert}
+          elementProps={elementProps}
+          paragraphSlices={childHighlightSlices}
+        />
+      );
   }
 }
 
@@ -480,55 +493,81 @@ function EmbedCardView({
   card,
   inert,
   elementProps,
+  paragraphSlices,
 }: {
   card: Extract<Block, { kind: "embed-card" }>;
   inert: boolean;
   elementProps: React.HTMLAttributes<HTMLElement> & { tabIndex?: number };
+  /** Issue #84 — highlight slices per reading paragraph (title first, then
+   * each post text paragraph), from the unified slicer's "children" arm. */
+  paragraphSlices?: (HighlightSlice[] | undefined)[];
 }) {
   const label = embedCardLabel(card);
   const notice = embedCardNotice(card);
   const linkText = embedCardLinkText(card);
+  // A paginated slice of a long post carries only its share of the chrome:
+  // the header with the first part, the media note and link with the last.
+  const parts = embedCardSliceParts(card);
+  const titleOffset = card.title !== undefined ? 1 : 0;
+  const hasReadingText = card.title !== undefined || card.text !== undefined;
   return (
     <div
       {...(elementProps as React.HTMLAttributes<HTMLDivElement>)}
       className="embed-card"
       role="group"
-      aria-label={label}
+      aria-label={embedCardGroupName(card)}
       data-embed-card={card.embedKind}
     >
-      {notice === undefined ? (
-        <p className="embed-card-label">{label}</p>
-      ) : (
-        <p className="embed-card-label embed-card-notice">{notice}</p>
-      )}
-      {card.author !== undefined ? (
+      {parts.head ? (
+        notice === undefined ? (
+          <p className="embed-card-label">{label}</p>
+        ) : (
+          <p className="embed-card-label embed-card-notice">{notice}</p>
+        )
+      ) : null}
+      {parts.head && card.author !== undefined ? (
         <p className="embed-card-author">
           {card.author.name}
           {card.author.handle !== undefined ? ` ${card.author.handle}` : null}
         </p>
       ) : null}
-      {card.title !== undefined ? (
-        <p className="embed-card-title">
-          <InlineList runs={card.title} />
-        </p>
+      {/* Issue #84 — the card's READING TEXT (exactly its text-stream
+          contribution: title, then post paragraphs) in one wrapper, so
+          selection capture and pagination line boxes address it without
+          the chrome around it. */}
+      {hasReadingText ? (
+        <div className="embed-card-body" data-embed-card-text="">
+          {card.title !== undefined ? (
+            <p className="embed-card-title">
+              <InlineList runs={card.title} highlightSlices={paragraphSlices?.[0]} />
+            </p>
+          ) : null}
+          {card.text?.map((runs, i) => (
+            <p key={i} className="embed-card-text">
+              <InlineList runs={runs} highlightSlices={paragraphSlices?.[i + titleOffset]} />
+            </p>
+          ))}
+        </div>
       ) : null}
-      {card.text?.map((runs, i) => (
-        <p key={i} className="embed-card-text">
-          <InlineList runs={runs} />
-        </p>
-      ))}
-      {card.mediaNotShown === true ? (
+      {parts.tail && card.mediaNotShown === true ? (
         <p className="embed-card-media-note">Post includes media — open the original.</p>
       ) : null}
-      <p className="embed-card-open">
-        {inert ? (
-          <span className="inert-link">{linkText}</span>
-        ) : (
-          <a href={card.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
-            {linkText} <span className="visually-hidden">(opens in a new tab)</span>
-          </a>
-        )}
-      </p>
+      {parts.tail ? (
+        <p className="embed-card-open">
+          {inert ? (
+            <span className="inert-link">{linkText}</span>
+          ) : (
+            <a
+              href={card.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              referrerPolicy="no-referrer"
+            >
+              {linkText} <span className="visually-hidden">(opens in a new tab)</span>
+            </a>
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }

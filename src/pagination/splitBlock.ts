@@ -34,7 +34,7 @@ import type { BlockKind } from "../measurement/engine";
 import type { Block, CanonicalArticle, InlineRun } from "../content/types";
 import type { SplitDecision } from "./types";
 import { footnoteBodyAsBlock } from "../content/footnoteBody";
-import { embedCardParagraphs } from "../content/embedCard";
+import { embedCardParagraphs, embedCardSlice, type EmbedCard } from "../content/embedCard";
 import {
   BLOCK_SEPARATOR,
   blockNormalizedText,
@@ -93,7 +93,9 @@ export function blockRawText(block: Block): string {
     case "unsupported":
       return block.plainDescription;
     case "embed-card":
-      // Unused in practice: a card is atomic (#83) and never splits.
+      // Issue #84 — the card's READING TEXT only: what its
+      // [data-embed-card-text] wrapper renders (the line-box and capture
+      // surface), never the chrome around it.
       return embedCardParagraphs(block)
         .map((runs) => runs.map((r) => r.text).join(""))
         .join("");
@@ -136,8 +138,13 @@ export function classifyBlock(block: Block): SplitDecision {
     case "code-block":
     case "footnote-reference":
     case "unsupported":
-    case "embed-card": // spec #81: kept whole on one page, like a figure
       return { kind: "atomic" };
+    case "embed-card":
+      // Spec #81 / issue #84: a card is kept whole like a figure, but a post
+      // with two or more reading paragraphs may split BETWEEN them when it
+      // is taller than a page (the orchestrator keeps a card that fits
+      // whole). Paragraphs never split inside a card (blockSliceBoundary).
+      return embedCardReadingBlocks(block).length >= 2 ? { kind: "split" } : { kind: "atomic" };
     case "heading":
     case "paragraph":
     case "blockquote":
@@ -483,12 +490,15 @@ function sourceIndex(block: Block, lang: string): BlockSourceIndex {
   if (
     block.kind === "blockquote" ||
     block.kind === "bulleted-list" ||
-    block.kind === "numbered-list"
+    block.kind === "numbered-list" ||
+    (block.kind === "embed-card" && classifyBlock(block).kind === "split")
   ) {
     const blocks: Block[] =
       block.kind === "blockquote"
         ? block.children
-        : block.items.map((item) => ({ kind: "blockquote", children: item.content }));
+        : block.kind === "embed-card"
+          ? embedCardReadingBlocks(block)
+          : block.items.map((item) => ({ kind: "blockquote", children: item.content }));
     for (const [index, child] of blocks.entries()) {
       const childIndex = sourceIndex(child, lang);
       if (index > 0) length += BLOCK_SEPARATOR.length;
@@ -502,7 +512,11 @@ function sourceIndex(block: Block, lang: string): BlockSourceIndex {
       });
       length += childIndex.length;
       rawLength += childIndex.rawLength;
-      maxAtomicLength = Math.max(maxAtomicLength, childIndex.maxAtomicLength);
+      maxAtomicLength = Math.max(
+        maxAtomicLength,
+        // A card's paragraphs never split (issue #84): each is atomic here.
+        block.kind === "embed-card" ? childIndex.length : childIndex.maxAtomicLength,
+      );
     }
   } else {
     length =
@@ -561,6 +575,20 @@ export function blockSliceBoundary(
   const index = sourceIndex(block, lang);
   if (offset <= 0 || offset >= index.length || block.kind === "paragraph") return offset;
   if (classifyBlock(block).kind === "atomic") return direction === "before" ? 0 : index.length;
+  if (block.kind === "embed-card") {
+    // Issue #84 — a card splits only BETWEEN its reading paragraphs.
+    for (let i = firstExtent(index, offset); i < index.children.length; i++) {
+      const extent = index.children[i]!;
+      if (extent.start >= offset) break;
+      if (extent.end === offset) return offset; // a cut right after a paragraph
+      if (extent.end > offset) {
+        return direction === "before"
+          ? extent.start
+          : Math.min(index.length, extent.end + BLOCK_SEPARATOR.length);
+      }
+    }
+    return offset;
+  }
   for (let i = firstExtent(index, offset); i < index.children.length; i++) {
     const extent = index.children[i]!;
     if (extent.start >= offset) break;
@@ -667,7 +695,7 @@ export function resolveBlockSlice(
     block.kind === "code-block" ||
     block.kind === "footnote-reference" ||
     block.kind === "unsupported" ||
-    block.kind === "embed-card"
+    (block.kind === "embed-card" && classifyBlock(block).kind === "atomic")
   ) {
     return block;
   }
@@ -688,6 +716,7 @@ export function resolveBlockSlice(
       children: projectChildren(block, startGrapheme, endGrapheme, lang),
     };
   }
+  if (block.kind === "embed-card") return sliceEmbedCard(block, startGrapheme, endGrapheme, lang);
   // bulleted-list + numbered-list share an items[] shape.
   return sliceList(block, startGrapheme, endGrapheme, lang);
 }
@@ -763,7 +792,9 @@ export function blockRawPrefixUtf16(block: Block, startGrapheme: number, lang: s
       return rawPrefixUtf16ForNormOffset(block.content, startGrapheme, lang);
     case "blockquote":
     case "bulleted-list":
-    case "numbered-list": {
+    case "numbered-list":
+    case "embed-card": {
+      if (block.kind === "embed-card" && classifyBlock(block).kind === "atomic") return 0;
       const index = sourceIndex(block, lang);
       for (const extent of sliceExtents(index, startGrapheme, Infinity)) {
         return (
@@ -777,9 +808,59 @@ export function blockRawPrefixUtf16(block: Block, startGrapheme: number, lang: s
     case "code-block":
     case "footnote-reference":
     case "unsupported":
-    case "embed-card":
       // Atomic kinds never slice — resolveBlockSlice renders them whole, so
       // a projection of an atomic block renders away nothing.
       return 0;
   }
+}
+
+// ── Embed cards (spec #81 / issue #84) ──────────────────────────────────
+// A long post card paginates as a container of its reading paragraphs
+// (title, then post text) — the same extents, raw bridge and rebase the
+// quotation uses — except that its paragraphs never split (the boundary
+// rule above) and its chrome is outside the text it measures.
+
+const readingBlocksCache = new WeakMap<EmbedCard, { blocks: Block[]; paragraphIndex: number[] }>();
+
+/** The card's reading paragraphs as paragraph blocks (cached per card, so
+ * the per-child source-index cache holds), with each one's index in
+ * embedCardParagraphs. Whitespace-only paragraphs are skipped, matching the
+ * text stream's join. */
+function embedCardReading(card: EmbedCard): { blocks: Block[]; paragraphIndex: number[] } {
+  let hit = readingBlocksCache.get(card);
+  if (hit === undefined) {
+    hit = { blocks: [], paragraphIndex: [] };
+    for (const [i, content] of embedCardParagraphs(card).entries()) {
+      if (!content.some((r) => r.text.trim().length > 0)) continue;
+      hit.blocks.push({ kind: "paragraph", content });
+      hit.paragraphIndex.push(i);
+    }
+    readingBlocksCache.set(card, hit);
+  }
+  return hit;
+}
+
+function embedCardReadingBlocks(card: EmbedCard): Block[] {
+  return embedCardReading(card).blocks;
+}
+
+/** The slice of a split card holding the reading paragraphs that overlap
+ * [start, end); the header stays with the first part and the open link
+ * with the last (embedCardSlice records which chrome the slice carries). */
+function sliceEmbedCard(card: EmbedCard, start: number, end: number, lang: string): Block {
+  const { paragraphIndex } = embedCardReading(card);
+  const extents = Array.from(sliceExtents(sourceIndex(card, lang), start, end));
+  if (extents.length === 0) return embedCardSlice(card, 0, 0);
+  const first = extents[0]!.index;
+  const last = extents[extents.length - 1]!.index;
+  // Whole-paragraph slices: the first part starts at paragraph 0 (keeping
+  // the header), the last runs through the final paragraph (keeping the
+  // link) — skipped empty paragraphs at either edge go with them.
+  return embedCardSlice(
+    card,
+    first === 0 ? 0 : paragraphIndex[first]!,
+    last === paragraphIndex.length - 1
+      ? embedCardParagraphs(card).length
+      : paragraphIndex[last]! + 1,
+  );
 }

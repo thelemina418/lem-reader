@@ -202,8 +202,13 @@ export async function measureAllBlocks(
     const marginBlockStartPx = Number.parseFloat(style.marginBlockStart) || 0;
     const marginBlockEndPx = Number.parseFloat(style.marginBlockEnd) || 0;
     const lineCount = el.getClientRects().length;
-    const fullText = blockNormalizedText(el);
-    const lineBoxes = readLineBoxes(el, fullText, signal);
+    // Issue #84 — an embed card's line boxes come from its reading-text
+    // wrapper (title + post text, the block's raw text), not its chrome.
+    const textEl = el.hasAttribute("data-embed-card")
+      ? el.querySelector<HTMLElement>("[data-embed-card-text]")
+      : el;
+    const fullText = textEl === null ? "" : blockNormalizedText(textEl);
+    const lineBoxes = textEl === null ? [] : readLineBoxes(textEl, fullText, signal);
     out.push({
       kind: kindForElement(el),
       heightPx: rect.height,

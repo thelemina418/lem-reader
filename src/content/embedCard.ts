@@ -47,3 +47,49 @@ export function embedCardNotice(card: EmbedCard): string | undefined {
   if (card.capture !== "not-captured") return undefined;
   return `${embedCardLabel(card)} — not captured. Open the original.`;
 }
+
+/** The card's group name: what it is, and by whom when that is known
+ * ("Bluesky post by Rowan Vale"). */
+export function embedCardGroupName(card: EmbedCard): string {
+  const label = embedCardLabel(card);
+  return card.author !== undefined ? `${label} by ${card.author.name}` : label;
+}
+
+// ── Split cards (spec #81 / issue #84) ───────────────────────────────────
+// A post taller than a page splits between its reading paragraphs, as a
+// quotation does. A slice is still an embed-card block (the projection
+// keeps the kind, so every per-kind switch handles it), holding only the
+// paragraphs on its page; which card chrome it carries — the header (label
+// and author line) stays with the first part, the media note and open
+// link with the last — rides this side table, never the canonical schema.
+
+export interface EmbedCardSliceParts {
+  /** The slice opens the card: it carries the label and author line. */
+  head: boolean;
+  /** The slice closes the card: it carries the media note and open link. */
+  tail: boolean;
+}
+
+const sliceParts = new WeakMap<EmbedCard, EmbedCardSliceParts>();
+
+/** A slice of `card` holding reading paragraphs [first, end) (indices into
+ * embedCardParagraphs). */
+export function embedCardSlice(card: EmbedCard, first: number, end: number): EmbedCard {
+  const paragraphs = embedCardParagraphs(card);
+  const hasTitle = card.title !== undefined;
+  const titleIncluded = hasTitle && first === 0 && end > 0;
+  const textStart = Math.max(0, first - (hasTitle ? 1 : 0));
+  const textEnd = Math.max(0, end - (hasTitle ? 1 : 0));
+  const text = (card.text ?? []).slice(textStart, textEnd);
+  const slice: EmbedCard = { ...card };
+  if (!titleIncluded) delete slice.title;
+  if (text.length > 0) slice.text = text;
+  else delete slice.text;
+  sliceParts.set(slice, { head: first === 0, tail: end >= paragraphs.length });
+  return slice;
+}
+
+/** Which chrome a rendered card carries: a whole card carries all of it. */
+export function embedCardSliceParts(card: EmbedCard): EmbedCardSliceParts {
+  return sliceParts.get(card) ?? { head: true, tail: true };
+}

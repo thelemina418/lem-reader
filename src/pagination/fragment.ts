@@ -535,6 +535,16 @@ export function paginateDocument(opts: PaginateOptions): FragmentationResult {
         decision = { kind: "atomic" };
       }
 
+      // Spec #81 / issue #84 — an embed card stays whole like a figure
+      // whenever it fits within the atomic safe fraction of a page; only a
+      // post taller than that splits (between its paragraphs).
+      if (
+        block.kind === "embed-card" &&
+        heightPx + marginBlockStartPx + marginBlockEndPx <= OVERSIZE_THRESHOLD * pageHeight
+      ) {
+        decision = { kind: "atomic" };
+      }
+
       // PAGE-04 termination guard 1: atomic block > its safe page fraction.
       // Code may occupy up to 90% because it remains readable as a standalone
       // page; other atomic content retains the calmer 75% ceiling.
