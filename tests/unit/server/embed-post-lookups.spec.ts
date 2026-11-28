@@ -366,6 +366,22 @@ describe("Mastodon posts are captured from the post's own instance (issue #87)",
     expect(card).toMatchObject({ capture: "captured", mediaNotShown: true });
   });
 
+  it("a content warning is disclosed as the post's first paragraph, as plain text", async () => {
+    oembed[MASTO_HOST] = async (_t, url) =>
+      jsonResponse(mastoStatus({ spoiler_text: "  Spoilers for <b>the finale</b>  " }), url);
+    const [card] = cards(await ingestHtml(page(MASTO_IFRAME)));
+    expect(card?.text?.[0]).toEqual([
+      { text: "Content warning: Spoilers for <b>the finale</b>", marks: [] },
+    ]);
+    expect(card?.text?.slice(1)).toEqual(MASTO_CAPTURED.text);
+  });
+
+  it("an empty content warning adds nothing", async () => {
+    oembed[MASTO_HOST] = async (_t, url) => jsonResponse(mastoStatus({ spoiler_text: "  " }), url);
+    const [card] = cards(await ingestHtml(page(MASTO_IFRAME)));
+    expect(card).toEqual(MASTO_CAPTURED);
+  });
+
   it("an instance at a private or internal address is refused without a request; the card falls back", async () => {
     resolve4Mock.mockImplementation(async (host: string) =>
       host === MASTO_HOST ? ["10.0.0.5"] : ["93.184.216.34"],
