@@ -37,7 +37,8 @@ import { normalizeRunText } from "../src/content/normalizeText";
 import { publisherEntryMatchesHeading } from "../src/content/structure";
 import { attachAdjacentCaptions, withCaption } from "./figureCaptions";
 import { detectLinkedFootnotes, footnoteNumberFromHref } from "./footnoteLinks";
-import { detectEmbedCards, embedNumberFromHref, type EmbedCard } from "./embedCards";
+import { detectEmbedCards, embedNumberFromHref } from "./embedCards";
+import type { EmbedCard } from "../src/content/embedCard";
 
 /** Partial Provenance — the subset htmlToBlocks can extract from meta/link
  * tags. Structurally compatible with `Partial<Provenance>` (z.infer); the
