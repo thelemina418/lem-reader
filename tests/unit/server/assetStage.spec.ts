@@ -507,6 +507,21 @@ describe("runAssetStage — embed card thumbnails (#86)", () => {
     expect(result.refusedCount).toBe(1);
   });
 
+  it("sends the article Referer for figures only — never for a card thumbnail", async () => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c = card("ref", "Ref");
+    const thumb = "https://i.ytimg.com/vi/ref/hqdefault.jpg";
+    await runAssetStage([fig("https://example.com/figure.png"), c], {
+      refererOrigin: "https://news.example.com",
+      thumbnailUrls: new Map([[c, thumb]]),
+    });
+    const callFor = (url: string) => fetchMock.mock.calls.find((call) => call[0] === url);
+    expect(callFor("https://example.com/figure.png")?.[1]).toEqual({
+      refererOrigin: "https://news.example.com",
+    });
+    expect(callFor(thumb)?.[1]).toBeUndefined();
+  });
+
   it("a card without a title gets a meaningful alt naming the card", async () => {
     fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
     const c = card("untitled");
