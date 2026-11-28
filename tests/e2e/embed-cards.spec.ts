@@ -7,6 +7,7 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   modeToggle,
   openArticle,
+  pressTab,
   switchMode,
   totalPages,
   turnToPage,
@@ -107,7 +108,7 @@ test.describe("embed cards (spec #81, issue #83)", () => {
       .getByRole("link", { name: "Watch on YouTube (opens in a new tab)" });
     // Tab until the card's link holds focus (bounded walk).
     for (let i = 0; i < 60; i++) {
-      await page.keyboard.press("Tab");
+      await pressTab(page);
       if (await link.evaluate((el) => el === document.activeElement)) break;
     }
     await expect(link).toBeFocused();

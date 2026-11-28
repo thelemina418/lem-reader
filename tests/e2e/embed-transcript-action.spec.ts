@@ -11,6 +11,7 @@ import {
   currentPageIdx,
   modeToggle,
   openArticle,
+  pressTab,
   switchMode,
   totalPages,
   turnToPage,
@@ -116,7 +117,7 @@ test.describe("embed card: Add transcript to library (issue #88)", () => {
     const button = actionButton(page);
     await expect(button).toBeVisible();
     for (let i = 0; i < 80; i++) {
-      await page.keyboard.press("Tab");
+      await pressTab(page);
       if (await button.evaluate((el) => el === document.activeElement)) break;
     }
     await expect(button).toBeFocused();
