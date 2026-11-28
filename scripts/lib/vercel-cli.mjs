@@ -18,7 +18,7 @@ import path from "node:path";
 
 const require = createRequire(import.meta.url);
 
-export const STACK_SIZE_FLAG = "--stack-size=8000";
+const STACK_SIZE_FLAG = "--stack-size=8000";
 
 function resolveVercelCliEntry() {
   const pkgJsonPath = require.resolve("vercel/package.json");
