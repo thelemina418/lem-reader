@@ -139,6 +139,12 @@ describe("extractYouTubeVideoId (regex gate — before any request)", () => {
     ["https://youtu.be/dQw4w9WgXcQ", "dQw4w9WgXcQ"],
     ["https://youtu.be/dQw4w9WgXcQ?t=42", "dQw4w9WgXcQ"],
     ["http://youtu.be/dQw4w9WgXcQ", "dQw4w9WgXcQ"],
+    // #88 — embed addresses (what a page's player iframe points at).
+    ["https://www.youtube.com/embed/dQw4w9WgXcQ", "dQw4w9WgXcQ"],
+    ["https://www.youtube.com/embed/dQw4w9WgXcQ?start=90&rel=0", "dQw4w9WgXcQ"],
+    ["https://youtube.com/embed/dQw4w9WgXcQ", "dQw4w9WgXcQ"],
+    ["https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", "dQw4w9WgXcQ"],
+    ["https://youtube-nocookie.com/embed/dQw4w9WgXcQ?start=5", "dQw4w9WgXcQ"],
   ])("extracts the id from %s", (url, id) => {
     expect(extractYouTubeVideoId(url)).toBe(id);
   });
@@ -150,7 +156,10 @@ describe("extractYouTubeVideoId (regex gate — before any request)", () => {
     ["https://www.youtube.com/watch"],
     ["https://www.youtube.com/watch?v=short"],
     ["https://www.youtube.com/watch?v=dQw4w9WgXc!"],
-    ["https://www.youtube.com/embed/dQw4w9WgXcQ"],
+    ["https://www.youtube.com/embed/"],
+    ["https://www.youtube.com/embed/short"],
+    ["https://www.youtube-nocookie.com/watch?v=dQw4w9WgXcQ"],
+    ["https://evil.example/embed/dQw4w9WgXcQ"],
     ["https://youtu.be/"],
     ["https://www.youtube.com/shorts/"],
   ])("returns null for %s", (url) => {
