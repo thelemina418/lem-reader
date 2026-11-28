@@ -426,6 +426,121 @@ describe("hiding a block with no text (spec #68, story 53)", () => {
   });
 });
 
+describe("hiding an embed card (spec #81)", () => {
+  const card = (url: string): Block => ({
+    kind: "embed-card",
+    embedKind: "video",
+    provider: { id: "youtube", name: "YouTube" },
+    url,
+    capture: "not-captured",
+  });
+  const withCards = () =>
+    makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card("https://www.youtube.com/watch?v=aaaaaaaaaaa"),
+      card("https://www.youtube.com/watch?v=bbbbbbbbbbb"),
+      paragraph("Gulls follow it out past the breakwater."),
+    ]);
+
+  it("hides a not-captured card as a hidden block, and unhides it", () => {
+    const article = withCards();
+    const result = applyCorrections(article, []);
+    expect(hideAvailability(result, result.view.blocks[2]!)).toEqual({ available: true });
+    const hideCard = hide(article, [2]);
+    const after = applyCorrections(article, [hideCard]);
+    expect(after.outcomes).toEqual([{ status: "applied" }]);
+    expect(after.view.blocks.map((b) => b.hidden)).toEqual([false, false, true, false]);
+    expect(after.view.blocks[2]!.label).toBe("Embed card");
+    const back = unhide(article, [2], [hideCard]);
+    expect(applyCorrections(article, [hideCard, back]).article.blocks).toEqual(article.blocks);
+  });
+
+  it("is not applied to a different card standing in the same place", () => {
+    const hideFirst = hide(withCards(), [1]);
+    const changed = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card("https://www.youtube.com/watch?v=ccccccccccc"),
+      card("https://www.youtube.com/watch?v=bbbbbbbbbbb"),
+      paragraph("Gulls follow it out past the breakwater."),
+    ]);
+    expect(applyCorrections(changed, [hideFirst]).outcomes).toEqual([
+      { status: "not-applied", reason: HIDE_REASONS.notFound },
+    ]);
+  });
+});
+
+describe("a hidden embed card is found by its provider and address (spec #81)", () => {
+  const card = (
+    url: string,
+    extra: Partial<Extract<Block, { kind: "embed-card" }>> = {},
+  ): Block => ({
+    kind: "embed-card",
+    embedKind: "video",
+    provider: { id: "youtube", name: "YouTube" },
+    url,
+    capture: "not-captured",
+    ...extra,
+  });
+  const A = "https://www.youtube.com/watch?v=aaaaaaaaaaa";
+  const captured = (title: string) =>
+    card(A, { title: [{ text: title, marks: [] }], capture: "captured" });
+
+  it("stays hidden when a card that captured nothing gains a title", () => {
+    const before = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card(A),
+      paragraph("Gulls."),
+    ]);
+    const hideCard = hide(before, [1]);
+    const after = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      captured("The ferry film"),
+      paragraph("Gulls."),
+    ]);
+    const result = applyCorrections(after, [hideCard]);
+    expect(result.outcomes).toEqual([{ status: "applied" }]);
+    expect(result.view.blocks.map((b) => b.hidden)).toEqual([false, true, false]);
+  });
+
+  it("stays hidden when a captured card's text changes and the text around it moves", () => {
+    const before = makeArticle([paragraph("The ferry leaves at dawn."), captured("Old title")]);
+    const hideCard = hide(before, [1]);
+    const after = makeArticle([paragraph("A new opening line."), captured("New title")]);
+    expect(applyCorrections(after, [hideCard]).outcomes).toEqual([{ status: "applied" }]);
+  });
+
+  it("is not applied to the same address from another provider", () => {
+    const before = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card(A),
+      paragraph("Gulls."),
+    ]);
+    const hideCard = hide(before, [1]);
+    const after = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card(A, { provider: { id: "unknown", name: "youtube.com" }, embedKind: "other" }),
+      paragraph("Gulls."),
+    ]);
+    expect(applyCorrections(after, [hideCard]).outcomes).toEqual([
+      { status: "not-applied", reason: HIDE_REASONS.notFound },
+    ]);
+  });
+
+  it("the same card embedded twice is told apart by the text around it", () => {
+    const article = makeArticle([
+      paragraph("First mention."),
+      card(A),
+      paragraph("Second mention."),
+      card(A),
+      paragraph("The end."),
+    ]);
+    const hideSecond = hide(article, [3]);
+    const result = applyCorrections(article, [hideSecond]);
+    expect(result.outcomes).toEqual([{ status: "applied" }]);
+    expect(result.view.blocks.map((b) => b.hidden)).toEqual([false, false, false, true, false]);
+  });
+});
+
 describe("chapters of the corrected article", () => {
   // Three chapters; site chrome sits inside the first.
   const book = () =>

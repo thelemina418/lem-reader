@@ -85,6 +85,17 @@ import { ImageIcon } from "../../ui/icons";
 // page fragments use — never a fork).
 import { footnoteBodyBlock, resolveBlockSlice } from "../../pagination/splitBlock";
 import { FootnoteReturns, footnoteMarkerLabel } from "./FootnoteReturns";
+import {
+  embedCardGroupName,
+  embedCardLabel,
+  embedCardLinkText,
+  embedCardNotice,
+  embedCardSliceParts,
+} from "../embedCard";
+import type { EmbedCard } from "../embedCard";
+import { transcriptVideoIdForCard } from "../embedTranscriptAction";
+import { EmbedCardActionsContext } from "./EmbedCardActionsContext";
+import { formatIsoDate } from "../../ingestion/library/formatDate";
 
 /**
  * The subset of a ResolvedHighlight the renderer needs. Defined locally so
@@ -456,7 +467,189 @@ export function BlockView({
           </ul>
         </details>
       );
+    case "embed-card":
+      return (
+        <EmbedCardView
+          card={block}
+          inert={inert}
+          elementProps={elementProps}
+          paragraphSlices={childHighlightSlices}
+        />
+      );
   }
+}
+
+/**
+ * Spec #81 / ADR 0015 — the embed card: a calm, static labelled group in the
+ * article's flow. Nothing from the other service is loaded: no frame, player,
+ * script or remote image — the only URL in the card is the open-original
+ * link, which opens a new tab with no opener and no referrer and says so.
+ * Rendered as a <div role="group"> (never figure/blockquote) so a third
+ * party's content can't be mistaken for the author's own; the measurement
+ * DOM recognizes it by `data-embed-card`.
+ *
+ * Reading text (title, post paragraphs) renders as real paragraphs; the
+ * provider label, author line, notices and link are chrome, outside the
+ * text stream. A not-captured card's notice leads the card (it names what
+ * the card is), so a screen reader hears the limit inside the group.
+ */
+function EmbedCardView({
+  card,
+  inert,
+  elementProps,
+  paragraphSlices,
+}: {
+  card: Extract<Block, { kind: "embed-card" }>;
+  inert: boolean;
+  elementProps: React.HTMLAttributes<HTMLElement> & { tabIndex?: number };
+  /** Issue #84 — highlight slices per reading paragraph (title first, then
+   * each post text paragraph), from the unified slicer's "children" arm. */
+  paragraphSlices?: (HighlightSlice[] | undefined)[];
+}) {
+  const label = embedCardLabel(card);
+  const notice = embedCardNotice(card);
+  const linkText = embedCardLinkText(card);
+  // A paginated slice of a long post carries only its share of the chrome:
+  // the header with the first part, the media note and link with the last.
+  const parts = embedCardSliceParts(card);
+  const titleOffset = card.title !== undefined ? 1 : 0;
+  const hasReadingText = card.title !== undefined || card.text !== undefined;
+  return (
+    <div
+      {...(elementProps as React.HTMLAttributes<HTMLDivElement>)}
+      className="embed-card"
+      role="group"
+      aria-label={embedCardGroupName(card)}
+      data-embed-card={card.embedKind}
+    >
+      {parts.head ? (
+        notice === undefined ? (
+          <p className="embed-card-label">{label}</p>
+        ) : (
+          <p className="embed-card-label embed-card-notice">{notice}</p>
+        )
+      ) : null}
+      {parts.head ? <EmbedCardThumbnail card={card} /> : null}
+      {parts.head && (card.author !== undefined || card.publishedAt !== undefined) ? (
+        <p className="embed-card-author">
+          {card.author?.name}
+          {card.author?.handle !== undefined ? ` ${card.author.handle}` : null}
+          {/* Issue #87 — when the post was published, if known. */}
+          {card.publishedAt !== undefined ? (
+            <>
+              {card.author !== undefined ? " · " : null}
+              <time dateTime={card.publishedAt}>{formatIsoDate(card.publishedAt)}</time>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {/* Issue #84 — the card's READING TEXT (exactly its text-stream
+          contribution: title, then post paragraphs) in one wrapper, so
+          selection capture and pagination line boxes address it without
+          the chrome around it. */}
+      {hasReadingText ? (
+        <div className="embed-card-body" data-embed-card-text="">
+          {card.title !== undefined ? (
+            <p className="embed-card-title">
+              <InlineList runs={card.title} highlightSlices={paragraphSlices?.[0]} />
+            </p>
+          ) : null}
+          {card.text?.map((runs, i) => (
+            <p key={i} className="embed-card-text">
+              <InlineList runs={runs} highlightSlices={paragraphSlices?.[i + titleOffset]} />
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {parts.tail && card.mediaNotShown === true ? (
+        <p className="embed-card-media-note">Post includes media — open the original.</p>
+      ) : null}
+      {parts.tail ? (
+        <p className="embed-card-open">
+          {inert ? (
+            <span className="inert-link">{linkText}</span>
+          ) : (
+            <a
+              href={card.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              referrerPolicy="no-referrer"
+            >
+              {linkText} <span className="visually-hidden">(opens in a new tab)</span>
+            </a>
+          )}
+        </p>
+      ) : null}
+      {parts.tail ? <EmbedCardTranscriptAction card={card} inert={inert} /> : null}
+    </div>
+  );
+}
+
+/**
+ * Issue #86 — a captured card's still thumbnail, stored with the article
+ * like a figure's image. Only the resolved local object URL ever reaches the
+ * img (never the remote originalSrc), and the box takes its size from the
+ * stored dimensions whether or not the image has resolved, so pagination
+ * never shifts when it loads. No play overlay; alt comes from the model ("",
+ * decorative, when the card's title already says what it is). A thumbnail
+ * that won't decode leaves the empty box (same geometry), never a remote
+ * retry. A card with no stored thumbnail renders nothing here.
+ */
+function EmbedCardThumbnail({ card }: { card: EmbedCard }) {
+  const thumbnail = card.thumbnail;
+  const objectUrl = useAssetUrl(thumbnail?.src);
+  const [broken, setBroken] = useState(false);
+  if (thumbnail?.src === undefined) return null;
+  const { width, height } = thumbnail;
+  const hasDims = width !== undefined && height !== undefined;
+  return (
+    <div
+      className="embed-card-thumbnail"
+      style={{
+        aspectRatio: hasDims ? `${width} / ${height}` : "var(--figure-placeholder-ratio)",
+        ...(width !== undefined ? { width: `${width}px` } : {}),
+      }}
+    >
+      {objectUrl !== undefined && !broken ? (
+        <img
+          src={objectUrl}
+          alt={thumbnail.alt}
+          width={width}
+          height={height}
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(true)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Issue #88 — "Add transcript to library" on a YouTube card (the transcript-
+ * as-article path, #39). Rendered for every YouTube card whatever the
+ * context, so the hidden measurement body lays the card out exactly as the
+ * visible page does; inert (the Correction view) it is plain text with no
+ * tab stop. Outcomes go to the reader's status region, never the card.
+ */
+function EmbedCardTranscriptAction({ card, inert }: { card: EmbedCard; inert: boolean }) {
+  const actions = useContext(EmbedCardActionsContext);
+  if (transcriptVideoIdForCard(card) === null) return null;
+  return (
+    <p className="embed-card-actions">
+      {inert ? (
+        <span className="inert-link">Add transcript to library</span>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-quiet"
+          onClick={() => actions?.addTranscript(card)}
+        >
+          Add transcript to library
+        </button>
+      )}
+    </p>
+  );
 }
 
 /**

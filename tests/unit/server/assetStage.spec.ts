@@ -407,3 +407,177 @@ describe("runAssetStage", () => {
     expect(result.refusedCount).toBe(3);
   });
 });
+
+// ── Issue #86 — embed card thumbnails ride the asset stage ──────────────────
+
+type CardT = Extract<Block, { kind: "embed-card" }>;
+
+function card(id: string, title?: string): CardT {
+  return {
+    kind: "embed-card",
+    embedKind: "video",
+    provider: { id: "youtube", name: "YouTube" },
+    url: `https://www.youtube.com/watch?v=${id}`,
+    ...(title !== undefined ? { title: [{ text: title, marks: [] }] } : {}),
+    author: { name: "A Channel" },
+    capture: "captured",
+  };
+}
+
+function findCards(blocks: Block[]): CardT[] {
+  const out: CardT[] = [];
+  const walk = (bs: Block[]) => {
+    for (const b of bs) {
+      if (b.kind === "embed-card") out.push(b);
+      else if (b.kind === "blockquote") walk(b.children);
+      else if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
+        for (const item of b.items) walk(item.content);
+      }
+    }
+  };
+  walk(blocks);
+  return out;
+}
+
+describe("runAssetStage — embed card thumbnails (#86)", () => {
+  it("fetches a captured card's thumbnail and stores it as an img- asset the card references", async () => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c = card("abc", "A talk");
+    const thumb = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
+    const result = await runAssetStage([c], { thumbnailUrls: new Map([[c, thumb]]) });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.assets.map((a) => a.assetId)).toEqual([fakeAsset(thumb).assetId]);
+    expect(findCards(result.blocks)[0]?.thumbnail).toEqual({
+      src: "asset:" + fakeAsset(thumb).assetId,
+      originalSrc: thumb,
+      alt: "",
+      width: 640,
+      height: 480,
+    });
+    expect(result.refusedCount).toBe(0);
+  });
+
+  it("a refused, oversized or animated thumbnail leaves the card with no image and adds nothing to refusedCount", async () => {
+    const refusals: Record<string, string> = {
+      "https://i.ytimg.com/vi/a/x.jpg": "fetch",
+      "https://i.ytimg.com/vi/b/x.jpg": "bytes",
+      "https://i.ytimg.com/vi/c/x.jpg": "animated",
+    };
+    fetchMock.mockImplementation(async (url: string) => refusals[url] ?? fakeAsset(url));
+    const cards = ["a", "b", "c"].map((id) => card(id, "T"));
+    const thumbnailUrls = new Map(cards.map((c, i) => [c, Object.keys(refusals)[i] as string]));
+    const result = await runAssetStage(cards, { thumbnailUrls });
+
+    expect(result.assets).toHaveLength(0);
+    expect(result.refusedCount).toBe(0);
+    for (const c of findCards(result.blocks)) {
+      expect(c).not.toHaveProperty("thumbnail");
+      expect(c.capture).toBe("captured");
+    }
+  });
+
+  it("thumbnails share the per-article image count with figures, in document order", async () => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const figures: Block[] = Array.from({ length: MAX_FIGURES_PER_ARTICLE }, (_, i) =>
+      fig(`https://example.com/f${i}.png`),
+    );
+    const c = card("late", "Late");
+    const result = await runAssetStage([...figures, c], {
+      thumbnailUrls: new Map([[c, "https://i.ytimg.com/vi/late/hqdefault.jpg"]]),
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(MAX_FIGURES_PER_ARTICLE);
+    expect(findCards(result.blocks)[0]).not.toHaveProperty("thumbnail");
+    expect(result.refusedCount).toBe(0);
+  });
+
+  it("thumbnails share the response-byte budget with figures", async () => {
+    const half = Math.floor(MAX_ASSET_RESPONSE_BYTES / 2) + 1024;
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url, half));
+    const c = card("big", "Big");
+    const result = await runAssetStage(
+      [fig("https://example.com/first.png"), c, fig("https://example.com/third.png")],
+      { thumbnailUrls: new Map([[c, "https://i.ytimg.com/vi/big/hqdefault.jpg"]]) },
+    );
+
+    expect(result.assets).toHaveLength(1);
+    expect(findCards(result.blocks)[0]).not.toHaveProperty("thumbnail");
+    // Only the over-budget FIGURE counts toward the images warning.
+    expect(result.refusedCount).toBe(1);
+  });
+
+  it("sends the article Referer for figures only — never for a card thumbnail", async () => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c = card("ref", "Ref");
+    const thumb = "https://i.ytimg.com/vi/ref/hqdefault.jpg";
+    await runAssetStage([fig("https://example.com/figure.png"), c], {
+      refererOrigin: "https://news.example.com",
+      thumbnailUrls: new Map([[c, thumb]]),
+    });
+    const callFor = (url: string) => fetchMock.mock.calls.find((call) => call[0] === url);
+    expect(callFor("https://example.com/figure.png")?.[1]).toEqual({
+      refererOrigin: "https://news.example.com",
+    });
+    expect(callFor(thumb)?.[1]).toBeUndefined();
+  });
+
+  it("a card without a title gets a meaningful alt naming the card", async () => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c = card("untitled");
+    const result = await runAssetStage([c], {
+      thumbnailUrls: new Map([[c, "https://i.ytimg.com/vi/untitled/hqdefault.jpg"]]),
+    });
+    expect(findCards(result.blocks)[0]?.thumbnail?.alt).toBe(
+      "Thumbnail for a YouTube video by A Channel",
+    );
+  });
+
+  it.each([
+    [{ id: "instagram", name: "Instagram" }, "post", "Thumbnail for an Instagram post"],
+    [{ id: "x", name: "X" }, "post", "Thumbnail for an X post"],
+    [{ id: "vimeo", name: "Vimeo" }, "video", "Thumbnail for a Vimeo video"],
+    [
+      { id: "unknown", name: "media.example.org" },
+      "other",
+      "Thumbnail for embedded content from media.example.org",
+    ],
+  ] as const)("an untitled %o %s card's alt reads naturally", async (provider, embedKind, alt) => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c: CardT = {
+      kind: "embed-card",
+      embedKind,
+      provider,
+      url: "https://media.example.org/item/1",
+      capture: "not-captured",
+    };
+    const result = await runAssetStage([c], {
+      thumbnailUrls: new Map([[c, "https://media.example.org/item/1.jpg"]]),
+    });
+    expect(findCards(result.blocks)[0]?.thumbnail?.alt).toBe(alt);
+  });
+
+  it("finds cards in quotations and list items; cards without a thumbnail URL are untouched", async () => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const quoted = card("q", "Quoted");
+    const listed = card("l", "Listed");
+    const plain = card("p", "Plain");
+    const result = await runAssetStage(
+      [
+        { kind: "blockquote", children: [quoted] },
+        { kind: "bulleted-list", items: [{ content: [listed] }] },
+        plain,
+      ],
+      {
+        thumbnailUrls: new Map([
+          [quoted, "https://i.ytimg.com/vi/q/hqdefault.jpg"],
+          [listed, "https://i.ytimg.com/vi/l/hqdefault.jpg"],
+        ]),
+      },
+    );
+    const [q, l, p] = findCards(result.blocks);
+    expect(q?.thumbnail?.src).toMatch(/^asset:img-/);
+    expect(l?.thumbnail?.src).toMatch(/^asset:img-/);
+    expect(p).toBe(plain);
+  });
+});

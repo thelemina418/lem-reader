@@ -15,6 +15,7 @@ import footnoteAcademic from "./articles/footnote-academic.canonical.json" with 
 import listReference from "./articles/list-reference.canonical.json" with { type: "json" };
 import unsupportedCase from "./articles/unsupported-case.canonical.json" with { type: "json" };
 import nestedListPaths from "./articles/nested-list-paths.canonical.json" with { type: "json" };
+import embedCase from "./articles/embed-case.canonical.json" with { type: "json" };
 
 // Plan 03 curated corpus (D-01, D-02, D-03). Six real published articles
 // spanning the D-01 genre matrix, each carrying real provenance. Collectively
@@ -22,7 +23,14 @@ import nestedListPaths from "./articles/nested-list-paths.canonical.json" with {
 // disclosure (tables/embeds in unsupported-case, plus bonus elements elsewhere).
 // Phase 19 (D19-15) adds the 7th member — nested-list-paths — carrying the
 // 3-level list recursion + a link run mid-item (Pitfall 4 multi-run
-// alignment); strengthen-only for every corpus consumer.
+// alignment); strengthen-only for every corpus consumer. Spec #81 / issue
+// #83 adds embed-case — one embed card per provider (YouTube, Vimeo,
+// TikTok, Spotify, an unknown host), all not captured — while
+// unsupported-case keeps its LEGACY iframe unsupported block, which
+// articles saved before embed cards still contain. Issue #84 adds a post
+// card per post provider (X, Bluesky, Mastodon, Instagram captioned and
+// not captured, TikTok from markup) and one long post that splits across
+// pages.
 export const regressionFixtures: readonly CanonicalArticle[] = [
   essayLongForm,
   technicalPost,
@@ -31,6 +39,7 @@ export const regressionFixtures: readonly CanonicalArticle[] = [
   listReference,
   unsupportedCase,
   nestedListPaths,
+  embedCase,
 ].map((raw) => ArticleSchema.parse(raw));
 
 // The portfolio-facing starter library is deliberately separate from the

@@ -221,7 +221,6 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
   });
 
   it("parses a v12 bundle with a corrections block, retaining each ordered record", () => {
-    expect(BUNDLE_WRITER_VERSION).toBe(12);
     const result = ExportBundleSchema.safeParse({
       ...sampleBundle(),
       schemaVersion: 12,
@@ -245,7 +244,31 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
     if (v11.success) expect(v11.data.corrections).toBeUndefined();
   });
 
-  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 13", () => {
+  // Spec #81 / issue #83 — the article schema gains the embed-card kind an
+  // older build would reject, so writers emit 13 and older builds give their
+  // calm "made by a newer version" refusal instead of a parse failure.
+  it("writes v13 and parses a v13 bundle whose article holds an embed card", () => {
+    expect(BUNDLE_WRITER_VERSION).toBe(13);
+    const card = {
+      kind: "embed-card",
+      embedKind: "video",
+      provider: { id: "youtube", name: "YouTube" },
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      capture: "not-captured",
+    };
+    const article = sampleArticle();
+    const result = ExportBundleSchema.safeParse({
+      ...sampleBundle(),
+      schemaVersion: 13,
+      starterRemoved: true,
+      corrections: [],
+      articles: [{ ...article, blocks: [...article.blocks, card] }],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.articles[0]!.blocks.at(-1)).toEqual(card);
+  });
+
+  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 14", () => {
     const bad = ExportBundleSchema.safeParse({
       ...sampleBundle(),
       schemaVersion: 12,
@@ -253,12 +276,12 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
       corrections: [{ ...correctionsRecord(), corrections: [{ kind: "rewrite" }] }],
     });
     expect(bad.success).toBe(false);
-    const v13 = ExportBundleSchema.safeParse({
+    const v14 = ExportBundleSchema.safeParse({
       ...sampleBundle(),
-      schemaVersion: 13,
+      schemaVersion: 14,
       starterRemoved: true,
     });
-    expect(v13.success).toBe(false);
+    expect(v14.success).toBe(false);
   });
 
   // ── Phase 17 (17-04 Task 1): v3 — overrides ride ArticleSchema ──────────

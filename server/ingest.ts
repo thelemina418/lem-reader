@@ -52,10 +52,16 @@ import { deriveConfidence, type ConfidenceResult } from "./confidence";
 import { deriveWorkStructure } from "../src/content/structure";
 import { slugifyUrl } from "./slugify";
 import { runAssetStage } from "./assetStage";
+import { runEmbedStage } from "./embedStage";
 import type { ImageAsset } from "./fetchImageAsset";
 import { IngestionError } from "./errors";
 import { MAX_LINKED_FOOTNOTES } from "./footnoteLinks";
-import { EPUB_MAX_BYTES, PDF_MAX_BYTES } from "./limits";
+import {
+  ASSET_STAGE_DEADLINE_MS,
+  EMBED_STAGE_SHARE_MS,
+  EPUB_MAX_BYTES,
+  PDF_MAX_BYTES,
+} from "./limits";
 import {
   ArticleSchema,
   BookSchema,
@@ -633,6 +639,14 @@ async function ingestFeed(feedUrl: string): Promise<IngestionResponse> {
   return { ok: true, feed };
 }
 
+/** Per-call ingest options (issue #85). */
+export interface IngestOptions {
+  /** Cancels the article's media work (embed lookups and asset fetches),
+   * e.g. the HTTP request aborted. Remaining cards and figures fall back;
+   * the ingest itself still completes. */
+  signal?: AbortSignal;
+}
+
 /**
  * ingest — the 7-stage stateless pipeline orchestrator (RESEARCH.md §Pattern 1
  * L249-279). Runs safeFetch → extractAndNormalize → slugifyUrl →
@@ -656,7 +670,10 @@ async function ingestFeed(feedUrl: string): Promise<IngestionResponse> {
  * IngestionError — the caller is expected to pass a Zod-validated
  * IngestionRequest, so reaching this throw is a programming error.
  */
-export async function ingest(input: IngestionRequest): Promise<IngestionResponse> {
+export async function ingest(
+  input: IngestionRequest,
+  options: IngestOptions = {},
+): Promise<IngestionResponse> {
   // Stage 0 — input validation: exactly one of {url} | {html} | {markdown} |
   // {pdf} | {epub} required. (Thrown, not serialized — the caller contract
   // is IngestionRequestSchema-validated; reaching this throw indicates a
@@ -1051,7 +1068,25 @@ export async function ingest(input: IngestionRequest): Promise<IngestionResponse
               }
             })()
           : undefined;
-      const stage = await runAssetStage(blocks, { refererOrigin: assetRefererOrigin });
+      // Issue #85 — ONE media budget for the embed and asset stages: the
+      // same article deadline and abort signal. The embed stage stops at
+      // its share (EMBED_STAGE_SHARE_MS) of the deadline, so the asset
+      // stage always keeps the rest; a failed or skipped lookup leaves its
+      // card as the page's markup made it and never fails the ingest.
+      const mediaDeadlineAt = Date.now() + ASSET_STAGE_DEADLINE_MS;
+      const embeds = await runEmbedStage(blocks, {
+        signal: options.signal,
+        deadlineAt: Math.min(mediaDeadlineAt, Date.now() + EMBED_STAGE_SHARE_MS),
+      });
+      blocks = embeds.blocks;
+      const stage = await runAssetStage(blocks, {
+        refererOrigin: assetRefererOrigin,
+        signal: options.signal,
+        deadlineMs: mediaDeadlineAt - Date.now(),
+        // Issue #86 — captured cards' provider thumbnails are fetched here,
+        // through the one image seam, under the same image caps.
+        thumbnailUrls: embeds.thumbnailUrls,
+      });
       blocks = stage.blocks;
       if (stage.refusedCount > 0) {
         // Count-first disclosure, matching the extractionWarnings tone

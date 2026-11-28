@@ -9,6 +9,7 @@
 // release without corrupting every saved location and highlight.
 import type { Block, CanonicalArticle, InlineRun } from "./types";
 import { footnoteBodyAsBlock, type FootnoteBodyT } from "./footnoteBody";
+import { embedCardParagraphs } from "./embedCard";
 
 /** Separator between consecutive blocks (and between body and footnotes region). */
 export const BLOCK_SEPARATOR = "\n";
@@ -117,6 +118,9 @@ function blockText(block: Block): string {
     case "unsupported":
       // Disclosure summary text contributes to the stream (D-05: reading-order position)
       return block.plainDescription;
+    case "embed-card":
+      // Spec #81: title then post text, nothing else (chrome stays out).
+      return embedCardParagraphs(block).map(inlineText).filter(Boolean).join(BLOCK_SEPARATOR);
   }
 }
 

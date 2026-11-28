@@ -331,6 +331,27 @@ describe("unavailable commands say why (the engine's reasons)", () => {
     });
   });
 
+  it("an embed card's words are not offered (spec #81)", () => {
+    const a = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      {
+        kind: "embed-card",
+        embedKind: "post",
+        provider: { id: "bluesky", name: "Bluesky" },
+        url: "https://bsky.app/profile/someone.example/post/3kabc",
+        text: [[run("Fog over the harbour this morning.")]],
+        capture: "from-markup",
+      },
+      paragraph("Gulls follow it out past the breakwater."),
+    ]);
+    for (const kind of ["move-next", "move-previous", "own-paragraph"] as const) {
+      expect(command(a, [], "over the harbour", kind)).toMatchObject({
+        available: false,
+        reason: MOVE_REASONS.notText,
+      });
+    }
+  });
+
   it("code blocks and selections across blocks are not offered", () => {
     const a = article();
     expect(command(a, [], "npm run", "move-next").reason).toBe(MOVE_REASONS.notText);

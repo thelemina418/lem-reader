@@ -9,7 +9,12 @@ import {
 } from "../../persistence/reprocessStore";
 import { StatusRegion } from "../../ui/StatusRegion";
 import { ConsequenceChecklist } from "../../ui/ConsequenceChecklist";
-import { CorrectionsOutcome, HighlightOutcomes, useReprocessRun } from "./reprocessParts";
+import {
+  CardChanges,
+  CorrectionsOutcome,
+  HighlightOutcomes,
+  useReprocessRun,
+} from "./reprocessParts";
 import "./pdfRepair.css";
 
 const ORIGINAL_ACCEPT: Record<string, string> = {
@@ -120,6 +125,7 @@ export function ReprocessPanel({
               </ul>
             </details>
           )}
+          <CardChanges cards={preview.cards} />
           <HighlightOutcomes highlights={preview.highlights} noun="article" />
           <CorrectionsOutcome
             reapplied={preview.corrections.reapplied.length}

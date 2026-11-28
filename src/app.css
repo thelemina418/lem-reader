@@ -1004,6 +1004,124 @@ a:hover {
   font-weight: 600;
 }
 
+/* ── Embed card (spec #81, ADR 0015) ─────────────────────────────────────
+   A calm, static card in the article's flow — Mat Board fill, a real 1px
+   hairline border (so forced colours map the edge to CanvasText), the
+   quiet-chrome register for its labels, zero new tokens. Deliberately NOT
+   the quotation treatment (no italic, no brass rule) so a third party's
+   post never reads as the author's own words. No transitions, no hover
+   motion, no remote resources; long URLs and names wrap (320px reflow). */
+.article-body .embed-card {
+  margin-block: var(--space-lg);
+  padding: var(--space-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.article-body .embed-card > p,
+.article-body .embed-card-body > p {
+  margin-block: 0;
+}
+.article-body .embed-card > * + *,
+.article-body .embed-card-body > p + p {
+  margin-top: var(--space-sm);
+}
+.article-body .embed-card-label,
+.article-body .embed-card-author,
+.article-body .embed-card-media-note,
+.article-body .embed-card-open {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.article-body .embed-card-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.article-body .embed-card-open a {
+  color: var(--accent);
+}
+/* Issue #86 — the card's stored still thumbnail. The box's size comes from
+   the stored dims (inline aspect-ratio + width from EmbedCardThumbnail), so
+   it is the same before and after decode and pagination never shifts;
+   max-height keeps the card under the atomic-oversize threshold like a
+   figure. The image letterboxes inside (contain). No overlay, no motion. */
+.article-body .embed-card-thumbnail {
+  display: block;
+  max-width: 100%;
+  max-height: var(--figure-media-max-h);
+  margin-block: var(--space-sm);
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+}
+.article-body .embed-card-thumbnail > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* Issue #88 — "Add transcript to library" on a YouTube card: a quiet
+   button in the card's chrome row (focus ring from the global
+   :focus-visible rule). */
+.article-body .embed-card-actions {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Issue #88 — the transcript action's visible status region: a fixed notice
+   at the foot of the reader, above the read-aloud bar, outside the reading
+   flow so reporting never moves the reader's place. Not a modal: the box
+   never blocks content beyond its own card. Idle it is empty and takes no
+   space ([data-idle], never display:none — the live region stays live). */
+.transcript-notice {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--touch) + var(--space-md));
+  display: flex;
+  justify-content: center;
+  z-index: var(--z-chrome);
+  pointer-events: none;
+}
+.transcript-notice-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  max-width: min(42rem, calc(100vw - 2rem));
+  padding: 0.75rem 1rem;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  pointer-events: auto;
+}
+.transcript-notice-card[data-idle] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.transcript-notice .transcript-notice-status {
+  flex: 1 1 16rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.transcript-notice .transcript-notice-status p {
+  margin: 0;
+  color: var(--ink);
+}
+.transcript-notice .transcript-notice-status a {
+  color: var(--accent);
+}
+
 /* ── Status region (loading/error card — UI-SPEC §Layout "Visual hierarchy")
    Chrome recedes on the 30% secondary surface token. The card stays calm:
    --destructive is reserved for icon/border only and Phase 1 has no

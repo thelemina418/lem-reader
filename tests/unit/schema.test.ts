@@ -194,9 +194,9 @@ describe("LinkMark href scheme allow-list (Pitfall 5)", () => {
   });
 });
 
-// ── Each of the 9 block kinds round-trips ────────────────────────────────────
+// ── Each of the 10 block kinds round-trips ────────────────────────────────────
 
-describe("BlockSchema discriminates exactly 9 kinds", () => {
+describe("BlockSchema discriminates exactly 10 kinds", () => {
   const cases: Array<{ kind: string; block: unknown }> = [
     { kind: "heading", block: { kind: "heading", level: 2, content: [{ text: "Title" }] } },
     { kind: "paragraph", block: { kind: "paragraph", content: [{ text: "Body." }] } },
@@ -234,17 +234,27 @@ describe("BlockSchema discriminates exactly 9 kinds", () => {
       kind: "unsupported",
       block: { kind: "unsupported", originalKind: "video", plainDescription: "An embedded video." },
     },
+    {
+      kind: "embed-card",
+      block: {
+        kind: "embed-card",
+        embedKind: "video",
+        provider: { id: "youtube", name: "YouTube" },
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        capture: "not-captured",
+      },
+    },
   ];
 
   it.each(cases)("parses a valid $kind block and preserves .kind", ({ kind, block }) => {
     expect(BlockSchema.parse(block).kind).toBe(kind);
   });
 
-  it("parses all 9 representative kinds without throwing", () => {
+  it("parses all 10 representative kinds without throwing", () => {
     for (const c of cases) {
       expect(() => BlockSchema.parse(c.block)).not.toThrow();
     }
-    expect(cases).toHaveLength(9);
+    expect(cases).toHaveLength(10);
   });
 });
 
@@ -376,5 +386,94 @@ describe("Mark union is locked (D-04 + footnote-ref)", () => {
     ["superscript", { type: "superscript" }],
   ])("rejects the %s mark (not in the locked D-04 set)", (_label, mark) => {
     expect(() => Mark.parse(mark)).toThrow();
+  });
+});
+
+// ── Embed card (spec #81, ADR 0015) ──────────────────────────────────────────
+
+describe("Embed card block shape (spec #81)", () => {
+  const minimal = {
+    kind: "embed-card",
+    embedKind: "other",
+    provider: { id: "unknown", name: "media.example.org" },
+    url: "https://media.example.org/clip",
+    capture: "not-captured",
+  };
+
+  it("carries the full field set, every content field optional", () => {
+    const full = {
+      kind: "embed-card",
+      embedKind: "post",
+      provider: { id: "bluesky", name: "Bluesky" },
+      url: "https://bsky.app/profile/someone.example/post/3kabc",
+      author: {
+        name: "Some One",
+        handle: "@someone.example",
+        url: "https://bsky.app/profile/someone.example",
+      },
+      title: [{ text: "A title" }],
+      text: [
+        [{ text: "First paragraph." }],
+        [
+          { text: "Second, with " },
+          { text: "a link", marks: [{ type: "link", href: "https://example.com/" }] },
+        ],
+      ],
+      publishedAt: "2026-11-27T10:00:00.000Z",
+      thumbnail: {
+        src: "asset:img-0123456789ab",
+        originalSrc: "https://cdn.example.com/t.jpg",
+        alt: "",
+        width: 480,
+        height: 360,
+      },
+      mediaNotShown: true,
+      capture: "captured",
+    };
+    const parsed = BlockSchema.parse(full);
+    expect(parsed).toMatchObject({ kind: "embed-card", embedKind: "post", capture: "captured" });
+    expect(BlockSchema.parse(minimal)).toEqual(minimal);
+  });
+
+  it("accepts every kind, provider id and capture state the spec names", () => {
+    for (const embedKind of ["video", "post", "other"]) {
+      expect(() => BlockSchema.parse({ ...minimal, embedKind })).not.toThrow();
+    }
+    for (const id of [
+      "youtube",
+      "vimeo",
+      "x",
+      "bluesky",
+      "mastodon",
+      "instagram",
+      "tiktok",
+      "spotify",
+      "unknown",
+    ]) {
+      expect(() => BlockSchema.parse({ ...minimal, provider: { id, name: "N" } })).not.toThrow();
+    }
+    for (const capture of ["captured", "from-markup", "not-captured"]) {
+      expect(() => BlockSchema.parse({ ...minimal, capture })).not.toThrow();
+    }
+  });
+
+  it("refuses an unsafe or unknown shape", () => {
+    expect(() => BlockSchema.parse({ ...minimal, url: "javascript:alert(1)" })).toThrow();
+    expect(() =>
+      BlockSchema.parse({ ...minimal, provider: { id: "myspace", name: "M" } }),
+    ).toThrow();
+    expect(() =>
+      BlockSchema.parse({ ...minimal, provider: { id: "unknown", name: "" } }),
+    ).toThrow();
+    expect(() => BlockSchema.parse({ ...minimal, capture: undefined })).toThrow();
+    expect(() => BlockSchema.parse({ ...minimal, embedKind: "audio" })).toThrow();
+    // The thumbnail is a stored asset or nothing: no remote URL ever reaches the reader.
+    expect(() =>
+      BlockSchema.parse({
+        ...minimal,
+        thumbnail: { src: "https://cdn.example.com/t.jpg", alt: "" },
+      }),
+    ).toThrow();
+    expect(() => BlockSchema.parse({ ...minimal, thumbnail: { alt: "" } })).not.toThrow();
   });
 });
