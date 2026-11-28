@@ -47,3 +47,12 @@ export function embedCardNotice(card: EmbedCard): string | undefined {
   if (card.capture !== "not-captured") return undefined;
   return `${embedCardLabel(card)} — not captured. Open the original.`;
 }
+
+/** Issue #86 — the stored thumbnail's alt. Decorative ("") when the card's
+ * title already says what the video is; otherwise it names the card ("Thumbnail
+ * for a YouTube video by A Channel"). */
+export function embedThumbnailAlt(card: EmbedCard): string {
+  if (card.title !== undefined) return "";
+  const by = card.author !== undefined ? ` by ${card.author.name}` : "";
+  return `Thumbnail for a ${embedCardLabel(card)}${by}`;
+}

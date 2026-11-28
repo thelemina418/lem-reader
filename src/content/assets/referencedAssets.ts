@@ -10,6 +10,8 @@ const ASSET_SCHEME = "asset:";
  * nest per the assetStage rewrite recursion), each id listed once
  * (byte-identical twins share one content-hash asset — D7-07).
  *
+ * Embed card thumbnails (issue #86) are stored assets like figures.
+ *
  * Refused figures (no src) and legacy remote-src figures reference no
  * stored asset and are skipped.
  *
@@ -21,13 +23,18 @@ const ASSET_SCHEME = "asset:";
  */
 export function referencedAssetIds(blocks: readonly Block[]): string[] {
   const ids: string[] = [];
+  const add = (src: string | undefined) => {
+    if (src !== undefined && src.startsWith(ASSET_SCHEME)) {
+      const id = src.slice(ASSET_SCHEME.length);
+      if (!ids.includes(id)) ids.push(id);
+    }
+  };
   const visit = (nodes: readonly Block[]) => {
     for (const block of nodes) {
       if (block.kind === "figure") {
-        if (block.src !== undefined && block.src.startsWith(ASSET_SCHEME)) {
-          const id = block.src.slice(ASSET_SCHEME.length);
-          if (!ids.includes(id)) ids.push(id);
-        }
+        add(block.src);
+      } else if (block.kind === "embed-card") {
+        add(block.thumbnail?.src); // issue #86
       } else if (block.kind === "blockquote") {
         visit(block.children);
       } else if (block.kind === "bulleted-list" || block.kind === "numbered-list") {
