@@ -187,7 +187,8 @@ export interface AssetStageOptions {
    * hotlink-protected CDNs see the browser-equivalent Referer. MUST come from
    * the validated article URL, never from an image src (see the seam's SSRF
    * rule). Undefined (the url-less paste/html-upload/markdown paths) omits
-   * the Referer entirely — byte-stable for existing callers. */
+   * the Referer entirely — byte-stable for existing callers. Sent for figure
+   * srcs only: a card thumbnail (#86) is always fetched with no Referer. */
   refererOrigin?: string;
   /** Issue #86 — each captured card's provider thumbnail URL, keyed by the
    * card object in `blocks` (runEmbedStage's `thumbnailUrls`). Thumbnails
@@ -222,6 +223,9 @@ export async function runAssetStage(
   // ── Collect: unique http(s) figure srcs in document order ───────────────
   const uniqueSrcs: string[] = [];
   const seenSrc = new Set<string>();
+  // Figure srcs carry the article Referer; a card thumbnail never does (the
+  // provider's image host learns nothing about where the card was read).
+  const figureSrcs = new Set<string>();
   const thumbnailUrls = options.thumbnailUrls ?? new Map<EmbedCard, string>();
   const admit = (src: string | undefined): void => {
     if (typeof src === "string" && HTTP_SRC.test(src) && !seenSrc.has(src)) {
@@ -233,6 +237,7 @@ export async function runAssetStage(
     for (const b of bs) {
       if (b.kind === "figure") {
         admit(b.src);
+        if (typeof b.src === "string") figureSrcs.add(b.src);
       } else if (b.kind === "embed-card") {
         admit(thumbnailUrls.get(b));
       } else if (b.kind === "blockquote") {
@@ -278,7 +283,7 @@ export async function runAssetStage(
           src,
           await fetchImageAsset(
             src,
-            options.refererOrigin !== undefined
+            options.refererOrigin !== undefined && figureSrcs.has(src)
               ? { refererOrigin: options.refererOrigin }
               : undefined,
           ),
