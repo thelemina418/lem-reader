@@ -120,6 +120,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The requests sent as lookups — not the YouTube thumbnail fetches the
+ * asset stage makes for every YouTube card (captured or not). */
+function lookupCalls(): string[] {
+  return fetchMock.mock.calls
+    .map(([u]) => String(u))
+    .filter((u) => new URL(u).hostname !== "i.ytimg.com");
+}
+
 describe("YouTube and Vimeo cards are captured from oEmbed (issue #85)", () => {
   it("a YouTube embed becomes a captured video card with the provider's title and author", async () => {
     oembed["www.youtube.com"] = async (target, url) => {
@@ -212,7 +220,7 @@ describe("a lookup that fails leaves the card as the markup made it (issue #85)"
     );
     oembed["www.youtube.com"] = async (_t, url) => jsonResponse({ title: "leaked" }, url);
     expect(await onlyCard()).toMatchObject(notCaptured);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(lookupCalls()).toEqual([]);
   });
 
   it("a redirect to an internal address is refused before following it", async () => {
@@ -228,9 +236,7 @@ describe("a lookup that fails leaves the card as the markup made it (issue #85)"
       }) as unknown as Response;
     oembed["metadata.internal.example"] = async (_t, url) => jsonResponse({ title: "leaked" }, url);
     expect(await onlyCard()).toMatchObject(notCaptured);
-    expect(fetchMock.mock.calls.map(([u]) => new URL(u as string).hostname)).toEqual([
-      "www.youtube.com",
-    ]);
+    expect(lookupCalls().map((u) => new URL(u).hostname)).toEqual(["www.youtube.com"]);
   });
 
   it("a chunked response with no Content-Length past the byte cap is cut off", async () => {
@@ -298,7 +304,7 @@ describe("the lookup cap (issue #85)", () => {
       await ingestHtml(page(ids.map((id) => `<p>${FILLER}</p>${YT(id)}`).join("\n"))),
     );
     expect(found).toHaveLength(52);
-    expect(fetchMock).toHaveBeenCalledTimes(50);
+    expect(lookupCalls()).toHaveLength(50);
     expect(found.slice(0, 50).every((c) => c.capture === "captured")).toBe(true);
     expect(found.slice(50).map((c) => c.capture)).toEqual(["not-captured", "not-captured"]);
   });
@@ -309,7 +315,7 @@ describe("the lookup cap (issue #85)", () => {
       await ingestHtml(page(`${YT("dQw4w9WgXcQ")}<p>${FILLER}</p>${YT("dQw4w9WgXcQ")}`)),
     );
     expect(found.map((c) => c.capture)).toEqual(["captured", "captured"]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(lookupCalls()).toHaveLength(1);
   });
 });
 

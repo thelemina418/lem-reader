@@ -356,6 +356,18 @@ const mastodonLookup: EmbedLookup = {
   },
 };
 
+/** A provider's well-known still for a card whose lookup gave none (failed,
+ * skipped, or no `thumbnail_url`): YouTube serves every video's at
+ * `i.ytimg.com/vi/<id>/hqdefault.jpg`. Like a lookup's, it is only a URL
+ * for the asset stage — never fetched here, never stored as a remote src. */
+function wellKnownThumbnailUrl(card: EmbedCard): string | undefined {
+  if (card.provider.id !== "youtube") return undefined;
+  const id = new URL(card.url).searchParams.get("v");
+  return id !== null && /^[A-Za-z0-9_-]{11}$/.test(id)
+    ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+    : undefined;
+}
+
 /** The provider lookup table. */
 export const EMBED_LOOKUPS: readonly EmbedLookup[] = [
   youtubeLookup,
@@ -471,6 +483,17 @@ export async function runEmbedStage(
   const admitted = requests.slice(0, Math.max(0, maxLookups));
 
   const responses = new Map<string, unknown>();
+  /** The card captured from its response, or null when it stays as it is. */
+  const captureCard = (card: EmbedCard): LookupCapture | null => {
+    const lookup = lookups.find((l) => l.providerId === card.provider.id);
+    const endpoint = lookup?.endpoint(card) ?? null;
+    if (lookup === undefined || endpoint === null || !responses.has(endpoint)) return null;
+    try {
+      return lookup.capture(card, responses.get(endpoint));
+    } catch {
+      return null;
+    }
+  };
   let lookupCount = 0;
   const stage = stageSignal(options.signal, options.deadlineAt);
   try {
@@ -499,19 +522,10 @@ export async function runEmbedStage(
 
   const thumbnailUrls = new Map<EmbedCard, string>();
   const rewritten = mapCards(blocks, (card) => {
-    const lookup = lookups.find((l) => l.providerId === card.provider.id);
-    const endpoint = lookup?.endpoint(card) ?? null;
-    if (lookup === undefined || endpoint === null || !responses.has(endpoint)) return card;
-    let captured: LookupCapture | null;
-    try {
-      captured = lookup.capture(card, responses.get(endpoint));
-    } catch {
-      captured = null;
-    }
-    if (captured === null) return card;
-    if (captured.thumbnailUrl !== undefined)
-      thumbnailUrls.set(captured.card, captured.thumbnailUrl);
-    return captured.card;
+    const result = captureCard(card) ?? { card };
+    const thumbnailUrl = result.thumbnailUrl ?? wellKnownThumbnailUrl(result.card);
+    if (thumbnailUrl !== undefined) thumbnailUrls.set(result.card, thumbnailUrl);
+    return result.card;
   });
   return { blocks: rewritten, thumbnailUrls, lookupCount };
 }
