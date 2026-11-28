@@ -333,6 +333,10 @@ interface ResStub {
   ended: boolean;
   setHeader(name: string, value: string): void;
   end(chunk?: string): void;
+  // The middleware listens for "close" (the client going away aborts
+  // ingest's media work); this stub never closes early.
+  on(event: string, listener: () => void): ResStub;
+  off(event: string, listener: () => void): ResStub;
 }
 
 function resStub(): ResStub {
@@ -343,6 +347,12 @@ function resStub(): ResStub {
     ended: false,
     setHeader(name: string, value: string) {
       this.headers[name.toLowerCase()] = value;
+    },
+    on() {
+      return this;
+    },
+    off() {
+      return this;
     },
     end(chunk?: string) {
       this.ended = true;

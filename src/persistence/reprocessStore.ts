@@ -12,9 +12,12 @@
 //   - previewUrlReprocess(articleId) — the URL source: re-fetches the stored
 //     address through the existing guarded ingest endpoint.
 //   - applyReprocess(preview) — writes the new revision.
-// Future stages (#52 embed cards) transform the proposed article inside
-// previewReprocess before consequences are derived, so the preview always
-// shows what apply will write.
+// Embed cards (#52, spec #81 / #90) needed no stage of their own: the
+// candidate already comes from current ingestion, so the proposed version
+// holds its cards and their thumbnails (as assets) and the preview shows
+// what apply will write. The one addition is the preview's explicit card
+// list (`cards`): a card that captured nothing has no reading text, so the
+// passage diff cannot show it.
 //
 // Corrections (spec #68 / #78, ADR 0014): the reader's corrections are
 // re-applied to the proposed original at that seam (planRevision), by
@@ -40,11 +43,13 @@
 //     and left on its old revision (the article opens at the start).
 //   - Chapter-targeted completions and collection entries whose chapter no
 //     longer corresponds are disclosed and need explicit acceptance.
-//   - Image assets are replaced together with the article.
+//   - Image assets (embed card thumbnails included) are replaced together
+//     with the article.
 import {
   ArticleSchema,
   BookSchema,
   type ArticleSource,
+  type Block,
   type Book,
   type CanonicalArticle,
   type CollectionEntryTarget,
@@ -53,6 +58,12 @@ import {
   HighlightRecordSchema,
 } from "../content/schema";
 import { BLOCK_SEPARATOR, normalizeText, resolveQuoteSelector } from "../content/normalizeText";
+import {
+  embedCardGroupName,
+  embedCardKey,
+  forEachEmbedCard,
+  type EmbedCard,
+} from "../content/embedCard";
 import { deriveWorkStructure } from "../content/structure";
 import { isHiddenByCorrections } from "../content/corrections/engine";
 import { carryOffset } from "../content/corrections/positions";
@@ -92,6 +103,12 @@ export class ReprocessRefusal extends Error {}
 
 export type PassageChange = { kind: "removed" | "added"; text: string };
 
+/** An embed card the new version adds or loses (spec #81 / #90), named as
+ * the reader would see it ("X post by Ada Okafor", "Vimeo video, not
+ * captured"). Listed explicitly because a card that captured nothing has no
+ * reading text and so never appears among the changed passages. */
+export type CardChange = { kind: "removed" | "added"; label: string };
+
 /** "hidden": inside a block one of the reader's corrections still hides —
  * not shown while the block is hidden, matches again on unhide (spec #68). */
 export type HighlightOutcome = "confident" | "ambiguous" | "orphan" | "hidden";
@@ -125,6 +142,7 @@ export interface ReprocessPlan {
   /** The source fingerprint differs from the one stored when it was added. */
   sourceChanged: boolean;
   changes: PassageChange[];
+  cards: CardChange[];
   highlights: HighlightConsequence[];
   position: PositionConsequence;
   consequences: ChapterConsequence[];
@@ -247,6 +265,34 @@ export function passageChanges(before: string[], after: string[]): PassageChange
   return out;
 }
 
+function cardsOf(blocks: readonly Block[]): EmbedCard[] {
+  const out: EmbedCard[] = [];
+  forEachEmbedCard(blocks, (card) => out.push(card));
+  return out;
+}
+
+const cardLabel = (card: EmbedCard): string =>
+  card.capture === "not-captured"
+    ? `${embedCardGroupName(card)}, not captured`
+    : embedCardGroupName(card);
+
+/** The cards `after` adds and `before` loses, matched by provider and
+ * address (a card whose capture improved is the same card). Cards a
+ * correction hides are absent from both shown versions, so a hidden card
+ * that stays hidden is not listed. */
+export function cardChanges(before: CanonicalArticle, after: CanonicalArticle): CardChange[] {
+  const key = embedCardKey;
+  const unmatched = cardsOf(before.blocks);
+  const out: CardChange[] = [];
+  for (const card of cardsOf(after.blocks)) {
+    const at = unmatched.findIndex((old) => key(old) === key(card));
+    if (at === -1) out.push({ kind: "added", label: cardLabel(card) });
+    else unmatched.splice(at, 1);
+  }
+  for (const card of unmatched) out.push({ kind: "removed", label: cardLabel(card) });
+  return out;
+}
+
 /** Re-anchor a reading position by the text that follows it: from what
  * the reader sees now (or the uncorrected original it was saved against)
  * into what they will see. Finished stays finished (carried to the
@@ -342,6 +388,7 @@ async function planRevision(
       normalizeText(shownBefore).split(BLOCK_SEPARATOR),
       normalizeText(shownAfter).split(BLOCK_SEPARATOR),
     ),
+    cards: cardChanges(shownBefore, shownAfter),
     highlights,
     position: carryPosition(saved, shownBefore, shownAfter, await latestLocation(articleId)),
     consequences: await chapterConsequences(
@@ -536,6 +583,9 @@ export interface BookReprocessPreview {
   chaptersBefore: string[];
   chaptersAfter: string[];
   changes: (PassageChange & { chapter: string })[];
+  /** Cards each kept chapter adds or loses, and every card in a newly
+   * admitted chapter (spec #81 / #90), in the new book order. */
+  cards: (CardChange & { chapter: string })[];
   highlights: (HighlightConsequence & { chapter: string })[];
   /** Titles of kept chapters whose reading position cannot be matched. */
   positionsUnmatched: string[];
@@ -710,6 +760,11 @@ export async function previewBookReprocess(
     changes: kept.flatMap((plan) =>
       plan.changes.map((change) => ({ ...change, chapter: titleOf(plan.articleId) })),
     ),
+    cards: finalChapters.flatMap((chapter) => {
+      const plan = kept.find((p) => p.articleId === chapter.id);
+      const cards = plan ? plan.cards : cardChanges({ ...chapter, blocks: [] }, chapter);
+      return cards.map((card) => ({ chapter: chapter.provenance.title, ...card }));
+    }),
     highlights: kept.flatMap((plan) =>
       plan.highlights.map((h) => ({ ...h, chapter: titleOf(plan.articleId) })),
     ),

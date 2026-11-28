@@ -26,6 +26,7 @@ import dns from "node:dns";
 import {
   safeFetch,
   safeFetchCore,
+  safeJsonFetch,
   type FetchedContent,
   type SafeFetchProfile,
 } from "../../../server/safeFetch";
@@ -534,5 +535,164 @@ describe("safeFetchCore image profile (20-01 Task 2 — Pitfall 4)", () => {
     expect(init.headers).toEqual({
       "User-Agent": "LemReader/2.0 (+https://lem-reader.app)",
     });
+  });
+});
+
+// ── Issue #85 — the JSON lookup profile (provider oEmbed lookups) ──────────
+describe("JSON lookup profile — safeJsonFetch (issue #85)", () => {
+  /** A response whose body is a stream (the chunked, no-Content-Length shape). */
+  function streamResponse(
+    body: ReadableStream<Uint8Array>,
+    headers: Record<string, string> = { "content-type": "application/json" },
+    url = "https://www.youtube.com/oembed?url=x",
+  ): Response {
+    return { status: 200, ok: true, url, headers: new Headers(headers), body } as Response;
+  }
+
+  function jsonStream(value: unknown): ReadableStream<Uint8Array> {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    return new ReadableStream({
+      start(c) {
+        c.enqueue(bytes);
+        c.close();
+      },
+    });
+  }
+
+  beforeEach(() => {
+    resolve4Mock.mockResolvedValue(["93.184.216.34"]);
+    resolve6Mock.mockResolvedValue([]);
+  });
+
+  it("cuts off a chunked response with no Content-Length once it passes the byte cap", async () => {
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) {
+        c.enqueue(new Uint8Array(4096).fill(0x20));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    fetchMock.mockResolvedValueOnce(streamResponse(endless));
+    await expect(safeJsonFetch("https://www.youtube.com/oembed?url=x")).rejects.toMatchObject({
+      reason: "response-too-large",
+    });
+    expect(cancelled).toBe(true);
+  });
+
+  it("returns the parsed JSON body", async () => {
+    fetchMock.mockResolvedValueOnce(streamResponse(jsonStream({ title: "A talk" })));
+    await expect(safeJsonFetch("https://www.youtube.com/oembed?url=x")).resolves.toEqual({
+      title: "A talk",
+    });
+  });
+
+  it("refuses an over-cap Content-Length before reading the body", async () => {
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          pulled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    fetchMock.mockResolvedValueOnce(
+      streamResponse(body, { "content-type": "application/json", "content-length": "999999" }),
+    );
+    await expect(safeJsonFetch("https://www.youtube.com/oembed?url=x")).rejects.toMatchObject({
+      reason: "response-too-large",
+    });
+    expect(pulled).toBe(false);
+  });
+
+  it("refuses a non-JSON content type before reading the body", async () => {
+    fetchMock.mockResolvedValueOnce(
+      streamResponse(jsonStream({}), { "content-type": "text/html; charset=utf-8" }),
+    );
+    await expect(safeJsonFetch("https://www.youtube.com/oembed?url=x")).rejects.toMatchObject({
+      reason: "unsupported-content-type",
+    });
+  });
+
+  it("admits a +json oEmbed content type", async () => {
+    fetchMock.mockResolvedValueOnce(
+      streamResponse(jsonStream({ ok: 1 }), { "content-type": "application/json+oembed" }),
+    );
+    await expect(safeJsonFetch("https://vimeo.com/api/oembed.json?url=x")).resolves.toEqual({
+      ok: 1,
+    });
+  });
+
+  it("refuses unparseable JSON as a failed fetch", async () => {
+    const bytes = new TextEncoder().encode("<html>not json");
+    fetchMock.mockResolvedValueOnce(
+      streamResponse(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(bytes);
+            c.close();
+          },
+        }),
+      ),
+    );
+    await expect(safeJsonFetch("https://www.youtube.com/oembed?url=x")).rejects.toMatchObject({
+      reason: "fetch-failed",
+    });
+  });
+
+  it("sends no cookies and no referrer", async () => {
+    fetchMock.mockResolvedValueOnce(streamResponse(jsonStream({})));
+    await safeJsonFetch("https://www.youtube.com/oembed?url=x");
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.credentials).toBe("omit");
+    expect(init.referrerPolicy).toBe("no-referrer");
+    const names = Object.keys(init.headers as Record<string, string>).map((h) => h.toLowerCase());
+    expect(names).not.toContain("cookie");
+    expect(names).not.toContain("referer");
+  });
+
+  it("refuses a lookup that redirects to a private address, without reading it", async () => {
+    resolve4Mock.mockImplementation(async (host: string) =>
+      host === "internal.example" ? ["10.0.0.5"] : ["93.184.216.34"],
+    );
+    fetchMock.mockResolvedValueOnce(
+      fakeResponse({
+        status: 302,
+        url: "https://www.youtube.com/oembed?url=x",
+        headers: { location: "http://internal.example/latest/meta-data" },
+      }),
+    );
+    await expect(safeJsonFetch("https://www.youtube.com/oembed?url=x")).rejects.toMatchObject({
+      reason: "ssrf-blocked-private-ip",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("an external abort signal (the shared article deadline) aborts a request in flight", async () => {
+    const controller = new AbortController();
+    let requested!: () => void;
+    const sent = new Promise<void>((r) => (requested = r));
+    fetchMock.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+          requested();
+        }),
+    );
+    const pending = safeJsonFetch("https://www.youtube.com/oembed?url=x", {
+      signal: controller.signal,
+    });
+    await sent;
+    controller.abort();
+    await expect(pending).rejects.toBeDefined();
+  });
+
+  it("an already-spent deadline sends no request", async () => {
+    await expect(
+      safeJsonFetch("https://www.youtube.com/oembed?url=x", { signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ reason: "fetch-failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

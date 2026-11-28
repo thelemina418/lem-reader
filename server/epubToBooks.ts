@@ -77,6 +77,7 @@ import { detectLinkedFootnotes } from "./footnoteLinks";
 import {
   footnoteBodiesParagraphs,
   htmlToBlocks,
+  detectEmbedCardsWithPostText,
   sanitizeExtractedHtml,
   type FigureSrcResolver,
 } from "./htmlToBlocks";
@@ -759,16 +760,24 @@ function walkChapterDocument(
     footnoteBodyFromParagraphs(`fn-${i + 1}`, paragraphs),
   );
 
-  // A document with no notes walks its original markup, byte-stable.
-  const sanitized = sanitizeExtractedHtml(
-    footnotes.length > 0 || copied !== undefined ? rawDom.serialize() : xhtml,
-  );
+  // Spec #81 / issue #89 — embed cards from the chapter's own markup, by the
+  // same recognition the article path runs on its original DOM (the
+  // sanitizer forbids iframe/object/embed and strips the classes post
+  // blockquotes are known by). Markup only: books never reach the embed
+  // stage, so there are no provider lookups or thumbnail fetches and a book
+  // upload makes no outbound network calls.
+  const embedCards = detectEmbedCardsWithPostText(rawDocument);
+
+  // A document with no notes or embeds walks its original markup, byte-stable.
+  const mutated = footnotes.length > 0 || copied !== undefined || embedCards.length > 0;
+  const sanitized = sanitizeExtractedHtml(mutated ? rawDom.serialize() : xhtml);
   const dom = new JSDOM(sanitized);
   const walked = htmlToBlocks(
     dom.window.document,
     undefined,
     figureSrcResolver,
     new Set(footnotes.map((_, i) => i + 1)),
+    embedCards,
   );
   return {
     blocks: walked.blocks,

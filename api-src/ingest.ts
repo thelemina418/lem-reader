@@ -78,7 +78,7 @@ export default {
         status: 400,
       });
     }
-    const { status, body: responseBody } = await handleIngestBody(body);
+    const { status, body: responseBody } = await handleIngestBody(body, { signal: request.signal });
     return Response.json(responseBody, { status });
   },
 };

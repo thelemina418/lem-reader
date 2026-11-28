@@ -5,8 +5,9 @@
 // authoritative for layout, but native-element tag assertions ARE valid here
 // (the renderer's contract is "emit native element X for block kind Y").
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { BlockView, ArticleBody } from "../../src/content/render/BlockRenderer";
+import { InertInteractionContext } from "../../src/content/render/InlineRenderer";
 import type { Block, CanonicalArticle } from "../../src/content/types";
 import { articleGraphemeIndex } from "../../src/content/normalizeText";
 import { deriveWorkStructure } from "../../src/content/structure";
@@ -383,5 +384,146 @@ describe("ArticleBody — footnotes region + reading order (DOC-02)", () => {
     const footnotesSection = container.querySelector('section[aria-label="Footnotes"]');
     expect(footnotesSection).not.toBeNull();
     expect(footnotesSection?.hasAttribute("data-block-index")).toBe(false);
+  });
+});
+
+// ── Embed card (spec #81 / #83) ──────────────────────────────────────────────
+
+describe("BlockView — embed card (spec #81)", () => {
+  const youtube: Block = {
+    kind: "embed-card",
+    embedKind: "video",
+    provider: { id: "youtube", name: "YouTube" },
+    url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s",
+    capture: "not-captured",
+  };
+  const unknown: Block = {
+    kind: "embed-card",
+    embedKind: "other",
+    provider: { id: "unknown", name: "media.example.org" },
+    url: "https://media.example.org/clip.mp4",
+    capture: "not-captured",
+  };
+
+  it("renders a labelled group named for the provider and what it is", () => {
+    render(<BlockView block={youtube} />);
+    expect(screen.getByRole("group", { name: "YouTube video" })).toBeInTheDocument();
+    render(<BlockView block={unknown} />);
+    expect(
+      screen.getByRole("group", { name: "Embedded content from media.example.org" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the not-captured notice inside the group", () => {
+    render(<BlockView block={youtube} />);
+    const group = screen.getByRole("group", { name: "YouTube video" });
+    expect(group).toHaveTextContent("YouTube video — not captured. Open the original.");
+  });
+
+  it("offers an open-original link to a new tab with no opener or referrer", () => {
+    render(<BlockView block={youtube} />);
+    const link = screen.getByRole("link", { name: "Watch on YouTube (opens in a new tab)" });
+    expect(link).toHaveAttribute("href", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")?.split(" ")).toEqual(
+      expect.arrayContaining(["noopener", "noreferrer"]),
+    );
+    expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+    render(<BlockView block={unknown} />);
+    expect(
+      screen.getByRole("link", { name: "Open on media.example.org (opens in a new tab)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("places no remote resource in the DOM — only the open-original href", () => {
+    const { container } = render(<BlockView block={youtube} />);
+    expect(container.querySelector("iframe, img, video, audio, object, embed, script")).toBeNull();
+    const urls = [...container.querySelectorAll("[src], [href], [srcset], [poster], [data]")];
+    expect(urls.map((el) => el.getAttribute("href"))).toEqual([
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s",
+    ]);
+  });
+
+  it("in the Correction view, the open link is inert text (no href, no tab stop)", () => {
+    const { container } = render(
+      <InertInteractionContext.Provider value={true}>
+        <BlockView block={youtube} />
+      </InertInteractionContext.Provider>,
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(container.querySelector(".inert-link")).toHaveTextContent("Watch on YouTube");
+  });
+
+  it("looks unlike the author's figures and quotations", () => {
+    const { container } = render(<BlockView block={youtube} />);
+    expect(container.querySelector("figure, blockquote")).toBeNull();
+  });
+});
+
+describe("BlockView — post card (spec #81, issue #84)", () => {
+  const post: Block = {
+    kind: "embed-card",
+    embedKind: "post",
+    provider: { id: "bluesky", name: "Bluesky" },
+    url: "https://bsky.app/profile/did:plc:abc/post/3kgk",
+    author: { name: "Rowan Vale", handle: "@rowan.example" },
+    text: [
+      [{ text: "First thought.", marks: [] }],
+      [
+        { text: "Read ", marks: [] },
+        { text: "the essay", marks: [{ type: "link", href: "https://example.org/essay" }] },
+      ],
+    ],
+    capture: "from-markup",
+  };
+
+  it("names the group for the provider, kind and author", () => {
+    render(<BlockView block={post} />);
+    expect(screen.getByRole("group", { name: "Bluesky post by Rowan Vale" })).toBeInTheDocument();
+  });
+
+  it("shows the author line, the post's text as paragraphs with its links, and the open link", () => {
+    render(<BlockView block={post} />);
+    const group = screen.getByRole("group", { name: "Bluesky post by Rowan Vale" });
+    expect(group).toHaveTextContent("Rowan Vale @rowan.example");
+    expect(within(group).getByText("First thought.").tagName).toBe("P");
+    expect(within(group).getByRole("link", { name: "the essay" })).toHaveAttribute(
+      "href",
+      "https://example.org/essay",
+    );
+    expect(
+      within(group).getByRole("link", { name: "Open on Bluesky (opens in a new tab)" }),
+    ).toHaveAttribute("href", "https://bsky.app/profile/did:plc:abc/post/3kgk");
+    expect(group).not.toHaveTextContent("not captured");
+  });
+});
+
+describe("BlockView — captured post card (spec #81, issue #87)", () => {
+  const captured: Block = {
+    kind: "embed-card",
+    embedKind: "post",
+    provider: { id: "mastodon", name: "Mastodon" },
+    url: "https://social.example.net/@alice/113487587468289536",
+    author: { name: "Alice Example", handle: "@alice@social.example.net" },
+    text: [[{ text: "Captured post words.", marks: [] }]],
+    publishedAt: "2024-11-13T12:00:00.000Z",
+    mediaNotShown: true,
+    capture: "captured",
+  };
+
+  it("shows when the post was published, in the reader's locale, on the author line", () => {
+    render(<BlockView block={captured} />);
+    const group = screen.getByRole("group", { name: "Mastodon post by Alice Example" });
+    const time = group.querySelector("time");
+    expect(time).toHaveAttribute("datetime", "2024-11-13T12:00:00.000Z");
+    // jsdom's navigator.language is en-US.
+    expect(time).toHaveTextContent("Nov 13, 2024");
+    expect(time?.closest("[data-embed-card-text]")).toBeNull();
+    expect(group).toHaveTextContent("Alice Example @alice@social.example.net");
+  });
+
+  it("shows the media-not-shown notice", () => {
+    render(<BlockView block={captured} />);
+    expect(screen.getByText("Post includes media — open the original.")).toBeInTheDocument();
   });
 });

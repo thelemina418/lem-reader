@@ -140,7 +140,11 @@ test.describe("PAGE-03a exactly-once coverage (04-05)", () => {
           expect(slices.length, `block ${b} must have ≥1 slice`).toBeGreaterThan(0);
           let cursor = 0;
           for (const s of slices) {
-            expect(s.end, `block ${b} slice end must exceed start`).toBeGreaterThan(s.start);
+            // A block with no stream text (spec #81: a not-captured embed
+            // card) is placed whole as its one empty slice [0, 0).
+            if (blockLens[b] === 0)
+              expect(s, `block ${b} empty slice`).toMatchObject({ start: 0, end: 0 });
+            else expect(s.end, `block ${b} slice end must exceed start`).toBeGreaterThan(s.start);
             expect(
               s.start,
               `block ${b} slice start ${s.start} must equal cursor ${cursor} (no gap/overlap)`,

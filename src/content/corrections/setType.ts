@@ -193,6 +193,9 @@ function convert(state: EngineState, laid: LaidBlock, to: BlockTypeChoice): Conv
     }),
   });
   const already = (label: string) => ({ refusal: `This block is already ${label}.` });
+  // Spec #81 — an embed card is a third party's content, never re-typed into
+  // the author's own: it can only be hidden.
+  if (block.kind === "embed-card") return { refusal: SET_TYPE_REASONS.onlyHide };
 
   switch (to.type) {
     case "paragraph": {
