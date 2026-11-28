@@ -33,6 +33,7 @@
 // by construction (D-05 substrate; D19-01 caption anchors — the spec pins
 // splittingBlockText equality before/after).
 import type { Block } from "../src/content/schema";
+import { embedThumbnailAlt, type EmbedCard } from "../src/content/embedCard";
 import type { ImageAsset, ImageAssetRefusal } from "./fetchImageAsset";
 import { fetchImageAsset } from "./fetchImageAsset";
 import {
@@ -126,6 +127,52 @@ export function rewriteFiguresWithAssets(
   });
 }
 
+/**
+ * rewriteCardThumbnails — issue #86: give each card in `thumbnailUrls` its
+ * stored thumbnail. Accepted → `thumbnail` with the asset ref, provenance
+ * URL and stored dims; refused (any string arm) or never resolved → the
+ * card is returned with no thumbnail at all (a clean card, no image). Cards
+ * are matched by identity, so pass the blocks the embed stage returned.
+ */
+export function rewriteCardThumbnails(
+  blocks: Block[],
+  thumbnailUrls: ReadonlyMap<EmbedCard, string>,
+  resolution: Map<string, AssetResolution>,
+): Block[] {
+  if (thumbnailUrls.size === 0) return blocks;
+  return blocks.map((b): Block => {
+    if (b.kind === "embed-card") {
+      const url = thumbnailUrls.get(b);
+      if (url === undefined) return b;
+      const { thumbnail: _omit, ...rest } = b;
+      const res = resolution.get(url);
+      if (res === undefined || typeof res === "string") return rest;
+      return {
+        ...rest,
+        thumbnail: {
+          src: "asset:" + res.assetId,
+          originalSrc: url,
+          alt: embedThumbnailAlt(b),
+          width: res.width,
+          height: res.height,
+        },
+      };
+    }
+    if (b.kind === "blockquote") {
+      return { ...b, children: rewriteCardThumbnails(b.children, thumbnailUrls, resolution) };
+    }
+    if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
+      return {
+        ...b,
+        items: b.items.map((i) => ({
+          content: rewriteCardThumbnails(i.content, thumbnailUrls, resolution),
+        })),
+      };
+    }
+    return b;
+  });
+}
+
 /** Options for runAssetStage. */
 export interface AssetStageOptions {
   /** External cancellation (e.g. the HTTP request aborted). Remaining
@@ -142,6 +189,13 @@ export interface AssetStageOptions {
    * rule). Undefined (the url-less paste/html-upload/markdown paths) omits
    * the Referer entirely — byte-stable for existing callers. */
   refererOrigin?: string;
+  /** Issue #86 — each captured card's provider thumbnail URL, keyed by the
+   * card object in `blocks` (runEmbedStage's `thumbnailUrls`). Thumbnails
+   * are collected in document order alongside figures, so they count toward
+   * MAX_FIGURES_PER_ARTICLE and the response budget, and go through the same
+   * fetch seam and sniff. A refused thumbnail leaves its card with no image
+   * and is NOT counted in `refusedCount` (the images warning is figures-only). */
+  thumbnailUrls?: ReadonlyMap<EmbedCard, string>;
 }
 
 /** The stage result: rewritten blocks, the accepted unique assets (in
@@ -168,14 +222,19 @@ export async function runAssetStage(
   // ── Collect: unique http(s) figure srcs in document order ───────────────
   const uniqueSrcs: string[] = [];
   const seenSrc = new Set<string>();
+  const thumbnailUrls = options.thumbnailUrls ?? new Map<EmbedCard, string>();
+  const admit = (src: string | undefined): void => {
+    if (typeof src === "string" && HTTP_SRC.test(src) && !seenSrc.has(src)) {
+      seenSrc.add(src);
+      uniqueSrcs.push(src);
+    }
+  };
   const collect = (bs: Block[]): void => {
     for (const b of bs) {
       if (b.kind === "figure") {
-        const src = b.src;
-        if (typeof src === "string" && HTTP_SRC.test(src) && !seenSrc.has(src)) {
-          seenSrc.add(src);
-          uniqueSrcs.push(src);
-        }
+        admit(b.src);
+      } else if (b.kind === "embed-card") {
+        admit(thumbnailUrls.get(b));
       } else if (b.kind === "blockquote") {
         collect(b.children);
       } else if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
@@ -271,7 +330,11 @@ export async function runAssetStage(
   }
 
   // ── Rewrite + per-figure refusal count (the disclosure the caller stamps)
-  const rewritten = rewriteFiguresWithAssets(blocks, resolution);
+  const rewritten = rewriteCardThumbnails(
+    rewriteFiguresWithAssets(blocks, resolution),
+    thumbnailUrls,
+    resolution,
+  );
   let refusedCount = 0;
   const countRefused = (bs: Block[]): void => {
     for (const b of bs) {
