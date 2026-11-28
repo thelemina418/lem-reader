@@ -374,14 +374,26 @@ describe("dispatch — only real YouTube URLs take the transcript branch", () =>
     );
   });
 
-  it("routes a youtube-host URL WITHOUT a valid id to the HTML pipeline (embed form)", async () => {
+  it("routes a youtube-host URL WITHOUT a valid id to the HTML pipeline (channel page)", async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, init });
       return fakeResponse({ status: 500 });
     });
-    await ingest({ url: "https://www.youtube.com/embed/dQw4w9WgXcQ" });
+    await ingest({ url: "https://www.youtube.com/@somechannel/videos" });
     expect(fetchCalls.some((c) => c.url.startsWith("https://www.youtube.com/youtubei"))).toBe(
       false,
+    );
+  });
+
+  it.each([
+    "https://www.youtube.com/embed/dQw4w9WgXcQ",
+    "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+  ])("routes the embed address %s to the transcript branch (spec #81)", async (url) => {
+    installRouter({ player: fixture("player.ok.no-captions.json") });
+    const response = await ingest({ url });
+    expect(response).toEqual({ ok: false, reason: "youtube-no-captions" });
+    expect(fetchCalls.some((c) => c.url.startsWith("https://www.youtube.com/youtubei"))).toBe(
+      true,
     );
   });
 });
