@@ -64,8 +64,8 @@ export function plainTextField(response: unknown, field: string): string | undef
   if (typeof response !== "object" || response === null) return undefined;
   const raw = (response as Record<string, unknown>)[field];
   if (typeof raw !== "string") return undefined;
-  // eslint-disable-next-line no-control-regex
   const text = raw
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
