@@ -385,3 +385,66 @@ describe("ArticleBody — footnotes region + reading order (DOC-02)", () => {
     expect(footnotesSection?.hasAttribute("data-block-index")).toBe(false);
   });
 });
+
+// ── Embed card (spec #81 / #83) ──────────────────────────────────────────────
+
+describe("BlockView — embed card (spec #81)", () => {
+  const youtube: Block = {
+    kind: "embed-card",
+    embedKind: "video",
+    provider: { id: "youtube", name: "YouTube" },
+    url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s",
+    capture: "not-captured",
+  };
+  const unknown: Block = {
+    kind: "embed-card",
+    embedKind: "other",
+    provider: { id: "unknown", name: "media.example.org" },
+    url: "https://media.example.org/clip.mp4",
+    capture: "not-captured",
+  };
+
+  it("renders a labelled group named for the provider and what it is", () => {
+    render(<BlockView block={youtube} />);
+    expect(screen.getByRole("group", { name: "YouTube video" })).toBeInTheDocument();
+    render(<BlockView block={unknown} />);
+    expect(
+      screen.getByRole("group", { name: "Embedded content from media.example.org" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the not-captured notice inside the group", () => {
+    render(<BlockView block={youtube} />);
+    const group = screen.getByRole("group", { name: "YouTube video" });
+    expect(group).toHaveTextContent("YouTube video — not captured. Open the original.");
+  });
+
+  it("offers an open-original link to a new tab with no opener or referrer", () => {
+    render(<BlockView block={youtube} />);
+    const link = screen.getByRole("link", { name: "Watch on YouTube (opens in a new tab)" });
+    expect(link).toHaveAttribute("href", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")?.split(" ")).toEqual(
+      expect.arrayContaining(["noopener", "noreferrer"]),
+    );
+    expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+    render(<BlockView block={unknown} />);
+    expect(
+      screen.getByRole("link", { name: "Open on media.example.org (opens in a new tab)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("places no remote resource in the DOM — only the open-original href", () => {
+    const { container } = render(<BlockView block={youtube} />);
+    expect(container.querySelector("iframe, img, video, audio, object, embed, script")).toBeNull();
+    const urls = [...container.querySelectorAll("[src], [href], [srcset], [poster], [data]")];
+    expect(urls.map((el) => el.getAttribute("href"))).toEqual([
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s",
+    ]);
+  });
+
+  it("looks unlike the author's figures and quotations", () => {
+    const { container } = render(<BlockView block={youtube} />);
+    expect(container.querySelector("figure, blockquote")).toBeNull();
+  });
+});
