@@ -169,6 +169,8 @@ export function resolveBlockTarget(
   article: CanonicalArticle,
   target: BlockTarget,
 ): LaidBlock | "orphan" | "ambiguous" {
+  if (target.kind === "embed-card" && target.src !== undefined)
+    return resolveCardTarget(article, target, target.src);
   if (target.quote.exact.length === 0) return resolveTextlessTarget(article, target);
   const { clusters } = articleGraphemeIndex(article);
   const exact = graphemeClusters(target.quote.exact, article.lang);
@@ -225,13 +227,37 @@ export function notFoundReason(article: CanonicalArticle, target: BlockTarget): 
   return HIDE_REASONS.reshaped(BLOCK_KIND_NOUN[reshaped[0]!.block.kind]);
 }
 
-/** The source a text-less block is also known by: a figure's image, an
- * embed card's original address (spec #81 — a not-captured card has no
- * text, and adjacent cards share their context). */
+/** The source a block is also known by: a figure's image (when it has no
+ * text), an embed card's provider and original address (spec #81 — always:
+ * a card's text can appear, change or vanish when it is reprocessed, but
+ * its address is what it is). */
 function mediaSrc(block: Block): string | undefined {
   if (block.kind === "figure") return block.src ?? block.originalSrc;
-  if (block.kind === "embed-card") return block.url;
+  if (block.kind === "embed-card") return `${block.provider.id} ${block.url}`;
   return undefined;
+}
+
+/** Spec #81 — an embed card is found by its provider and address, whatever
+ * its text is now; the same card embedded more than once is told apart by
+ * the text around it. */
+function resolveCardTarget(
+  article: CanonicalArticle,
+  target: BlockTarget,
+  key: string,
+): LaidBlock | "orphan" | "ambiguous" {
+  const candidates = layoutOf(article).filter(
+    (b) => b.block.kind === "embed-card" && b.depth === target.depth && mediaSrc(b.block) === key,
+  );
+  if (candidates.length === 0) return "orphan";
+  if (candidates.length === 1) return candidates[0]!;
+  const { clusters } = articleGraphemeIndex(article);
+  const context = { ...target.quote, exact: "" };
+  const narrowed = candidates.filter(
+    (b) =>
+      matchesContext(clusters, b.start, 0, { ...context, suffix: "" }, article.lang) &&
+      matchesContext(clusters, b.end, 0, { ...context, prefix: "" }, article.lang),
+  );
+  return narrowed.length === 1 ? narrowed[0]! : "ambiguous";
 }
 
 /** Story 53 — a block with no text (an image with no alt or caption) is
@@ -276,10 +302,12 @@ export function blockTargetFor(
       ...(src !== undefined ? { src } : {}),
     };
   }
+  const cardKey = laid.block.kind === "embed-card" ? mediaSrc(laid.block) : undefined;
   return {
     quote: deriveQuoteSelector(article, { start: laid.start, end: laid.end }),
     kind: laid.block.kind,
     depth: laid.depth,
+    ...(cardKey !== undefined ? { src: cardKey } : {}),
   };
 }
 
