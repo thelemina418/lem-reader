@@ -68,6 +68,13 @@ describe("handleIngestBody (07-06 Task 1 adapter)", () => {
     expect(firstCall[0]).toEqual({ url: "https://example.com/article" });
   });
 
+  it("hands the request's abort signal to ingest (spec #81: media work stops when the request goes away)", async () => {
+    ingestMock.mockResolvedValue(okArticle());
+    const controller = new AbortController();
+    await handleIngestBody({ url: "https://example.com/article" }, { signal: controller.signal });
+    expect(ingestMock.mock.calls[0]![1]?.signal).toBe(controller.signal);
+  });
+
   it("returns 400 + body when ingest resolves ok:false (typed refusal)", async () => {
     ingestMock.mockResolvedValue({
       ok: false,
