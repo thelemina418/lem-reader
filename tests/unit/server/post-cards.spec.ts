@@ -153,6 +153,18 @@ describe("Bluesky embed blockquotes become Bluesky post cards (issue #84)", () =
   });
 });
 
+describe("a Bluesky post with attached media says so (spec #81)", () => {
+  // Bluesky's embed snippet ends the post paragraph with
+  // `<br><br><a href=post>[image or embed]</a>` when the post has media.
+  it("the [image or embed] marker sets the media-not-shown notice and is not post text", async () => {
+    const { card } = await onlyCard(
+      `<blockquote class="bluesky-embed" data-bluesky-uri="at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3kgkmbpepyx2u" data-bluesky-cid="bafyreia"><p lang="en">A photo of the sea.<br><br><a href="https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur/post/3kgkmbpepyx2u?ref_src=embed">[image or embed]</a></p>&mdash; Bluesky (<a href="https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur?ref_src=embed">@bsky.app</a>) <a href="https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur/post/3kgkmbpepyx2u?ref_src=embed">January 1, 2024 at 10:00 AM</a></blockquote>`,
+    );
+    expect(card).toMatchObject({ capture: "from-markup", mediaNotShown: true });
+    expect(card?.text).toEqual([[text("A photo of the sea.")]]);
+  });
+});
+
 describe("Instagram media blockquotes (issue #84)", () => {
   it("a captioned blockquote yields a from-markup post card with its caption", async () => {
     const { card } = await onlyCard(

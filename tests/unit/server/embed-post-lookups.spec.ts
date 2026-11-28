@@ -286,6 +286,19 @@ describe("Bluesky posts are captured from oEmbed (issue #87)", () => {
   });
 });
 
+describe("a Bluesky post with attached media says so (spec #81)", () => {
+  it.each([
+    ["as a link", `Look at this.<br><br><a href="${BSKY_URL}?ref_src=embed">[image or embed]</a>`],
+    ["as plain text", "Look at this.<br><br>[image or embed]"],
+  ])("the [image or embed] marker %s sets the notice and is stripped", async (_n, postHtml) => {
+    oembed["embed.bsky.app"] = async (_t, url) =>
+      jsonResponse({ type: "rich", html: bskyHtml(postHtml) }, url);
+    const [card] = cards(await ingestHtml(page(BSKY_IFRAME)));
+    expect(card).toMatchObject({ capture: "captured", mediaNotShown: true });
+    expect(card?.text).toEqual([[{ text: "Look at this.", marks: [] }]]);
+  });
+});
+
 const MASTO_HOST = "social.example.net";
 const MASTO_ID = "113487587468289536";
 const MASTO_URL = `https://${MASTO_HOST}/@alice/${MASTO_ID}`;

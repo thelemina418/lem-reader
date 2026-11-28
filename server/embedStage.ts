@@ -212,7 +212,7 @@ function oembedDocument(response: unknown): Document | null {
 function postFromBlockquote(
   card: EmbedCard,
   document: Document,
-): Pick<EmbedCard, "author" | "text"> | null {
+): Pick<EmbedCard, "author" | "text" | "mediaNotShown"> | null {
   const found = detectEmbedCards(document, POST_RECOGNIZERS, {
     postText: (html) => postTextParagraphs(html),
   });
@@ -269,7 +269,8 @@ function tidTime(card: EmbedCard): string | undefined {
 }
 
 /** Bluesky's public oEmbed. The html's bluesky-embed blockquote carries the
- * text and author line. */
+ * text and author line; its "[image or embed]" marker (read by the
+ * blockquote recognizer) marks attached media. */
 const blueskyLookup: EmbedLookup = {
   providerId: "bluesky",
   endpoint(card) {
@@ -283,7 +284,10 @@ const blueskyLookup: EmbedLookup = {
     const post = document === null ? null : postFromBlockquote(card, document);
     if (post === null) return null;
     const publishedAt = tidTime(card);
-    return capturedPost(card, post, response, publishedAt !== undefined ? { publishedAt } : {});
+    return capturedPost(card, post, response, {
+      ...(publishedAt !== undefined ? { publishedAt } : {}),
+      mediaNotShown: post.mediaNotShown === true,
+    });
   },
 };
 
