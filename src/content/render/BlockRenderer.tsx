@@ -86,6 +86,9 @@ import { ImageIcon } from "../../ui/icons";
 import { footnoteBodyBlock, resolveBlockSlice } from "../../pagination/splitBlock";
 import { FootnoteReturns, footnoteMarkerLabel } from "./FootnoteReturns";
 import { embedCardLabel, embedCardLinkText, embedCardNotice } from "../embedCard";
+import type { EmbedCard } from "../embedCard";
+import { transcriptVideoIdForCard } from "../embedTranscriptAction";
+import { EmbedCardActionsContext } from "./EmbedCardActionsContext";
 
 /**
  * The subset of a ResolvedHighlight the renderer needs. Defined locally so
@@ -529,7 +532,35 @@ function EmbedCardView({
           </a>
         )}
       </p>
+      <EmbedCardTranscriptAction card={card} inert={inert} />
     </div>
+  );
+}
+
+/**
+ * Issue #88 — "Add transcript to library" on a YouTube card (the transcript-
+ * as-article path, #39). Rendered for every YouTube card whatever the
+ * context, so the hidden measurement body lays the card out exactly as the
+ * visible page does; inert (the Correction view) it is plain text with no
+ * tab stop. Outcomes go to the reader's status region, never the card.
+ */
+function EmbedCardTranscriptAction({ card, inert }: { card: EmbedCard; inert: boolean }) {
+  const actions = useContext(EmbedCardActionsContext);
+  if (transcriptVideoIdForCard(card) === null) return null;
+  return (
+    <p className="embed-card-actions">
+      {inert ? (
+        <span className="inert-link">Add transcript to library</span>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-quiet"
+          onClick={() => actions?.addTranscript(card)}
+        >
+          Add transcript to library
+        </button>
+      )}
+    </p>
   );
 }
 
