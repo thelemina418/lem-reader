@@ -19,6 +19,7 @@ import {
 } from "../../../src/content/embedTranscriptAction";
 import type { EmbedCard } from "../../../src/content/embedCard";
 import type { CanonicalArticle } from "../../../src/content/schema";
+import { IngestionFailureReasonEnum } from "../../../src/ingestion/types";
 
 const addToLibraryMock = vi.mocked(addToLibrary);
 
@@ -129,6 +130,25 @@ describe("addCardTranscript — addToLibrary's outcome as the action's outcome",
       message: "This video has no captions, so there is no transcript to read.",
     });
   });
+
+  it("an unreachable network is a calm failure about the video, not a page", async () => {
+    addToLibraryMock.mockResolvedValue({ outcome: "refused", reason: "fetch-failed" });
+    expect(await addCardTranscript(card({}))).toEqual({
+      outcome: "failed",
+      message:
+        "Couldn't reach YouTube for this video's transcript. Nothing was changed — try again later.",
+    });
+  });
+
+  it.each(IngestionFailureReasonEnum.options.filter((r) => r !== "already-in-library"))(
+    "a %s refusal never talks about a page or an article",
+    async (reason) => {
+      addToLibraryMock.mockResolvedValue({ outcome: "refused", reason });
+      const outcome = await addCardTranscript(card({}));
+      expect(outcome.outcome).toBe("failed");
+      expect(outcome.outcome === "failed" && outcome.message).not.toMatch(/\b(page|article)\b/i);
+    },
+  );
 
   it("a thrown request failure is a calm failure, never a throw", async () => {
     addToLibraryMock.mockRejectedValue(new Error("boom"));
