@@ -19,6 +19,7 @@ import {
   runSeparators,
 } from "./normalizeText";
 import { blockGraphemeLength } from "../pagination/anchor";
+import { embedCardParagraphs } from "./embedCard";
 
 /** One reference occurrence. `start`/`end` are article-global canonical
  * grapheme offsets of the visible marker (end exclusive). */
@@ -131,6 +132,17 @@ function blockSpans(block: Block, origin: number, lang: string, out: Found[]): v
         }
         // An empty list item still contributes its inter-item separator.
         if (children.length === 0) cursor += BLOCK_SEPARATOR.length;
+      }
+      return;
+    }
+    case "embed-card": {
+      // Contribution is title then post paragraphs, joined by the separator.
+      let cursor = origin;
+      for (const runs of embedCardParagraphs(block)) {
+        const text = inlineText(runs);
+        if (text.length === 0) continue;
+        runSpans(runs, cursor, lang, out);
+        cursor += graphemeClusters(text, lang).length + BLOCK_SEPARATOR.length;
       }
       return;
     }

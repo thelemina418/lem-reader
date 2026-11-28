@@ -34,6 +34,7 @@ import type { BlockKind } from "../measurement/engine";
 import type { Block, CanonicalArticle, InlineRun } from "../content/types";
 import type { SplitDecision } from "./types";
 import { footnoteBodyAsBlock } from "../content/footnoteBody";
+import { embedCardParagraphs } from "../content/embedCard";
 import {
   BLOCK_SEPARATOR,
   blockNormalizedText,
@@ -91,6 +92,11 @@ export function blockRawText(block: Block): string {
       return block.marker;
     case "unsupported":
       return block.plainDescription;
+    case "embed-card":
+      // Unused in practice: a card is atomic (#83) and never splits.
+      return embedCardParagraphs(block)
+        .map((runs) => runs.map((r) => r.text).join(""))
+        .join("");
   }
 }
 
@@ -130,6 +136,7 @@ export function classifyBlock(block: Block): SplitDecision {
     case "code-block":
     case "footnote-reference":
     case "unsupported":
+    case "embed-card": // spec #81: kept whole on one page, like a figure
       return { kind: "atomic" };
     case "heading":
     case "paragraph":
@@ -659,7 +666,8 @@ export function resolveBlockSlice(
     block.kind === "figure" ||
     block.kind === "code-block" ||
     block.kind === "footnote-reference" ||
-    block.kind === "unsupported"
+    block.kind === "unsupported" ||
+    block.kind === "embed-card"
   ) {
     return block;
   }
@@ -769,6 +777,7 @@ export function blockRawPrefixUtf16(block: Block, startGrapheme: number, lang: s
     case "code-block":
     case "footnote-reference":
     case "unsupported":
+    case "embed-card":
       // Atomic kinds never slice — resolveBlockSlice renders them whole, so
       // a projection of an atomic block renders away nothing.
       return 0;

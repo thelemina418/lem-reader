@@ -203,6 +203,7 @@ function speakableRanges(
       case "blockquote":
       case "bulleted-list":
       case "numbered-list":
+      case "embed-card": // spec #81: the stream holds only title + post text
         ranges.push({ start, end: start + len });
         break;
       case "footnote-reference":

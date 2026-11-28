@@ -196,8 +196,8 @@ describe("exporting corrections", () => {
       schemaVersion: number;
       corrections?: unknown[];
     };
-    expect(bundle.schemaVersion).toBe(12);
-    expect(BUNDLE_WRITER_VERSION).toBe(12);
+    expect(bundle.schemaVersion).toBe(13);
+    expect(BUNDLE_WRITER_VERSION).toBe(13);
     expect(bundle.corrections).toEqual([]);
   });
 });
@@ -269,7 +269,10 @@ describe("older bundles", () => {
 
   it("refuses a bundle newer than the writer version", async () => {
     const { validateBundle } = await import("../../../src/portability/ExportImportService");
-    const raw = { schemaVersion: 13, exportedAt: "2026-11-27T12:00:00.000Z" };
+    const raw = {
+      schemaVersion: BUNDLE_WRITER_VERSION + 1,
+      exportedAt: "2026-11-27T12:00:00.000Z",
+    };
     const file = new File(
       [
         zipSync({
@@ -282,7 +285,7 @@ describe("older bundles", () => {
     const result = await validateBundle(file);
     expect(result).toEqual({
       ok: false,
-      refusal: { kind: "newer-schema-version", bundleVersion: 13 },
+      refusal: { kind: "newer-schema-version", bundleVersion: BUNDLE_WRITER_VERSION + 1 },
     });
   });
 });

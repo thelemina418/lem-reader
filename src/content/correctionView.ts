@@ -77,6 +77,7 @@ export const BLOCK_KIND_NOUN: Readonly<Record<Block["kind"], string>> = {
   "numbered-list": "numbered list",
   "footnote-reference": "footnote reference",
   unsupported: "unsupported block",
+  "embed-card": "embed card",
 };
 
 export function capitalized(noun: string): string {

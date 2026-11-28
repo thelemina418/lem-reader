@@ -148,6 +148,15 @@
 //     correction to the WINNING original through the engine; ones that
 //     don't fit are kept as not applied, never stripped (conflicts.ts).
 //
+//   - Spec #81 / issue #83 (ADR 0015 — embeds as captured cards) — the
+//     THIRTEENTH application: schemaVersion is the 1|..|13 UNION. No new
+//     block: embed cards ride inside article rows (ArticleSchema gains the
+//     embed-card block kind). The bump exists because an older build would
+//     reject such an article at parse time; with it, the older build's
+//     validateBundle peek gives its calm "made by a newer version" refusal
+//     instead. v1..v12 bundles parse exactly as before (they hold no cards),
+//     a v14+ bundle forward-rejects, and writers emit schemaVersion 13.
+//
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
 // boundary shared with every Dexie read/write path).
@@ -221,6 +230,7 @@ export const ExportBundleSchema = z
       z.literal(10),
       z.literal(11),
       z.literal(12),
+      z.literal(13),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -295,7 +305,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 12 as const;
+export const BUNDLE_WRITER_VERSION = 13 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "lem-reader-bundle-v1.zip";

@@ -46,13 +46,15 @@ import { readLineBoxes, blockNormalizedText } from "../pagination/lineBoxes";
 /**
  * Map a rendered element's tag name to its measurement kind string. Mirrors
  * BlockRenderer's emitted elements (h1..h6/p/blockquote/li/figure/pre/sup/
- * details). `li` disambiguates bulleted vs numbered via its parent list.
+ * details, and the embed card's data-embed-card group). `li` disambiguates bulleted vs numbered via its parent list.
  */
 function kindForElement(el: HTMLElement): string {
   // Issue #235 — footnote measurement rows carry data-footnote-index (the
   // windowed projection's id-less <li> rows). They are inline-run streams:
   // DOM-measured only, never routed into the Pretext dispatch.
   if (el.hasAttribute("data-footnote-index")) return "footnote-body";
+  // Spec #81 — an embed card renders as <div role="group" data-embed-card>.
+  if (el.hasAttribute("data-embed-card")) return "embed-card";
   const tag = el.tagName.toLowerCase();
   switch (tag) {
     case "h1":

@@ -204,6 +204,11 @@ function isEligibleBlock(block: Block): boolean {
       return true;
     case "unsupported":
       return false;
+    case "embed-card":
+      // Spec #81 / #83: a card's chrome (provider label, notice, link) is not
+      // reading text. Until card title/post text get their own capture
+      // windows (#84), a selection inside a card refuses rather than mis-map.
+      return false;
   }
 }
 
