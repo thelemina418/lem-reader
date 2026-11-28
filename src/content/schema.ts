@@ -156,6 +156,68 @@ export const UnsupportedBlock = z.object({
   plainDescription: z.string().min(1), // human-written, user-facing
 });
 
+/** Spec #81 / ADR 0015 — the embed card: what the article shows in place of
+ * embedded content from another service, captured when the article was added.
+ * Its own block kind, never a figure or quotation variant (ADR 0015's
+ * rejected option), so it can never be mistaken for the author's own words.
+ * Every content field is an optional addition ("no article schema version"):
+ * a card that captured nothing is just kind + provider + url + capture.
+ *
+ *   - `embedKind`: what opening it gives the reader (`kind` is the union
+ *     discriminator, hence the prefix).
+ *   - `provider.id`: the stable id; `provider.name` is what the reader sees —
+ *     for `unknown` it is the source's own site name.
+ *   - `url`: the original's canonical http(s) address (a YouTube /embed/ or
+ *     nocookie address is stored as its watch URL, start time kept).
+ *   - `title` (video caption-like) and `text` (post paragraphs) are reading
+ *     text: the text stream holds title then text and nothing else.
+ *   - `thumbnail` mirrors a figure's image, but its `src` is a stored asset
+ *     reference or absent — never a remote URL (no remote fetch while reading).
+ *   - `capture`: `captured` (provider lookup), `from-markup` (the page's own
+ *     markup supplied the content), `not-captured` (only a link is known; the
+ *     card shows its own notice). */
+export const EMBED_PROVIDER_IDS = [
+  "youtube",
+  "vimeo",
+  "x",
+  "bluesky",
+  "mastodon",
+  "instagram",
+  "tiktok",
+  "spotify",
+  "unknown",
+] as const;
+export const EmbedProviderId = z.enum(EMBED_PROVIDER_IDS);
+export const EmbedCaptureState = z.enum(["captured", "from-markup", "not-captured"]);
+
+export const EmbedCardBlock = z.object({
+  kind: z.literal("embed-card"),
+  embedKind: z.enum(["video", "post", "other"]),
+  provider: z.object({ id: EmbedProviderId, name: z.string().min(1) }),
+  url: httpUrl,
+  author: z
+    .object({
+      name: z.string().min(1),
+      handle: z.string().min(1).optional(),
+      url: httpUrl.optional(),
+    })
+    .optional(),
+  title: z.array(InlineRun).min(1).optional(),
+  text: z.array(z.array(InlineRun).min(1)).min(1).optional(),
+  publishedAt: z.string().datetime().optional(),
+  thumbnail: z
+    .object({
+      src: assetRef.optional(), // absent = no stored image (refused or none)
+      originalSrc: httpUrl.optional(), // provenance only, never a fetch target
+      alt: z.string(),
+      width: z.number().int().min(1).optional(),
+      height: z.number().int().min(1).optional(),
+    })
+    .optional(),
+  mediaNotShown: z.literal(true).optional(),
+  capture: EmbedCaptureState,
+});
+
 // ── Recursive Block union (two-pass — Pitfall 7) ────────────────────────────
 // Hand-written to give TS a concrete type for the self-referential fields
 // (Blockquote.children, ListItem.content). The const below is annotated
@@ -167,6 +229,7 @@ type FigureT = z.infer<typeof FigureBlock>;
 type CodeT = z.infer<typeof CodeBlock>;
 type FootnoteRefT = z.infer<typeof FootnoteReferenceBlock>;
 type UnsupportedT = z.infer<typeof UnsupportedBlock>;
+type EmbedCardT = z.infer<typeof EmbedCardBlock>;
 
 export const BlockquoteBlock = z.object({
   kind: z.literal("blockquote"),
@@ -185,7 +248,8 @@ export type Block =
   | FigureT
   | CodeT
   | FootnoteRefT
-  | UnsupportedT;
+  | UnsupportedT
+  | EmbedCardT;
 
 export const BlockSchema: z.ZodType<Block> = z.discriminatedUnion("kind", [
   HeadingBlock,
@@ -197,6 +261,7 @@ export const BlockSchema: z.ZodType<Block> = z.discriminatedUnion("kind", [
   CodeBlock,
   FootnoteReferenceBlock,
   UnsupportedBlock,
+  EmbedCardBlock,
 ]);
 
 // ── Footnote bodies — participate in the coordinate stream at the footnotes region ──
@@ -1185,6 +1250,7 @@ export const CorrectableBlockKindSchema = z.enum([
   "code-block",
   "footnote-reference",
   "unsupported",
+  "embed-card",
 ]);
 
 /** A whole block, found by its text: `quote.exact` is the block's entire

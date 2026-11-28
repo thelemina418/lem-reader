@@ -1004,6 +1004,44 @@ a:hover {
   font-weight: 600;
 }
 
+/* ── Embed card (spec #81, ADR 0015) ─────────────────────────────────────
+   A calm, static card in the article's flow — Mat Board fill, a real 1px
+   hairline border (so forced colours map the edge to CanvasText), the
+   quiet-chrome register for its labels, zero new tokens. Deliberately NOT
+   the quotation treatment (no italic, no brass rule) so a third party's
+   post never reads as the author's own words. No transitions, no hover
+   motion, no remote resources; long URLs and names wrap (320px reflow). */
+.article-body .embed-card {
+  margin-block: var(--space-lg);
+  padding: var(--space-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.article-body .embed-card > p {
+  margin-block: 0;
+}
+.article-body .embed-card > p + p {
+  margin-top: var(--space-sm);
+}
+.article-body .embed-card-label,
+.article-body .embed-card-author,
+.article-body .embed-card-media-note,
+.article-body .embed-card-open {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.article-body .embed-card-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.article-body .embed-card-open a {
+  color: var(--accent);
+}
+
 /* ── Status region (loading/error card — UI-SPEC §Layout "Visual hierarchy")
    Chrome recedes on the 30% secondary surface token. The card stays calm:
    --destructive is reserved for icon/border only and Phase 1 has no

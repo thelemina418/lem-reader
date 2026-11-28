@@ -37,6 +37,7 @@ import { normalizeRunText } from "../src/content/normalizeText";
 import { publisherEntryMatchesHeading } from "../src/content/structure";
 import { attachAdjacentCaptions, withCaption } from "./figureCaptions";
 import { detectLinkedFootnotes, footnoteNumberFromHref } from "./footnoteLinks";
+import { detectEmbedCards, embedNumberFromHref, type EmbedCard } from "./embedCards";
 
 /** Partial Provenance — the subset htmlToBlocks can extract from meta/link
  * tags. Structurally compatible with `Partial<Provenance>` (z.infer); the
@@ -64,11 +65,35 @@ type Mark = InlineRun["marks"][number];
 interface FootnoteRefWalk {
   isNote: (n: number) => boolean;
   occurrences: Map<string, number>;
+  /** Spec #81 — the embed cards detection found on the original DOM, index
+   * i named by the controlled placeholder `#embed-(i+1)`. */
+  embedCards: readonly EmbedCard[];
 }
 
 /** `noteNumbers`: the N of every note `fn-N` the article keeps. */
-function newFootnoteRefWalk(noteNumbers: ReadonlySet<number>): FootnoteRefWalk {
-  return { isNote: (n) => noteNumbers.has(n), occurrences: new Map() };
+function newFootnoteRefWalk(
+  noteNumbers: ReadonlySet<number>,
+  embedCards: readonly EmbedCard[] = [],
+): FootnoteRefWalk {
+  return { isNote: (n) => noteNumbers.has(n), occurrences: new Map(), embedCards };
+}
+
+function embedPlaceholderLinks(el: Element, refs: FootnoteRefWalk): Element[] {
+  return embedPlaceholders(el, refs).map((p) => p.link);
+}
+
+/** Spec #81 — the controlled embed placeholders inside `el` that name a
+ * detected card, with their cards, in document order. */
+function embedPlaceholders(
+  el: Element,
+  refs: FootnoteRefWalk,
+): { link: Element; card: EmbedCard }[] {
+  if (refs.embedCards.length === 0) return [];
+  return Array.from(el.querySelectorAll("a[href]")).flatMap((link) => {
+    const n = embedNumberFromHref(link.getAttribute("href") ?? "");
+    const card = n === null ? undefined : refs.embedCards[n - 1];
+    return card === undefined ? [] : [{ link, card }];
+  });
 }
 
 type InlineRunT = { text: string; marks: Mark[] };
@@ -611,6 +636,15 @@ function visit(el: Element, refs: FootnoteRefWalk, figureSrcResolver?: FigureSrc
   }
 
   if (tag === "p") {
+    // Spec #81 — a paragraph holding embed placeholders yields its cards
+    // where they stood; any other text in it stays a paragraph before them
+    // (the image-hoisting order).
+    const placeholders = embedPlaceholders(el, refs);
+    if (placeholders.length > 0) {
+      const rest = el.cloneNode(true) as Element;
+      for (const link of embedPlaceholderLinks(rest, refs)) link.remove();
+      return [...visit(rest, refs, figureSrcResolver), ...placeholders.map((p) => p.card)];
+    }
     // Extracted lazily: the image-first caption branch never uses the
     // paragraph channel, and must not advance the reference occurrences.
     const paragraphContent = () => tidyRuns(extractInline(el, [], refs));
@@ -746,9 +780,14 @@ export function htmlToBlocks(
   sourceUrl: string | undefined,
   figureSrcResolver?: FigureSrcResolver,
   noteNumbers: ReadonlySet<number> = new Set(),
+  embedCards: readonly EmbedCard[] = [],
 ): HtmlToBlocksResult {
   const root = findContentRoot(sanitizedDom);
-  const blocks = visitChildren(root, newFootnoteRefWalk(noteNumbers), figureSrcResolver);
+  const blocks = visitChildren(
+    root,
+    newFootnoteRefWalk(noteNumbers, embedCards),
+    figureSrcResolver,
+  );
 
   return {
     blocks,
@@ -1165,6 +1204,12 @@ export async function extractAndNormalize(
   // only the notes kept are live reference targets.
   const keptNotes = new Set(footnotes.map((fn) => Number(fn.id.slice("fn-".length))));
 
+  // Spec #81 — embed-card detection on the ORIGINAL DOM, before Readability
+  // drops non-video iframes and the sanitizer forbids iframe/object/embed.
+  // Each embed becomes a controlled placeholder the walk turns back into
+  // its card; an embed in chrome leaves with the chrome.
+  const embedCards = detectEmbedCards(document);
+
   // 4. Readability on a clone (Readability MUTATES its input). cloneNode
   // returns Node per the DOM lib types; Readability expects a Document.
   const reader = new Readability(document.cloneNode(true) as Document);
@@ -1186,7 +1231,7 @@ export async function extractAndNormalize(
   // 6. Sanitize the extracted content, re-parse, walk to Block tree.
   const sanitized = sanitizeExtractedHtml(article.content);
   const cleanDom = new JSDOM(sanitized, { url: url ?? undefined });
-  const walked = htmlToBlocks(cleanDom.window.document, url, undefined, keptNotes);
+  const walked = htmlToBlocks(cleanDom.window.document, url, undefined, keptNotes, embedCards);
 
   // The original-document lang + provenance are richer than what htmlToBlocks
   // can extract from the sanitized content fragment — prefer them.

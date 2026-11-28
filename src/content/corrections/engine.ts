@@ -34,6 +34,7 @@
 
 import { findAllOccurrences, matchesContext } from "../../annotations/resolution";
 import { footnoteRefOf } from "../footnoteReferences";
+import { embedCardParagraphs } from "../embedCard";
 import {
   articleGraphemeIndex,
   blockNormalizedText,
@@ -297,6 +298,8 @@ export function holdsFootnoteReference(block: Block): boolean {
       return runsHoldReference(block.caption);
     case "footnote-reference":
       return true;
+    case "embed-card":
+      return embedCardParagraphs(block).some(runsHoldReference);
     case "code-block":
     case "unsupported":
       return false;
