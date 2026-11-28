@@ -1261,7 +1261,12 @@ export const CorrectableBlockKindSchema = z.enum([
  * Story 53 — a block with no text of its own (an image with no alt text and
  * no caption) has an EMPTY `exact`: it is found by the text either side of
  * it (`prefix` / `suffix`, the highlight quote-selector shape) plus, for an
- * image, its source (`src`). An empty `exact` always carries context. */
+ * image, its source (`src`). An empty `exact` always carries context.
+ *
+ * Spec #81 — an embed card's target always carries `src` ("<provider id>
+ * <url>"), and is found by it whatever the card's text is now (a card can
+ * gain, change or lose text on Reprocessing); `quote` then only tells apart
+ * the same card embedded twice. */
 export const BlockTargetSchema = z
   .object({
     quote: TextQuoteSelectorSchema.extend({ exact: z.string() }),

@@ -32,6 +32,8 @@ export const onRequest: PagesFunction = async (context) => {
       { status: 400 },
     );
   }
-  const { status, body: responseBody } = await handleIngestBody(body);
+  const { status, body: responseBody } = await handleIngestBody(body, {
+    signal: context.request.signal as unknown as AbortSignal,
+  });
   return Response.json(responseBody, { status });
 };

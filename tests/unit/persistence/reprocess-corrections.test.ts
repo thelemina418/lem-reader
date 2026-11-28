@@ -679,12 +679,11 @@ describe("reprocessing an article with a hidden embed card", () => {
     expect(preview.changes).toEqual([]);
   });
 
-  // A text-less hide is found by its address and the text around it, exactly
-  // as for an image with no alt: once the card gains a title it is a
-  // different target, so the correction is listed as no longer fitting and
-  // the card the reader will now see is listed. Never silently moved.
-  it("lists a hide that no longer fits a card that is now captured, and the card it would show", async () => {
-    const hideCard = await seedHiddenCard();
+  // A card's hide is keyed on its provider and address, so it re-applies
+  // when the card gains text on reprocess (it was found by its address
+  // alone, never by the text it did not have).
+  it("keeps the hide when the hidden card is now captured", async () => {
+    await seedHiddenCard();
     const { previewReprocess } = await reprocess();
 
     const preview = await previewReprocess(
@@ -692,7 +691,8 @@ describe("reprocessing an article with a hidden embed card", () => {
       refetchedWith([para(FERRY), card("captured"), para(GULLS)]),
     );
 
-    expect(preview.corrections.notApplied.map((n) => n.correction)).toEqual([hideCard]);
-    expect(preview.cards).toEqual([{ kind: "added", label: "YouTube video" }]);
+    expect(preview.corrections.reapplied.map((c) => c.id)).toEqual(["hide-card"]);
+    expect(preview.corrections.notApplied).toEqual([]);
+    expect(preview.cards).toEqual([]);
   });
 });

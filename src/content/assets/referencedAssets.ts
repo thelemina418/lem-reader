@@ -1,6 +1,8 @@
 import type { Block } from "../types";
+import { forEachContentBlock } from "../blockTree";
 
-const ASSET_SCHEME = "asset:";
+/** The scheme of a stored asset reference (`asset:img-<12hex>`). */
+export const ASSET_SCHEME = "asset:";
 
 /**
  * referencedAssetIds — THE one answer to "which stored assets does this
@@ -29,21 +31,9 @@ export function referencedAssetIds(blocks: readonly Block[]): string[] {
       if (!ids.includes(id)) ids.push(id);
     }
   };
-  const visit = (nodes: readonly Block[]) => {
-    for (const block of nodes) {
-      if (block.kind === "figure") {
-        add(block.src);
-      } else if (block.kind === "embed-card") {
-        add(block.thumbnail?.src); // issue #86
-      } else if (block.kind === "blockquote") {
-        visit(block.children);
-      } else if (block.kind === "bulleted-list" || block.kind === "numbered-list") {
-        for (const item of block.items) {
-          visit(item.content);
-        }
-      }
-    }
-  };
-  visit(blocks);
+  forEachContentBlock(blocks, (block) => {
+    if (block.kind === "figure") add(block.src);
+    else if (block.kind === "embed-card") add(block.thumbnail?.src); // issue #86
+  });
   return ids;
 }

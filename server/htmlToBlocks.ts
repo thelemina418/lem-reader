@@ -37,7 +37,8 @@ import { normalizeRunText } from "../src/content/normalizeText";
 import { publisherEntryMatchesHeading } from "../src/content/structure";
 import { attachAdjacentCaptions, withCaption } from "./figureCaptions";
 import { detectLinkedFootnotes, footnoteNumberFromHref } from "./footnoteLinks";
-import { detectEmbedCards, embedNumberFromHref, type EmbedCard } from "./embedCards";
+import { detectEmbedCards, embedNumberFromHref, type EmbedRecognizer } from "./embedCards";
+import type { EmbedCard } from "../src/content/embedCard";
 
 /** Partial Provenance — the subset htmlToBlocks can extract from meta/link
  * tags. Structurally compatible with `Partial<Provenance>` (z.infer); the
@@ -57,12 +58,13 @@ type ProvenancePartial = {
 // Derived from the schema's Mark union (the single source of truth).
 type Mark = InlineRun["marks"][number];
 
-/** Spec #66 / issue #55 — the inline walk's view of the detected notes:
- * which exist (a controlled `#fn-N` href is a reference only when N names a
- * note the article keeps — issue #60: never a link to a missing note) and
- * the per-note occurrence counter, advanced in document order so each
- * reference gets its own anchor identity. */
-interface FootnoteRefWalk {
+/** The block walk's context: what detection found on the original DOM.
+ * Spec #66 / issue #55 — the detected notes: which exist (a controlled
+ * `#fn-N` href is a reference only when N names a note the article keeps —
+ * issue #60: never a link to a missing note) and the per-note occurrence
+ * counter, advanced in document order so each reference gets its own anchor
+ * identity. Spec #81 — the detected embed cards. */
+interface WalkContext {
   isNote: (n: number) => boolean;
   occurrences: Map<string, number>;
   /** Spec #81 — the embed cards detection found on the original DOM, index
@@ -71,23 +73,20 @@ interface FootnoteRefWalk {
 }
 
 /** `noteNumbers`: the N of every note `fn-N` the article keeps. */
-function newFootnoteRefWalk(
+function newWalkContext(
   noteNumbers: ReadonlySet<number>,
   embedCards: readonly EmbedCard[] = [],
-): FootnoteRefWalk {
+): WalkContext {
   return { isNote: (n) => noteNumbers.has(n), occurrences: new Map(), embedCards };
 }
 
-function embedPlaceholderLinks(el: Element, refs: FootnoteRefWalk): Element[] {
+function embedPlaceholderLinks(el: Element, refs: WalkContext): Element[] {
   return embedPlaceholders(el, refs).map((p) => p.link);
 }
 
 /** Spec #81 — the controlled embed placeholders inside `el` that name a
  * detected card, with their cards, in document order. */
-function embedPlaceholders(
-  el: Element,
-  refs: FootnoteRefWalk,
-): { link: Element; card: EmbedCard }[] {
+function embedPlaceholders(el: Element, refs: WalkContext): { link: Element; card: EmbedCard }[] {
   if (refs.embedCards.length === 0) return [];
   return Array.from(el.querySelectorAll("a[href]")).flatMap((link) => {
     const n = embedNumberFromHref(link.getAttribute("href") ?? "");
@@ -208,7 +207,7 @@ function sanitizeExtractedHtmlEach(htmls: readonly string[]): string[] {
  * it (and the issue #19 paragraph segmentation reuses it directly so caption
  * runs flow through the IDENTICAL mark logic — no drift, Pitfall 8-1
  * discipline). */
-function extractInlineNodes(nodes: Node[], marks: Mark[], refs?: FootnoteRefWalk): InlineRunT[] {
+function extractInlineNodes(nodes: Node[], marks: Mark[], refs?: WalkContext): InlineRunT[] {
   const runs: InlineRunT[] = [];
   for (const child of nodes) {
     if (isText(child)) {
@@ -263,7 +262,7 @@ function extractInlineNodes(nodes: Node[], marks: Mark[], refs?: FootnoteRefWalk
 }
 
 /** Extract inline runs from one node's children (the historical shape). */
-function extractInline(node: Node, marks: Mark[], refs?: FootnoteRefWalk): InlineRunT[] {
+function extractInline(node: Node, marks: Mark[], refs?: WalkContext): InlineRunT[] {
   return extractInlineNodes(Array.from(node.childNodes ?? []), marks, refs);
 }
 
@@ -476,7 +475,7 @@ function selectSrcsetCandidate(attr: string, baseUri: string): string | null {
 function figureBlock(
   el: Element,
   figureSrcResolver?: FigureSrcResolver,
-  refs?: FootnoteRefWalk,
+  refs?: WalkContext,
 ): Block[] {
   const tag = el.tagName.toLowerCase();
   const img = tag === "img" ? el : el.querySelector("img");
@@ -594,7 +593,7 @@ function splitDirectChildSegments(el: Element): Node[][] {
  */
 function visitChildren(
   el: Element,
-  refs: FootnoteRefWalk,
+  refs: WalkContext,
   figureSrcResolver?: FigureSrcResolver,
 ): Block[] {
   return attachAdjacentCaptions(
@@ -614,7 +613,7 @@ function visitChildren(
  * Returns Block[] (rather than pushing into a shared closure) so nested
  * containers (blockquote children, list-item content) compose cleanly.
  */
-function visit(el: Element, refs: FootnoteRefWalk, figureSrcResolver?: FigureSrcResolver): Block[] {
+function visit(el: Element, refs: WalkContext, figureSrcResolver?: FigureSrcResolver): Block[] {
   const tag = el.tagName.toLowerCase();
 
   // Skip obvious chrome / non-content decoration.
@@ -783,11 +782,7 @@ export function htmlToBlocks(
   embedCards: readonly EmbedCard[] = [],
 ): HtmlToBlocksResult {
   const root = findContentRoot(sanitizedDom);
-  const blocks = visitChildren(
-    root,
-    newFootnoteRefWalk(noteNumbers, embedCards),
-    figureSrcResolver,
-  );
+  const blocks = visitChildren(root, newWalkContext(noteNumbers, embedCards), figureSrcResolver);
 
   return {
     blocks,
@@ -885,6 +880,20 @@ export function postTextParagraphs(html: string, url?: string): InlineRun[][] {
   return noteParagraphNodes(body)
     .map((nodes) => trimRuns(tidyRuns(extractInlineNodes(nodes, []).map(postRun))))
     .filter((runs) => runs.length > 0);
+}
+
+/** Spec #81 — detect the embed cards in `document` (rewriting each into its
+ * placeholder), reading post text through postTextParagraphs against `url`.
+ * The one detection call the HTML walk, the EPUB walk and the embed stage's
+ * oEmbed reading share. */
+export function detectEmbedCardsWithPostText(
+  document: Document,
+  url?: string,
+  recognizers?: readonly EmbedRecognizer[],
+): EmbedCard[] {
+  return detectEmbedCards(document, recognizers, {
+    postText: (html) => postTextParagraphs(html, url),
+  });
 }
 
 /** A paragraph's runs without leading or trailing whitespace (an element
@@ -1247,9 +1256,7 @@ export async function extractAndNormalize(
   // drops non-video iframes and the sanitizer forbids iframe/object/embed.
   // Each embed becomes a controlled placeholder the walk turns back into
   // its card; an embed in chrome leaves with the chrome.
-  const embedCards = detectEmbedCards(document, undefined, {
-    postText: (html) => postTextParagraphs(html, url ?? undefined),
-  });
+  const embedCards = detectEmbedCardsWithPostText(document, url ?? undefined);
 
   // 4. Readability on a clone (Readability MUTATES its input). cloneNode
   // returns Node per the DOM lib types; Readability expects a Document.

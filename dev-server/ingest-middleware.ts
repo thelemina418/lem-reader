@@ -171,7 +171,15 @@ export function viteIngestMiddleware(): (server: ViteDevServer) => void {
         return;
       }
 
-      const { status, body: responseBody } = await handleIngestBody(body);
+      // Spec #81 — the client going away aborts the article's media work.
+      const aborted = new AbortController();
+      const onClose = () => {
+        if (!res.writableFinished) aborted.abort(new Error("client-closed"));
+      };
+      res.on("close", onClose);
+      const { status, body: responseBody } = await handleIngestBody(body, {
+        signal: aborted.signal,
+      }).finally(() => res.off("close", onClose));
       res.statusCode = status;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(responseBody));
