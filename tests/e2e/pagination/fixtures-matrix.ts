@@ -42,6 +42,7 @@ export const FIXTURES: readonly string[] = [
   "technical-post",
   "unsupported-case",
   "nested-list-paths",
+  "embed-case",
 ] as const;
 
 /** A single responsive viewport cell. height pairs with width for setViewportSize. */
