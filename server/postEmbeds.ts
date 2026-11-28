@@ -19,14 +19,11 @@
 //     not-captured link cards until a lookup (#85) supplies content.
 //
 // Pure DOM reading: nothing is fetched or executed.
-import type { EmbedCard, EmbedRecognizer, SourceProvider } from "./embedCards";
+import type { EmbedCard } from "../src/content/embedCard";
+import type { EmbedRecognizer, SourceProvider } from "./embedCards";
+import { hostIs } from "./embedHosts";
 
 type Author = NonNullable<EmbedCard["author"]>;
-
-function hostIs(url: URL, ...hosts: string[]): boolean {
-  const host = url.hostname.toLowerCase();
-  return hosts.some((h) => host === h || host === `www.${h}` || host === `m.${h}`);
-}
 
 /** Plain text, whitespace collapsed and trimmed. */
 function plain(text: string | null | undefined): string {
@@ -138,6 +135,32 @@ function blueskyPostUrl(did: string, rkey: string): string {
   return `https://bsky.app/profile/${did}/post/${rkey}`;
 }
 
+/** Bluesky's embed snippet marks a post with media by ending its paragraph
+ * with `<br><br><a href=post>[image or embed]</a>`. */
+const BLUESKY_MEDIA_MARKER = "[image or embed]";
+
+/** `blockquote` without Bluesky's media marker (as a link or as bare text),
+ * and whether it had one. The marker is not the post's text. */
+function withoutMediaMarker(blockquote: Element): { el: Element; hadMarker: boolean } {
+  const el = blockquote.cloneNode(true) as Element;
+  let hadMarker = false;
+  for (const a of Array.from(el.querySelectorAll("a"))) {
+    if (plain(a.textContent) === BLUESKY_MEDIA_MARKER) {
+      a.remove();
+      hadMarker = true;
+    }
+  }
+  const walker = el.ownerDocument.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+  for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+    const value = n.nodeValue ?? "";
+    if (value.includes(BLUESKY_MEDIA_MARKER)) {
+      n.nodeValue = value.split(BLUESKY_MEDIA_MARKER).join("");
+      hadMarker = true;
+    }
+  }
+  return { el, hadMarker };
+}
+
 /** `<blockquote class="bluesky-embed" data-bluesky-uri="at://DID/app.bsky.
  * feed.post/RKEY"><p>text</p>&mdash; Name (<a href=profile>@handle</a>)
  * <a href=post>date</a></blockquote>`. */
@@ -155,6 +178,7 @@ const blueskyBlockquote: EmbedRecognizer = {
       else if (/^\/profile\/[^/]+\/?$/.test(href.pathname)) profile ??= href;
     }
     if (url === null) return null;
+    const { el: post, hadMarker } = withoutMediaMarker(el);
     const author = /^[—–-]\s*(.+?)\s*\((@[^\s()]+)\)/.exec(trailerText(el));
     const authorField: Author | undefined = author
       ? {
@@ -169,8 +193,9 @@ const blueskyBlockquote: EmbedRecognizer = {
         provider: { id: "bluesky", name: "Bluesky" },
         url,
         ...(authorField ? { author: authorField } : {}),
+        ...(hadMarker ? { mediaNotShown: true as const } : {}),
       },
-      ctx.postText(htmlOf(postBody(el))),
+      ctx.postText(htmlOf(postBody(post))),
     );
   },
 };

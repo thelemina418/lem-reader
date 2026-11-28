@@ -110,6 +110,13 @@ describe("api/ingest.ts Vercel Node function wrapper (260821-k6z Task 1)", () =>
     expect(firstCall[0]).toEqual({ url: "https://example.com/article" });
   });
 
+  it("hands the platform request's abort signal to ingest", async () => {
+    ingestMock.mockResolvedValue(okArticle());
+    const request = postRequest(JSON.stringify({ url: "https://example.com/article" }));
+    await handler.fetch(request);
+    expect(ingestMock.mock.calls[0]![1]?.signal).toBe(request.signal);
+  });
+
   it("ingest ok:false → 400 + the exact typed refusal body", async () => {
     ingestMock.mockResolvedValue({
       ok: false,

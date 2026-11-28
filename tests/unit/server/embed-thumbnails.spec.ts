@@ -172,14 +172,58 @@ describe("a captured card's thumbnail is stored with the article (issue #86)", (
     expect(article.ingestionMeta?.extractionWarnings).toEqual(["1 image could not be included"]);
   });
 
-  it("a card that was not captured gets no thumbnail and no image request", async () => {
+  it("a YouTube card whose lookup failed still gets its well-known thumbnail, stored like any other", async () => {
+    const png = bytesOf(FIGURE_PNG_B64);
+    images["https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg"] = { bytes: png };
     fetchMock.mockImplementation(async (url: string) => {
+      const image = images[url];
+      if (image) return imageResponse(image.bytes, url, image.type);
+      return { status: 404, ok: false, url, headers: new Headers() } as unknown as Response;
+    });
+    const { article, assets } = await ingestHtml(page(YT("abcdefghijk")));
+    const [card] = cards(article);
+    expect(card?.capture).toBe("not-captured");
+    expect(assets.map((a) => a.assetId)).toEqual([assetIdOf(png)]);
+    expect(card?.thumbnail).toEqual({
+      src: `asset:${assetIdOf(png)}`,
+      originalSrc: "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+      alt: "Thumbnail for a YouTube video",
+      width: 8,
+      height: 6,
+    });
+  });
+
+  it("a YouTube lookup with no thumbnail_url falls back to the well-known thumbnail", async () => {
+    const png = bytesOf(FIGURE_PNG_B64);
+    images["https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg"] = { bytes: png };
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = new URL(url);
+      if (u.hostname === "www.youtube.com" && u.pathname === "/oembed") {
+        return jsonResponse(youtubeOembed("abcdefghijk", { thumbnail_url: undefined }), url);
+      }
+      const image = images[url];
+      if (image) return imageResponse(image.bytes, url, image.type);
       return { status: 404, ok: false, url, headers: new Headers() } as unknown as Response;
     });
     const { article } = await ingestHtml(page(YT("abcdefghijk")));
+    expect(cards(article)[0]?.capture).toBe("captured");
+    expect(cards(article)[0]?.thumbnail?.originalSrc).toBe(
+      "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",
+    );
+  });
+
+  it("a card of another provider that was not captured gets no thumbnail and no image request", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      return { status: 404, ok: false, url, headers: new Headers() } as unknown as Response;
+    });
+    const { article } = await ingestHtml(
+      page(
+        `<iframe src="https://player.vimeo.com/video/76979871" width="640" height="360"></iframe>`,
+      ),
+    );
     expect(cards(article)[0]?.capture).toBe("not-captured");
     expect(cards(article)[0]).not.toHaveProperty("thumbnail");
     const requested = fetchMock.mock.calls.map((c) => String(c[0]));
-    expect(requested.some((u) => u.includes("i.ytimg.com"))).toBe(false);
+    expect(requested.every((u) => new URL(u).hostname === "vimeo.com")).toBe(true);
   });
 });

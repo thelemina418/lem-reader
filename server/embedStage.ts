@@ -33,14 +33,12 @@
 //   thumbnails count toward the image caps and become `asset:img-…` refs.
 import type { Block, InlineRun } from "../src/content/types";
 import { EmbedCardBlock } from "../src/content/schema";
+import { forEachEmbedCard, mapEmbedCards, type EmbedCard } from "../src/content/embedCard";
 import { JSDOM } from "jsdom";
 import { safeJsonFetch } from "./safeFetch";
-import { detectEmbedCards } from "./embedCards";
 import { POST_RECOGNIZERS } from "./postEmbeds";
-import { postTextParagraphs } from "./htmlToBlocks";
+import { detectEmbedCardsWithPostText, postTextParagraphs } from "./htmlToBlocks";
 import { EMBED_LOOKUP_CONCURRENCY, MAX_EMBED_LOOKUPS_PER_ARTICLE } from "./limits";
-
-export type EmbedCard = Extract<Block, { kind: "embed-card" }>;
 
 /** What a lookup's response made of a card. */
 export interface LookupCapture {
@@ -212,10 +210,8 @@ function oembedDocument(response: unknown): Document | null {
 function postFromBlockquote(
   card: EmbedCard,
   document: Document,
-): Pick<EmbedCard, "author" | "text"> | null {
-  const found = detectEmbedCards(document, POST_RECOGNIZERS, {
-    postText: (html) => postTextParagraphs(html),
-  });
+): Pick<EmbedCard, "author" | "text" | "mediaNotShown"> | null {
+  const found = detectEmbedCardsWithPostText(document, undefined, POST_RECOGNIZERS);
   return found.find((c) => c.provider.id === card.provider.id && c.text !== undefined) ?? null;
 }
 
@@ -269,7 +265,8 @@ function tidTime(card: EmbedCard): string | undefined {
 }
 
 /** Bluesky's public oEmbed. The html's bluesky-embed blockquote carries the
- * text and author line. */
+ * text and author line; its "[image or embed]" marker (read by the
+ * blockquote recognizer) marks attached media. */
 const blueskyLookup: EmbedLookup = {
   providerId: "bluesky",
   endpoint(card) {
@@ -283,7 +280,10 @@ const blueskyLookup: EmbedLookup = {
     const post = document === null ? null : postFromBlockquote(card, document);
     if (post === null) return null;
     const publishedAt = tidTime(card);
-    return capturedPost(card, post, response, publishedAt !== undefined ? { publishedAt } : {});
+    return capturedPost(card, post, response, {
+      ...(publishedAt !== undefined ? { publishedAt } : {}),
+      mediaNotShown: post.mediaNotShown === true,
+    });
   },
 };
 
@@ -299,7 +299,9 @@ function mastodonStatus(card: EmbedCard): { host: string; id: string } | null {
  * internal or metadata address is refused). The instance's oEmbed html
  * carries no post text, so the status itself is asked for: its `content`
  * goes through the article sanitizer and inline-run parsing; the account's
- * names are plain text; attached media sets the media-not-shown notice. */
+ * names are plain text; a content warning (`spoiler_text`) opens the post
+ * text as a plain "Content warning: …" paragraph; attached media sets the
+ * media-not-shown notice. */
 const mastodonLookup: EmbedLookup = {
   providerId: "mastodon",
   endpoint(card) {
@@ -311,7 +313,12 @@ const mastodonLookup: EmbedLookup = {
     if (status === null || typeof response !== "object" || response === null) return null;
     const fields = response as Record<string, unknown>;
     const content = typeof fields.content === "string" ? fields.content : "";
-    const text = postTextParagraphs(content);
+    // A content warning is disclosed ahead of the post, as plain text.
+    const spoiler = plainTextField(response, "spoiler_text");
+    const text = [
+      ...(spoiler !== undefined ? [plainRuns(`Content warning: ${spoiler}`)] : []),
+      ...postTextParagraphs(content),
+    ];
     const account = fields.account;
     const acct = plainTextField(account, "acct");
     const name = plainTextField(account, "display_name") ?? plainTextField(account, "username");
@@ -344,6 +351,18 @@ const mastodonLookup: EmbedLookup = {
     );
   },
 };
+
+/** A provider's well-known still for a card whose lookup gave none (failed,
+ * skipped, or no `thumbnail_url`): YouTube serves every video's at
+ * `i.ytimg.com/vi/<id>/hqdefault.jpg`. Like a lookup's, it is only a URL
+ * for the asset stage — never fetched here, never stored as a remote src. */
+function wellKnownThumbnailUrl(card: EmbedCard): string | undefined {
+  if (card.provider.id !== "youtube") return undefined;
+  const id = new URL(card.url).searchParams.get("v");
+  return id !== null && /^[A-Za-z0-9_-]{11}$/.test(id)
+    ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+    : undefined;
+}
 
 /** The provider lookup table. */
 export const EMBED_LOOKUPS: readonly EmbedLookup[] = [
@@ -378,31 +397,6 @@ export interface EmbedStageResult {
   thumbnailUrls: Map<EmbedCard, string>;
   /** Requests actually sent (≤ maxLookups). */
   lookupCount: number;
-}
-
-/** Map every embed card (top level, in quotations and list items) through
- * `fn`, preserving every other block by identity. */
-function mapCards(blocks: Block[], fn: (card: EmbedCard) => EmbedCard): Block[] {
-  return blocks.map((b): Block => {
-    if (b.kind === "embed-card") return fn(b);
-    if (b.kind === "blockquote") return { ...b, children: mapCards(b.children, fn) };
-    if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
-      return { ...b, items: b.items.map((i) => ({ content: mapCards(i.content, fn) })) };
-    }
-    return b;
-  });
-}
-
-/** Visit every embed card in document order (top level, quotations, list
- * items). */
-function forEachCard(blocks: Block[], fn: (card: EmbedCard) => void): void {
-  for (const b of blocks) {
-    if (b.kind === "embed-card") fn(b);
-    else if (b.kind === "blockquote") forEachCard(b.children, fn);
-    else if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
-      for (const item of b.items) forEachCard(item.content, fn);
-    }
-  }
 }
 
 /** A signal that aborts with `parent` or at `deadlineAt`; `dispose` clears
@@ -446,13 +440,17 @@ export async function runEmbedStage(
   const lookups = options.lookups ?? EMBED_LOOKUPS;
   const maxLookups = options.maxLookups ?? MAX_EMBED_LOOKUPS_PER_ARTICLE;
 
-  // Collect distinct requests in document order.
+  // Each card's lookup and endpoint, computed once; distinct requests in
+  // document order.
+  const planned = new Map<EmbedCard, { lookup: EmbedLookup; endpoint: string }>();
   const requests: Array<{ endpoint: string; lookup: EmbedLookup; card: EmbedCard }> = [];
   const seen = new Set<string>();
-  forEachCard(blocks, (card) => {
+  forEachEmbedCard(blocks, (card) => {
     const lookup = lookups.find((l) => l.providerId === card.provider.id);
     const endpoint = lookup?.endpoint(card) ?? null;
-    if (lookup !== undefined && endpoint !== null && !seen.has(endpoint)) {
+    if (lookup === undefined || endpoint === null) return;
+    planned.set(card, { lookup, endpoint });
+    if (!seen.has(endpoint)) {
       seen.add(endpoint);
       requests.push({ endpoint, lookup, card });
     }
@@ -460,6 +458,17 @@ export async function runEmbedStage(
   const admitted = requests.slice(0, Math.max(0, maxLookups));
 
   const responses = new Map<string, unknown>();
+  /** The card captured from its response, or null when it stays as it is. */
+  const captureCard = (card: EmbedCard): LookupCapture | null => {
+    const plan = planned.get(card);
+    if (plan === undefined || !responses.has(plan.endpoint)) return null;
+    const { lookup, endpoint } = plan;
+    try {
+      return lookup.capture(card, responses.get(endpoint));
+    } catch {
+      return null;
+    }
+  };
   let lookupCount = 0;
   const stage = stageSignal(options.signal, options.deadlineAt);
   try {
@@ -487,20 +496,11 @@ export async function runEmbedStage(
   }
 
   const thumbnailUrls = new Map<EmbedCard, string>();
-  const rewritten = mapCards(blocks, (card) => {
-    const lookup = lookups.find((l) => l.providerId === card.provider.id);
-    const endpoint = lookup?.endpoint(card) ?? null;
-    if (lookup === undefined || endpoint === null || !responses.has(endpoint)) return card;
-    let captured: LookupCapture | null;
-    try {
-      captured = lookup.capture(card, responses.get(endpoint));
-    } catch {
-      captured = null;
-    }
-    if (captured === null) return card;
-    if (captured.thumbnailUrl !== undefined)
-      thumbnailUrls.set(captured.card, captured.thumbnailUrl);
-    return captured.card;
+  const rewritten = mapEmbedCards(blocks, (card) => {
+    const result = captureCard(card) ?? { card };
+    const thumbnailUrl = result.thumbnailUrl ?? wellKnownThumbnailUrl(result.card);
+    if (thumbnailUrl !== undefined) thumbnailUrls.set(result.card, thumbnailUrl);
+    return result.card;
   });
   return { blocks: rewritten, thumbnailUrls, lookupCount };
 }

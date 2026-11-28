@@ -349,11 +349,14 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `chrome/tag-menu-geometry.spec.ts`                  | All three  | Preserve browser integration; conservative default.                                                                          |
 | `chrome/tag-popover.spec.ts`                        | All three  | Preserve browser integration; conservative default.                                                                          |
 | `discover/discover.spec.ts`                         | All three  | Preserve browser integration; conservative default.                                                                          |
+| `embed-cards.spec.ts`                               | All three  | Preserve browser integration; conservative default.                                                                          |
+| `embed-transcript-action.spec.ts`                   | All three  | Preserve browser integration; conservative default.                                                                          |
 | `epub-intake.spec.ts`                               | All three  | Preserve browser integration; conservative default.                                                                          |
 | `font-failure.spec.ts`                              | All three  | Preserve browser integration; conservative default.                                                                          |
 | `forced-colors.spec.ts`                             | All three  | Preserve browser integration; conservative default.                                                                          |
 | `high-zoom.spec.ts`                                 | All three  | Preserve browser integration; conservative default.                                                                          |
 | `imagery/decode-matrix.spec.ts`                     | All three  | Preserve browser integration; conservative default.                                                                          |
+| `imagery/embed-thumbnails.spec.ts`                  | All three  | Preserve browser integration; conservative default.                                                                          |
 | `imagery/geometry.spec.ts`                          | All three  | Preserve browser integration; conservative default.                                                                          |
 | `imagery/offline-reopen.spec.ts`                    | All three  | Preserve browser integration; conservative default.                                                                          |
 | `imagery/refusal-matrix.spec.ts`                    | All three  | Preserve browser integration; conservative default.                                                                          |
@@ -374,6 +377,7 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `library/progress-recent.spec.ts`                   | Chromium   | Seeded progress ratios, membership, ordering, and React node identity; geometry and restoration are covered separately.      |
 | `library/reading-views.spec.ts`                     | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/remove-cascade.spec.ts`                    | All three  | Preserve browser integration; conservative default.                                                                          |
+| `library/reprocess-embed-cards.spec.ts`             | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/row-tags.spec.ts`                          | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/search-tag-filter.spec.ts`                 | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/sort-control.spec.ts`                      | All three  | Preserve browser integration; conservative default.                                                                          |
@@ -412,6 +416,7 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `portability/round-trip.spec.ts`                    | All three  | Preserve browser integration; conservative default.                                                                          |
 | `portability/v21-core-flow-spine.spec.ts`           | All three  | Preserve browser integration; conservative default.                                                                          |
 | `portability/zip-slip-regression.spec.ts`           | All three  | Preserve browser integration; conservative default.                                                                          |
+| `post-cards.spec.ts`                                | All three  | Preserve browser integration; conservative default.                                                                          |
 | `progress.spec.ts`                                  | All three  | Preserve browser integration; conservative default.                                                                          |
 | `readaloud/browser-refusal.spec.ts`                 | All three  | Preserve browser integration; conservative default.                                                                          |
 | `readaloud/read-aloud-band.spec.ts`                 | All three  | Preserve browser integration; conservative default.                                                                          |

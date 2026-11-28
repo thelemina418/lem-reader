@@ -507,6 +507,21 @@ describe("runAssetStage — embed card thumbnails (#86)", () => {
     expect(result.refusedCount).toBe(1);
   });
 
+  it("sends the article Referer for figures only — never for a card thumbnail", async () => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c = card("ref", "Ref");
+    const thumb = "https://i.ytimg.com/vi/ref/hqdefault.jpg";
+    await runAssetStage([fig("https://example.com/figure.png"), c], {
+      refererOrigin: "https://news.example.com",
+      thumbnailUrls: new Map([[c, thumb]]),
+    });
+    const callFor = (url: string) => fetchMock.mock.calls.find((call) => call[0] === url);
+    expect(callFor("https://example.com/figure.png")?.[1]).toEqual({
+      refererOrigin: "https://news.example.com",
+    });
+    expect(callFor(thumb)?.[1]).toBeUndefined();
+  });
+
   it("a card without a title gets a meaningful alt naming the card", async () => {
     fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
     const c = card("untitled");
@@ -516,6 +531,30 @@ describe("runAssetStage — embed card thumbnails (#86)", () => {
     expect(findCards(result.blocks)[0]?.thumbnail?.alt).toBe(
       "Thumbnail for a YouTube video by A Channel",
     );
+  });
+
+  it.each([
+    [{ id: "instagram", name: "Instagram" }, "post", "Thumbnail for an Instagram post"],
+    [{ id: "x", name: "X" }, "post", "Thumbnail for an X post"],
+    [{ id: "vimeo", name: "Vimeo" }, "video", "Thumbnail for a Vimeo video"],
+    [
+      { id: "unknown", name: "media.example.org" },
+      "other",
+      "Thumbnail for embedded content from media.example.org",
+    ],
+  ] as const)("an untitled %o %s card's alt reads naturally", async (provider, embedKind, alt) => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c: CardT = {
+      kind: "embed-card",
+      embedKind,
+      provider,
+      url: "https://media.example.org/item/1",
+      capture: "not-captured",
+    };
+    const result = await runAssetStage([c], {
+      thumbnailUrls: new Map([[c, "https://media.example.org/item/1.jpg"]]),
+    });
+    expect(findCards(result.blocks)[0]?.thumbnail?.alt).toBe(alt);
   });
 
   it("finds cards in quotations and list items; cards without a thumbnail URL are untouched", async () => {

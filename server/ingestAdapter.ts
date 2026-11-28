@@ -23,7 +23,7 @@
 // throw is wrapped to a typed IngestionResponse). T-7-25 (Tampering, malformed
 // IngestionResponse) is mitigated downstream by IngestionClient's
 // ArticleSchema.parse re-validation (STATE-04 defense-in-depth on the read).
-import { ingest } from "./ingest";
+import { ingest, type IngestOptions } from "./ingest";
 import type { IngestionRequest, IngestionResponse } from "../src/ingestion/types";
 
 export interface IngestAdapterResult {
@@ -42,8 +42,14 @@ export interface IngestAdapterResult {
  * Post-conditions: returns a 200/400 status + an IngestionResponse suitable
  * for `Response.json(body, { status })` (Pages Function) or
  * `res.statusCode = status; res.json(body)` (Vite middleware).
+ *
+ * `options.signal` is the inbound request's abort signal (Request.signal,
+ * or the dev middleware's close-driven controller), passed to `ingest`.
  */
-export async function handleIngestBody(body: unknown): Promise<IngestAdapterResult> {
+export async function handleIngestBody(
+  body: unknown,
+  options: IngestOptions = {},
+): Promise<IngestAdapterResult> {
   // Body-shape guard: a non-object body cannot be an IngestionRequest; the
   // orchestrator would throw, which the catch in `ingest()` wraps to the
   // generic "server-error". Short-circuit here so we don't pay the cost and
@@ -55,6 +61,8 @@ export async function handleIngestBody(body: unknown): Promise<IngestAdapterResu
     };
   }
 
-  const result = await ingest(body as IngestionRequest);
+  // Spec #81 — the wrapper's request abort signal (the client went away)
+  // stops the article's media work; the ingest itself still completes.
+  const result = await ingest(body as IngestionRequest, options);
   return result.ok ? { status: 200, body: result } : { status: 400, body: result };
 }

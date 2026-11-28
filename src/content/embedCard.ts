@@ -7,8 +7,29 @@
 // highlight slicer, footnote offsets, read-aloud, capture) reads the card's
 // text through `embedCardParagraphs`, so they can never disagree about order.
 import type { Block, InlineRun } from "./schema";
+import { forEachContentBlock, mapContentBlocks } from "./blockTree";
 
 export type EmbedCard = Extract<Block, { kind: "embed-card" }>;
+
+/** Visit every embed card in document order (top level, quotations, list
+ * items). */
+export function forEachEmbedCard(blocks: readonly Block[], fn: (card: EmbedCard) => void): void {
+  forEachContentBlock(blocks, (block) => {
+    if (block.kind === "embed-card") fn(block);
+  });
+}
+
+/** Map every embed card through `fn`; every other content block keeps its
+ * identity. */
+export function mapEmbedCards(blocks: readonly Block[], fn: (card: EmbedCard) => Block): Block[] {
+  return mapContentBlocks(blocks, (block) => (block.kind === "embed-card" ? fn(block) : block));
+}
+
+/** What a card is, whatever it captured: its provider and original address
+ * (a card whose capture improved, or whose text changed, is the same card). */
+export function embedCardKey(card: EmbedCard): string {
+  return `${card.provider.id} ${card.url}`;
+}
 
 /** The card's reading paragraphs in stream order: title (if any), then each
  * post text paragraph. Empty for a card that captured no text. */
@@ -48,13 +69,29 @@ export function embedCardNotice(card: EmbedCard): string | undefined {
   return `${embedCardLabel(card)} — not captured. Open the original.`;
 }
 
+/** "a" or "an" before `word`, by how it is said: a vowel ("an Instagram
+ * post"), or a letter name that starts with one ("an X post", "an SVT
+ * video"). */
+function indefiniteArticle(word: string): "a" | "an" {
+  const initialism = /^[A-Z]+(?![a-z])/.exec(word)?.[0];
+  if (initialism !== undefined && initialism.length <= 4) {
+    return /^[AEFHILMNORSX]/.test(initialism) ? "an" : "a";
+  }
+  return /^[aeiou]/i.test(word) ? "an" : "a";
+}
+
 /** Issue #86 — the stored thumbnail's alt. Decorative ("") when the card's
  * title already says what the video is; otherwise it names the card ("Thumbnail
- * for a YouTube video by A Channel"). */
+ * for a YouTube video by A Channel", "Thumbnail for an Instagram post",
+ * "Thumbnail for embedded content from media.example.org"). */
 export function embedThumbnailAlt(card: EmbedCard): string {
   if (card.title !== undefined) return "";
   const by = card.author !== undefined ? ` by ${card.author.name}` : "";
-  return `Thumbnail for a ${embedCardLabel(card)}${by}`;
+  const what =
+    card.embedKind === "other"
+      ? `embedded content from ${card.provider.name}`
+      : `${indefiniteArticle(card.provider.name)} ${embedCardLabel(card)}`;
+  return `Thumbnail for ${what}${by}`;
 }
 
 /** The card's group name: what it is, and by whom when that is known

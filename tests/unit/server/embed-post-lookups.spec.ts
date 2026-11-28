@@ -286,6 +286,19 @@ describe("Bluesky posts are captured from oEmbed (issue #87)", () => {
   });
 });
 
+describe("a Bluesky post with attached media says so (spec #81)", () => {
+  it.each([
+    ["as a link", `Look at this.<br><br><a href="${BSKY_URL}?ref_src=embed">[image or embed]</a>`],
+    ["as plain text", "Look at this.<br><br>[image or embed]"],
+  ])("the [image or embed] marker %s sets the notice and is stripped", async (_n, postHtml) => {
+    oembed["embed.bsky.app"] = async (_t, url) =>
+      jsonResponse({ type: "rich", html: bskyHtml(postHtml) }, url);
+    const [card] = cards(await ingestHtml(page(BSKY_IFRAME)));
+    expect(card).toMatchObject({ capture: "captured", mediaNotShown: true });
+    expect(card?.text).toEqual([[{ text: "Look at this.", marks: [] }]]);
+  });
+});
+
 const MASTO_HOST = "social.example.net";
 const MASTO_ID = "113487587468289536";
 const MASTO_URL = `https://${MASTO_HOST}/@alice/${MASTO_ID}`;
@@ -364,6 +377,22 @@ describe("Mastodon posts are captured from the post's own instance (issue #87)",
       );
     const [card] = cards(await ingestHtml(page(MASTO_IFRAME)));
     expect(card).toMatchObject({ capture: "captured", mediaNotShown: true });
+  });
+
+  it("a content warning is disclosed as the post's first paragraph, as plain text", async () => {
+    oembed[MASTO_HOST] = async (_t, url) =>
+      jsonResponse(mastoStatus({ spoiler_text: "  Spoilers for <b>the finale</b>  " }), url);
+    const [card] = cards(await ingestHtml(page(MASTO_IFRAME)));
+    expect(card?.text?.[0]).toEqual([
+      { text: "Content warning: Spoilers for <b>the finale</b>", marks: [] },
+    ]);
+    expect(card?.text?.slice(1)).toEqual(MASTO_CAPTURED.text);
+  });
+
+  it("an empty content warning adds nothing", async () => {
+    oembed[MASTO_HOST] = async (_t, url) => jsonResponse(mastoStatus({ spoiler_text: "  " }), url);
+    const [card] = cards(await ingestHtml(page(MASTO_IFRAME)));
+    expect(card).toEqual(MASTO_CAPTURED);
   });
 
   it("an instance at a private or internal address is refused without a request; the card falls back", async () => {

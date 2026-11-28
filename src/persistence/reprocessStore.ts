@@ -58,7 +58,12 @@ import {
   HighlightRecordSchema,
 } from "../content/schema";
 import { BLOCK_SEPARATOR, normalizeText, resolveQuoteSelector } from "../content/normalizeText";
-import { embedCardGroupName, type EmbedCard } from "../content/embedCard";
+import {
+  embedCardGroupName,
+  embedCardKey,
+  forEachEmbedCard,
+  type EmbedCard,
+} from "../content/embedCard";
 import { deriveWorkStructure } from "../content/structure";
 import { isHiddenByCorrections } from "../content/corrections/engine";
 import { carryOffset } from "../content/corrections/positions";
@@ -260,13 +265,9 @@ export function passageChanges(before: string[], after: string[]): PassageChange
   return out;
 }
 
-function cardsOf(blocks: readonly Block[], out: EmbedCard[] = []): EmbedCard[] {
-  for (const block of blocks) {
-    if (block.kind === "embed-card") out.push(block);
-    else if (block.kind === "blockquote") cardsOf(block.children, out);
-    else if (block.kind === "bulleted-list" || block.kind === "numbered-list")
-      for (const item of block.items) cardsOf(item.content, out);
-  }
+function cardsOf(blocks: readonly Block[]): EmbedCard[] {
+  const out: EmbedCard[] = [];
+  forEachEmbedCard(blocks, (card) => out.push(card));
   return out;
 }
 
@@ -280,7 +281,7 @@ const cardLabel = (card: EmbedCard): string =>
  * correction hides are absent from both shown versions, so a hidden card
  * that stays hidden is not listed. */
 export function cardChanges(before: CanonicalArticle, after: CanonicalArticle): CardChange[] {
-  const key = (card: EmbedCard) => `${card.provider.id} ${card.url}`;
+  const key = embedCardKey;
   const unmatched = cardsOf(before.blocks);
   const out: CardChange[] = [];
   for (const card of cardsOf(after.blocks)) {
