@@ -222,10 +222,14 @@ export function refragmentOverflowingPage(opts: RefragmentOptions): PageFragment
   // Issue #235 — footnote rows read the CONTENT WRAPPER (data-footnote-
   // content): its textContent is exactly the entry's raw run text, while the
   // li itself also carries the ↩ back-link chrome, which is not source text.
+  // Issue #84 — an embed card's guard surface is its reading-text wrapper
+  // (the label, author line and link around it are not source text).
   const guardEl =
     entryFootnoteIndex !== undefined
       ? (childEl.querySelector<HTMLElement>("[data-footnote-content]") ?? childEl)
-      : childEl;
+      : childEl.hasAttribute("data-embed-card")
+        ? (childEl.querySelector<HTMLElement>("[data-embed-card-text]") ?? childEl)
+        : childEl;
   const sliceRawText = guardEl.textContent ?? "";
   const index = articleGraphemeIndex(opts.article);
   const rowOrigin =

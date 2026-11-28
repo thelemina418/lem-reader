@@ -14,12 +14,32 @@ import {
 } from "./annotations/_fixtures";
 
 const FIXTURE = "embed-case";
+/** The not-captured cards (#83), each showing its notice. */
+const NOT_CAPTURED = [
+  "YouTube video",
+  "Vimeo video",
+  "Embedded content from archive.org",
+  "TikTok video",
+  "Embedded content from Spotify",
+  "Mastodon post",
+  "Instagram post",
+];
+/** The long post (#84) that splits across pages; post-cards.spec.ts owns it. */
+const LONG_POST = "X post by Studio Archive";
+/** Every card's group name, in reading order (#84 adds the post cards). */
 const LABELS = [
   "YouTube video",
   "Vimeo video",
   "Embedded content from archive.org",
   "TikTok video",
   "Embedded content from Spotify",
+  "X post by Ada Okafor",
+  "Bluesky post by Rowan Vale",
+  "Mastodon post",
+  "Instagram post by Harbour Light",
+  "Instagram post",
+  "TikTok video by @chasecuts",
+  LONG_POST,
 ];
 
 // Every non-localhost http(s) request (the imagery offline-reopen guard).
@@ -59,7 +79,11 @@ test.describe("embed cards (spec #81, issue #83)", () => {
     for (const label of LABELS) {
       const card = surface.getByRole("group", { name: label, exact: true });
       await expect(card).toBeVisible();
-      await expect(card).toContainText(`${label} — not captured. Open the original.`);
+      if (NOT_CAPTURED.includes(label)) {
+        await expect(card).toContainText(`${label} — not captured. Open the original.`);
+      } else {
+        await expect(card).not.toContainText("not captured");
+      }
       const link = card.getByRole("link", { name: /opens in a new tab\)$/ });
       await expect(link).toHaveAttribute("target", "_blank");
       await expect(link).toHaveAttribute("rel", /noopener/);
@@ -95,7 +119,7 @@ test.describe("embed cards (spec #81, issue #83)", () => {
     expect(outline.width).toBeGreaterThanOrEqual(2);
   });
 
-  test("paginated mode keeps every card whole on one page, and loads nothing remote", async ({
+  test("paginated mode keeps every card that fits whole on one page, and loads nothing remote", async ({
     page,
   }) => {
     const external = collectExternal(page);
@@ -121,11 +145,12 @@ test.describe("embed cards (spec #81, issue #83)", () => {
       });
       for (const { label, inside } of onPage) {
         expect(inside, `${label} on page ${p + 1} is clipped by the page`).toBe(true);
-        seen.push(label);
+        if (label !== LONG_POST) seen.push(label);
       }
     }
-    // Each card appears on exactly one page — never split across two.
-    expect(seen).toEqual(LABELS);
+    // Each card that fits appears on exactly one page — never split across
+    // two. (The long post, taller than a page, splits: post-cards.spec.ts.)
+    expect(seen).toEqual(LABELS.filter((l) => l !== LONG_POST));
     expect(external()).toEqual([]);
   });
 

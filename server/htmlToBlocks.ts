@@ -868,6 +868,45 @@ export function footnoteBodiesParagraphs(
   });
 }
 
+/** Spec #81 / issue #84 — a post's text HTML (from a provider's markup
+ * fallback, or later an oEmbed `html`) → the post's paragraphs of inline
+ * runs, through the SHARED sanitizer and inline walk (the mXSS-suite
+ * surface — no fork). Only text, line breaks and http(s) links survive:
+ * every other mark is dropped, and a line break (`<br>`) or block boundary
+ * opens a new paragraph (the inline walk would fold it into a space).
+ * Empty paragraphs are dropped. */
+export function postTextParagraphs(html: string, url?: string): InlineRun[][] {
+  const sanitized = sanitizeExtractedHtml(html);
+  const body = new JSDOM("<body></body>", { url: url ?? undefined }).window.document.body;
+  body.innerHTML = sanitized;
+  for (const br of Array.from(body.querySelectorAll("br"))) {
+    br.replaceWith(body.ownerDocument.createElement("div"));
+  }
+  return noteParagraphNodes(body)
+    .map((nodes) => trimRuns(tidyRuns(extractInlineNodes(nodes, []).map(postRun))))
+    .filter((runs) => runs.length > 0);
+}
+
+/** A paragraph's runs without leading or trailing whitespace (an element
+ * removed from a post — an author link, a sound credit — leaves its
+ * neighbours' spaces behind). */
+function trimRuns(runs: InlineRun[]): InlineRun[] {
+  const first = runs[0];
+  if (first !== undefined) first.text = first.text.trimStart();
+  const last = runs[runs.length - 1];
+  if (last !== undefined) last.text = last.text.trimEnd();
+  return runs.filter((r) => r.text.length > 0);
+}
+
+/** A post run keeps only an http(s) link mark (the schema allows mailto in
+ * article text; post text is stricter). */
+function postRun(run: InlineRunT): InlineRunT {
+  const link = run.marks.find(
+    (m): m is Extract<Mark, { type: "link" }> => m.type === "link" && /^https?:/i.test(m.href),
+  );
+  return { text: run.text, marks: link ? [{ type: "link", href: link.href }] : [] };
+}
+
 /** One note's parsed body → its paragraphs of inline runs. References
  * inside a note are never live (note-to-note citations read as text). Empty
  * paragraphs are dropped, and publisher return glyphs and carets are
@@ -1208,7 +1247,9 @@ export async function extractAndNormalize(
   // drops non-video iframes and the sanitizer forbids iframe/object/embed.
   // Each embed becomes a controlled placeholder the walk turns back into
   // its card; an embed in chrome leaves with the chrome.
-  const embedCards = detectEmbedCards(document);
+  const embedCards = detectEmbedCards(document, undefined, {
+    postText: (html) => postTextParagraphs(html, url ?? undefined),
+  });
 
   // 4. Readability on a clone (Readability MUTATES its input). cloneNode
   // returns Node per the DOM lib types; Readability expects a Document.

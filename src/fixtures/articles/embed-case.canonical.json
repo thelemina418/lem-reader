@@ -149,6 +149,267 @@
       "level": 2,
       "content": [
         {
+          "text": "What people said",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "The film has a long tail of small, warm reactions. A viewer who watched it again with a child wrote this:",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "post",
+      "provider": {
+        "id": "x",
+        "name": "X"
+      },
+      "url": "https://twitter.com/adaokafor/status/1726483920175439872",
+      "author": {
+        "name": "Ada Okafor",
+        "handle": "@adaokafor"
+      },
+      "text": [
+        [
+          {
+            "text": "Rewatched the open rabbit film with my niece tonight. She laughed at the butterfly for a full minute.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "The source files are still up, ",
+            "marks": []
+          },
+          {
+            "text": "right next to the film",
+            "marks": [
+              {
+                "type": "link",
+                "href": "https://example.org/open-film/source"
+              }
+            ]
+          },
+          {
+            "text": ".",
+            "marks": []
+          }
+        ]
+      ],
+      "capture": "from-markup"
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "Teachers mention it too, usually in passing, as the film everyone learned from:",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "post",
+      "provider": {
+        "id": "bluesky",
+        "name": "Bluesky"
+      },
+      "url": "https://bsky.app/profile/did:plc:r7k2m4n6p8q0s2u4w6y8a0c2/post/3kgkmbpepyx2u",
+      "author": {
+        "name": "Rowan Vale",
+        "handle": "@rowanvale.bsky.social",
+        "url": "https://bsky.app/profile/did:plc:r7k2m4n6p8q0s2u4w6y8a0c2"
+      },
+      "text": [
+        [
+          {
+            "text": "Every animation course I took used the same ten-minute film. Nobody ever had to ask permission.",
+            "marks": []
+          }
+        ]
+      ],
+      "capture": "from-markup"
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "post",
+      "provider": {
+        "id": "mastodon",
+        "name": "Mastodon"
+      },
+      "url": "https://social.example.coop/@calmreader/113456789012345678",
+      "capture": "not-captured"
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "Some reactions are made by hand. One knitter posted the rabbit she made for an anniversary screening; another post from the same week carried no caption at all:",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "post",
+      "provider": {
+        "id": "instagram",
+        "name": "Instagram"
+      },
+      "url": "https://www.instagram.com/p/BxAbC123dEf/",
+      "author": {
+        "name": "Harbour Light",
+        "handle": "@harbourlight"
+      },
+      "text": [
+        [
+          {
+            "text": "A hand-knitted rabbit for the film's anniversary screening. Pattern in the comments.",
+            "marks": []
+          }
+        ]
+      ],
+      "capture": "from-markup"
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "post",
+      "provider": {
+        "id": "instagram",
+        "name": "Instagram"
+      },
+      "url": "https://www.instagram.com/p/C1xYz987AbC/",
+      "capture": "not-captured"
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "And the short-video clips keep coming, each one crediting the film a little better than the last:",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "video",
+      "provider": {
+        "id": "tiktok",
+        "name": "TikTok"
+      },
+      "url": "https://www.tiktok.com/@chasecuts/video/7234567890123456790",
+      "author": {
+        "name": "@chasecuts"
+      },
+      "text": [
+        [
+          {
+            "text": "The chase scene, cut to a drum loop ",
+            "marks": []
+          },
+          {
+            "text": "#openfilm",
+            "marks": [
+              {
+                "type": "link",
+                "href": "https://www.tiktok.com/tag/openfilm"
+              }
+            ]
+          }
+        ]
+      ],
+      "capture": "from-markup"
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "The studio itself once wrote the whole story down in a single long post. It is quoted here in full:",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "post",
+      "provider": {
+        "id": "x",
+        "name": "X"
+      },
+      "url": "https://twitter.com/studioarchive/status/1726490011223344556",
+      "author": {
+        "name": "Studio Archive",
+        "handle": "@studioarchive"
+      },
+      "text": [
+        [
+          {
+            "text": "A short history of how our open film got made, since people keep asking.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "It started as a test. We wanted to know whether a small studio could make a whole short with only open tools, from modelling to the final render.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "The answer was yes, mostly. Some tools were rough. A few crashed every afternoon. We fixed what we could and wrote down what we couldn't.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "The fur was the hardest part. The rabbit has more hair than everything else in the film put together, and the first renders took days per frame.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "So we rewrote the hair system. That work is still in the tools today, and you can read every change we made in the public history.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "The music came late. Our composer wrote the main theme in a weekend, from four notes she hummed into a phone on the train.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "We released everything at once: the film, the models, the textures, the score and the project files. Nothing was held back for a sequel.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "People have remade it, remixed it, taught with it and tested hardware on it. Every one of those uses was allowed from the first day.",
+            "marks": []
+          }
+        ],
+        [
+          {
+            "text": "If you make something from it, tell us. We still read every message, and we still keep a list of the things people built.",
+            "marks": []
+          }
+        ]
+      ],
+      "capture": "from-markup"
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "content": [
+        {
           "text": "Why it matters",
           "marks": []
         }
