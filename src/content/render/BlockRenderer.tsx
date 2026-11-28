@@ -504,6 +504,7 @@ function EmbedCardView({
       ) : (
         <p className="embed-card-label embed-card-notice">{notice}</p>
       )}
+      <EmbedCardThumbnail card={card} />
       {card.author !== undefined ? (
         <p className="embed-card-author">
           {card.author.name}
@@ -533,6 +534,46 @@ function EmbedCardView({
         )}
       </p>
       <EmbedCardTranscriptAction card={card} inert={inert} />
+    </div>
+  );
+}
+
+/**
+ * Issue #86 — a captured card's still thumbnail, stored with the article
+ * like a figure's image. Only the resolved local object URL ever reaches the
+ * img (never the remote originalSrc), and the box takes its size from the
+ * stored dimensions whether or not the image has resolved, so pagination
+ * never shifts when it loads. No play overlay; alt comes from the model ("",
+ * decorative, when the card's title already says what it is). A thumbnail
+ * that won't decode leaves the empty box (same geometry), never a remote
+ * retry. A card with no stored thumbnail renders nothing here.
+ */
+function EmbedCardThumbnail({ card }: { card: EmbedCard }) {
+  const thumbnail = card.thumbnail;
+  const objectUrl = useAssetUrl(thumbnail?.src);
+  const [broken, setBroken] = useState(false);
+  if (thumbnail?.src === undefined) return null;
+  const { width, height } = thumbnail;
+  const hasDims = width !== undefined && height !== undefined;
+  return (
+    <div
+      className="embed-card-thumbnail"
+      style={{
+        aspectRatio: hasDims ? `${width} / ${height}` : "var(--figure-placeholder-ratio)",
+        ...(width !== undefined ? { width: `${width}px` } : {}),
+      }}
+    >
+      {objectUrl !== undefined && !broken ? (
+        <img
+          src={objectUrl}
+          alt={thumbnail.alt}
+          width={width}
+          height={height}
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(true)}
+        />
+      ) : null}
     </div>
   );
 }

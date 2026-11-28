@@ -1083,6 +1083,9 @@ export async function ingest(
         refererOrigin: assetRefererOrigin,
         signal: options.signal,
         deadlineMs: mediaDeadlineAt - Date.now(),
+        // Issue #86 — captured cards' provider thumbnails are fetched here,
+        // through the one image seam, under the same image caps.
+        thumbnailUrls: embeds.thumbnailUrls,
       });
       blocks = stage.blocks;
       if (stage.refusedCount > 0) {
