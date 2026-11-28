@@ -1041,6 +1041,25 @@ a:hover {
 .article-body .embed-card-open a {
   color: var(--accent);
 }
+/* Issue #86 — the card's stored still thumbnail. The box's size comes from
+   the stored dims (inline aspect-ratio + width from EmbedCardThumbnail), so
+   it is the same before and after decode and pagination never shifts;
+   max-height keeps the card under the atomic-oversize threshold like a
+   figure. The image letterboxes inside (contain). No overlay, no motion. */
+.article-body .embed-card-thumbnail {
+  display: block;
+  max-width: 100%;
+  max-height: var(--figure-media-max-h);
+  margin-block: var(--space-sm);
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+}
+.article-body .embed-card-thumbnail > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 /* Issue #88 — "Add transcript to library" on a YouTube card: a quiet
    button in the card's chrome row (focus ring from the global
    :focus-visible rule). */

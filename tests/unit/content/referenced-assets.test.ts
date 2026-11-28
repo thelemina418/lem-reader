@@ -82,4 +82,29 @@ describe("referencedAssetIds", () => {
     ];
     expect(referencedAssetIds(blocks)).toEqual(["img-aaaaaaaaaaaa"]);
   });
+
+  // Issue #86 — embed card thumbnails are stored assets too.
+  it("includes embed card thumbnails, in document order, at any depth", () => {
+    const card = (src?: string): Block => ({
+      kind: "embed-card",
+      embedKind: "video",
+      provider: { id: "youtube", name: "YouTube" },
+      url: "https://www.youtube.com/watch?v=abcdefghijk",
+      capture: "captured",
+      title: [{ text: "A talk", marks: [] }],
+      ...(src !== undefined ? { thumbnail: { src, alt: "", width: 480, height: 360 } } : {}),
+    });
+    const blocks: Block[] = [
+      figure("first", "asset:img-aaaaaaaaaaaa"),
+      card("asset:img-bbbbbbbbbbbb"),
+      card(), // no thumbnail
+      { kind: "blockquote", children: [card("asset:img-cccccccccccc")] },
+      { kind: "bulleted-list", items: [{ content: [card("asset:img-aaaaaaaaaaaa")] }] },
+    ];
+    expect(referencedAssetIds(blocks)).toEqual([
+      "img-aaaaaaaaaaaa",
+      "img-bbbbbbbbbbbb",
+      "img-cccccccccccc",
+    ]);
+  });
 });
