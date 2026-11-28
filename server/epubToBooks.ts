@@ -73,12 +73,11 @@ import {
   settleCopiedNotes,
   type BookHrefResolver,
 } from "./epubFootnotes";
-import { detectEmbedCards } from "./embedCards";
 import { detectLinkedFootnotes } from "./footnoteLinks";
 import {
   footnoteBodiesParagraphs,
   htmlToBlocks,
-  postTextParagraphs,
+  detectEmbedCardsWithPostText,
   sanitizeExtractedHtml,
   type FigureSrcResolver,
 } from "./htmlToBlocks";
@@ -767,9 +766,7 @@ function walkChapterDocument(
   // blockquotes are known by). Markup only: books never reach the embed
   // stage, so there are no provider lookups or thumbnail fetches and a book
   // upload makes no outbound network calls.
-  const embedCards = detectEmbedCards(rawDocument, undefined, {
-    postText: (html) => postTextParagraphs(html, undefined),
-  });
+  const embedCards = detectEmbedCardsWithPostText(rawDocument);
 
   // A document with no notes or embeds walks its original markup, byte-stable.
   const mutated = footnotes.length > 0 || copied !== undefined || embedCards.length > 0;
