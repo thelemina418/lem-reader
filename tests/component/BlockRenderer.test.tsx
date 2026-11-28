@@ -5,7 +5,7 @@
 // authoritative for layout, but native-element tag assertions ARE valid here
 // (the renderer's contract is "emit native element X for block kind Y").
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { BlockView, ArticleBody } from "../../src/content/render/BlockRenderer";
 import { InertInteractionContext } from "../../src/content/render/InlineRenderer";
 import type { Block, CanonicalArticle } from "../../src/content/types";
@@ -457,5 +457,43 @@ describe("BlockView — embed card (spec #81)", () => {
   it("looks unlike the author's figures and quotations", () => {
     const { container } = render(<BlockView block={youtube} />);
     expect(container.querySelector("figure, blockquote")).toBeNull();
+  });
+});
+
+describe("BlockView — post card (spec #81, issue #84)", () => {
+  const post: Block = {
+    kind: "embed-card",
+    embedKind: "post",
+    provider: { id: "bluesky", name: "Bluesky" },
+    url: "https://bsky.app/profile/did:plc:abc/post/3kgk",
+    author: { name: "Rowan Vale", handle: "@rowan.example" },
+    text: [
+      [{ text: "First thought.", marks: [] }],
+      [
+        { text: "Read ", marks: [] },
+        { text: "the essay", marks: [{ type: "link", href: "https://example.org/essay" }] },
+      ],
+    ],
+    capture: "from-markup",
+  };
+
+  it("names the group for the provider, kind and author", () => {
+    render(<BlockView block={post} />);
+    expect(screen.getByRole("group", { name: "Bluesky post by Rowan Vale" })).toBeInTheDocument();
+  });
+
+  it("shows the author line, the post's text as paragraphs with its links, and the open link", () => {
+    render(<BlockView block={post} />);
+    const group = screen.getByRole("group", { name: "Bluesky post by Rowan Vale" });
+    expect(group).toHaveTextContent("Rowan Vale @rowan.example");
+    expect(within(group).getByText("First thought.").tagName).toBe("P");
+    expect(within(group).getByRole("link", { name: "the essay" })).toHaveAttribute(
+      "href",
+      "https://example.org/essay",
+    );
+    expect(
+      within(group).getByRole("link", { name: "Open on Bluesky (opens in a new tab)" }),
+    ).toHaveAttribute("href", "https://bsky.app/profile/did:plc:abc/post/3kgk");
+    expect(group).not.toHaveTextContent("not captured");
   });
 });

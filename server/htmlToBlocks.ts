@@ -902,8 +902,7 @@ function trimRuns(runs: InlineRun[]): InlineRun[] {
  * article text; post text is stricter). */
 function postRun(run: InlineRunT): InlineRunT {
   const link = run.marks.find(
-    (m): m is Extract<Mark, { type: "link" }> =>
-      m.type === "link" && /^https?:/i.test(m.href),
+    (m): m is Extract<Mark, { type: "link" }> => m.type === "link" && /^https?:/i.test(m.href),
   );
   return { text: run.text, marks: link ? [{ type: "link", href: link.href }] : [] };
 }

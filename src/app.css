@@ -1019,10 +1019,12 @@ a:hover {
   border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
 }
-.article-body .embed-card > p {
+.article-body .embed-card > p,
+.article-body .embed-card-body > p {
   margin-block: 0;
 }
-.article-body .embed-card > p + p {
+.article-body .embed-card > * + *,
+.article-body .embed-card-body > p + p {
   margin-top: var(--space-sm);
 }
 .article-body .embed-card-label,

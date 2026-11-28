@@ -61,7 +61,9 @@ function postCard(
  * top-level text node opening with a dash ("— jack (@jack) …"). */
 function trailerStart(blockquote: Element): number {
   const nodes = Array.from(blockquote.childNodes);
-  const i = nodes.findIndex((n) => n.nodeType === 3 && /^\s*[\u2014\u2013]/.test(n.textContent ?? ""));
+  const i = nodes.findIndex(
+    (n) => n.nodeType === 3 && /^\s*[\u2014\u2013]/.test(n.textContent ?? ""),
+  );
   return i === -1 ? nodes.length : i;
 }
 
@@ -96,7 +98,9 @@ const tweetBlockquote: EmbedRecognizer = {
     const status = Array.from(el.querySelectorAll("a[href]"))
       .map((a) => ctx.resolveUrl(a.getAttribute("href")))
       .reverse()
-      .find((u) => u !== null && hostIs(u, "twitter.com", "x.com") && TWEET_STATUS.test(u.pathname));
+      .find(
+        (u) => u !== null && hostIs(u, "twitter.com", "x.com") && TWEET_STATUS.test(u.pathname),
+      );
     if (status === undefined || status === null) return null;
     const author = /^[—–-]\s*(.+?)\s*\((@[A-Za-z0-9_]{1,15})\)/.exec(trailerText(el));
     return postCard(
@@ -125,7 +129,8 @@ const xIframe: SourceProvider = (src) => {
 
 // ── Bluesky ──────────────────────────────────────────────────────────────
 
-const AT_POST = /^at:\/\/(did:[a-z0-9]+:[A-Za-z0-9._:%-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~-]+)$/;
+const AT_POST =
+  /^at:\/\/(did:[a-z0-9]+:[A-Za-z0-9._:%-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~-]+)$/;
 
 function blueskyPostUrl(did: string, rkey: string): string {
   return `https://bsky.app/profile/${did}/post/${rkey}`;
@@ -170,9 +175,10 @@ const blueskyBlockquote: EmbedRecognizer = {
 
 const blueskyIframe: SourceProvider = (src) => {
   if (src.hostname.toLowerCase() !== "embed.bsky.app") return null;
-  const m = /^\/embed\/(did:[a-z0-9]+:[A-Za-z0-9._:%-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~-]+)\/?$/.exec(
-    src.pathname,
-  );
+  const m =
+    /^\/embed\/(did:[a-z0-9]+:[A-Za-z0-9._:%-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~-]+)\/?$/.exec(
+      src.pathname,
+    );
   if (m === null) return null;
   return {
     provider: { id: "bluesky", name: "Bluesky" },
@@ -238,7 +244,8 @@ const instagramBlockquote: EmbedRecognizer = {
       const caption = p.cloneNode(true) as Element;
       for (const a of Array.from(caption.querySelectorAll("a[href]"))) {
         const href = ctx.resolveUrl(a.getAttribute("href"));
-        if (href !== null && hostIs(href, "instagram.com")) a.replaceWith(...Array.from(a.childNodes));
+        if (href !== null && hostIs(href, "instagram.com"))
+          a.replaceWith(...Array.from(a.childNodes));
       }
       captions.push(caption);
     }
@@ -256,7 +263,8 @@ const instagramBlockquote: EmbedRecognizer = {
 
 const instagramIframe: SourceProvider = (src) => {
   if (!hostIs(src, "instagram.com")) return null;
-  if (!/^\/(?:p|reel|tv)\/[A-Za-z0-9_-]+\/embed(?:\/captioned)?\/?$/.test(src.pathname)) return null;
+  if (!/^\/(?:p|reel|tv)\/[A-Za-z0-9_-]+\/embed(?:\/captioned)?\/?$/.test(src.pathname))
+    return null;
   const url = instagramPostUrl(src);
   if (url === null) return null;
   return { provider: { id: "instagram", name: "Instagram" }, embedKind: "post", url };
@@ -281,7 +289,10 @@ const tiktokBlockquote: EmbedRecognizer = {
     let author: Author | undefined;
     for (const a of Array.from(section.querySelectorAll("a[href]"))) {
       const href = ctx.resolveUrl(a.getAttribute("href"));
-      const handle = href !== null && hostIs(href, "tiktok.com") ? /^\/(@[A-Za-z0-9._]+)\/?$/.exec(href.pathname) : null;
+      const handle =
+        href !== null && hostIs(href, "tiktok.com")
+          ? /^\/(@[A-Za-z0-9._]+)\/?$/.exec(href.pathname)
+          : null;
       if (handle) {
         author ??= { name: handle[1]! };
         a.remove();
@@ -317,4 +328,3 @@ export const POST_SOURCE_PROVIDERS: readonly SourceProvider[] = [
   instagramIframe,
   mastodonIframe,
 ];
-
