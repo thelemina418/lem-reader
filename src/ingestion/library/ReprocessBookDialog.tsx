@@ -13,7 +13,12 @@ import {
 } from "../../persistence/reprocessStore";
 import { StatusRegion } from "../../ui/StatusRegion";
 import { ConsequenceChecklist } from "../../ui/ConsequenceChecklist";
-import { CorrectionsOutcome, HighlightOutcomes, useReprocessRun } from "./reprocessParts";
+import {
+  CardChanges,
+  CorrectionsOutcome,
+  HighlightOutcomes,
+  useReprocessRun,
+} from "./reprocessParts";
 import "./pdfRepair.css";
 
 interface ReprocessBookDialogProps {
@@ -147,6 +152,7 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                     </ul>
                   </details>
                 )}
+                <CardChanges cards={preview.cards} />
                 <HighlightOutcomes highlights={preview.highlights} noun="book" />
                 <CorrectionsOutcome
                   reapplied={preview.correctionsReapplied}
