@@ -34,7 +34,7 @@
 
 import { findAllOccurrences, matchesContext } from "../../annotations/resolution";
 import { footnoteRefOf } from "../footnoteReferences";
-import { embedCardParagraphs } from "../embedCard";
+import { embedCardKey, embedCardParagraphs } from "../embedCard";
 import {
   articleGraphemeIndex,
   blockNormalizedText,
@@ -233,7 +233,7 @@ export function notFoundReason(article: CanonicalArticle, target: BlockTarget): 
  * its address is what it is). */
 function mediaSrc(block: Block): string | undefined {
   if (block.kind === "figure") return block.src ?? block.originalSrc;
-  if (block.kind === "embed-card") return `${block.provider.id} ${block.url}`;
+  if (block.kind === "embed-card") return embedCardKey(block);
   return undefined;
 }
 

@@ -33,7 +33,9 @@
 // by construction (D-05 substrate; D19-01 caption anchors — the spec pins
 // splittingBlockText equality before/after).
 import type { Block } from "../src/content/schema";
-import { embedThumbnailAlt, type EmbedCard } from "../src/content/embedCard";
+import { embedThumbnailAlt, mapEmbedCards, type EmbedCard } from "../src/content/embedCard";
+import { forEachContentBlock } from "../src/content/blockTree";
+import { ASSET_SCHEME } from "../src/content/assets/referencedAssets";
 import type { ImageAsset, ImageAssetRefusal } from "./fetchImageAsset";
 import { fetchImageAsset } from "./fetchImageAsset";
 import {
@@ -140,36 +142,22 @@ export function rewriteCardThumbnails(
   resolution: Map<string, AssetResolution>,
 ): Block[] {
   if (thumbnailUrls.size === 0) return blocks;
-  return blocks.map((b): Block => {
-    if (b.kind === "embed-card") {
-      const url = thumbnailUrls.get(b);
-      if (url === undefined) return b;
-      const { thumbnail: _omit, ...rest } = b;
-      const res = resolution.get(url);
-      if (res === undefined || typeof res === "string") return rest;
-      return {
-        ...rest,
-        thumbnail: {
-          src: "asset:" + res.assetId,
-          originalSrc: url,
-          alt: embedThumbnailAlt(b),
-          width: res.width,
-          height: res.height,
-        },
-      };
-    }
-    if (b.kind === "blockquote") {
-      return { ...b, children: rewriteCardThumbnails(b.children, thumbnailUrls, resolution) };
-    }
-    if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
-      return {
-        ...b,
-        items: b.items.map((i) => ({
-          content: rewriteCardThumbnails(i.content, thumbnailUrls, resolution),
-        })),
-      };
-    }
-    return b;
+  return mapEmbedCards(blocks, (card) => {
+    const url = thumbnailUrls.get(card);
+    if (url === undefined) return card;
+    const { thumbnail: _omit, ...rest } = card;
+    const res = resolution.get(url);
+    if (res === undefined || typeof res === "string") return rest;
+    return {
+      ...rest,
+      thumbnail: {
+        src: ASSET_SCHEME + res.assetId,
+        originalSrc: url,
+        alt: embedThumbnailAlt(card),
+        width: res.width,
+        height: res.height,
+      },
+    };
   });
 }
 
@@ -233,21 +221,14 @@ export async function runAssetStage(
       uniqueSrcs.push(src);
     }
   };
-  const collect = (bs: Block[]): void => {
-    for (const b of bs) {
-      if (b.kind === "figure") {
-        admit(b.src);
-        if (typeof b.src === "string") figureSrcs.add(b.src);
-      } else if (b.kind === "embed-card") {
-        admit(thumbnailUrls.get(b));
-      } else if (b.kind === "blockquote") {
-        collect(b.children);
-      } else if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
-        for (const item of b.items) collect(item.content);
-      }
+  forEachContentBlock(blocks, (b) => {
+    if (b.kind === "figure") {
+      admit(b.src);
+      if (typeof b.src === "string") figureSrcs.add(b.src);
+    } else if (b.kind === "embed-card") {
+      admit(thumbnailUrls.get(b));
     }
-  };
-  collect(blocks);
+  });
 
   const resolution = new Map<string, AssetResolution>();
 

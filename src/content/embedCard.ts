@@ -7,8 +7,29 @@
 // highlight slicer, footnote offsets, read-aloud, capture) reads the card's
 // text through `embedCardParagraphs`, so they can never disagree about order.
 import type { Block, InlineRun } from "./schema";
+import { forEachContentBlock, mapContentBlocks } from "./blockTree";
 
 export type EmbedCard = Extract<Block, { kind: "embed-card" }>;
+
+/** Visit every embed card in document order (top level, quotations, list
+ * items). */
+export function forEachEmbedCard(blocks: readonly Block[], fn: (card: EmbedCard) => void): void {
+  forEachContentBlock(blocks, (block) => {
+    if (block.kind === "embed-card") fn(block);
+  });
+}
+
+/** Map every embed card through `fn`; every other content block keeps its
+ * identity. */
+export function mapEmbedCards(blocks: readonly Block[], fn: (card: EmbedCard) => Block): Block[] {
+  return mapContentBlocks(blocks, (block) => (block.kind === "embed-card" ? fn(block) : block));
+}
+
+/** What a card is, whatever it captured: its provider and original address
+ * (a card whose capture improved, or whose text changed, is the same card). */
+export function embedCardKey(card: EmbedCard): string {
+  return `${card.provider.id} ${card.url}`;
+}
 
 /** The card's reading paragraphs in stream order: title (if any), then each
  * post text paragraph. Empty for a card that captured no text. */

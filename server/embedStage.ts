@@ -33,14 +33,13 @@
 //   thumbnails count toward the image caps and become `asset:img-…` refs.
 import type { Block, InlineRun } from "../src/content/types";
 import { EmbedCardBlock } from "../src/content/schema";
+import { forEachEmbedCard, mapEmbedCards, type EmbedCard } from "../src/content/embedCard";
 import { JSDOM } from "jsdom";
 import { safeJsonFetch } from "./safeFetch";
 import { detectEmbedCards } from "./embedCards";
 import { POST_RECOGNIZERS } from "./postEmbeds";
 import { postTextParagraphs } from "./htmlToBlocks";
 import { EMBED_LOOKUP_CONCURRENCY, MAX_EMBED_LOOKUPS_PER_ARTICLE } from "./limits";
-
-export type EmbedCard = Extract<Block, { kind: "embed-card" }>;
 
 /** What a lookup's response made of a card. */
 export interface LookupCapture {
@@ -403,31 +402,6 @@ export interface EmbedStageResult {
   lookupCount: number;
 }
 
-/** Map every embed card (top level, in quotations and list items) through
- * `fn`, preserving every other block by identity. */
-function mapCards(blocks: Block[], fn: (card: EmbedCard) => EmbedCard): Block[] {
-  return blocks.map((b): Block => {
-    if (b.kind === "embed-card") return fn(b);
-    if (b.kind === "blockquote") return { ...b, children: mapCards(b.children, fn) };
-    if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
-      return { ...b, items: b.items.map((i) => ({ content: mapCards(i.content, fn) })) };
-    }
-    return b;
-  });
-}
-
-/** Visit every embed card in document order (top level, quotations, list
- * items). */
-function forEachCard(blocks: Block[], fn: (card: EmbedCard) => void): void {
-  for (const b of blocks) {
-    if (b.kind === "embed-card") fn(b);
-    else if (b.kind === "blockquote") forEachCard(b.children, fn);
-    else if (b.kind === "bulleted-list" || b.kind === "numbered-list") {
-      for (const item of b.items) forEachCard(item.content, fn);
-    }
-  }
-}
-
 /** A signal that aborts with `parent` or at `deadlineAt`; `dispose` clears
  * the timer so a finished stage leaves nothing scheduled. */
 function stageSignal(
@@ -469,13 +443,17 @@ export async function runEmbedStage(
   const lookups = options.lookups ?? EMBED_LOOKUPS;
   const maxLookups = options.maxLookups ?? MAX_EMBED_LOOKUPS_PER_ARTICLE;
 
-  // Collect distinct requests in document order.
+  // Each card's lookup and endpoint, computed once; distinct requests in
+  // document order.
+  const planned = new Map<EmbedCard, { lookup: EmbedLookup; endpoint: string }>();
   const requests: Array<{ endpoint: string; lookup: EmbedLookup; card: EmbedCard }> = [];
   const seen = new Set<string>();
-  forEachCard(blocks, (card) => {
+  forEachEmbedCard(blocks, (card) => {
     const lookup = lookups.find((l) => l.providerId === card.provider.id);
     const endpoint = lookup?.endpoint(card) ?? null;
-    if (lookup !== undefined && endpoint !== null && !seen.has(endpoint)) {
+    if (lookup === undefined || endpoint === null) return;
+    planned.set(card, { lookup, endpoint });
+    if (!seen.has(endpoint)) {
       seen.add(endpoint);
       requests.push({ endpoint, lookup, card });
     }
@@ -485,9 +463,9 @@ export async function runEmbedStage(
   const responses = new Map<string, unknown>();
   /** The card captured from its response, or null when it stays as it is. */
   const captureCard = (card: EmbedCard): LookupCapture | null => {
-    const lookup = lookups.find((l) => l.providerId === card.provider.id);
-    const endpoint = lookup?.endpoint(card) ?? null;
-    if (lookup === undefined || endpoint === null || !responses.has(endpoint)) return null;
+    const plan = planned.get(card);
+    if (plan === undefined || !responses.has(plan.endpoint)) return null;
+    const { lookup, endpoint } = plan;
     try {
       return lookup.capture(card, responses.get(endpoint));
     } catch {
@@ -521,7 +499,7 @@ export async function runEmbedStage(
   }
 
   const thumbnailUrls = new Map<EmbedCard, string>();
-  const rewritten = mapCards(blocks, (card) => {
+  const rewritten = mapEmbedCards(blocks, (card) => {
     const result = captureCard(card) ?? { card };
     const thumbnailUrl = result.thumbnailUrl ?? wellKnownThumbnailUrl(result.card);
     if (thumbnailUrl !== undefined) thumbnailUrls.set(result.card, thumbnailUrl);
