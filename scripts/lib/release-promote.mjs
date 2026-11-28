@@ -29,6 +29,8 @@ export function checkRelease({ tag, packageVersion, draft, prerelease }) {
  * @param {string} sha
  */
 export function selectDeployment(deployments, sha) {
+  // Re-checks what the API query already filtered on: the gate must not
+  // trust a query parameter Vercel could silently ignore.
   const matches = deployments.filter(
     (d) => d.meta?.gitSha === sha && d.readyState === "READY" && d.target === "production",
   );
