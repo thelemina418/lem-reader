@@ -666,7 +666,8 @@ export function resolveBlockSlice(
     block.kind === "figure" ||
     block.kind === "code-block" ||
     block.kind === "footnote-reference" ||
-    block.kind === "unsupported"
+    block.kind === "unsupported" ||
+    block.kind === "embed-card"
   ) {
     return block;
   }

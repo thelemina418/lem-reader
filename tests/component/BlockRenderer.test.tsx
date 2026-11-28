@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { BlockView, ArticleBody } from "../../src/content/render/BlockRenderer";
+import { InertInteractionContext } from "../../src/content/render/InlineRenderer";
 import type { Block, CanonicalArticle } from "../../src/content/types";
 import { articleGraphemeIndex } from "../../src/content/normalizeText";
 import { deriveWorkStructure } from "../../src/content/structure";
@@ -441,6 +442,16 @@ describe("BlockView — embed card (spec #81)", () => {
     expect(urls.map((el) => el.getAttribute("href"))).toEqual([
       "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=130s",
     ]);
+  });
+
+  it("in the Correction view, the open link is inert text (no href, no tab stop)", () => {
+    const { container } = render(
+      <InertInteractionContext.Provider value={true}>
+        <BlockView block={youtube} />
+      </InertInteractionContext.Provider>,
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(container.querySelector(".inert-link")).toHaveTextContent("Watch on YouTube");
   });
 
   it("looks unlike the author's figures and quotations", () => {
