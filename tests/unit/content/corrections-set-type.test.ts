@@ -427,6 +427,28 @@ describe("validity and ordering", () => {
     }
   });
 
+  it("an embed card can only be hidden (spec #81)", () => {
+    const card: Block = {
+      kind: "embed-card",
+      embedKind: "video",
+      provider: { id: "youtube", name: "YouTube" },
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      capture: "not-captured",
+    };
+    const original = makeArticle([p("Intro."), card, p("Body.")]);
+    for (const { to } of BLOCK_TYPE_CHOICES) {
+      expect(availability(original, [1], to)).toEqual({
+        available: false,
+        reason: SET_TYPE_REASONS.onlyHide,
+      });
+    }
+    // Nor does a paragraph beside it become its "caption".
+    expect(availability(original, [2], { type: "caption" })).toEqual({
+      available: false,
+      reason: SET_TYPE_REASONS.noFigure,
+    });
+  });
+
   it("a hidden block can't change type until it is unhidden", () => {
     const original = makeArticle([p("Intro."), p("Share this"), p("Body.")]);
     const { result, block } = viewBlock(original, [], [1]);
