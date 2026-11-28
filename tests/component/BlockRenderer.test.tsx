@@ -497,3 +497,33 @@ describe("BlockView — post card (spec #81, issue #84)", () => {
     expect(group).not.toHaveTextContent("not captured");
   });
 });
+
+describe("BlockView — captured post card (spec #81, issue #87)", () => {
+  const captured: Block = {
+    kind: "embed-card",
+    embedKind: "post",
+    provider: { id: "mastodon", name: "Mastodon" },
+    url: "https://social.example.net/@alice/113487587468289536",
+    author: { name: "Alice Example", handle: "@alice@social.example.net" },
+    text: [[{ text: "Captured post words.", marks: [] }]],
+    publishedAt: "2024-11-13T12:00:00.000Z",
+    mediaNotShown: true,
+    capture: "captured",
+  };
+
+  it("shows when the post was published, in the reader's locale, on the author line", () => {
+    render(<BlockView block={captured} />);
+    const group = screen.getByRole("group", { name: "Mastodon post by Alice Example" });
+    const time = group.querySelector("time");
+    expect(time).toHaveAttribute("datetime", "2024-11-13T12:00:00.000Z");
+    // jsdom's navigator.language is en-US.
+    expect(time).toHaveTextContent("Nov 13, 2024");
+    expect(time?.closest("[data-embed-card-text]")).toBeNull();
+    expect(group).toHaveTextContent("Alice Example @alice@social.example.net");
+  });
+
+  it("shows the media-not-shown notice", () => {
+    render(<BlockView block={captured} />);
+    expect(screen.getByText("Post includes media — open the original.")).toBeInTheDocument();
+  });
+});

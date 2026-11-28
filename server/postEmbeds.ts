@@ -5,7 +5,9 @@
 //
 //   - POST_RECOGNIZERS: the providers' documented blockquote fallbacks (the
 //     X/Twitter tweet blockquote, the Bluesky embed blockquote, the Instagram
-//     media blockquote, the TikTok embed blockquote). The fallback carries the
+//     media blockquote, the TikTok embed blockquote) and Mastodon's
+//     `mastodon-embed` iframe/blockquote by class (#87; no post text, so a
+//     not-captured card until its lookup). The fallback carries the
 //     post's text and author line, so each becomes a FROM-MARKUP card with no
 //     network. The post's text goes through the shared sanitizer and inline
 //     parser (ctx.postText — only text, line breaks and http(s) links
@@ -203,6 +205,43 @@ const mastodonIframe: SourceProvider = (src) => {
   };
 };
 
+/** An instance's status page: `/@user/ID` (or `/@user@host/ID`) or the
+ * older `/users/user/statuses/ID`, with or without `/embed`. */
+const MASTODON_STATUS =
+  /^(\/@[A-Za-z0-9_]+(?:@[A-Za-z0-9.-]+)?\/\d+|\/users\/[A-Za-z0-9_]+\/statuses\/\d+)(?:\/embed)?\/?$/;
+
+function mastodonStatusUrl(url: URL | null): string | null {
+  if (url === null || url.protocol !== "https:") return null;
+  const m = MASTODON_STATUS.exec(url.pathname);
+  return m ? `https://${url.host}${m[1]}` : null;
+}
+
+/** Mastodon's embed code, recognised by its `mastodon-embed` class: the
+ * iframe (`src` = the status's `/embed`), or the 4.3+ blockquote that names
+ * the post in `data-embed-url` and links to it, with no post text — so a
+ * not-captured card until the lookup (#87) supplies the post. */
+const mastodonEmbed: EmbedRecognizer = {
+  id: "mastodon-embed",
+  selector: "blockquote.mastodon-embed, iframe.mastodon-embed",
+  recognize(el, ctx) {
+    const url =
+      mastodonStatusUrl(ctx.resolveUrl(el.getAttribute("data-embed-url"))) ??
+      mastodonStatusUrl(ctx.resolveUrl(el.getAttribute("src"))) ??
+      Array.from(el.querySelectorAll("a[href]"))
+        .map((a) => mastodonStatusUrl(ctx.resolveUrl(a.getAttribute("href"))))
+        .find((u) => u !== null) ??
+      null;
+    if (url === null) return null;
+    return {
+      kind: "embed-card",
+      embedKind: "post",
+      provider: { id: "mastodon", name: "Mastodon" },
+      url,
+      capture: "not-captured",
+    };
+  },
+};
+
 // ── Instagram ────────────────────────────────────────────────────────────
 
 const INSTAGRAM_POST = /^\/(p|reel|tv)\/([A-Za-z0-9_-]+)(?:\/|$)/;
@@ -319,6 +358,7 @@ export const POST_RECOGNIZERS: readonly EmbedRecognizer[] = [
   blueskyBlockquote,
   instagramBlockquote,
   tiktokBlockquote,
+  mastodonEmbed,
 ];
 
 /** The post providers' iframe forms, for SOURCE_PROVIDERS. */
