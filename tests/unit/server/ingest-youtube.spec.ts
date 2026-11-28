@@ -392,9 +392,7 @@ describe("dispatch — only real YouTube URLs take the transcript branch", () =>
     installRouter({ player: fixture("player.ok.no-captions.json") });
     const response = await ingest({ url });
     expect(response).toEqual({ ok: false, reason: "youtube-no-captions" });
-    expect(fetchCalls.some((c) => c.url.startsWith("https://www.youtube.com/youtubei"))).toBe(
-      true,
-    );
+    expect(fetchCalls.some((c) => c.url.startsWith("https://www.youtube.com/youtubei"))).toBe(true);
   });
 });
 

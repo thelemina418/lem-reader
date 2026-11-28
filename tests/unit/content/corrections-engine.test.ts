@@ -470,7 +470,10 @@ describe("hiding an embed card (spec #81)", () => {
 });
 
 describe("a hidden embed card is found by its provider and address (spec #81)", () => {
-  const card = (url: string, extra: Partial<Extract<Block, { kind: "embed-card" }>> = {}): Block => ({
+  const card = (
+    url: string,
+    extra: Partial<Extract<Block, { kind: "embed-card" }>> = {},
+  ): Block => ({
     kind: "embed-card",
     embedKind: "video",
     provider: { id: "youtube", name: "YouTube" },
@@ -483,7 +486,11 @@ describe("a hidden embed card is found by its provider and address (spec #81)", 
     card(A, { title: [{ text: title, marks: [] }], capture: "captured" });
 
   it("stays hidden when a card that captured nothing gains a title", () => {
-    const before = makeArticle([paragraph("The ferry leaves at dawn."), card(A), paragraph("Gulls.")]);
+    const before = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card(A),
+      paragraph("Gulls."),
+    ]);
     const hideCard = hide(before, [1]);
     const after = makeArticle([
       paragraph("The ferry leaves at dawn."),
@@ -503,7 +510,11 @@ describe("a hidden embed card is found by its provider and address (spec #81)", 
   });
 
   it("is not applied to the same address from another provider", () => {
-    const before = makeArticle([paragraph("The ferry leaves at dawn."), card(A), paragraph("Gulls.")]);
+    const before = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card(A),
+      paragraph("Gulls."),
+    ]);
     const hideCard = hide(before, [1]);
     const after = makeArticle([
       paragraph("The ferry leaves at dawn."),
