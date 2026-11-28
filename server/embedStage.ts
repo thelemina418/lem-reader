@@ -299,7 +299,9 @@ function mastodonStatus(card: EmbedCard): { host: string; id: string } | null {
  * internal or metadata address is refused). The instance's oEmbed html
  * carries no post text, so the status itself is asked for: its `content`
  * goes through the article sanitizer and inline-run parsing; the account's
- * names are plain text; attached media sets the media-not-shown notice. */
+ * names are plain text; a content warning (`spoiler_text`) opens the post
+ * text as a plain "Content warning: …" paragraph; attached media sets the
+ * media-not-shown notice. */
 const mastodonLookup: EmbedLookup = {
   providerId: "mastodon",
   endpoint(card) {
@@ -311,7 +313,12 @@ const mastodonLookup: EmbedLookup = {
     if (status === null || typeof response !== "object" || response === null) return null;
     const fields = response as Record<string, unknown>;
     const content = typeof fields.content === "string" ? fields.content : "";
-    const text = postTextParagraphs(content);
+    // A content warning is disclosed ahead of the post, as plain text.
+    const spoiler = plainTextField(response, "spoiler_text");
+    const text = [
+      ...(spoiler !== undefined ? [plainRuns(`Content warning: ${spoiler}`)] : []),
+      ...postTextParagraphs(content),
+    ];
     const account = fields.account;
     const acct = plainTextField(account, "acct");
     const name = plainTextField(account, "display_name") ?? plainTextField(account, "username");
