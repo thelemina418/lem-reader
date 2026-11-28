@@ -615,3 +615,84 @@ describe("PDF repair of a corrected work", () => {
     expect(ArticleSchema.parse(await db.articles.get(pdf.id))).toEqual(pdf);
   });
 });
+
+// Spec #81 / issue #90 — hidden-card corrections re-apply like any other
+// correction: a card the reader hid stays hidden in the new version (found
+// by its address, since a card that captured nothing has no text), so it is
+// neither shown nor listed among the preview's cards.
+describe("reprocessing an article with a hidden embed card", () => {
+  const card = (capture: "not-captured" | "captured") => ({
+    kind: "embed-card" as const,
+    embedKind: "video" as const,
+    provider: { id: "youtube" as const, name: "YouTube" },
+    url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+    ...(capture === "captured" ? { title: [{ text: "The open rabbit film", marks: [] }] } : {}),
+    capture,
+  });
+  const otherCard = {
+    kind: "embed-card" as const,
+    embedKind: "video" as const,
+    provider: { id: "vimeo" as const, name: "Vimeo" },
+    url: "https://vimeo.com/1084537",
+    capture: "not-captured" as const,
+  };
+  const withCard = ArticleSchema.parse({
+    ...saved,
+    blocks: [para(FERRY), card("not-captured"), para(GULLS)],
+  });
+
+  async function seedHiddenCard() {
+    const { db } = await import("../../../src/persistence/db");
+    const result = applyCorrections(withCard, []);
+    const hideCard = blockCorrection("hide", result, result.view.blocks[1]!, {
+      id: "hide-card",
+      createdAt: "2026-11-27T10:00:00.000Z",
+    })!;
+    await db.articles.put(withCard);
+    await db.corrections.put({
+      schemaVersion: 1,
+      articleId: withCard.id,
+      corrections: [hideCard],
+      updatedAt: "2026-11-27T10:00:00.000Z",
+    });
+    return hideCard;
+  }
+
+  const refetchedWith = (blocks: unknown[]): IngestionSuccess => ({
+    article: ArticleSchema.parse({ ...withCard, blocks }),
+    confidence: { state: "confident" },
+    assets: [],
+  });
+
+  it("keeps the hidden card hidden and lists only the cards the reader will see", async () => {
+    await seedHiddenCard();
+    const { previewReprocess } = await reprocess();
+
+    const preview = await previewReprocess(
+      withCard.id,
+      refetchedWith([para(FERRY), card("not-captured"), para(GULLS), otherCard]),
+    );
+
+    expect(preview.corrections.reapplied.map((c) => c.id)).toEqual(["hide-card"]);
+    expect(preview.corrections.notApplied).toEqual([]);
+    expect(preview.cards).toEqual([{ kind: "added", label: "Vimeo video, not captured" }]);
+    expect(preview.changes).toEqual([]);
+  });
+
+  // A text-less hide is found by its address and the text around it, exactly
+  // as for an image with no alt: once the card gains a title it is a
+  // different target, so the correction is listed as no longer fitting and
+  // the card the reader will now see is listed. Never silently moved.
+  it("lists a hide that no longer fits a card that is now captured, and the card it would show", async () => {
+    const hideCard = await seedHiddenCard();
+    const { previewReprocess } = await reprocess();
+
+    const preview = await previewReprocess(
+      withCard.id,
+      refetchedWith([para(FERRY), card("captured"), para(GULLS)]),
+    );
+
+    expect(preview.corrections.notApplied.map((n) => n.correction)).toEqual([hideCard]);
+    expect(preview.cards).toEqual([{ kind: "added", label: "YouTube video" }]);
+  });
+});

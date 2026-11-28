@@ -6,6 +6,7 @@ import { IngestionError } from "../IngestionClient";
 import { mapReasonToCopy } from "../ingestCopy";
 import {
   ReprocessRefusal,
+  type CardChange,
   type HighlightConsequence,
   type HighlightOutcome,
 } from "../../persistence/reprocessStore";
@@ -112,6 +113,33 @@ export function CorrectionsOutcome({
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+/** Spec #81 / #90 — the embed cards the new version adds or loses, listed
+ * by name. Explicit because a card that captured nothing has no reading
+ * text, so it never appears among the changed passages. Renders nothing
+ * when no card changes. */
+export function CardChanges({ cards }: { cards: readonly (CardChange & { chapter?: string })[] }) {
+  if (cards.length === 0) return null;
+  const added = cards.filter((c) => c.kind === "added").length;
+  const removed = cards.length - added;
+  const counts = [added > 0 && `${added} added`, removed > 0 && `${removed} removed`].filter(
+    Boolean,
+  );
+  return (
+    <>
+      <p>Embed cards: {counts.join(", ")}.</p>
+      <ul aria-label="Embed cards after reprocessing">
+        {cards.map((card, n) => (
+          <li key={n}>
+            {card.chapter !== undefined && `${card.chapter}: `}
+            {card.kind === "added" ? "Added: " : "Removed: "}
+            {card.label}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

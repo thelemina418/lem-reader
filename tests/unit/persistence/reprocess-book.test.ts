@@ -250,3 +250,64 @@ describe("reprocessing an EPUB book", () => {
     expect(await db.articles.get(two.id)).toBeDefined();
   });
 });
+
+// Spec #81 / issue #90 — a book gains its embed cards when the reader
+// reprocesses it: the preview lists every chapter's cards beside the chapter
+// consequences, and applying writes the cards with their thumbnails as each
+// chapter's assets.
+describe("reprocessing brings embed cards to an EPUB book", () => {
+  const THUMB = "img-abcdefabcdef";
+  const videoCard = {
+    kind: "embed-card" as const,
+    embedKind: "video" as const,
+    provider: { id: "youtube" as const, name: "YouTube" },
+    url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+    title: [{ text: "The open rabbit film", marks: [] }],
+    thumbnail: { src: `asset:${THUMB}`, alt: "", width: 480, height: 360 },
+    capture: "captured" as const,
+  };
+  const notCaptured = {
+    kind: "embed-card" as const,
+    embedKind: "other" as const,
+    provider: { id: "unknown" as const, name: "archive.org" },
+    url: "https://archive.org/details/BigBuckBunny_124",
+    capture: "not-captured" as const,
+  };
+
+  function withCards(): EpubIngestionSuccess {
+    const result = reingested();
+    const [first, , third] = result.articles;
+    first!.blocks = [...first!.blocks, videoCard];
+    third!.blocks = [...third!.blocks, notCaptured];
+    result.assets = [
+      { assetId: THUMB, contentType: "image/jpeg", byteLength: 2, bytes: new Uint8Array([1, 2]) },
+    ];
+    return result;
+  }
+
+  it("lists each chapter's new cards with the chapter consequences, and applies them with their thumbnails", async () => {
+    const db = await seed();
+    const { previewBookReprocess, applyBookReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+
+    const preview = await previewBookReprocess(BOOK, epub(), async () => withCards());
+
+    expect(preview.cards).toEqual([
+      { chapter: "One", kind: "added", label: "YouTube video" },
+      { chapter: "Three", kind: "added", label: "Embedded content from archive.org, not captured" },
+    ]);
+    // A not-captured card has no reading text: no passage shows it.
+    expect(preview.changes.map((c) => c.chapter)).not.toContain("Three");
+    expect(preview.consequences.length).toBeGreaterThan(0);
+
+    await applyBookReprocess(preview, { acceptConsequences: true });
+
+    const first = ArticleSchema.parse(await db.articles.get(one.id));
+    const third = ArticleSchema.parse(await db.articles.get(three.id));
+    expect(first.blocks.at(-1)).toEqual(videoCard);
+    expect(third.blocks.at(-1)).toEqual(notCaptured);
+    expect(
+      (await db.assets.toArray()).map((row) => [row.articleId, row.assetId, row.byteLength]),
+    ).toEqual([[one.id, THUMB, 2]]);
+  });
+});
