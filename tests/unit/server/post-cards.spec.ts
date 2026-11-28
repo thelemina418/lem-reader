@@ -6,9 +6,34 @@
 // post's text, and each provider's iframe form becomes a not-captured link
 // card. Fixtures are small real-world-shaped snippets pinned by the cards
 // they produce — never by detection internals or intermediate markup.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ingest } from "../../../server/ingest";
 import type { Block, CanonicalArticle } from "../../../src/content/types";
+
+// No network: since #87 the embed stage looks X, Bluesky and Mastodon posts
+// up at ingest. Here every lookup fails (DNS faked public, fetch refuses), so
+// the cards stay exactly as the page's markup made them.
+vi.mock("node:dns", () => ({
+  default: {
+    promises: {
+      resolve4: vi.fn(async () => ["93.184.216.34"]),
+      resolve6: vi.fn(async () => []),
+    },
+  },
+}));
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new TypeError("network disabled in this spec");
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const FILLER =
   "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.";

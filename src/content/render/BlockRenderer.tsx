@@ -95,6 +95,7 @@ import {
 import type { EmbedCard } from "../embedCard";
 import { transcriptVideoIdForCard } from "../embedTranscriptAction";
 import { EmbedCardActionsContext } from "./EmbedCardActionsContext";
+import { formatIsoDate } from "../../ingestion/library/formatDate";
 
 /**
  * The subset of a ResolvedHighlight the renderer needs. Defined locally so
@@ -529,10 +530,17 @@ function EmbedCardView({
         )
       ) : null}
       {parts.head ? <EmbedCardThumbnail card={card} /> : null}
-      {parts.head && card.author !== undefined ? (
+      {parts.head && (card.author !== undefined || card.publishedAt !== undefined) ? (
         <p className="embed-card-author">
-          {card.author.name}
-          {card.author.handle !== undefined ? ` ${card.author.handle}` : null}
+          {card.author?.name}
+          {card.author?.handle !== undefined ? ` ${card.author.handle}` : null}
+          {/* Issue #87 — when the post was published, if known. */}
+          {card.publishedAt !== undefined ? (
+            <>
+              {card.author !== undefined ? " · " : null}
+              <time dateTime={card.publishedAt}>{formatIsoDate(card.publishedAt)}</time>
+            </>
+          ) : null}
         </p>
       ) : null}
       {/* Issue #84 — the card's READING TEXT (exactly its text-stream

@@ -18,18 +18,26 @@
 // oEmbed `html` is never stored or rendered.
 //
 // ── Extension points ─────────────────────────────────────────────────────
-// - `EMBED_LOOKUPS` (#87): one entry per provider. `endpoint` names the
-//   oEmbed request for a card (null declines — Mastodon builds it on the
-//   embed's own instance host); `capture` turns the parsed response into the
-//   captured card (post text for X/Bluesky/Mastodon goes through the
-//   article sanitizer + inline-run parsing there), or null when unusable.
+// - `EMBED_LOOKUPS`: one entry per provider. `endpoint` names the request
+//   for a card (null declines); `capture` turns the parsed response into the
+//   captured card, or null when unusable. Posts (#87): X and Bluesky read
+//   the oEmbed `html`'s blockquote fallback with the page-markup
+//   recognizers (server/postEmbeds.ts), so post text goes through the
+//   article sanitizer + inline-run parsing; Mastodon asks the embed's own
+//   instance for the status (its oEmbed html carries no post text). A post's
+//   published time comes from X's snowflake id, Bluesky's TID record key or
+//   Mastodon's `created_at`.
 // - `thumbnailUrls` in the result (#86): the provider's `thumbnail_url` for
 //   each captured card, keyed by the card object in the returned blocks.
 //   The stage never fetches it — #86 hands these to the asset stage so
 //   thumbnails count toward the image caps and become `asset:img-…` refs.
 import type { Block, InlineRun } from "../src/content/types";
 import { EmbedCardBlock } from "../src/content/schema";
+import { JSDOM } from "jsdom";
 import { safeJsonFetch } from "./safeFetch";
+import { detectEmbedCards } from "./embedCards";
+import { POST_RECOGNIZERS } from "./postEmbeds";
+import { postTextParagraphs } from "./htmlToBlocks";
 import { EMBED_LOOKUP_CONCURRENCY, MAX_EMBED_LOOKUPS_PER_ARTICLE } from "./limits";
 
 export type EmbedCard = Extract<Block, { kind: "embed-card" }>;
@@ -141,8 +149,210 @@ const vimeoLookup: EmbedLookup = {
   capture: captureVideo,
 };
 
-/** The provider lookup table. #87 adds X, Bluesky and Mastodon. */
-export const EMBED_LOOKUPS: readonly EmbedLookup[] = [youtubeLookup, vimeoLookup];
+// ── Posts (#87) ──────────────────────────────────────────────────────────
+
+/** What a post lookup adds beyond the post's text and author line. */
+interface PostExtras {
+  publishedAt?: string;
+  mediaNotShown?: boolean;
+}
+
+/** An ISO datetime for epoch `ms`, or undefined when it is not a plausible
+ * post time (before `notBefore`, or more than a day in the future). */
+function plausibleTime(ms: number, notBefore: number): string | undefined {
+  if (!Number.isFinite(ms) || ms < notBefore || ms > Date.now() + 86_400_000) return undefined;
+  return new Date(ms).toISOString();
+}
+
+/** The captured post card: `post` supplies text and author; the response's
+ * author_url (http(s) only) becomes the author's profile link. Null when
+ * the result would not be a valid card. */
+function capturedPost(
+  card: EmbedCard,
+  post: Pick<EmbedCard, "author" | "text">,
+  response: unknown,
+  extras: PostExtras,
+): LookupCapture | null {
+  if (post.text === undefined || post.text.length === 0) return null;
+  const authorUrl = httpUrlField(response, "author_url");
+  const authorName = plainTextField(response, "author_name");
+  const author =
+    post.author !== undefined
+      ? { ...post.author, ...(authorUrl !== undefined ? { url: authorUrl } : {}) }
+      : authorName !== undefined
+        ? { name: authorName, ...(authorUrl !== undefined ? { url: authorUrl } : {}) }
+        : undefined;
+  const captured: EmbedCard = {
+    kind: card.kind,
+    embedKind: card.embedKind,
+    provider: card.provider,
+    url: card.url,
+    ...(author !== undefined ? { author } : {}),
+    text: post.text,
+    ...(extras.publishedAt !== undefined ? { publishedAt: extras.publishedAt } : {}),
+    ...(extras.mediaNotShown === true ? { mediaNotShown: true as const } : {}),
+    capture: "captured",
+  };
+  return EmbedCardBlock.safeParse(captured).success ? { card: captured } : null;
+}
+
+/** The oEmbed `html` as a throwaway document (never stored or rendered; no
+ * scripts run and no resources load), or null when there is none. */
+function oembedDocument(response: unknown): Document | null {
+  if (typeof response !== "object" || response === null) return null;
+  const html = (response as Record<string, unknown>).html;
+  if (typeof html !== "string" || html.trim().length === 0) return null;
+  return new JSDOM(html).window.document;
+}
+
+/** The post carried by an oEmbed `html` blockquote fallback, read by the
+ * SAME recognizers as the page's own markup (#84) — so its text goes
+ * through the article sanitizer and inline-run parsing, and only text,
+ * line breaks and http(s) links survive. */
+function postFromBlockquote(
+  card: EmbedCard,
+  document: Document,
+): Pick<EmbedCard, "author" | "text"> | null {
+  const found = detectEmbedCards(document, POST_RECOGNIZERS, {
+    postText: (html) => postTextParagraphs(html),
+  });
+  return found.find((c) => c.provider.id === card.provider.id && c.text !== undefined) ?? null;
+}
+
+/** X's post id → its creation time: a snowflake id carries its millisecond
+ * timestamp (ids from before November 2010 do not, and give none). */
+function snowflakeTime(card: EmbedCard): string | undefined {
+  const id = /\/status(?:es)?\/(\d+)\/?$/.exec(new URL(card.url).pathname)?.[1];
+  if (id === undefined) return undefined;
+  const ms = Number(BigInt(id) >> 22n) + 1_288_834_974_657;
+  return plausibleTime(ms, Date.UTC(2010, 10, 4));
+}
+
+/** X's public oEmbed. The html's tweet blockquote carries the text and
+ * author line; a `pic.twitter.com` link in it marks attached media. */
+const xLookup: EmbedLookup = {
+  providerId: "x",
+  endpoint(card) {
+    const endpoint = new URL("https://publish.twitter.com/oembed");
+    endpoint.searchParams.set("url", card.url);
+    endpoint.searchParams.set("omit_script", "true");
+    endpoint.searchParams.set("dnt", "true");
+    return endpoint.href;
+  },
+  capture(card, response) {
+    const document = oembedDocument(response);
+    if (document === null) return null;
+    const mediaNotShown = Array.from(document.querySelectorAll("a")).some((a) =>
+      /^\s*pic\.(?:twitter|x)\.com\//i.test(a.textContent ?? ""),
+    );
+    const post = postFromBlockquote(card, document);
+    if (post === null) return null;
+    const publishedAt = snowflakeTime(card);
+    return capturedPost(card, post, response, {
+      ...(publishedAt !== undefined ? { publishedAt } : {}),
+      mediaNotShown,
+    });
+  },
+};
+
+const TID_ALPHABET = "234567abcdefghijklmnopqrstuvwxyz";
+
+/** A Bluesky post's record key → its creation time: a TID key carries its
+ * microsecond timestamp (atproto TID encoding). Other keys give none. */
+function tidTime(card: EmbedCard): string | undefined {
+  const rkey = /\/post\/([^/]+)\/?$/.exec(new URL(card.url).pathname)?.[1];
+  if (rkey === undefined || !/^[234567a-j][234567a-z]{12}$/.test(rkey)) return undefined;
+  let value = 0n;
+  for (const ch of rkey) value = (value << 5n) | BigInt(TID_ALPHABET.indexOf(ch));
+  const ms = Number((value >> 10n) / 1000n);
+  return plausibleTime(ms, Date.UTC(2022, 0, 1));
+}
+
+/** Bluesky's public oEmbed. The html's bluesky-embed blockquote carries the
+ * text and author line. */
+const blueskyLookup: EmbedLookup = {
+  providerId: "bluesky",
+  endpoint(card) {
+    const endpoint = new URL("https://embed.bsky.app/oembed");
+    endpoint.searchParams.set("url", card.url);
+    endpoint.searchParams.set("format", "json");
+    return endpoint.href;
+  },
+  capture(card, response) {
+    const document = oembedDocument(response);
+    const post = document === null ? null : postFromBlockquote(card, document);
+    if (post === null) return null;
+    const publishedAt = tidTime(card);
+    return capturedPost(card, post, response, publishedAt !== undefined ? { publishedAt } : {});
+  },
+};
+
+/** The status id and instance of a Mastodon card's canonical URL. */
+function mastodonStatus(card: EmbedCard): { host: string; id: string } | null {
+  const url = new URL(card.url);
+  const id = /^\/(?:@[^/]+|users\/[^/]+\/statuses)\/(\d+)\/?$/.exec(url.pathname)?.[1];
+  return url.protocol === "https:" && id !== undefined ? { host: url.host, id } : null;
+}
+
+/** A Mastodon instance's public status endpoint, on the embed's own host
+ * (through the same guards as every lookup: an instance at a private,
+ * internal or metadata address is refused). The instance's oEmbed html
+ * carries no post text, so the status itself is asked for: its `content`
+ * goes through the article sanitizer and inline-run parsing; the account's
+ * names are plain text; attached media sets the media-not-shown notice. */
+const mastodonLookup: EmbedLookup = {
+  providerId: "mastodon",
+  endpoint(card) {
+    const status = mastodonStatus(card);
+    return status === null ? null : `https://${status.host}/api/v1/statuses/${status.id}`;
+  },
+  capture(card, response) {
+    const status = mastodonStatus(card);
+    if (status === null || typeof response !== "object" || response === null) return null;
+    const fields = response as Record<string, unknown>;
+    const content = typeof fields.content === "string" ? fields.content : "";
+    const text = postTextParagraphs(content);
+    const account = fields.account;
+    const acct = plainTextField(account, "acct");
+    const name = plainTextField(account, "display_name") ?? plainTextField(account, "username");
+    const profile = httpUrlField(account, "url");
+    const handle =
+      acct === undefined ? undefined : acct.includes("@") ? `@${acct}` : `@${acct}@${status.host}`;
+    const created = plainTextField(response, "created_at");
+    const publishedAt =
+      created === undefined ? undefined : plausibleTime(Date.parse(created), Date.UTC(2016, 0, 1));
+    const media = fields.media_attachments;
+    return capturedPost(
+      card,
+      {
+        text,
+        ...(name !== undefined
+          ? {
+              author: {
+                name,
+                ...(handle !== undefined ? { handle } : {}),
+                ...(profile !== undefined ? { url: profile } : {}),
+              },
+            }
+          : {}),
+      },
+      null,
+      {
+        ...(publishedAt !== undefined ? { publishedAt } : {}),
+        mediaNotShown: Array.isArray(media) && media.length > 0,
+      },
+    );
+  },
+};
+
+/** The provider lookup table. */
+export const EMBED_LOOKUPS: readonly EmbedLookup[] = [
+  youtubeLookup,
+  vimeoLookup,
+  xLookup,
+  blueskyLookup,
+  mastodonLookup,
+];
 
 // ── The stage ────────────────────────────────────────────────────────────
 
