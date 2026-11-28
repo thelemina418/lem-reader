@@ -226,3 +226,34 @@ export const FEED_MAX_BYTES = 5 * 1024 * 1024;
  * octet-stream refuse pre-read (the Discover surface carries the feed-aware
  * copy). */
 export const FEED_CONTENT_TYPES = ["+xml", "application/xml", "text/xml"];
+
+// ── Embed stage — provider lookups (spec #81 / issue #85) ──────────────────
+
+/** Per-lookup timeout for a provider's oEmbed JSON. Short on purpose: a
+ * lookup is an optional enrichment, and the embed stage shares the article's
+ * media deadline with the asset stage. */
+export const JSON_LOOKUP_TIMEOUT_MS = 5_000;
+
+/** Byte cap on a provider's oEmbed JSON. Real responses run 0.5–4KB (the
+ * X/Mastodon `html` field is the largest); 64KB refuses anything else.
+ * Enforced on Content-Length AND while reading, so a chunked response with
+ * no Content-Length is cut off once it passes the cap. */
+export const JSON_LOOKUP_MAX_BYTES = 64 * 1024;
+
+/** Content-type allowlist for the JSON lookup profile (substring-matched):
+ * `application/json` plus every `+json` subtype (`application/json+oembed`
+ * is what some oEmbed providers declare). */
+export const JSON_LOOKUP_CONTENT_TYPES = ["application/json", "+json"];
+
+/** At most this many provider lookups per article; past it, remaining cards
+ * keep what the page's own markup made them. */
+export const MAX_EMBED_LOOKUPS_PER_ARTICLE = 50;
+
+/** Lookups run this many at a time. */
+export const EMBED_LOOKUP_CONCURRENCY = 4;
+
+/** The embed stage's share of the article's media deadline (the one
+ * deadline the embed and asset stages run under — ASSET_STAGE_DEADLINE_MS
+ * overall). The embed stage stops by this point, aborting lookups still in
+ * flight, so the asset stage always keeps the rest of the deadline. */
+export const EMBED_STAGE_SHARE_MS = 15_000;
