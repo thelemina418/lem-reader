@@ -85,6 +85,7 @@ import { ImageIcon } from "../../ui/icons";
 // page fragments use — never a fork).
 import { footnoteBodyBlock, resolveBlockSlice } from "../../pagination/splitBlock";
 import { FootnoteReturns, footnoteMarkerLabel } from "./FootnoteReturns";
+import { embedCardLabel, embedCardLinkText, embedCardNotice } from "../embedCard";
 
 /**
  * The subset of a ResolvedHighlight the renderer needs. Defined locally so
@@ -456,7 +457,80 @@ export function BlockView({
           </ul>
         </details>
       );
+    case "embed-card":
+      return <EmbedCardView card={block} inert={inert} elementProps={elementProps} />;
   }
+}
+
+/**
+ * Spec #81 / ADR 0015 — the embed card: a calm, static labelled group in the
+ * article's flow. Nothing from the other service is loaded: no frame, player,
+ * script or remote image — the only URL in the card is the open-original
+ * link, which opens a new tab with no opener and no referrer and says so.
+ * Rendered as a <div role="group"> (never figure/blockquote) so a third
+ * party's content can't be mistaken for the author's own; the measurement
+ * DOM recognizes it by `data-embed-card`.
+ *
+ * Reading text (title, post paragraphs) renders as real paragraphs; the
+ * provider label, author line, notices and link are chrome, outside the
+ * text stream. A not-captured card's notice leads the card (it names what
+ * the card is), so a screen reader hears the limit inside the group.
+ */
+function EmbedCardView({
+  card,
+  inert,
+  elementProps,
+}: {
+  card: Extract<Block, { kind: "embed-card" }>;
+  inert: boolean;
+  elementProps: React.HTMLAttributes<HTMLElement> & { tabIndex?: number };
+}) {
+  const label = embedCardLabel(card);
+  const notice = embedCardNotice(card);
+  const linkText = embedCardLinkText(card);
+  return (
+    <div
+      {...(elementProps as React.HTMLAttributes<HTMLDivElement>)}
+      className="embed-card"
+      role="group"
+      aria-label={label}
+      data-embed-card={card.embedKind}
+    >
+      {notice === undefined ? (
+        <p className="embed-card-label">{label}</p>
+      ) : (
+        <p className="embed-card-label embed-card-notice">{notice}</p>
+      )}
+      {card.author !== undefined ? (
+        <p className="embed-card-author">
+          {card.author.name}
+          {card.author.handle !== undefined ? ` ${card.author.handle}` : null}
+        </p>
+      ) : null}
+      {card.title !== undefined ? (
+        <p className="embed-card-title">
+          <InlineList runs={card.title} />
+        </p>
+      ) : null}
+      {card.text?.map((runs, i) => (
+        <p key={i} className="embed-card-text">
+          <InlineList runs={runs} />
+        </p>
+      ))}
+      {card.mediaNotShown === true ? (
+        <p className="embed-card-media-note">Post includes media — open the original.</p>
+      ) : null}
+      <p className="embed-card-open">
+        {inert ? (
+          <span className="inert-link">{linkText}</span>
+        ) : (
+          <a href={card.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+            {linkText} <span className="visually-hidden">(opens in a new tab)</span>
+          </a>
+        )}
+      </p>
+    </div>
+  );
 }
 
 /**

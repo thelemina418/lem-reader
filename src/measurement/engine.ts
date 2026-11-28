@@ -98,7 +98,8 @@ export type BlockKind =
   | "figure"
   | "code-block"
   | "footnote-reference"
-  | "unsupported";
+  | "unsupported"
+  | "embed-card";
 
 export interface MeasurementEngineOptions {
   article: CanonicalArticle;
@@ -565,6 +566,8 @@ export function chooseStrategy(kind: BlockKind, eligibility: EligibilityState): 
     case "footnote-reference":
       return "dom";
     case "unsupported":
+      return "dom";
+    case "embed-card":
       return "dom";
   }
 }

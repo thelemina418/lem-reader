@@ -34,6 +34,7 @@
 
 import { findAllOccurrences, matchesContext } from "../../annotations/resolution";
 import { footnoteRefOf } from "../footnoteReferences";
+import { embedCardParagraphs } from "../embedCard";
 import {
   articleGraphemeIndex,
   blockNormalizedText,
@@ -224,9 +225,13 @@ export function notFoundReason(article: CanonicalArticle, target: BlockTarget): 
   return HIDE_REASONS.reshaped(BLOCK_KIND_NOUN[reshaped[0]!.block.kind]);
 }
 
-/** The image source a text-less figure is also known by. */
+/** The source a text-less block is also known by: a figure's image, an
+ * embed card's original address (spec #81 — a not-captured card has no
+ * text, and adjacent cards share their context). */
 function mediaSrc(block: Block): string | undefined {
-  return block.kind === "figure" ? (block.src ?? block.originalSrc) : undefined;
+  if (block.kind === "figure") return block.src ?? block.originalSrc;
+  if (block.kind === "embed-card") return block.url;
+  return undefined;
 }
 
 /** Story 53 — a block with no text (an image with no alt or caption) is
@@ -297,6 +302,8 @@ export function holdsFootnoteReference(block: Block): boolean {
       return runsHoldReference(block.caption);
     case "footnote-reference":
       return true;
+    case "embed-card":
+      return embedCardParagraphs(block).some(runsHoldReference);
     case "code-block":
     case "unsupported":
       return false;

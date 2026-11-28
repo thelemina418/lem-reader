@@ -426,6 +426,49 @@ describe("hiding a block with no text (spec #68, story 53)", () => {
   });
 });
 
+describe("hiding an embed card (spec #81)", () => {
+  const card = (url: string): Block => ({
+    kind: "embed-card",
+    embedKind: "video",
+    provider: { id: "youtube", name: "YouTube" },
+    url,
+    capture: "not-captured",
+  });
+  const withCards = () =>
+    makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card("https://www.youtube.com/watch?v=aaaaaaaaaaa"),
+      card("https://www.youtube.com/watch?v=bbbbbbbbbbb"),
+      paragraph("Gulls follow it out past the breakwater."),
+    ]);
+
+  it("hides a not-captured card as a hidden block, and unhides it", () => {
+    const article = withCards();
+    const result = applyCorrections(article, []);
+    expect(hideAvailability(result, result.view.blocks[2]!)).toEqual({ available: true });
+    const hideCard = hide(article, [2]);
+    const after = applyCorrections(article, [hideCard]);
+    expect(after.outcomes).toEqual([{ status: "applied" }]);
+    expect(after.view.blocks.map((b) => b.hidden)).toEqual([false, false, true, false]);
+    expect(after.view.blocks[2]!.label).toBe("Embed card");
+    const back = unhide(article, [2], [hideCard]);
+    expect(applyCorrections(article, [hideCard, back]).article.blocks).toEqual(article.blocks);
+  });
+
+  it("is not applied to a different card standing in the same place", () => {
+    const hideFirst = hide(withCards(), [1]);
+    const changed = makeArticle([
+      paragraph("The ferry leaves at dawn."),
+      card("https://www.youtube.com/watch?v=ccccccccccc"),
+      card("https://www.youtube.com/watch?v=bbbbbbbbbbb"),
+      paragraph("Gulls follow it out past the breakwater."),
+    ]);
+    expect(applyCorrections(changed, [hideFirst]).outcomes).toEqual([
+      { status: "not-applied", reason: HIDE_REASONS.notFound },
+    ]);
+  });
+});
+
 describe("chapters of the corrected article", () => {
   // Three chapters; site chrome sits inside the first.
   const book = () =>

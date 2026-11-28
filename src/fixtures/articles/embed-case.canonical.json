@@ -1,0 +1,177 @@
+{
+  "id": "embed-case",
+  "revision": 1,
+  "lang": "en",
+  "provenance": {
+    "sourceUrl": "https://example.org/notes/one-open-film-five-places",
+    "title": "One open film, five places",
+    "author": "Lem Reader fixtures",
+    "retrievedAt": "2026-11-28T09:00:00Z",
+    "originalHtmlHash": "3a1d7f28ef7f0410f230954eca8272c3730eae061ab5d6808d987282f8b03194",
+    "license": "CC0 1.0"
+  },
+  "blocks": [
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "Open films are a strange kind of public work. Their source files, their models and their soundtracks are published alongside the finished picture, so anyone can study how a scene was built, take it apart, and put it back together differently. This piece collects a few places where one short open film now lives, and what each of them offers a viewer who arrives without context.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "The film is ten minutes long. A large, gentle rabbit is woken by a butterfly, harassed by three small rodents, and finally takes an elaborate and very physical revenge. There is no dialogue, which is part of why it travels so well: the same cut plays in classrooms, conference talks and test labs on every continent.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "content": [
+        {
+          "text": "Where to watch it",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "The studio that made it keeps an official upload on its video channel. Most write-ups embed that copy, and most readers meet the film there first. The opening minute is the slow wake-up; the chase starts at about the two-minute mark.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "video",
+      "provider": {
+        "id": "youtube",
+        "name": "YouTube"
+      },
+      "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=130s",
+      "capture": "not-captured"
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "A second copy, uploaded by the studio years earlier, sits on a video site known for its patient, ad-light player. It is the version most animation courses link to, because its page lists the production credits in full.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "video",
+      "provider": {
+        "id": "vimeo",
+        "name": "Vimeo"
+      },
+      "url": "https://vimeo.com/1084537",
+      "capture": "not-captured"
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "The film also survives as a long-term archive item, in several resolutions and formats, next to the project's production files. For anyone who wants to keep a copy, this is the address to cite.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "other",
+      "provider": {
+        "id": "unknown",
+        "name": "archive.org"
+      },
+      "url": "https://archive.org/details/BigBuckBunny_124",
+      "capture": "not-captured"
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "content": [
+        {
+          "text": "Where it lives on",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "Short clips of the chase scene circulate on short-video platforms, usually cut to music and rarely credited. One widely shared clip is embedded below; it is a fair example of how a ten-minute film becomes a thirty-second loop.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "video",
+      "provider": {
+        "id": "tiktok",
+        "name": "TikTok"
+      },
+      "url": "https://www.tiktok.com/embed/v2/7234567890123456789",
+      "capture": "not-captured"
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "The score, composed for the film and released under the same open licence, turns up on streaming services too. A podcast episode about the making of the soundtrack walks through how the main theme was built from a four-note figure.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "embed-card",
+      "embedKind": "other",
+      "provider": {
+        "id": "spotify",
+        "name": "Spotify"
+      },
+      "url": "https://open.spotify.com/episode/4rOoJ6Egrf8K2IrywzwOMk",
+      "capture": "not-captured"
+    },
+    {
+      "kind": "heading",
+      "level": 2,
+      "content": [
+        {
+          "text": "Why it matters",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "None of these copies is the film, exactly. Each platform frames it differently, trims it, wraps it in a player and a recommendation rail. What stays constant is the licence, which lets every one of those copies exist, and the source files, which let the next person make something new from the same rabbit.",
+          "marks": []
+        }
+      ]
+    },
+    {
+      "kind": "paragraph",
+      "content": [
+        {
+          "text": "An article that points at five copies of one film is only useful if the reader can tell, at each point, which copy the author meant and where it lives. That is the whole job of the cards above: to say what was embedded, who hosts it, and how to get there, without bringing the platform's player along.",
+          "marks": []
+        }
+      ]
+    }
+  ],
+  "footnotes": []
+}
