@@ -533,6 +533,30 @@ describe("runAssetStage — embed card thumbnails (#86)", () => {
     );
   });
 
+  it.each([
+    [{ id: "instagram", name: "Instagram" }, "post", "Thumbnail for an Instagram post"],
+    [{ id: "x", name: "X" }, "post", "Thumbnail for an X post"],
+    [{ id: "vimeo", name: "Vimeo" }, "video", "Thumbnail for a Vimeo video"],
+    [
+      { id: "unknown", name: "media.example.org" },
+      "other",
+      "Thumbnail for embedded content from media.example.org",
+    ],
+  ] as const)("an untitled %o %s card's alt reads naturally", async (provider, embedKind, alt) => {
+    fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
+    const c: CardT = {
+      kind: "embed-card",
+      embedKind,
+      provider,
+      url: "https://media.example.org/item/1",
+      capture: "not-captured",
+    };
+    const result = await runAssetStage([c], {
+      thumbnailUrls: new Map([[c, "https://media.example.org/item/1.jpg"]]),
+    });
+    expect(findCards(result.blocks)[0]?.thumbnail?.alt).toBe(alt);
+  });
+
   it("finds cards in quotations and list items; cards without a thumbnail URL are untouched", async () => {
     fetchMock.mockImplementation(async (url: string) => fakeAsset(url));
     const quoted = card("q", "Quoted");

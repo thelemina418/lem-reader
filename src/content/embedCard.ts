@@ -48,13 +48,29 @@ export function embedCardNotice(card: EmbedCard): string | undefined {
   return `${embedCardLabel(card)} — not captured. Open the original.`;
 }
 
+/** "a" or "an" before `word`, by how it is said: a vowel ("an Instagram
+ * post"), or a letter name that starts with one ("an X post", "an SVT
+ * video"). */
+function indefiniteArticle(word: string): "a" | "an" {
+  const initialism = /^[A-Z]+(?![a-z])/.exec(word)?.[0];
+  if (initialism !== undefined && initialism.length <= 4) {
+    return /^[AEFHILMNORSX]/.test(initialism) ? "an" : "a";
+  }
+  return /^[aeiou]/i.test(word) ? "an" : "a";
+}
+
 /** Issue #86 — the stored thumbnail's alt. Decorative ("") when the card's
  * title already says what the video is; otherwise it names the card ("Thumbnail
- * for a YouTube video by A Channel"). */
+ * for a YouTube video by A Channel", "Thumbnail for an Instagram post",
+ * "Thumbnail for embedded content from media.example.org"). */
 export function embedThumbnailAlt(card: EmbedCard): string {
   if (card.title !== undefined) return "";
   const by = card.author !== undefined ? ` by ${card.author.name}` : "";
-  return `Thumbnail for a ${embedCardLabel(card)}${by}`;
+  const what =
+    card.embedKind === "other"
+      ? `embedded content from ${card.provider.name}`
+      : `${indefiniteArticle(card.provider.name)} ${embedCardLabel(card)}`;
+  return `Thumbnail for ${what}${by}`;
 }
 
 /** The card's group name: what it is, and by whom when that is known
