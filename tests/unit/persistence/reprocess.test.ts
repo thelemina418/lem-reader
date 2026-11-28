@@ -366,3 +366,161 @@ describe("reprocessing a URL article", () => {
     expect(preview.position).toEqual({ kind: "kept", offset: mainTextLength(preview.proposed) });
   });
 });
+
+// Spec #81 / issue #90 — existing articles gain embed cards only when the
+// reader reprocesses them. The preview lists every card the new version
+// adds or loses explicitly: a card that captured nothing has no reading
+// text, so the passage diff alone could never show it.
+describe("reprocessing brings embed cards to an existing article", () => {
+  const TWEET =
+    "Rewatched the open rabbit film with my niece tonight. She laughed at the butterfly for a full minute.";
+  const ATTRIBUTION = "— Ada Okafor (@adaokafor) November 20, 2023";
+  const POST_URL = "https://twitter.com/adaokafor/status/1726483920175439872";
+  const VIDEO_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+  const THUMB = "img-0123456789ab";
+
+  const tweetQuotation = {
+    kind: "blockquote" as const,
+    children: [para(TWEET), para(ATTRIBUTION)],
+  };
+  const postCard = {
+    kind: "embed-card" as const,
+    embedKind: "post" as const,
+    provider: { id: "x" as const, name: "X" },
+    url: POST_URL,
+    author: { name: "Ada Okafor", handle: "@adaokafor" },
+    text: [[{ text: TWEET, marks: [] }]],
+    capture: "from-markup" as const,
+  };
+  const videoCard = {
+    kind: "embed-card" as const,
+    embedKind: "video" as const,
+    provider: { id: "youtube" as const, name: "YouTube" },
+    url: VIDEO_URL,
+    title: [{ text: "The open rabbit film", marks: [] }],
+    thumbnail: { src: `asset:${THUMB}`, alt: "", width: 480, height: 360 },
+    capture: "captured" as const,
+  };
+  const notCapturedCard = {
+    kind: "embed-card" as const,
+    embedKind: "video" as const,
+    provider: { id: "vimeo" as const, name: "Vimeo" },
+    url: "https://vimeo.com/1084537",
+    capture: "not-captured" as const,
+  };
+
+  const withTweet = ArticleSchema.parse({
+    ...saved,
+    blocks: [para(KEPT), tweetQuotation, para(REPEATED)],
+  });
+
+  function quoteIn(article: CanonicalArticle, id: string, exact: string) {
+    const text = normalizeText(article);
+    const start = [...text.slice(0, text.indexOf(exact))].length;
+    const position = { start, end: start + [...exact].length };
+    return {
+      schemaVersion: 1 as const,
+      id,
+      articleId: article.id,
+      revision: 1,
+      position,
+      quote: deriveQuoteSelector(article, position),
+      createdAt: "2026-01-02T00:00:00Z",
+    };
+  }
+
+  function cardsCandidate(blocks: unknown[], assets: IngestionSuccess["assets"] = []) {
+    const fresh = candidate({ blocks: blocks as CanonicalArticle["blocks"] });
+    fresh.article.provenance.originalHtmlHash = saved.provenance.originalHtmlHash;
+    fresh.assets = assets;
+    return fresh;
+  }
+
+  async function seedTweet() {
+    const { db } = await import("../../../src/persistence/db");
+    await db.articles.put(withTweet);
+    await db.highlights.bulkPut([
+      quoteIn(withTweet, "h-same-words", "laughed at the butterfly"),
+      quoteIn(withTweet, "h-attribution", "Ada Okafor (@adaokafor)"),
+    ]);
+    return db;
+  }
+
+  it("previews an old tweet quotation becoming a post card, and cancelling changes nothing", async () => {
+    const db = await seedTweet();
+    const { previewReprocess } = await import("../../../src/persistence/reprocessStore");
+    const before = {
+      articles: await db.articles.toArray(),
+      highlights: await db.highlights.toArray(),
+      assets: await db.assets.toArray(),
+    };
+
+    const preview = await previewReprocess(
+      saved.id,
+      cardsCandidate([para(KEPT), postCard, para(REPEATED)]),
+    );
+
+    expect(preview.cards).toEqual([{ kind: "added", label: "X post by Ada Okafor" }]);
+    // The post's words are the same; only the attribution line leaves.
+    expect(preview.changes).toEqual([{ kind: "removed", text: ATTRIBUTION }]);
+    // Cancelling is discarding the preview: nothing was written.
+    expect(await db.articles.toArray()).toEqual(before.articles);
+    expect(await db.highlights.toArray()).toEqual(before.highlights);
+    expect(await db.assets.toArray()).toEqual(before.assets);
+  });
+
+  it("re-matches a highlight in the old quotation to the card's text when the words match, and lists it orphaned when they don't", async () => {
+    await seedTweet();
+    const { previewReprocess } = await import("../../../src/persistence/reprocessStore");
+    const preview = await previewReprocess(
+      saved.id,
+      cardsCandidate([para(KEPT), postCard, para(REPEATED)]),
+    );
+    expect(Object.fromEntries(preview.highlights.map((h) => [h.highlightId, h.outcome]))).toEqual({
+      "h-same-words": "confident",
+      "h-attribution": "orphan",
+    });
+  });
+
+  it("lists dropped embeds that now appear as cards, including one that captured nothing", async () => {
+    const db = await import("../../../src/persistence/db").then((m) => m.db);
+    await db.articles.put(saved);
+    const { previewReprocess } = await import("../../../src/persistence/reprocessStore");
+    const preview = await previewReprocess(
+      saved.id,
+      cardsCandidate([para(KEPT), notCapturedCard, para(EDITED_BEFORE), para(REPEATED)]),
+    );
+    // A not-captured card has no reading text: no passage shows it.
+    expect(preview.changes).toEqual([]);
+    expect(preview.cards).toEqual([{ kind: "added", label: "Vimeo video, not captured" }]);
+  });
+
+  it("applying writes the cards and their thumbnails as assets", async () => {
+    const db = await seedTweet();
+    const { previewReprocess, applyReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+    const thumbnail = {
+      assetId: THUMB,
+      contentType: "image/jpeg" as const,
+      byteLength: 3,
+      bytes: new Uint8Array([7, 8, 9]),
+    };
+    const preview = await previewReprocess(
+      saved.id,
+      cardsCandidate([para(KEPT), postCard, videoCard, para(REPEATED)], [thumbnail]),
+    );
+    expect(preview.cards).toEqual([
+      { kind: "added", label: "X post by Ada Okafor" },
+      { kind: "added", label: "YouTube video" },
+    ]);
+
+    await applyReprocess(preview);
+
+    const after = ArticleSchema.parse(await db.articles.get(saved.id));
+    expect(after.blocks.filter((b) => b.kind === "embed-card")).toEqual([postCard, videoCard]);
+    const rows = await db.assets.where("articleId").equals(saved.id).toArray();
+    expect(rows.map((row) => [row.assetId, row.contentType, row.byteLength])).toEqual([
+      [THUMB, "image/jpeg", 3],
+    ]);
+  });
+});
