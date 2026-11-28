@@ -69,7 +69,7 @@ function renderInProvider(block: Card) {
 describe("embed card thumbnail (issue #86)", () => {
   it("renders the stored thumbnail from a local object URL, never the remote address", async () => {
     const { container } = renderInProvider(card());
-    const group = screen.getByRole("group", { name: "YouTube video" });
+    const group = screen.getByRole("group", { name: "YouTube video by Rick Astley" });
     await waitFor(() => expect(group.querySelector("img")).not.toBeNull());
     const img = group.querySelector("img")!;
     expect(img.getAttribute("src")).toMatch(/^blob:/);

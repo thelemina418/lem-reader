@@ -28,8 +28,9 @@
 // iframes are one level deeper: `SOURCE_PROVIDERS` maps an embed's source
 // URL to its provider, kind and canonical original URL; a source no entry
 // claims becomes an "other" card named after its host.
-import type { Block } from "../src/content/types";
+import type { Block, InlineRun } from "../src/content/types";
 import { embedCardLabel } from "../src/content/embedCard";
+import { POST_RECOGNIZERS, POST_SOURCE_PROVIDERS } from "./postEmbeds";
 
 export type EmbedCard = Extract<Block, { kind: "embed-card" }>;
 
@@ -138,9 +139,16 @@ const spotify: SourceProvider = (src) => {
   };
 };
 
-/** The ordered source-provider table. First claim wins. #84 adds X,
- * Bluesky, Mastodon and Instagram iframe forms here. */
-export const SOURCE_PROVIDERS: readonly SourceProvider[] = [youtube, vimeo, tiktok, spotify];
+/** The ordered source-provider table. First claim wins. The X, Bluesky,
+ * Instagram and Mastodon (any instance) iframe forms live in
+ * server/postEmbeds.ts (#84). */
+export const SOURCE_PROVIDERS: readonly SourceProvider[] = [
+  youtube,
+  vimeo,
+  tiktok,
+  spotify,
+  ...POST_SOURCE_PROVIDERS,
+];
 
 /** The "other" card for a source no provider claims, named after its host. */
 function unknownSource(src: URL): SourceMatch {
@@ -158,6 +166,15 @@ export interface RecognizeContext {
    * (a protocol-relative `//host/…` reads as https when there is no base);
    * null when it does not resolve to http(s). */
   resolveUrl(raw: string | null | undefined): URL | null;
+  /** A post's text markup → its paragraphs of inline runs, through the
+   * shared sanitizer and inline parser (#84). Supplied by the caller (the
+   * block walk owns the parser); without one, no post text is kept. */
+  postText(html: string): InlineRun[][];
+}
+
+/** Options the caller supplies to detection. */
+export interface DetectEmbedOptions {
+  postText?: (html: string) => InlineRun[][];
 }
 
 export interface EmbedRecognizer {
@@ -221,8 +238,9 @@ const mediaElements: EmbedRecognizer = {
   },
 };
 
-/** The ordered element-recognizer table (the extension point). */
-export const EMBED_RECOGNIZERS: readonly EmbedRecognizer[] = [mediaElements];
+/** The ordered element-recognizer table (the extension point). The
+ * blockquote fallbacks (server/postEmbeds.ts, #84) come first. */
+export const EMBED_RECOGNIZERS: readonly EmbedRecognizer[] = [...POST_RECOGNIZERS, mediaElements];
 
 // ── Detection + placeholder rewrite ──────────────────────────────────────
 
@@ -303,9 +321,10 @@ function replaceWithPlaceholder(
   target.replaceWith(p, ...captionParagraphs);
 }
 
-function contextFor(document: Document): RecognizeContext {
+function contextFor(document: Document, options: DetectEmbedOptions): RecognizeContext {
   const base = /^https?:/i.test(document.baseURI) ? document.baseURI : undefined;
   return {
+    postText: options.postText ?? (() => []),
     resolveUrl(raw) {
       const value = raw?.trim();
       if (!value) return null;
@@ -330,6 +349,7 @@ function contextFor(document: Document): RecognizeContext {
 export function detectEmbedCards(
   document: Document,
   recognizers: readonly EmbedRecognizer[] = EMBED_RECOGNIZERS,
+  options: DetectEmbedOptions = {},
 ): EmbedCard[] {
   const body = document.body;
   if (body === null) return [];
@@ -339,7 +359,7 @@ export function detectEmbedCards(
       link.removeAttribute("href");
     }
   }
-  const ctx = contextFor(document);
+  const ctx = contextFor(document, options);
   const found: EmbedCard[] = [];
   for (const recognizer of recognizers) {
     for (const el of Array.from(body.querySelectorAll(recognizer.selector))) {

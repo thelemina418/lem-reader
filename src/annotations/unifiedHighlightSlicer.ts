@@ -30,6 +30,7 @@ import { sliceCodeForHighlights, sliceRunsForHighlights } from "./highlightRange
 import { inlineStreamGraphemeLength } from "../pagination/splitBlock";
 import type { CodeSegment, HighlightSlice, HighlightSliceEntry } from "./highlightRanges";
 import type { ListItemSlices } from "../content/render/BlockRenderer";
+import { embedCardParagraphs } from "../content/embedCard";
 
 /**
  * The D-05 grapheme length of a block (graphemeClusters of
@@ -43,7 +44,7 @@ export function blockGraphemeLen(block: Block, lang: string): number {
 
 export type UnifiedBlockSlices =
   | { kind: "inline"; slices: HighlightSlice[] } // paragraph / heading
-  | { kind: "children"; perChild: (HighlightSlice[] | undefined)[] } // blockquote
+  | { kind: "children"; perChild: (HighlightSlice[] | undefined)[] } // blockquote; embed card reading paragraphs
   | { kind: "items"; slices: ListItemSlices } // bulleted / numbered list
   | { kind: "caption"; slices: HighlightSlice[] } // figure caption
   | { kind: "code"; segments: CodeSegment[] }; // code-block verbatim source
@@ -162,6 +163,27 @@ function walkNode(
         kind: "code",
         segments: sliceCodeForHighlights(block.source, origin, active, lang),
       };
+    case "embed-card": {
+      // Issue #84 — the card's stream is its reading paragraphs (title, then
+      // post text) joined by the separator, empties dropped (the blockText
+      // rule); each paragraph keeps its own window, like a quotation's
+      // children. Chrome is outside the stream and never sliced.
+      let paragraphOrigin = origin;
+      const perChild: (HighlightSlice[] | undefined)[] = [];
+      let anySlices = false;
+      for (const runs of embedCardParagraphs(block)) {
+        const len = inlineStreamGraphemeLength(runs, lang);
+        let slices: HighlightSlice[] | undefined;
+        const filtered = len > 0 ? filterWindow(active, paragraphOrigin, len) : [];
+        if (filtered.length > 0) {
+          slices = sliceRunsForHighlights(runs, paragraphOrigin, filtered, lang);
+          anySlices = true;
+        }
+        perChild.push(slices);
+        if (len > 0) paragraphOrigin += len + BLOCK_SEPARATOR.length;
+      }
+      return anySlices ? { kind: "children", perChild } : null;
+    }
     default:
       // Footnote-reference + unsupported are D19-02 non-readable kinds —
       // thread nothing.

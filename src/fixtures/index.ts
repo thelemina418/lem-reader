@@ -27,7 +27,10 @@ import embedCase from "./articles/embed-case.canonical.json" with { type: "json"
 // #83 adds embed-case — one embed card per provider (YouTube, Vimeo,
 // TikTok, Spotify, an unknown host), all not captured — while
 // unsupported-case keeps its LEGACY iframe unsupported block, which
-// articles saved before embed cards still contain.
+// articles saved before embed cards still contain. Issue #84 adds a post
+// card per post provider (X, Bluesky, Mastodon, Instagram captioned and
+// not captured, TikTok from markup) and one long post that splits across
+// pages.
 export const regressionFixtures: readonly CanonicalArticle[] = [
   essayLongForm,
   technicalPost,
