@@ -1043,6 +1043,65 @@ a:hover {
 .article-body .embed-card-open a {
   color: var(--accent);
 }
+/* Issue #88 — "Add transcript to library" on a YouTube card: a quiet
+   button in the card's chrome row (focus ring from the global
+   :focus-visible rule). */
+.article-body .embed-card-actions {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Issue #88 — the transcript action's visible status region: a fixed notice
+   at the foot of the reader, above the read-aloud bar, outside the reading
+   flow so reporting never moves the reader's place. Not a modal: the box
+   never blocks content beyond its own card. Idle it is empty and takes no
+   space ([data-idle], never display:none — the live region stays live). */
+.transcript-notice {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--touch) + var(--space-md));
+  display: flex;
+  justify-content: center;
+  z-index: var(--z-chrome);
+  pointer-events: none;
+}
+.transcript-notice-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  max-width: min(42rem, calc(100vw - 2rem));
+  padding: 0.75rem 1rem;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  pointer-events: auto;
+}
+.transcript-notice-card[data-idle] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.transcript-notice .transcript-notice-status {
+  flex: 1 1 16rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.transcript-notice .transcript-notice-status p {
+  margin: 0;
+  color: var(--ink);
+}
+.transcript-notice .transcript-notice-status a {
+  color: var(--accent);
+}
 
 /* ── Status region (loading/error card — UI-SPEC §Layout "Visual hierarchy")
    Chrome recedes on the 30% secondary surface token. The card stays calm:

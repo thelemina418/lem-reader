@@ -27,6 +27,8 @@ export { YOUTUBE_VIDEO_ID_REGEX };
  *   https://www.youtube.com/watch?v=<id>   (+ m. subdomain, extra params ok)
  *   https://www.youtube.com/shorts/<id>
  *   https://youtu.be/<id>                  (+ trailing path/query ok)
+ *   https://www.youtube.com/embed/<id>     (issue #88: a player's address)
+ *   https://www.youtube-nocookie.com/embed/<id>
  *
  * Returns null for anything else — non-YouTube hosts, missing/malformed ids,
  * non-http(s) schemes. Pure string/URL work; no requests, no throws.
@@ -51,7 +53,13 @@ export function extractYouTubeVideoId(rawUrl: string): string | null {
     if (url.pathname === "/watch") {
       return validVideoId(url.searchParams.get("v"));
     }
-    if (url.pathname.startsWith("/shorts/")) {
+    if (url.pathname.startsWith("/shorts/") || url.pathname.startsWith("/embed/")) {
+      return validVideoId(url.pathname.split("/")[2]);
+    }
+  }
+  if (host === "youtube-nocookie.com" || host === "www.youtube-nocookie.com") {
+    // The privacy-enhanced player host serves embeds only.
+    if (url.pathname.startsWith("/embed/")) {
       return validVideoId(url.pathname.split("/")[2]);
     }
   }

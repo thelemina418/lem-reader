@@ -46,6 +46,9 @@ import {
   FEED_TIMEOUT_MS,
   FEED_MAX_BYTES,
   FEED_CONTENT_TYPES,
+  JSON_LOOKUP_TIMEOUT_MS,
+  JSON_LOOKUP_MAX_BYTES,
+  JSON_LOOKUP_CONTENT_TYPES,
 } from "./limits";
 
 /** The fetched-document shape returned by safeFetch. `hash` is the SHA-256 of
@@ -83,17 +86,29 @@ export interface SafeFetchProfile {
   allowedContentTypes: string[];
   timeoutMs: number;
   maxBytes: number;
-  bodyKind: "text" | "bytes";
+  /** Issue #85 — "json" reads the body as a stream with a running byte
+   * count, cancelling it the moment it passes maxBytes (a chunked response
+   * with no Content-Length is cut off, never buffered whole), then decodes
+   * UTF-8 and parses; unparseable JSON refuses fetch-failed/invalid-json. */
+  bodyKind: "text" | "bytes" | "json";
   contentTypeGate?: "strict" | "admit-opaque";
   headers?: Record<string, string>;
 }
 
 /** The validated-response shape returned by safeFetchCore. `body` is a string
- * for the "text" profile and a Uint8Array for the "bytes" profile. */
+ * for the "text" profile, a Uint8Array for the "bytes" profile, and the
+ * parsed (untrusted, unvalidated) value for the "json" profile. */
 export interface SafeFetchResult {
   finalUrl: string;
   contentType: string;
-  body: string | Uint8Array;
+  body: unknown;
+}
+
+/** Per-call options for safeFetchCore (issue #85). */
+export interface SafeFetchOptions {
+  /** External cancellation — the article's shared media deadline. Combined
+   * with the profile's own per-request timeout; either one aborts. */
+  signal?: AbortSignal;
 }
 
 // Pre-build the Address4/Address6 subnet matchers once (module-load time).
@@ -227,6 +242,7 @@ export async function safeFetchCore(
   rawUrl: string,
   profile: SafeFetchProfile,
   hopDepth = 0,
+  options: SafeFetchOptions = {},
 ): Promise<SafeFetchResult> {
   // Measure 1 — SCHEME allowlist (http/https only; rejects file/gopher/data/
   // dict/ftp/smb). The URL constructor ALSO normalizes IPv4 encoding bypasses
@@ -255,9 +271,18 @@ export async function safeFetchCore(
   // literal. An absent `headers` field yields exactly today's single-header
   // shape, so the document profile's request headers are byte-identical
   // (the 19-vector e2e matrix pin holds untouched).
+  // Issue #85 — an external signal (the shared article deadline) aborts the
+  // request alongside the profile's own timeout. Absent, the signal is the
+  // timeout alone, exactly as before.
+  const timeout = AbortSignal.timeout(profile.timeoutMs);
   const fetchOptions: RequestInit & { cf?: { resolveOverride: string } } = {
     redirect: "manual",
-    signal: AbortSignal.timeout(profile.timeoutMs),
+    signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout,
+    // No cookies and no referrer, stated rather than assumed (server fetch
+    // keeps no cookie jar and sends no Referer unless a profile adds one —
+    // the image profile's article-origin Referer is a header, not this).
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
     headers: {
       "User-Agent": "LemReader/2.0 (+https://lem-reader.app)",
       ...(profile.headers ?? {}),
@@ -267,6 +292,10 @@ export async function safeFetchCore(
     fetchOptions.cf = { resolveOverride: pinnedIp };
   }
 
+  // A deadline already spent (e.g. while DNS resolved) sends no request.
+  if (options.signal?.aborted === true) {
+    throw new IngestionError("fetch-failed", "aborted");
+  }
   const res = await fetch(rawUrl, fetchOptions as RequestInit);
 
   // Measure 2 — per-hop redirect re-validation. fetch(redirect: "manual")
@@ -282,7 +311,7 @@ export async function safeFetchCore(
     }
     // Resolve relative redirects against the response URL (RFC 7231 §7.1.2).
     const absoluteLocation = new URL(location, res.url).toString();
-    return safeFetchCore(absoluteLocation, profile, hopDepth + 1);
+    return safeFetchCore(absoluteLocation, profile, hopDepth + 1, options);
   }
 
   // Measure 7+8 — size cap BEFORE the body read. Refuses huge responses
@@ -325,9 +354,51 @@ export async function safeFetchCore(
     }
     return { finalUrl: res.url, contentType, body: bytes };
   }
+  if (profile.bodyKind === "json") {
+    const bytes = await readCapped(res, profile.maxBytes);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(new TextDecoder("utf-8", { fatal: false }).decode(bytes));
+    } catch {
+      throw new IngestionError("fetch-failed", "invalid-json");
+    }
+    return { finalUrl: res.url, contentType, body: parsed };
+  }
   // Document profile — byte-stable with the pre-refactor single-profile path.
   const html = await res.text();
   return { finalUrl: res.url, contentType, body: html };
+}
+
+/** Read a response body with a running byte count, cancelling the stream
+ * (and refusing response-too-large) as soon as it passes `maxBytes`. A
+ * response with no stream body falls back to arrayBuffer + re-check. */
+async function readCapped(res: Response, maxBytes: number): Promise<Uint8Array> {
+  const stream = res.body;
+  if (stream === null || stream === undefined) {
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new IngestionError("response-too-large");
+    return bytes;
+  }
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new IngestionError("response-too-large");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 /**
@@ -376,4 +447,33 @@ export async function safeFeedFetch(rawUrl: string): Promise<SafeFetchResult> {
     maxBytes: FEED_MAX_BYTES,
     bodyKind: "text",
   });
+}
+
+/**
+ * safeJsonFetch — the SSRF-safe JSON LOOKUP fetcher (issue #85; provider
+ * oEmbed lookups in the embed stage). The fourth SafeFetchProfile over the
+ * ONE pipeline: same scheme/metadata/DNS/private-IP refusal, per-hop
+ * redirect re-validation and IP pin; a JSON content-type gate, a short
+ * per-request timeout, and a small byte cap enforced on Content-Length AND
+ * while reading. `signal` is the article's shared media deadline. Returns
+ * the parsed body — untrusted data the caller validates field by field.
+ * Throws IngestionError like every profile; lookups catch and fall back.
+ */
+export async function safeJsonFetch(
+  rawUrl: string,
+  options: SafeFetchOptions = {},
+): Promise<unknown> {
+  const result = await safeFetchCore(
+    rawUrl,
+    {
+      allowedContentTypes: JSON_LOOKUP_CONTENT_TYPES,
+      timeoutMs: JSON_LOOKUP_TIMEOUT_MS,
+      maxBytes: JSON_LOOKUP_MAX_BYTES,
+      bodyKind: "json",
+      headers: { Accept: "application/json" },
+    },
+    0,
+    options,
+  );
+  return result.body;
 }
