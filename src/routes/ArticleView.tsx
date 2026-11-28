@@ -242,6 +242,8 @@ import { ReadAloudBar } from "../reader/ReadAloudBar";
 import { formatIsoDate } from "../ingestion/library/formatDate";
 import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 import { textStamp } from "../content/sameText";
+import { EmbedCardActionsContext } from "../content/render/EmbedCardActionsContext";
+import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
 
 /** The D4-10 mode-toggle handler signature (App threads a ref of this shape). */
 type ModeToggleHandler = () => void;
@@ -505,6 +507,12 @@ export function ArticleView({
   // while the snapshot is unsettled the context is null (no stale flash —
   // the old per-open state resets are structurally impossible now).
   const { status: libraryStatus, snapshot } = useLibrarySnapshot();
+  // Issue #88 — "Add transcript to library" on a YouTube embed card: the
+  // library snapshot answers "already in your library" before any request.
+  const embedTranscript = useEmbedTranscriptAction(
+    libraryStatus === "ready" ? snapshot.articles : undefined,
+    articleId,
+  );
   // Issue #238 — the whole-book chapter-handoff state machine (see the hook
   // header). Ref-backed: safe to call from event handlers and effects
   // across the article swaps this component survives.
@@ -3700,6 +3708,14 @@ export function ArticleView({
             announcements, on their own region (the issue #98 discipline).
             Appended LAST so the established regions keep their DOM order. */}
         <StatusRegion className="visually-hidden">{correctionCommands.announcement}</StatusRegion>
+        {/* Issue #88 — the embed card transcript action's VISIBLE status
+            region (it carries an Open link), appended after the established
+            regions so their DOM order holds. Fixed, outside the reading
+            flow: reporting never moves the reader's place. */}
+        <EmbedTranscriptNotice
+          notice={embedTranscript.notice}
+          onDismiss={embedTranscript.dismiss}
+        />
         {/* Phase 18 Plan 18-03 (ORNT-06, D18-05/08): the passive restoration
             marker mounts ONLY when a reopen-restore genuinely landed (the
             restorationMarker state above is set exclusively inside the
@@ -3830,47 +3846,48 @@ export function ArticleView({
             outside (toolbar/popovers/drawer) render no figures and stay
             outside the provider. */}
               <AssetProvider article={article}>
-                {/* Issue #220 — heldSlotTint drives the armed hold's live selection
+                <EmbedCardActionsContext.Provider value={embedTranscript.actions}>
+                  {/* Issue #220 — heldSlotTint drives the armed hold's live selection
             paint: the `held-slot-armed` root class switches on the ::selection
             rule, and the slot's derived tint rides the inline
             --held-slot-tint custom property (same derivation as the eventual
             mark — seamless release). */}
-                <article
-                  ref={articleCallbackRef}
-                  className={
-                    (isPaginated ? "article-body paginated-surface" : "article-body") +
-                    (heldSlotTint !== null ? " held-slot-armed" : "")
-                  }
-                  style={
-                    heldSlotTint !== null
-                      ? ({ "--held-slot-tint": heldSlotTint } as CSSProperties)
-                      : undefined
-                  }
-                >
-                  {/* Plan 13-04 (POLISH-03 / D13-13): the pinned per-page header is
+                  <article
+                    ref={articleCallbackRef}
+                    className={
+                      (isPaginated ? "article-body paginated-surface" : "article-body") +
+                      (heldSlotTint !== null ? " held-slot-armed" : "")
+                    }
+                    style={
+                      heldSlotTint !== null
+                        ? ({ "--held-slot-tint": heldSlotTint } as CSSProperties)
+                        : undefined
+                    }
+                  >
+                    {/* Plan 13-04 (POLISH-03 / D13-13): the pinned per-page header is
               SLIM — BackToLibrary + the title ONLY. Byline/source/book
               context moved to the article-top metadata spot (13-10 G5:
               provenance-only); tags live in the top-bar popover and export
               in the annotations drawer. The header row's 09-07 geometry cap
               stays byte-unchanged; the slimmer content keeps it far under
               the cap (no internal scrolling at 360×640). */}
-                  <header>
-                    {/* Plan 13-04 (POLISH-05 / D13-15) — the standardized back
+                    <header>
+                      {/* Plan 13-04 (POLISH-05 / D13-15) — the standardized back
                 affordance at the article header start, BEFORE the title
                 cluster. Native button = keyboard-reachable by construction;
                 history.back() only when App's in-app flag is set, else the
                 "#/" fallback (Pitfall 7 — deep-link tabs never exit). */}
-                    <BackToLibrary hasAppHistory={hasAppHistory} />
-                    {/* Plan 14-03 Task 3: gains ONLY tabIndex={-1} + the focus ref —
+                      <BackToLibrary hasAppHistory={hasAppHistory} />
+                      {/* Plan 14-03 Task 3: gains ONLY tabIndex={-1} + the focus ref —
                 text and level byte-stable. Plan 17-03: the text VALUE source
                 is now the effective title (ref + tabIndex untouched). */}
-                    <h1 ref={articleH1Ref} tabIndex={-1}>
-                      {effectiveTitle(article)}
-                    </h1>
-                  </header>
-                  {paginatedActive && (windowedPagination || trustedView) && articleEl ? (
-                    <>
-                      {/*
+                      <h1 ref={articleH1Ref} tabIndex={-1}>
+                        {effectiveTitle(article)}
+                      </h1>
+                    </header>
+                    {paginatedActive && (windowedPagination || trustedView) && articleEl ? (
+                      <>
+                        {/*
                 Plan 04-08 (PAGE-06 + PAGE-07 cross-phase regression fix):
                 a hidden ArticleBody is kept mounted alongside PaginatedSurface
                 so the measurement engine's measureAllBlocks always finds the
@@ -3891,21 +3908,21 @@ export function ArticleView({
                 none prevents any interaction. See app.css for the geometry
                 contract.
               */}
-                      {!windowedPagination && (
-                        <div className="article-body-measurement" aria-hidden="true">
-                          {/* Issue #235 — the hidden measurement tree carries no
+                        {!windowedPagination && (
+                          <div className="article-body-measurement" aria-hidden="true">
+                            {/* Issue #235 — the hidden measurement tree carries no
                       exposed footnote identifiers: footnote-reference anchors
                       render without fn-ref-N ids and the footnotes section
                       without fn-N ids, so the visible page is the only place
                       either id exists. */}
-                          <ArticleBody
-                            article={article}
-                            highlights={EMPTY_HIGHLIGHTS}
-                            measurementProjection
-                          />
-                        </div>
-                      )}
-                      {/*
+                            <ArticleBody
+                              article={article}
+                              highlights={EMPTY_HIGHLIGHTS}
+                              measurementProjection
+                            />
+                          </div>
+                        )}
+                        {/*
                 PaginatedSurface owns pages + currentPageIdx + the turn handler.
                 The ref lets PageTurnControls (keyboard + swipe) drive the same
                 state. initialAnchorOffset is the D4-10 scrolling→paginated
@@ -3913,7 +3930,7 @@ export function ArticleView({
                 currentAnchorOffsetRef fresh for the NEXT swap (paginated→
                 scrolling).
               */}
-                      {/* Plan 13-04 (Option A — human decision 2026-08-18): the
+                        {/* Plan 13-04 (Option A — human decision 2026-08-18): the
                   metadata spot is OWNED here but MOUNTED by
                   PaginatedSurface (articleStartChrome) — the surface shows
                   it exactly on page 1, in the same render as the page-1
@@ -3927,70 +3944,72 @@ export function ArticleView({
                   The viewport box itself is grid-determined: the spot
                   mount/unmount never changes its height (no ResizeObserver
                   re-measure loop). */}
-                      <div className="page-viewport">
-                        <PaginationSurface
-                          // Scope changes discard the previous assignment's
-                          // page publication, never its canonical article.
-                          key={`${article.id}:${chapterScope ?? "work"}`}
-                          animatePageTurns={settings.animatePageTurns}
-                          ref={surfaceRef}
-                          article={article}
-                          trustedView={trustedView!}
-                          articleEl={articleEl}
-                          diagnostics={diagnostics}
-                          // Issue #240 — the "Try pages again" epoch: re-runs
-                          // pagination at the same anchor after a processing
-                          // failure. Constant otherwise.
-                          paginationRetryEpoch={paginationRetryEpoch}
-                          articleStartChrome={articleTopMeta}
-                          orientationLabel={orientationLabel}
-                          initialAnchorOffset={currentAnchorOffsetRef.current}
-                          onAnchorChange={handleAnchorChange}
-                          routeFootnoteLink={routePagedFootnoteLink}
-                          spokenRange={follow.spokenRange}
-                          onUserTurn={handleSurfaceUserTurn}
-                          // Issue #238 — the whole-book turn seam: when the book
-                          // has a neighboring existing chapter, the ordinary
-                          // Next/Previous turn at this chapter's TRUE start/end
-                          // crosses to it (windowed chapters cross their layout
-                          // windows internally — these props are the BOOK-level
-                          // contract for both surfaces). Standalone articles
-                          // keep the bounded dead-end (both flags false).
-                          // Issue #244 — a chapter assignment closes the seam
-                          // entirely: the reader turns within the assignment;
-                          // its end is the explicit continue-the-work affordance
-                          // (below), never an automatic crossing.
-                          hasPreviousWindow={
-                            assignment !== null ? false : chapterContext?.prevId !== undefined
-                          }
-                          hasNextWindow={
-                            assignment !== null ? false : chapterContext?.nextId !== undefined
-                          }
-                          {...(assignmentWindowList !== undefined
-                            ? { windows: assignmentWindowList }
-                            : {})}
-                          onBoundaryTurn={
-                            chapterContext !== null ? handleBookBoundaryTurn : undefined
-                          }
-                        />
-                        {/*
+                        <div className="page-viewport">
+                          <PaginationSurface
+                            // Scope changes discard the previous assignment's
+                            // page publication, never its canonical article.
+                            key={`${article.id}:${chapterScope ?? "work"}`}
+                            animatePageTurns={settings.animatePageTurns}
+                            ref={surfaceRef}
+                            article={article}
+                            trustedView={trustedView!}
+                            articleEl={articleEl}
+                            diagnostics={diagnostics}
+                            // Issue #240 — the "Try pages again" epoch: re-runs
+                            // pagination at the same anchor after a processing
+                            // failure. Constant otherwise.
+                            paginationRetryEpoch={paginationRetryEpoch}
+                            articleStartChrome={articleTopMeta}
+                            orientationLabel={orientationLabel}
+                            initialAnchorOffset={currentAnchorOffsetRef.current}
+                            onAnchorChange={handleAnchorChange}
+                            routeFootnoteLink={routePagedFootnoteLink}
+                            spokenRange={follow.spokenRange}
+                            onUserTurn={handleSurfaceUserTurn}
+                            // Issue #238 — the whole-book turn seam: when the book
+                            // has a neighboring existing chapter, the ordinary
+                            // Next/Previous turn at this chapter's TRUE start/end
+                            // crosses to it (windowed chapters cross their layout
+                            // windows internally — these props are the BOOK-level
+                            // contract for both surfaces). Standalone articles
+                            // keep the bounded dead-end (both flags false).
+                            // Issue #244 — a chapter assignment closes the seam
+                            // entirely: the reader turns within the assignment;
+                            // its end is the explicit continue-the-work affordance
+                            // (below), never an automatic crossing.
+                            hasPreviousWindow={
+                              assignment !== null ? false : chapterContext?.prevId !== undefined
+                            }
+                            hasNextWindow={
+                              assignment !== null ? false : chapterContext?.nextId !== undefined
+                            }
+                            {...(assignmentWindowList !== undefined
+                              ? { windows: assignmentWindowList }
+                              : {})}
+                            onBoundaryTurn={
+                              chapterContext !== null ? handleBookBoundaryTurn : undefined
+                            }
+                          />
+                          {/*
                   PageTurnControls registers the keyboard bundle + swipe + the
                   "Page N of M" announce. Enabled only while paginated mode is
                   active. The M shortcut routes through the SAME handleToggleMode
                   as the header button so the D4-10 anchor applies either way.
                 */}
-                        <PageTurnControls
-                          enabled={paginatedActive}
-                          surfaceRef={surfaceRef}
-                          articleEl={articleEl}
-                          orientationText={orientationLabel}
-                          progressPercent={orientationPercent}
-                          // Issue #238 — the offset ratio is per-chapter for a
-                          // book chapter; the announce names its scope honestly.
-                          progressScopeLabel={chapterContext !== null ? "this chapter" : undefined}
-                        />
-                      </div>
-                      {/* Plan 12-06 (D12-05): paginated chapter nav — ArticleView-
+                          <PageTurnControls
+                            enabled={paginatedActive}
+                            surfaceRef={surfaceRef}
+                            articleEl={articleEl}
+                            orientationText={orientationLabel}
+                            progressPercent={orientationPercent}
+                            // Issue #238 — the offset ratio is per-chapter for a
+                            // book chapter; the announce names its scope honestly.
+                            progressScopeLabel={
+                              chapterContext !== null ? "this chapter" : undefined
+                            }
+                          />
+                        </div>
+                        {/* Plan 12-06 (D12-05): paginated chapter nav — ArticleView-
                   owned chrome rendered AFTER the surface element (never
                   inside page fragments), so it is geometrically stable: the
                   CSS places it in the fixed chrome band below the pinned
@@ -4002,7 +4021,7 @@ export function ArticleView({
                   state, never permanent chrome. Native focusable anchors
                   (Tab/Enter only, no shortcut registration); the page-turn
                   key handlers in PageTurnControls are untouched. */}
-                      {/* Issue #244 — the assignment's explicit END: at the
+                        {/* Issue #244 — the assignment's explicit END: at the
                   assigned chapter's final page the reader gets the separate,
                   explicit continue-the-underlying-work option — never an
                   automatic advancement into the work's next chapter (or the
@@ -4010,63 +4029,185 @@ export function ArticleView({
                   suppressed while the assignment scopes the read: the
                   crossing it performs is exactly what the assignment must
                   not do silently. */}
-                      {assignment !== null &&
-                        assignmentWorkContinues &&
-                        pageState !== null &&
-                        (pageState.atEnd ?? pageState.page === pageState.total) && (
-                          <AssignmentEndNav
-                            chapterTitle={assignment.title}
-                            workTitle={assignmentWorkTitle}
-                            onContinue={handleContinueWork}
-                            pagePlacement
-                          />
-                        )}
-                      {/* Issue #247 — the collection end card rides the assigned
+                        {assignment !== null &&
+                          assignmentWorkContinues &&
+                          pageState !== null &&
+                          (pageState.atEnd ?? pageState.page === pageState.total) && (
+                            <AssignmentEndNav
+                              chapterTitle={assignment.title}
+                              workTitle={assignmentWorkTitle}
+                              onContinue={handleContinueWork}
+                              pagePlacement
+                            />
+                          )}
+                        {/* Issue #247 — the collection end card rides the assigned
                   chapter's final page (pagePlacement keeps it out of the
                   measured page content): the orientation line + the explicit
                   Next reading action. The continue-the-work option above
                   stays intact — both are the reader's explicit choices. */}
-                      {assignment !== null &&
-                        assignmentWorkContinues &&
-                        collectionContext !== null &&
-                        pageState !== null &&
-                        (pageState.atEnd ?? pageState.page === pageState.total) && (
-                          <CollectionEndNav
-                            context={collectionContext}
-                            placement="page"
-                            onNext={handleCollectionNext}
-                          />
-                        )}
-                      {(assignment === null || !assignmentWorkContinues) &&
-                        chapterContext?.nextId &&
-                        pageState !== null &&
-                        (pageState.atEnd ?? pageState.page === pageState.total) && (
-                          <nav
-                            className="chapter-nav chapter-nav-page chapter-nav-next"
-                            aria-label="Book chapters"
-                          >
-                            <a
-                              className="chapter-next"
-                              href={`#/article/${chapterContext.nextId}`}
-                              onClick={(event) =>
-                                handleChapterLink(event, chapterContext.nextId, "next")
-                              }
+                        {assignment !== null &&
+                          assignmentWorkContinues &&
+                          collectionContext !== null &&
+                          pageState !== null &&
+                          (pageState.atEnd ?? pageState.page === pageState.total) && (
+                            <CollectionEndNav
+                              context={collectionContext}
+                              placement="page"
+                              onNext={handleCollectionNext}
+                            />
+                          )}
+                        {(assignment === null || !assignmentWorkContinues) &&
+                          chapterContext?.nextId &&
+                          pageState !== null &&
+                          (pageState.atEnd ?? pageState.page === pageState.total) && (
+                            <nav
+                              className="chapter-nav chapter-nav-page chapter-nav-next"
+                              aria-label="Book chapters"
                             >
-                              Next chapter
-                              {chapterContext.nextTitle && (
-                                <span className="chapter-nav-title">
-                                  {" "}
-                                  {chapterContext.nextTitle}
-                                </span>
-                              )}
-                            </a>
-                          </nav>
+                              <a
+                                className="chapter-next"
+                                href={`#/article/${chapterContext.nextId}`}
+                                onClick={(event) =>
+                                  handleChapterLink(event, chapterContext.nextId, "next")
+                                }
+                              >
+                                Next chapter
+                                {chapterContext.nextTitle && (
+                                  <span className="chapter-nav-title">
+                                    {" "}
+                                    {chapterContext.nextTitle}
+                                  </span>
+                                )}
+                              </a>
+                            </nav>
+                          )}
+                        {chapterContext?.prevId &&
+                          pageState !== null &&
+                          (pageState.atStart ?? pageState.page === 1) && (
+                            <nav
+                              className="chapter-nav chapter-nav-page chapter-nav-previous"
+                              aria-label="Book chapters"
+                            >
+                              <a
+                                className="chapter-prev"
+                                href={`#/article/${chapterContext.prevId}`}
+                                onClick={(event) =>
+                                  handleChapterLink(event, chapterContext.prevId, "previous")
+                                }
+                              >
+                                Previous chapter
+                                {chapterContext.prevTitle && (
+                                  <span className="chapter-nav-title">
+                                    {" "}
+                                    {chapterContext.prevTitle}
+                                  </span>
+                                )}
+                              </a>
+                            </nav>
+                          )}
+                        {/* 260908-oht: the end-of-article gesture on the FINAL page —
+                  the SAME final-page gate the Next chapter link uses. A
+                  one-page article satisfies the gate (1 === 1), which is
+                  exactly how one-page articles finish given the POLISH-02
+                  open-reads-0 guard. The fixed-position band keeps it
+                  outside the measured page content (no pagination
+                  disturbance); DOM order after the page fragment keeps Tab
+                  order after page content.
+                  Issue #238 — chapter end vs whole-book end are
+                  DISTINGUISHED: for a book chapter with a next chapter, the
+                  final page's affordance is the crossing (the turn seam +
+                  the Next chapter link below), and completion moves to the
+                  whole-book end (the last chapter's final page, where the
+                  gesture completes the book). The departing chapter's
+                  finished state is not lost: its final-page anchor commits
+                  the end-pin through the debounced save. */}
+                        {pageState !== null &&
+                          (pageState.atEnd ?? pageState.page === pageState.total) &&
+                          chapterContext?.nextId === undefined &&
+                          (assignment === null || !assignmentWorkContinues) && (
+                            <MarkReadAndClose
+                              placement="page"
+                              onMarkRead={handleMarkRead}
+                              hasAppHistory={hasAppHistory}
+                            />
+                          )}
+                        {/* Issue #247 — the collection end card on the entry's true
+                  end page (a whole-reading entry at its final page, or a
+                  work-chapter entry at the work's last chapter): orientation
+                  + the explicit Next reading action in the fixed chrome
+                  band (outside the measured page content). */}
+                        {pageState !== null &&
+                          (pageState.atEnd ?? pageState.page === pageState.total) &&
+                          chapterContext?.nextId === undefined &&
+                          (assignment === null || !assignmentWorkContinues) &&
+                          collectionContext !== null && (
+                            <CollectionEndNav
+                              context={collectionContext}
+                              placement="page"
+                              onNext={handleCollectionNext}
+                            />
+                          )}
+                      </>
+                    ) : paginatedPending ? (
+                      <>
+                        {/*
+                Plan 13-09 (G4): the pending window — the effective mode is
+                paginated but measurement has not settled (trustedView or
+                articleEl not yet ready). This branch renders the SAME hidden
+                measurement wrapper the active branch mounts (Plan 04-08 —
+                the engine's measureAllBlocks reads the full
+                [data-block-index] set from the <article> subtree with valid
+                geometry; it is the ONLY ArticleBody here, so the scrolling
+                surface never paints while the effective mode is paginated —
+                the G4 must-not). See app.css for the wrapper's geometry
+                contract (position:absolute out of flow, visibility:hidden
+                boxes preserved).
+              */}
+                        {!windowedPagination && (
+                          <div className="article-body-measurement" aria-hidden="true">
+                            {/* Issue #235 — the hidden measurement tree carries no
+                      exposed footnote identifiers: footnote-reference anchors
+                      render without fn-ref-N ids and the footnotes section
+                      without fn-N ids, so the visible page is the only place
+                      either id exists. */}
+                            <ArticleBody
+                              article={article}
+                              highlights={EMPTY_HIGHLIGHTS}
+                              measurementProjection
+                            />
+                          </div>
                         )}
-                      {chapterContext?.prevId &&
-                        pageState !== null &&
-                        (pageState.atStart ?? pageState.page === 1) && (
+                        {/*
+                Plan 13-09 (G4): a calm placeholder inside the REAL page
+                viewport — the frame rides the pinned .paginated-surface
+                geometry already applied to the <article>, and this paragraph
+                rides the existing .meta typography (zero new CSS). Polite
+                role=status announcement; no motion, no spinner. Placeholder
+                cannot wedge: a measurement failure/oversize emits
+                dom-fallback → the session override flips to scrolling →
+                this branch unmounts and the banner discloses the mode
+                change.
+              */}
+                        <div className="page-viewport">
+                          <p className="meta" role="status" aria-live="polite">
+                            Preparing pages…
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {/* Plan 13-10 (G5): in scrolling mode the metadata spot is
+                  ordinary flow content above the article body — byline,
+                  source, book context (provenance-only) — scrolling away
+                  naturally with the article (rendered once, never pinned). */}
+                        {articleTopMeta}
+                        {/* Plan 12-06 (D12-05): Previous chapter at chapter START —
+                  mounted BEFORE the body in the article flow so it is
+                  reachable from the top of the chapter (symmetric with the
+                  Next link at the end). */}
+                        {chapterContext?.prevId && (
                           <nav
-                            className="chapter-nav chapter-nav-page chapter-nav-previous"
+                            className="chapter-nav chapter-nav-previous"
                             aria-label="Book chapters"
                           >
                             <a
@@ -4086,222 +4227,107 @@ export function ArticleView({
                             </a>
                           </nav>
                         )}
-                      {/* 260908-oht: the end-of-article gesture on the FINAL page —
-                  the SAME final-page gate the Next chapter link uses. A
-                  one-page article satisfies the gate (1 === 1), which is
-                  exactly how one-page articles finish given the POLISH-02
-                  open-reads-0 guard. The fixed-position band keeps it
-                  outside the measured page content (no pagination
-                  disturbance); DOM order after the page fragment keeps Tab
-                  order after page content.
-                  Issue #238 — chapter end vs whole-book end are
-                  DISTINGUISHED: for a book chapter with a next chapter, the
-                  final page's affordance is the crossing (the turn seam +
-                  the Next chapter link below), and completion moves to the
-                  whole-book end (the last chapter's final page, where the
-                  gesture completes the book). The departing chapter's
-                  finished state is not lost: its final-page anchor commits
-                  the end-pin through the debounced save. */}
-                      {pageState !== null &&
-                        (pageState.atEnd ?? pageState.page === pageState.total) &&
-                        chapterContext?.nextId === undefined &&
-                        (assignment === null || !assignmentWorkContinues) && (
-                          <MarkReadAndClose
-                            placement="page"
-                            onMarkRead={handleMarkRead}
-                            hasAppHistory={hasAppHistory}
-                          />
-                        )}
-                      {/* Issue #247 — the collection end card on the entry's true
-                  end page (a whole-reading entry at its final page, or a
-                  work-chapter entry at the work's last chapter): orientation
-                  + the explicit Next reading action in the fixed chrome
-                  band (outside the measured page content). */}
-                      {pageState !== null &&
-                        (pageState.atEnd ?? pageState.page === pageState.total) &&
-                        chapterContext?.nextId === undefined &&
-                        (assignment === null || !assignmentWorkContinues) &&
-                        collectionContext !== null && (
-                          <CollectionEndNav
-                            context={collectionContext}
-                            placement="page"
-                            onNext={handleCollectionNext}
-                          />
-                        )}
-                    </>
-                  ) : paginatedPending ? (
-                    <>
-                      {/*
-                Plan 13-09 (G4): the pending window — the effective mode is
-                paginated but measurement has not settled (trustedView or
-                articleEl not yet ready). This branch renders the SAME hidden
-                measurement wrapper the active branch mounts (Plan 04-08 —
-                the engine's measureAllBlocks reads the full
-                [data-block-index] set from the <article> subtree with valid
-                geometry; it is the ONLY ArticleBody here, so the scrolling
-                surface never paints while the effective mode is paginated —
-                the G4 must-not). See app.css for the wrapper's geometry
-                contract (position:absolute out of flow, visibility:hidden
-                boxes preserved).
-              */}
-                      {!windowedPagination && (
-                        <div className="article-body-measurement" aria-hidden="true">
-                          {/* Issue #235 — the hidden measurement tree carries no
-                      exposed footnote identifiers: footnote-reference anchors
-                      render without fn-ref-N ids and the footnotes section
-                      without fn-N ids, so the visible page is the only place
-                      either id exists. */}
-                          <ArticleBody
-                            article={article}
-                            highlights={EMPTY_HIGHLIGHTS}
-                            measurementProjection
-                          />
-                        </div>
-                      )}
-                      {/*
-                Plan 13-09 (G4): a calm placeholder inside the REAL page
-                viewport — the frame rides the pinned .paginated-surface
-                geometry already applied to the <article>, and this paragraph
-                rides the existing .meta typography (zero new CSS). Polite
-                role=status announcement; no motion, no spinner. Placeholder
-                cannot wedge: a measurement failure/oversize emits
-                dom-fallback → the session override flips to scrolling →
-                this branch unmounts and the banner discloses the mode
-                change.
-              */}
-                      <div className="page-viewport">
-                        <p className="meta" role="status" aria-live="polite">
-                          Preparing pages…
-                        </p>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {/* Plan 13-10 (G5): in scrolling mode the metadata spot is
-                  ordinary flow content above the article body — byline,
-                  source, book context (provenance-only) — scrolling away
-                  naturally with the article (rendered once, never pinned). */}
-                      {articleTopMeta}
-                      {/* Plan 12-06 (D12-05): Previous chapter at chapter START —
-                  mounted BEFORE the body in the article flow so it is
-                  reachable from the top of the chapter (symmetric with the
-                  Next link at the end). */}
-                      {chapterContext?.prevId && (
-                        <nav
-                          className="chapter-nav chapter-nav-previous"
-                          aria-label="Book chapters"
-                        >
-                          <a
-                            className="chapter-prev"
-                            href={`#/article/${chapterContext.prevId}`}
-                            onClick={(event) =>
-                              handleChapterLink(event, chapterContext.prevId, "previous")
-                            }
-                          >
-                            Previous chapter
-                            {chapterContext.prevTitle && (
-                              <span className="chapter-nav-title"> {chapterContext.prevTitle}</span>
-                            )}
-                          </a>
-                        </nav>
-                      )}
-                      <ArticleBody
-                        article={article}
-                        spokenRange={spokenRange}
-                        contentRange={assignment?.destination}
-                        {...(assignmentBoundarySlot !== undefined
-                          ? { boundarySlot: assignmentBoundarySlot }
-                          : {})}
-                      />
-                      {/* 260908-oht: the end-of-article gesture sits at the end of
+                        <ArticleBody
+                          article={article}
+                          spokenRange={spokenRange}
+                          contentRange={assignment?.destination}
+                          {...(assignmentBoundarySlot !== undefined
+                            ? { boundarySlot: assignmentBoundarySlot }
+                            : {})}
+                        />
+                        {/* 260908-oht: the end-of-article gesture sits at the end of
                   the content — BEFORE the book navigation that follows it
                   (flow placement, calm quiet-button register).
                   Issue #238 — only at the whole-book end (no next chapter);
                   a mid-book chapter's end affordance is the Next chapter
                   link below (the distinction in controls the acceptance
                   names). */}
-                      {chapterContext?.nextId === undefined &&
-                        (assignment === null || !assignmentWorkContinues) && (
-                          <MarkReadAndClose
-                            placement="flow"
-                            onMarkRead={handleMarkRead}
-                            hasAppHistory={hasAppHistory}
-                          />
-                        )}
-                      {/* Issue #247 — the collection end card at the entry's true
+                        {chapterContext?.nextId === undefined &&
+                          (assignment === null || !assignmentWorkContinues) && (
+                            <MarkReadAndClose
+                              placement="flow"
+                              onMarkRead={handleMarkRead}
+                              hasAppHistory={hasAppHistory}
+                            />
+                          )}
+                        {/* Issue #247 — the collection end card at the entry's true
                   end IN FLOW (right after the end-of-article gesture): the
                   orientation line + the explicit Next reading action. The
                   reader chooses; nothing advances on its own. */}
-                      {chapterContext?.nextId === undefined &&
-                        (assignment === null || !assignmentWorkContinues) &&
-                        collectionContext !== null && (
-                          <CollectionEndNav
-                            context={collectionContext}
-                            placement="flow"
-                            onNext={handleCollectionNext}
-                          />
-                        )}
-                      {/* Plan 12-06 (D12-05): Next chapter exactly at chapter END —
-                  after the last block in the article flow; a calm link, not
-                  permanent chrome. Issue #244 — a whole-article assignment
-                  replaces the crossing link with the assignment's explicit
-                  continue-the-work option (same position, same calm
-                  register; the crossing is the reader's choice, never the
-                  assignment's silent follow-through). */}
-                      {chapterContext?.nextId && assignment !== null ? (
-                        <>
-                          <AssignmentEndNav
-                            chapterTitle={assignment.title}
-                            workTitle={assignmentWorkTitle}
-                            onContinue={handleContinueWork}
-                          />
-                          {/* Issue #247 — the collection end card beside the
-                      continue-the-work option (in flow, at the chapter's
-                      end): orientation + the explicit Next reading action. */}
-                          {collectionContext !== null && (
+                        {chapterContext?.nextId === undefined &&
+                          (assignment === null || !assignmentWorkContinues) &&
+                          collectionContext !== null && (
                             <CollectionEndNav
                               context={collectionContext}
                               placement="flow"
                               onNext={handleCollectionNext}
                             />
                           )}
-                        </>
-                      ) : (
-                        chapterContext?.nextId && (
-                          <nav className="chapter-nav chapter-nav-next" aria-label="Book chapters">
-                            <a
-                              className="chapter-next"
-                              href={`#/article/${chapterContext.nextId}`}
-                              onClick={(event) =>
-                                handleChapterLink(event, chapterContext.nextId, "next")
-                              }
+                        {/* Plan 12-06 (D12-05): Next chapter exactly at chapter END —
+                  after the last block in the article flow; a calm link, not
+                  permanent chrome. Issue #244 — a whole-article assignment
+                  replaces the crossing link with the assignment's explicit
+                  continue-the-work option (same position, same calm
+                  register; the crossing is the reader's choice, never the
+                  assignment's silent follow-through). */}
+                        {chapterContext?.nextId && assignment !== null ? (
+                          <>
+                            <AssignmentEndNav
+                              chapterTitle={assignment.title}
+                              workTitle={assignmentWorkTitle}
+                              onContinue={handleContinueWork}
+                            />
+                            {/* Issue #247 — the collection end card beside the
+                      continue-the-work option (in flow, at the chapter's
+                      end): orientation + the explicit Next reading action. */}
+                            {collectionContext !== null && (
+                              <CollectionEndNav
+                                context={collectionContext}
+                                placement="flow"
+                                onNext={handleCollectionNext}
+                              />
+                            )}
+                          </>
+                        ) : (
+                          chapterContext?.nextId && (
+                            <nav
+                              className="chapter-nav chapter-nav-next"
+                              aria-label="Book chapters"
                             >
-                              Next chapter
-                              {chapterContext.nextTitle && (
-                                <span className="chapter-nav-title">
-                                  {" "}
-                                  {chapterContext.nextTitle}
-                                </span>
-                              )}
-                            </a>
-                          </nav>
-                        )
-                      )}
-                    </>
-                  )}
-                  {/* Phase 18 Plan 18-03 (ORNT-06): the passive marker — rendered as
+                              <a
+                                className="chapter-next"
+                                href={`#/article/${chapterContext.nextId}`}
+                                onClick={(event) =>
+                                  handleChapterLink(event, chapterContext.nextId, "next")
+                                }
+                              >
+                                Next chapter
+                                {chapterContext.nextTitle && (
+                                  <span className="chapter-nav-title">
+                                    {" "}
+                                    {chapterContext.nextTitle}
+                                  </span>
+                                )}
+                              </a>
+                            </nav>
+                          )
+                        )}
+                      </>
+                    )}
+                    {/* Phase 18 Plan 18-03 (ORNT-06): the passive marker — rendered as
               the LAST child of the shared <article> so it never disturbs the
               mode branches; absolutely positioned (zero layout impact) with
               pointer-events none; transient (unmounts itself at 4s). */}
-                  {restorationMarker && articleEl && (
-                    <RestorationMarker
-                      article={article}
-                      articleEl={articleEl}
-                      offset={restorationMarker.offset}
-                      mode={restorationMarker.mode}
-                    />
-                  )}
-                </article>
+                    {restorationMarker && articleEl && (
+                      <RestorationMarker
+                        article={article}
+                        articleEl={articleEl}
+                        offset={restorationMarker.offset}
+                        mode={restorationMarker.mode}
+                      />
+                    )}
+                  </article>
+                </EmbedCardActionsContext.Provider>
               </AssetProvider>
               {/* Issue #9: SelectionToolbar renders purely from the
              useSelectionToolbar controller state. onHighlightAndNote reuses
