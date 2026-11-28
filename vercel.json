@@ -1,4 +1,16 @@
 {
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "next.reader.thelemina.dev" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+    },
+    {
+      "source": "/(.*)",
+      "has": [{ "type": "host", "value": "lem-reader.vercel.app" }],
+      "headers": [{ "key": "Link", "value": "<https://reader.thelemina.dev/>; rel=\"canonical\"" }]
+    }
+  ]
 }

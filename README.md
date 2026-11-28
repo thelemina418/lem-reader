@@ -78,13 +78,15 @@ Open `http://localhost:5173`. A Getting Started article is included, so the read
 | `npm run typecheck`          | Type-check with `tsc` (strict, no emit)            |
 | `npm run format:check`       | Verify Prettier formatting                         |
 | `npm run perf`               | Run the browser performance budget harness         |
-| `npm run deploy:vercel`      | Build and deploy the linked Vercel project         |
+| `npm run deploy:vercel`      | Emergency only: hand-deploy straight to Production |
 
 Playwright tests require its browser binaries. Install them once with `npx playwright install` if they are not already present.
 
 ## Production deployment
 
 The public demo is hosted on Vercel. [`vercel.json`](vercel.json) runs `npm run build` and publishes `dist`. The build also creates a self-contained Node function at `/api/ingest`, allowing production to use the same validated ingestion pipeline as local development.
+
+Lem Reader's own deploys run from [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) ([ADR 0013](docs/adr/0013-release-channels-promote-tested-build.md)): every push to `main` goes to Next, and publishing a Release promotes that exact build to Production. `npm run deploy:vercel` remains only as the emergency path.
 
 To deploy your own fork:
 
