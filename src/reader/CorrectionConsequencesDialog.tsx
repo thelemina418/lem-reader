@@ -94,7 +94,20 @@ export function CorrectionConsequencesDialog({
     const dlg = ref.current;
     if (!dlg) return;
     const handleClose = () => {
-      triggerRef.current?.focus();
+      // A mouse press on the dialog's buttons can drop a stray caret at the
+      // end of the page's text (Chromium); in the Correction view a caret
+      // picks the current block, so it must not outlive the dialog. A caret
+      // inside the element focus returns to is the reader's own: kept.
+      const selection = window.getSelection();
+      const trigger = triggerRef.current;
+      if (
+        selection?.isCollapsed &&
+        selection.focusNode &&
+        !(trigger?.contains(selection.focusNode) ?? false)
+      ) {
+        selection.removeAllRanges();
+      }
+      trigger?.focus();
     };
     // Esc: route through onCancel (the parent owns the close).
     const handleCancel = (e: Event) => {
