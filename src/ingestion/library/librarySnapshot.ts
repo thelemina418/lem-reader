@@ -104,6 +104,7 @@ import { loadAllLocations } from "../../persistence/locationStore";
 import { loadAllHighlights } from "../../persistence/highlightsStore";
 import { loadAllNotes } from "../../persistence/notesStore";
 import { loadAllArticleNotes } from "../../persistence/articleNotesStore";
+import { countCollections } from "../../persistence/collectionsStore";
 import { loadAllReadingSessions } from "../../persistence/readingSessionsStore";
 import { listBooks } from "../../persistence/booksStore";
 // Issue #246 — the shared-completion fold rides the snapshot so collection
@@ -185,6 +186,9 @@ export interface LibrarySnapshot {
    * routes calmly to an empty fold (unfinished-by-default), never blocks
    * the surfaces. */
   completionByTargetKey: Map<string, CompletionRecord>;
+  /** Issue #46 — how many collections the reader has made (the Legacy-domain
+   * notice's content rule; fail-quiet to 0, spare chrome). */
+  collectionCount: number;
 }
 
 /** The pre-first-load snapshot: every collection empty, every fold settled. */
@@ -206,6 +210,7 @@ export const EMPTY_LIBRARY_SNAPSHOT: LibrarySnapshot = {
   articleNotes: [],
   readingSessions: [],
   completionByTargetKey: new Map(),
+  collectionCount: 0,
 };
 
 /**
@@ -287,6 +292,7 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     readingSessions,
     completions,
     corrections,
+    collectionCount,
   ] = await Promise.all([
     listArticles(),
     loadAllLocations(),
@@ -309,6 +315,9 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     // Spec #68 / #71 — fail-quiet: a corrections-read failure reads every
     // article as its original.
     loadAllCorrections(),
+    // Issue #46 — fail-quiet: only the Legacy-domain notice reads it, and a
+    // failed count must never block the library.
+    countCollections(),
   ]);
   const books = booksResult.ok ? booksResult.books : [];
 
@@ -413,6 +422,7 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     articleNotes,
     readingSessions,
     completionByTargetKey,
+    collectionCount,
   };
 }
 
