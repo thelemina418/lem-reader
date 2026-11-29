@@ -292,7 +292,12 @@ test.describe("Correction view (#70)", () => {
     expect(page.url()).toBe(before);
   });
 
-  test("read-aloud pauses on entry and stays paused after leaving", async ({ page }) => {
+  // #98 — the Correction view is not a reading mode: the transport bar is
+  // gone in it, the block commands sit flush on the viewport's bottom edge,
+  // and speech paused on entry is still paused on return.
+  test("read-aloud pauses on entry, is gone in the view, and stays paused after leaving", async ({
+    page,
+  }) => {
     await installFakeSpeech(page, "word");
     await page.goto(`${BASE}/`);
     await openArticle(page, FIXTURE);
@@ -300,7 +305,14 @@ test.describe("Correction view (#70)", () => {
     const bar = page.locator(".readaloud-bar");
     await expect(bar.getByRole("button", { name: "Pause" })).toBeVisible();
     await enterView(page);
-    await expect(bar.getByRole("button", { name: "Play" })).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    await page.locator(".correction-view .correction-block").first().focus();
+    const commands = page.locator(".correction-commands");
+    await expect(commands).toBeVisible();
+    const gap = await commands.evaluate(
+      (el) => window.innerHeight - el.getBoundingClientRect().bottom,
+    );
+    expect(Math.abs(gap)).toBeLessThanOrEqual(1);
     await leaveView(page);
     // The reading surface is back (any resume would have run by now).
     await waitForReadingSurface(page);
