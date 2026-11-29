@@ -1,0 +1,108 @@
+# Deploy pipeline (lem-reader #44, ADR 0013). Two channels, one build:
+#
+# - `next`: every push to main is built HERE, on a GitHub-hosted runner with
+#   the raised stack (Vercel's cloud builder overflows on the ~16MB
+#   /api/ingest bundle; .planning/debug/vercel-ingest-500.md), deployed as
+#   prebuilt output to the production target WITHOUT the Production domains
+#   (--skip-domain), tagged with its commit (gitSha meta), then aliased to
+#   next.reader.thelemina.dev.
+# - `promote`: a published Release (not a draft or pre-release) whose vX.Y.Z
+#   tag equals package.json `version` at the tagged commit promotes the exact
+#   Next deployment built from that commit. Production is never rebuilt; if
+#   Next never built the commit (or the tag doesn't line up) the job fails
+#   and promotes nothing.
+#
+# Secrets/vars: VERCEL_TOKEN (secret); VERCEL_ORG_ID and VERCEL_PROJECT_ID
+# (repo variables, or secrets — both are read; the values are in a linked
+# checkout's .vercel/project.json). Rollback is Vercel Instant Rollback; the
+# emergency hand deploy is `npm run deploy:vercel`. Agents never deploy,
+# publish releases or add domains.
+#
+# ci.yml, the reference runner and the Lemcentre migration routing are
+# untouched (docs/specs/lemcentre-ci-migration.md).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+  VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID || secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID || secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  next:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Serialized, never canceled mid-deploy: a running deploy finishes, and
+    # only the NEWEST waiting push runs after it, so an earlier push can
+    # never re-alias Next over a later one. (A push superseded while waiting
+    # is never built; releasing that exact commit then fails loudly.)
+    concurrency:
+      group: deploy-next
+      cancel-in-progress: false
+    env:
+      # Built into the app as the channel identity's commit (#45).
+      LEM_COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Pull Production project settings
+        run: node scripts/vercel-cli.mjs pull --yes --environment=production
+      - name: Build on the runner (raised stack)
+        run: node scripts/vercel-cli.mjs build --prod
+      - name: Deploy the prebuilt output, leaving the Production domains alone
+        id: deploy
+        run: |
+          url="$(node scripts/vercel-cli.mjs deploy --prebuilt --prod --skip-domain --yes --meta "gitSha=$GITHUB_SHA")"
+          if [ -z "$url" ]; then
+            echo "::error::vercel deploy printed no deployment URL"
+            exit 1
+          fi
+          echo "Deployed $url for $GITHUB_SHA"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Alias the deployment to Next
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+        run: node scripts/vercel-cli.mjs alias set "$DEPLOYMENT_URL" next.reader.thelemina.dev
+
+  promote:
+    if: >-
+      github.event_name == 'release' &&
+      !github.event.release.draft &&
+      !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the release tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: git fetch --no-tags --depth=1 origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check the tag and find the Next deployment for its commit
+        id: gate
+        run: node scripts/release-promote.mjs
+      - name: Promote that deployment to Production
+        if: steps.gate.outputs.promote == 'true'
+        env:
+          DEPLOYMENT_URL: ${{ steps.gate.outputs.url }}
+        run: node scripts/vercel-cli.mjs promote "$DEPLOYMENT_URL" --yes
