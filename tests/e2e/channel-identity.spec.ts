@@ -84,9 +84,19 @@ test.describe("Next (forced through the test seam)", () => {
     expect(await marker.getAttribute("role")).toBeNull();
     expect(await marker.getAttribute("aria-live")).toBeNull();
     expect(await marker.getAttribute("tabindex")).toBeNull();
+    // Engine-independent: focus() cannot land on it.
+    expect(
+      await marker.evaluate((el) => {
+        (el as HTMLElement).focus();
+        return document.activeElement === el;
+      }),
+    ).toBe(false);
     const stops = await headerTabStops(page);
-    expect(stops.length).toBeGreaterThan(1);
     expect(stops.some((s) => s.includes("channel-marker"))).toBe(false);
+    // WebKit's sequential navigation skips links (the a11y.spec.ts engine-
+    // honest precedent), so Tab leaves the header from the brand link there;
+    // the multi-stop walk is asserted where links are in the Tab ring.
+    if (test.info().project.name !== "webkit") expect(stops.length).toBeGreaterThan(1);
     // No motion: nothing for reduced motion to gate.
     const motion = await marker.evaluate((el) => {
       const style = getComputedStyle(el);
