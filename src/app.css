@@ -3910,6 +3910,35 @@ dialog.annotations-drawer {
 .library-header h1 {
   margin-block: 0;
 }
+/* Issue #46 — the Legacy-domain notice: a calm static card directly under
+   the header row, on the shared 1100px measure (the .status card register).
+   Zero motion properties. */
+.legacy-notice {
+  max-width: 1100px;
+  margin-inline: auto;
+  margin-block: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+.legacy-notice h2 {
+  margin-block: 0 var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.legacy-notice p {
+  margin-block: 0 var(--space-md);
+  color: var(--ink-soft);
+}
+.legacy-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
 .library-header-actions {
   display: flex;
   flex-wrap: wrap;

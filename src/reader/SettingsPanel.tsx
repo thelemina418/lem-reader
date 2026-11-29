@@ -116,9 +116,16 @@ const LazyImportPreviewDialog = lazy(() =>
 // bus module (the broadcast without the graph).
 import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotBus";
 
+/** Issue #46 — a non-default place for focus to land when Settings opens. */
+export type SettingsFocusTarget = "export-bundle";
+
 interface SettingsPanelProps {
   open: boolean;
   onClose: () => void;
+  /** Issue #46 — where focus lands on open: the first control by default;
+   * "export-bundle" expands "Your data" and focuses "Export library bundle"
+   * (the Legacy-domain notice's action — it never starts the export). */
+  initialFocus?: SettingsFocusTarget;
 }
 
 /** The locked download filename for the combined highlights .md export
@@ -291,7 +298,7 @@ function hasWebCrypto(): boolean {
   return subtle !== undefined;
 }
 
-export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // The trigger that opened the dialog — captured on open so the close handler
   // can restore focus (Pitfall 1 / A11Y-02). HTMLElement, not HTMLButton,
@@ -314,17 +321,31 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       // auto-focuses the first focusable control on showModal, but WebKit
       // leaves focus on <body> (cycling body↔dialog without reaching controls).
       // Explicitly focus the first focusable control so the focus trap and the
-      // initial reading position are predictable everywhere. The .settings-close
-      // button is the first focusable element in DOM order (panel header).
+      // initial reading position are predictable everywhere.
+      // Issue #46 — a named target (the Legacy-domain notice's "Export
+      // library bundle") wins: its collapsed "Your data" group is expanded
+      // so it can take focus. A disabled target (busy, insecure context)
+      // falls back to the default.
+      const target = initialFocus
+        ? dlg.querySelector<HTMLButtonElement>(`[data-settings-focus="${initialFocus}"]`)
+        : null;
+      if (target && !target.disabled) {
+        const group = target.closest("details");
+        if (group) group.open = true;
+      }
+      // Default: the first focusable control — the .settings-close button
+      // (panel header) in DOM order.
       const first =
+        (target && !target.disabled ? target : null) ??
         dlg.querySelector<HTMLElement>(
           "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
-        ) ?? dlg;
+        ) ??
+        dlg;
       first.focus();
     } else if (!open && dlg.open) {
       dlg.close(); // fires the `close` event → the listener below runs
     }
-  }, [open]);
+  }, [open, initialFocus]);
 
   // Register the `close` event listener (with cleanup). On close: flip React
   // state via onClose() and restore focus to the captured trigger (Pitfall 1).
@@ -968,6 +989,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                 single-flight rule above). */}
                 <BusyButton
                   className="btn btn-quiet settings-data-action"
+                  data-settings-focus="export-bundle"
                   onClick={handleExportBundle}
                   busy={dataBusy === "export-bundle"}
                   disabled={dataActionsDisabled}

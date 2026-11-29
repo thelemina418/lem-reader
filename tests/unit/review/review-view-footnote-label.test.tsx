@@ -117,6 +117,7 @@ const snapshot: LibrarySnapshot = {
   articleNotes: [],
   readingSessions: [],
   completionByTargetKey: new Map(),
+  collectionCount: 0,
 };
 
 const row = (excerpt: string) =>
