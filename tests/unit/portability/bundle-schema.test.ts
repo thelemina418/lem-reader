@@ -14,8 +14,8 @@ import {
   ExportBundleSchema,
   BUNDLE_FILENAME,
   BUNDLE_WRITER_VERSION,
-  resolveAppVersion,
 } from "../../../src/portability/bundle";
+import { resolveAppVersion } from "../../../src/channel/channel";
 
 // ── Fixture builders (schema-valid minimal records) ─────────────────────────
 

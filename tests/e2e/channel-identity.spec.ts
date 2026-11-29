@@ -122,34 +122,76 @@ test.describe("Next (forced through the test seam)", () => {
     }
   });
 
-  test("at 320px the marker hangs under the band, leaving the packed Reader row untouched", async ({
+  test("at 320px the marker hangs under the band's inline end, clear of the row, hairline and Menu panel", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await openArticle(page, ARTICLE_ID);
     const marker = page.locator(".app-header .channel-marker");
     await expect(marker).toBeVisible();
-    await expect(page.getByRole("button", { name: "Menu" })).toBeVisible();
-    const geometry = await page.locator(".app-header").evaluate((header) => {
-      const box = (el: Element) => el.getBoundingClientRect();
-      const controls = [
-        ...header.querySelectorAll(".shell-nav-toggle, .header-controls > :not(.visually-hidden)"),
-      ].map(box);
-      const m = box(header.querySelector(".channel-marker")!);
-      const hits = (a: DOMRect, b: DOMRect) =>
-        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      return {
-        height: box(header).height,
-        overflow: header.scrollWidth - header.clientWidth,
-        markerTop: m.top,
-        markerRight: m.right,
-        markerHitsControl: controls.some((c) => hits(m, c)),
-      };
-    });
-    expect(geometry.height).toBe(48);
-    expect(geometry.overflow).toBe(0);
-    expect(geometry.markerTop).toBeGreaterThanOrEqual(48);
-    expect(geometry.markerRight).toBeLessThanOrEqual(320);
-    expect(geometry.markerHitsControl).toBe(false);
+    const geometry = () =>
+      page.locator(".app-header").evaluate((header) => {
+        const box = (el: Element) => el.getBoundingClientRect();
+        const hits = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const m = box(header.querySelector(".channel-marker")!);
+        const controls = [
+          ...header.querySelectorAll(
+            ".shell-nav-toggle, .header-controls > :not(.visually-hidden)",
+          ),
+        ].map(box);
+        const panel = header.querySelector(".shell-nav-list")!;
+        return {
+          height: box(header).height,
+          overflow: header.scrollWidth - header.clientWidth,
+          markerTop: m.top,
+          markerRight: m.right,
+          markerHitsControl: controls.some((c) => hits(m, c)),
+          markerHitsPanel: getComputedStyle(panel).display !== "none" && hits(m, box(panel)),
+        };
+      });
+    const closed = await geometry();
+    expect(closed.height).toBe(48);
+    expect(closed.overflow).toBe(0);
+    // Below the band (48px) AND the 2px progress hairline fixed under it.
+    expect(closed.markerTop).toBeGreaterThanOrEqual(50);
+    expect(closed.markerRight).toBeLessThanOrEqual(320);
+    expect(closed.markerHitsControl).toBe(false);
+    // The narrow nav menu in use: the marker stays visible beside its panel.
+    await page.getByRole("button", { name: "Menu" }).click();
+    await expect(page.locator(".shell-nav-list")).toBeVisible();
+    await expect(marker).toBeVisible();
+    expect((await geometry()).markerHitsPanel).toBe(false);
   });
+
+  // ≥640px the marker sits inline. Checked where the Production row itself
+  // fits: Library at 640px, the full Reader row at 1024px. (The Reader row's
+  // own 640–~763px overlap predates the marker — not this spec's concern.)
+  for (const { width, where } of [
+    { width: 640, where: "library" },
+    { width: 1024, where: "reader" },
+  ] as const) {
+    test(`at ${width}px the inline marker overlaps nothing in the ${where} row`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 640 });
+      if (where === "library") await page.goto(`${BASE}/`);
+      else await openArticle(page, ARTICLE_ID);
+      await expect(page.locator(".app-header .channel-marker")).toBeVisible();
+      const row = await page.locator(".app-header").evaluate((header) => {
+        const items = [
+          ...header.querySelectorAll(
+            ".channel-marker, .shell-nav-list a, .header-controls > :not(.visually-hidden)",
+          ),
+        ].map((el) => el.getBoundingClientRect());
+        const hits = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom && b.top < a.bottom;
+        return {
+          height: header.getBoundingClientRect().height,
+          overlaps: items.some((a, i) => items.some((b, j) => i < j && hits(a, b))),
+        };
+      });
+      expect(row).toEqual({ height: 48, overlaps: false });
+    });
+  }
 });

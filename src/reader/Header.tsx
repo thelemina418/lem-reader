@@ -200,11 +200,7 @@ export function Header({
     };
   }, [navOpen]);
   return (
-    <header
-      className="app-header"
-      data-destination={destination}
-      data-channel={channel === "next" ? "next" : undefined}
-    >
+    <header className="app-header" data-destination={destination}>
       {/*
         Plan 15-02 (D15-01): the brand link + the shell destination nav share
         ONE .header-start group — the single inline-start child of .app-header
@@ -355,8 +351,9 @@ export function Header({
           (no role, no focus stop, no live region, no motion): sighted
           readers see "Next", screen readers hear "Next channel". It sits
           AFTER the nav so the Menu button keeps one position on both
-          channels; Production renders nothing. The outline gives it a
-          shape beyond color.
+          channels; Production renders nothing. The brass outline gives it
+          a shape beyond color. Below 640px it hangs under the band's
+          inline end (app.css) — the row has no width left to give.
         */}
         {channel === "next" && (
           <span className="channel-marker">

@@ -11,7 +11,7 @@ import { resolveCommitSha } from "./scripts/lib/commit-sha.mjs";
 // src/). The identifier `__APP_VERSION__` is define-replaced at build time;
 // `src/vite-env.d.ts` declares it for TypeScript. bundle.ts's
 // resolveAppVersion() guards with typeof so unit tests (no define) get
-// "dev" instead of a ReferenceError.
+// "dev" instead of a ReferenceError (moved to src/channel/channel.ts, #45).
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf-8")) as {
   version: string;
 };
