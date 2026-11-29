@@ -61,10 +61,8 @@
 // bypass (Vercel KB "bypass body size limit") is explicitly out of scope
 // for this minimal deploy.
 //
-// The deploy runs via `npm run deploy:vercel` (locked decision 4: prod
-// deploys go through the user's authenticated CLI — the agent may run it
-// only on explicit user authorization, as granted in the vercel-ingest-500
-// reopen).
+// Deploys run from .github/workflows/deploy.yml (Next on push to main,
+// Production promoted on release); see ops/release/README.md.
 import { handleIngestBody } from "../server/ingestAdapter";
 import type { IngestionResponse } from "../src/ingestion/types";
 
