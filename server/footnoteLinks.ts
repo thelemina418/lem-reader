@@ -260,32 +260,69 @@ const RETURN_TEXT = /^(?:\s|\^|[\u21A9\u21AA\u2191]|\uFE0E|\uFE0F)*$/u;
  * structure that holds detected notes — list items beside a detected list
  * item, or blocks sharing a detected block note's tag and class (Substack's
  * `div.footnote`; the class is only a hint that the block is one of the same
- * notes, never what makes a page's notes notes). */
-function unreferencedSiblings(notes: readonly Element[]): Element[] {
+ * notes, never what makes a page's notes notes).
+ *
+ * Issue #97 — when in doubt, text stays in the body. A container the page
+ * declares as its notes (a notes section, a list of notes) gives up every
+ * entry of the notes' shape. A container that also holds the body (Gutenberg
+ * gives every paragraph, note or not, `p.wp-block-paragraph`) gives up only
+ * the unbroken run after its first detected note, and only entries that open
+ * with a marker as notes do; the run ends at anything else. */
+function unreferencedSiblings(notes: readonly Element[], body: Element): Element[] {
   const known = new Set(notes);
   const shapeOf = (el: Element): string => {
     const tag = el.tagName.toLowerCase();
     return tag === "li" ? "li" : `${tag}.${el.getAttribute("class") ?? ""}`;
   };
-  // The note shapes each container holds: one scan per container, never one
-  // per note (a heavily annotated work would make that quadratic). A block
-  // note without a class names no shape to match.
-  const shapesByParent = new Map<Element, Set<string>>();
+  // The note shapes each container holds, and its first note: one scan per
+  // container, never one per note (a heavily annotated work would make that
+  // quadratic). A block note without a class names no shape to match.
+  const shapesByParent = new Map<Element, { shapes: Set<string>; first: Element }>();
   for (const note of notes) {
     const parent = note.parentElement;
     if (parent === null || shapeOf(note).endsWith(".")) continue;
-    shapesByParent.set(parent, (shapesByParent.get(parent) ?? new Set()).add(shapeOf(note)));
+    const entry = shapesByParent.get(parent);
+    if (entry === undefined)
+      shapesByParent.set(parent, { shapes: new Set([shapeOf(note)]), first: note });
+    else {
+      entry.shapes.add(shapeOf(note));
+      if (follows(note, entry.first)) entry.first = note;
+    }
   }
   const found: Element[] = [];
-  for (const [parent, shapes] of shapesByParent) {
-    for (const sibling of Array.from(parent.children)) {
-      if (known.has(sibling) || !shapes.has(shapeOf(sibling))) continue;
-      if ((sibling.textContent ?? "").trim() === "") continue;
-      if (notes.some((n) => sibling.contains(n))) continue;
-      found.push(sibling);
+  for (const [parent, { shapes, first }] of shapesByParent) {
+    const declared = shapes.has("li") || inNotesSection(first, body);
+    const candidates = declared ? Array.from(parent.children) : runAfter(first);
+    for (const sibling of candidates) {
+      const blank = (sibling.textContent ?? "").trim() === "";
+      if (known.has(sibling) || (blank && !declared)) continue;
+      const isEntry =
+        shapes.has(shapeOf(sibling)) &&
+        !blank &&
+        !notes.some((n) => sibling.contains(n)) &&
+        (declared || opensWithMarker(sibling));
+      if (isEntry) found.push(sibling);
+      else if (!declared) break; // the run of notes has ended
     }
   }
   return found;
+}
+
+/** The siblings that follow `note`, in document order. */
+function runAfter(note: Element): Element[] {
+  const run: Element[] = [];
+  for (let el = note.nextElementSibling; el !== null; el = el.nextElementSibling) run.push(el);
+  return run;
+}
+
+/** Does the block's first text read as a marker ("[4]", "4", "*")? */
+function opensWithMarker(block: Element): boolean {
+  const walker = block.ownerDocument.createTreeWalker(block, 4 /* NodeFilter.SHOW_TEXT */);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const text = (node.textContent ?? "").trim();
+    if (text !== "") return MARKER.test(text.split(/\s+/)[0]!);
+  }
+  return false;
 }
 
 /** An unreferenced note's own return links (to a reference that no longer
@@ -381,7 +418,7 @@ export function detectLinkedFootnotes(
   });
   // Issue #60: the unreferenced entries of the same notes structures are
   // notes too; every note is numbered in document order, then capped.
-  const unreferenced = unreferencedSiblings(referenced);
+  const unreferenced = unreferencedSiblings(referenced, body);
   for (const note of unreferenced) {
     refsByNote.set(note, []);
     backLinksByNote.set(note, orphanedReturnLinks(note, referenced, document));

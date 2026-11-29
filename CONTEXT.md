@@ -109,7 +109,7 @@ The publisher's marker inside the text (such as "1", "[2]", "*") that leads to i
 _Avoid_: citation (a footnote need not cite anything), superscript (a presentation, not the concept)
 
 **Footnote**:
-The note a footnote reference leads to, collected in the article's notes at its end, with a return to the reference.
+The note a footnote reference leads to, collected in the article's notes at its end, with a return to the reference. Text becomes a footnote only when it sits in the publisher's notes; when in doubt, it stays in the body where the publisher put it.
 _Avoid_: endnote (same thing to the reader), reference (that is the marker)
 
 **Footnote excursion**:
