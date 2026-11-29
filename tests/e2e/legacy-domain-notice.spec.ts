@@ -8,7 +8,8 @@ import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ArticleSchema } from "../../src/content/schema";
 import { STARTER_ARTICLE_ID } from "../../src/persistence/starterArticleStore";
-import { openArticle, seedHighlightRecord, wipeDatabase } from "./annotations/_fixtures";
+import { openArticle, pressTab, seedHighlightRecord, wipeDatabase } from "./annotations/_fixtures";
+import { focusWalkStart } from "./_keyboard";
 import { seedStoreRows } from "./library/seedStoreRows";
 import { BASE } from "./_base";
 
@@ -170,8 +171,10 @@ test.describe("Legacy (forced through the test seam)", () => {
   }) => {
     await seedReaderArticle(page);
     const exportButton = notice(page).getByRole("button", { name: "Export your library" });
-    await exportButton.focus();
-    await page.keyboard.press("Tab");
+    await focusWalkStart(page, exportButton, "Export your library");
+    // Engine-honest Tab: macOS WebKit's plain Tab skips buttons (Safari's
+    // default); pressTab sends Alt+Tab there, the full keyboard walk.
+    await pressTab(page);
     const dismiss = notice(page).getByRole("button", { name: "Dismiss" });
     await expect(dismiss).toBeFocused();
     await page.keyboard.press("Enter");
