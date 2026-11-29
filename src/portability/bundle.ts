@@ -319,6 +319,7 @@ export const BUNDLE_FILENAME = "lem-reader-bundle-v1.zip";
  * tests runnable; the field is diagnostic-only and no security decision
  * reads it (T-9-04).
  */
-export function resolveAppVersion(): string {
-  return typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "dev";
-}
+// Issue #45 — the implementation moved to src/channel/channel.ts (the build
+// identity's home, shared with the Settings version line) so the panel need
+// not load this zod-backed module; re-exported here for existing callers.
+export { resolveAppVersion } from "../channel/channel";
