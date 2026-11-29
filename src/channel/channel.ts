@@ -30,7 +30,8 @@ export function versionLine(channel: Channel, version: string, sha: string): str
  * The package.json version, define-replaced as `__APP_VERSION__` at build
  * time (vite.config.ts). Without the define (vitest) the typeof guard
  * yields "dev" instead of a ReferenceError. Also the export bundle's
- * diagnostic-only appVersion (D9-04, re-exported by portability/bundle.ts).
+ * diagnostic-only appVersion (D9-04, read by ExportImportService) — no
+ * security decision reads it (T-9-04).
  */
 export function resolveAppVersion(): string {
   return typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "dev";

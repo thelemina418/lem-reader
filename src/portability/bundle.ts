@@ -309,17 +309,3 @@ export const BUNDLE_WRITER_VERSION = 13 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "lem-reader-bundle-v1.zip";
-
-/**
- * resolveAppVersion — the bundle's diagnostic appVersion source (D9-04).
- * Under the Vite build the `__APP_VERSION__` identifier is define-replaced
- * (vite.config.ts reads package.json at config load — A3, no hardcoded
- * copy). Under vitest no define is applied, so the typeof guard yields
- * "dev" instead of a ReferenceError — the guard exists purely to keep unit
- * tests runnable; the field is diagnostic-only and no security decision
- * reads it (T-9-04).
- */
-// Issue #45 — the implementation moved to src/channel/channel.ts (the build
-// identity's home, shared with the Settings version line) so the panel need
-// not load this zod-backed module; re-exported here for existing callers.
-export { resolveAppVersion } from "../channel/channel";
