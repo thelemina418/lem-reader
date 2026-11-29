@@ -1,4 +1,8 @@
 // src/channel/channel.ts
+// The host rules. Issue #46 adds the Legacy-domain rule beside the Channel
+// rule so both share one host normalization (the Legacy domain is a
+// Production host, not a channel — ADR 0013).
+//
 // Issue #45 — the channel identity. ONE build serves both channels (ADR
 // 0013: a release promotes the Next deployment without rebuilding it), so
 // the channel is decided at RUNTIME from the hostname, never baked in.

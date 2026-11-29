@@ -67,7 +67,7 @@ import { Header } from "./reader/Header";
 // slider, and a first-open chunk fetch would stall the panel on slow
 // networks). Its heavy PORTABILITY import graph moves to action-time
 // dynamic imports inside SettingsPanel instead (see the D-08 comment there).
-import { SettingsPanel } from "./reader/SettingsPanel";
+import { SettingsPanel, type SettingsFocusTarget } from "./reader/SettingsPanel";
 import { StorageBanner } from "./reader/StorageBanner";
 import { WipeConfirm } from "./reader/WipeConfirm";
 import { SettingsProvider, useSettings } from "./settings/SettingsContext";
@@ -351,7 +351,11 @@ function AppInner() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Issue #46 — the Legacy-domain notice opens Settings focused on "Export
   // library bundle"; every other trigger opens it at the first control.
-  const [settingsFocus, setSettingsFocus] = useState<"export-bundle" | undefined>(undefined);
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(undefined);
+  const openSettings = useCallback((focus?: SettingsFocusTarget) => {
+    setSettingsFocus(focus);
+    setSettingsOpen(true);
+  }, []);
   // Phase 5 Plan 05-03 (D5-09): annotations drawer open state — same lifting
   // pattern as settingsOpen. Header (the trigger) and ArticleView (which mounts
   // the drawer + handles navigate-back close) share one source of truth.
@@ -622,10 +626,7 @@ function AppInner() {
     <>
       <SkipLink />
       <Header
-        onOpenSettings={() => {
-          setSettingsFocus(undefined);
-          setSettingsOpen(true);
-        }}
+        onOpenSettings={() => openSettings()}
         settingsOpen={settingsOpen}
         onToggleMode={handleToggleMode}
         articleMounted={view.name === "article"}
@@ -695,10 +696,7 @@ function AppInner() {
             addOpen={addOpen}
             onOpenAdd={openAdd}
             savedNotice={addSavedNotice}
-            onOpenExport={() => {
-              setSettingsFocus("export-bundle");
-              setSettingsOpen(true);
-            }}
+            onOpenExport={() => openSettings("export-bundle")}
           />
         ) : view.name === "review" ? (
           <ReviewView hasAppHistory={hasAppHistory} scopedArticleId={view.articleId} />
