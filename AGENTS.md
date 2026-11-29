@@ -41,6 +41,10 @@ Two hosts, never conflated: development checkouts run on the shared Linux box (c
 
 Machine setup — the repo-local Node 22 pin, the runtime preflight, the environment doctor, per-worktree e2e server isolation, and the container three-engine lane (WebKit on Linux) — is documented in `docs/setup.md`. A fresh session starts there: `npm ci`, then `npm run doctor`; expensive scripts are gated by the Node 22 preflight, and three-engine runs go through `npm run test:e2e:container`.
 
+## Releases and deploys
+
+Agents prepare releases; people ship them. An agent may open the `package.json` version-bump PR and create a **draft** GitHub Release with notes. Publishing a release, promoting or rolling back a deployment, running `npm run deploy:vercel`, and changing Vercel domains are human-only, even when asked in chat. Procedure: [`ops/release/README.md`](ops/release/README.md).
+
 ## Agent skills
 
 ### Issue tracker
