@@ -5,6 +5,8 @@
 // "Hidden", and Unhide brings it back exactly. A hide with no consequences
 // applies with no dialog (#72). Each change is announced in the status region.
 import { test, expect, type Page } from "@playwright/test";
+import { installFakeSpeech } from "../readaloud/_speech";
+import { playAndAwaitProbe } from "../readaloud/_harness";
 import { modeToggle, switchMode } from "../annotations/_fixtures";
 import {
   frameFor,
@@ -121,4 +123,25 @@ test.describe("Hide and unhide a block (#71)", () => {
     await expect(view(page)).toBeHidden();
     await expect(readingText(page)).toContainText(CHROME);
   });
+});
+
+// #98 — the transport bar is gone in the view, but the session lives on:
+// a correction applied while it is paused stops it (spec #68 story 9), so
+// Play starts fresh from the reading position and never speaks a hidden
+// block.
+test("a correction made while read-aloud is paused stops it on leaving (#98)", async ({ page }) => {
+  await installFakeSpeech(page, "word");
+  await page.reload();
+  await openReader(page);
+  await playAndAwaitProbe(page);
+  await page.keyboard.press("c");
+  await expect(view(page)).toBeVisible();
+  await frameFor(page, CHROME).focus();
+  await page.keyboard.press("x");
+  await expect(page.getByRole("status").filter({ hasText: "Paragraph hidden." })).toHaveCount(1);
+  await page.keyboard.press("c");
+  await expect(view(page)).toBeHidden();
+  const bar = page.locator(".readaloud-bar");
+  await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Read aloud stopped." })).toHaveCount(1);
 });

@@ -7945,30 +7945,11 @@ dialog.reprocess-book {
   font-size: 0.875rem;
   min-width: 0;
 }
-/* The read-aloud bar stays up in the view (paused, #70) on the chrome layer
-   above this bar: the commands stack ABOVE its band (stack, never overlap —
-   the mark-read / chapter-nav precedent), so no command sits under it. */
-body:has(.readaloud-bar) .correction-commands {
-  padding-block-end: calc(var(--space-xs) * 2 + var(--readaloud-h, var(--readaloud-idle-h)));
-}
 .correction-view:has(.correction-commands) {
   padding-block-end: 10rem;
 }
 :root:has(.correction-commands) {
   scroll-padding-block-end: 10rem;
-}
-/* #75 — several block commands share the bar, so it docks ABOVE the
-   read-aloud bar (paused in the view, still reachable) instead of under it:
-   the idle entry's band, or the live pill height a session publishes as
-   --readaloud-h. The view's end padding grows by the same band. */
-:root:has(.readaloud-bar) .correction-commands {
-  bottom: calc(var(--readaloud-h, 54px) + 2 * var(--space-xs));
-}
-:root:has(.readaloud-bar) .correction-view:has(.correction-commands) {
-  padding-block-end: calc(10rem + var(--readaloud-h, 54px));
-}
-:root:has(.readaloud-bar):has(.correction-commands) {
-  scroll-padding-block-end: calc(10rem + var(--readaloud-h, 54px));
 }
 .correction-commands-current {
   overflow-wrap: anywhere;
