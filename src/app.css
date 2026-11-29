@@ -1788,6 +1788,13 @@ dialog.settings-panel {
   border-top: 1px solid var(--hairline);
 }
 /* Issue #77 — .settings-reset rides .btn-quiet. */
+/* Issue #45 — the static version line under the footer. */
+.settings-version {
+  margin: var(--space-sm) 0 0;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
 
 /* ════════════════════════════════════════════════════════════════════════
  * Phase 2 Plan 02-02 — STATE-05 recovery surfaces
@@ -8188,5 +8195,47 @@ body:has(.readaloud-bar) .correction-commands {
 @media (forced-colors: active) {
   .correction-shortcuts kbd {
     border-color: CanvasText;
+  }
+}
+
+/* ── Issue #45 — the Next channel marker ────────────────────────────────────
+   Static board-voice text in .header-start, after the shell nav. A 1px
+   outline gives it a shape beyond color (and survives forced colors as a
+   border). A fixed 22px block size keeps it well inside the 48px row, which
+   never grows. No transition/animation (A11Y-06). */
+.channel-marker {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: 22px;
+  padding-inline: var(--space-xs);
+  border: 1px solid var(--board-soft);
+  border-radius: var(--radius-2xs);
+  background: var(--board);
+  color: var(--board-text);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+/* ≤639px the row has no width to give: the Reader already packs seven 44px
+   controls into 316 of 320px (the issue #19 budget). The marker therefore
+   hangs as a tab from the band's brass edge at the inline start — out of
+   flow, so the row's width and 48px height stay byte-identical to
+   Production, and it sits in ONE place on every destination. z-index -1
+   (inside the header's own stacking context — still above the page) lets
+   the open Menu panel, which drops from the same corner, cover it. */
+@media (max-width: 639px) {
+  .channel-marker {
+    position: absolute;
+    top: calc(100% + 1px);
+    inset-inline-start: var(--space-xs);
+    height: 18px;
+    border-block-start: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    z-index: -1;
   }
 }
