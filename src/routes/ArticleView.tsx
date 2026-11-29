@@ -3749,6 +3749,7 @@ export function ArticleView({
           />
         )}
         {settings.showReadAloud &&
+          correctionEntry === null &&
           !speechSynthesisAvailable() &&
           !settings.speechNoticeDismissed && (
             <aside className="readaloud-bar speech-notice" aria-label="Read-aloud availability">
@@ -4451,7 +4452,8 @@ export function ArticleView({
             popover one action away. Issue #166: the article-position seek
             slider (the route owns percent→offset + the at-end finish seam)
             and the previous/next passage steps. */}
-        {readAloudBar}
+        {/* #98 — the Correction view is not a reading mode: no read-aloud. */}
+        {correctionEntry === null && readAloudBar}
       </main>
     </>
   );

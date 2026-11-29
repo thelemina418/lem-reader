@@ -121,7 +121,7 @@ One change the reader makes to how an article was processed — giving a block a
 _Avoid_: edit (that is changing a note or highlight), repair (that is the app reprocessing a PDF), fix. Distinct from marking an article finished or unfinished by hand, which older code also calls a correction.
 
 **Correction view**:
-The way of viewing an article while making corrections, entered and left like the reading-mode toggle without losing the reader's place. Always a scrolling column with block boundaries visible.
+The way of viewing an article while making corrections, entered and left like the reading-mode toggle without losing the reader's place. Always a scrolling column with block boundaries visible. Not a reading mode: read-aloud is unavailable here — the transport bar is gone, and speech that was playing is paused on entry and stays paused on return.
 _Avoid_: edit mode, editor
 
 **Hidden block**:
