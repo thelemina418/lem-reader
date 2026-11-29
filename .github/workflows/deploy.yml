@@ -60,8 +60,20 @@ jobs:
       - run: npm ci
       - name: Pull Production project settings
         run: node scripts/vercel-cli.mjs pull --yes --environment=production
+      # `vercel build` detects functions from the api/ tree BEFORE it runs
+      # the buildCommand, and api/ingest.js is generated (gitignored). On a
+      # fresh checkout it must exist first, or the deploy ships static files
+      # only and /api/ingest 404s (first Next deploy, run 46205843295).
+      - name: Generate the /api/ingest bundle
+        run: npm run build:api
       - name: Build on the runner (raised stack)
         run: node scripts/vercel-cli.mjs build --prod
+      - name: Check the build includes /api/ingest
+        run: |
+          if [ ! -d .vercel/output/functions/api/ingest.func ]; then
+            echo "::error::vercel build produced no api/ingest function; refusing to deploy a Next without ingestion"
+            exit 1
+          fi
       - name: Deploy the prebuilt output, leaving the Production domains alone
         id: deploy
         run: |
