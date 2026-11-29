@@ -39,6 +39,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useSettings } from "../settings/SettingsContext";
 import { ModeToggle } from "./ModeToggle";
 import { CorrectionViewToggle } from "./CorrectionViewToggle";
+import { currentChannel } from "../channel/channel";
 import { GearIcon, HighlighterIcon, TagIcon, ContentsIcon, PlusIcon, MenuIcon } from "../ui/icons";
 
 interface HeaderProps {
@@ -173,6 +174,10 @@ export function Header({
   // Header is a useSettings consumer so the toggle's aria-pressed + glyph
   // reflect the LIVE preference without App prop-drilling. App stays unchanged.
   const { settings } = useSettings();
+  // Issue #45 — the channel is a property of the host the page was served
+  // from (one build serves both channels, ADR 0013), so it never changes
+  // during a session.
+  const channel = currentChannel();
   // Issue #19 — the narrow-width destination menu. Below 640px CSS hides
   // the inline links behind the Menu disclosure; at 640px+ the button is
   // display:none and this state is inert (the list always shows inline).
@@ -341,6 +346,20 @@ export function Header({
             )}
           </ul>
         </nav>
+        {/*
+          Issue #45 — the persistent Next channel marker. Plain static text
+          (no role, no focus stop, no live region, no motion): sighted
+          readers see "Next", screen readers hear "Next channel". It sits
+          AFTER the nav so the Menu button keeps one position on both
+          channels; Production renders nothing. The brass outline gives it
+          a shape beyond color. Below 640px it hangs under the band's
+          inline end (app.css) — the row has no width left to give.
+        */}
+        {channel === "next" && (
+          <span className="channel-marker">
+            Next<span className="visually-hidden"> channel</span>
+          </span>
+        )}
       </div>
       {/*
         The inline-end controls share a .header-controls group so they sit

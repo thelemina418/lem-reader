@@ -57,7 +57,9 @@ import { loadSettings } from "../persistence/settingsStore";
 import { MAX_ARTICLE_ASSET_BYTES, MAX_ASSET_BYTES } from "../ingestion/types";
 import { DEFAULT_SETTINGS } from "../settings/defaults";
 import { migrateReaderSettings } from "../settings/settingsMigration";
-import { BUNDLE_WRITER_VERSION, ExportBundleSchema, resolveAppVersion } from "./bundle";
+import { BUNDLE_WRITER_VERSION, ExportBundleSchema } from "./bundle";
+// Issue #45 — the build identity (version + commit) lives with the channel.
+import { resolveAppVersion } from "../channel/channel";
 import type { ExportBundle, AssetExportMeta } from "./bundle";
 import { computeManifest, emptyBlockHash, sha256Hex } from "./manifest";
 import type { Manifest } from "./manifest";

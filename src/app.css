@@ -1788,6 +1788,14 @@ dialog.settings-panel {
   border-top: 1px solid var(--hairline);
 }
 /* Issue #77 — .settings-reset rides .btn-quiet. */
+/* Issue #45 — the static version line under the footer. */
+.settings-version {
+  margin: var(--space-sm) 0 0;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 14px; /* Meta step (DESIGN.md) */
+  line-height: 1.45;
+}
 
 /* ════════════════════════════════════════════════════════════════════════
  * Phase 2 Plan 02-02 — STATE-05 recovery surfaces
@@ -8188,5 +8196,47 @@ body:has(.readaloud-bar) .correction-commands {
 @media (forced-colors: active) {
   .correction-shortcuts kbd {
     border-color: CanvasText;
+  }
+}
+
+/* ── Issue #45 — the Next channel marker ────────────────────────────────────
+   Static text in .header-start, after the shell nav, in the band's Label
+   voice (13px/700 spaced caps — DESIGN.md type scale) on a brass-edged
+   board chip: the outline gives it a shape beyond color and survives forced
+   colors as a border. A fixed 22px block size sits well inside the 48px
+   row, which never grows. No transition/animation (A11Y-06). */
+.channel-marker {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: 22px;
+  padding-inline: var(--space-xs);
+  border: 1px solid var(--band-edge);
+  border-radius: var(--radius-2xs);
+  background: var(--board);
+  color: var(--board-text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+}
+/* ≤639px the row has no width to give: the Reader already packs seven 44px
+   controls into 316 of 320px (the issue #19 budget). The marker therefore
+   hangs as a tab under the band's INLINE END — out of flow, so the row's
+   width and 48px height stay byte-identical to Production, and it sits in
+   one place on every destination. Inline end, because the open Menu panel
+   drops from the inline start and must never cover it; top clears the
+   2px progress hairline (fixed at 48px), so the band + hairline budget is
+   untouched. */
+@media (max-width: 639px) {
+  .channel-marker {
+    position: absolute;
+    top: calc(100% + 3px);
+    inset-inline-end: var(--space-xs);
+    height: 20px;
   }
 }
