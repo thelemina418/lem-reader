@@ -198,6 +198,16 @@ export async function listCollections(): Promise<CollectionsLoadResult> {
   }
 }
 
+/** Issue #46 — how many collection rows exist; 0 when the store cannot be
+ * read (fail-quiet — the count is spare chrome, never a blocked surface). */
+export async function countCollections(): Promise<number> {
+  try {
+    return await db.collections.count();
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * getCollection — load one Collection by id, or null when absent OR corrupt
  * (the safeParse-on-read discipline; a corrupt row must never masquerade as

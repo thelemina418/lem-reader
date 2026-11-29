@@ -119,6 +119,10 @@ import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotB
 interface SettingsPanelProps {
   open: boolean;
   onClose: () => void;
+  /** Issue #46 — where focus lands on open: the first control by default;
+   * "export-bundle" expands "Your data" and focuses "Export library bundle"
+   * (the Legacy-domain notice's action — it never starts the export). */
+  initialFocus?: "export-bundle";
 }
 
 /** The locked download filename for the combined highlights .md export
@@ -291,7 +295,7 @@ function hasWebCrypto(): boolean {
   return subtle !== undefined;
 }
 
-export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // The trigger that opened the dialog — captured on open so the close handler
   // can restore focus (Pitfall 1 / A11Y-02). HTMLElement, not HTMLButton,
@@ -316,15 +320,27 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       // Explicitly focus the first focusable control so the focus trap and the
       // initial reading position are predictable everywhere. The .settings-close
       // button is the first focusable element in DOM order (panel header).
+      const exportBundle =
+        initialFocus === "export-bundle"
+          ? dlg.querySelector<HTMLElement>("[data-export-bundle]")
+          : null;
+      if (exportBundle) {
+        // Issue #46 — expand the collapsed "Your data" group so the target
+        // is visible and focusable.
+        const group = exportBundle.closest("details");
+        if (group) group.open = true;
+      }
       const first =
+        exportBundle ??
         dlg.querySelector<HTMLElement>(
           "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
-        ) ?? dlg;
+        ) ??
+        dlg;
       first.focus();
     } else if (!open && dlg.open) {
       dlg.close(); // fires the `close` event → the listener below runs
     }
-  }, [open]);
+  }, [open, initialFocus]);
 
   // Register the `close` event listener (with cleanup). On close: flip React
   // state via onClose() and restore focus to the captured trigger (Pitfall 1).
@@ -968,6 +984,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                 single-flight rule above). */}
                 <BusyButton
                   className="btn btn-quiet settings-data-action"
+                  data-export-bundle=""
                   onClick={handleExportBundle}
                   busy={dataBusy === "export-bundle"}
                   disabled={dataActionsDisabled}
