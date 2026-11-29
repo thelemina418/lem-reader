@@ -86,6 +86,10 @@ import { completionTargetKey } from "../../content/completion";
 // Issue #3 — the ONE whole-library read model + its invalidation call.
 import { invalidateLibrarySnapshot } from "./librarySnapshot";
 import { useLibrarySnapshot } from "./useLibrarySnapshot";
+import { onLegacyDomain } from "../../channel/channel";
+import { holdsReaderContent } from "./readerContent";
+import { LegacyDomainNotice } from "./LegacyDomainNotice";
+import { dismissLegacyNotice, isLegacyNoticeDismissed } from "./legacyNoticeDismissal";
 // Issue #245 — the affected-collections disclosure feed: the delete-time
 // reference query + the complete book-deletion shape, asked BEFORE either
 // destructive dialog opens so the reader consents to a named consequence.
@@ -170,6 +174,9 @@ interface LibraryViewProps {
    * notice StatusRegion below; the app shell clears it when the reader
    * leaves the Library destination or reopens the dialog. */
   savedNotice: string | null;
+  /** Issue #46 — opens Settings with focus on "Export library bundle" (the
+   * Legacy-domain notice's action; never starts an export itself). */
+  onOpenExport: () => void;
 }
 
 // Plan 14-02 (D14-22) — the four switcher links, in order. hrefs stay the
@@ -219,6 +226,7 @@ export function LibraryView({
   addOpen,
   onOpenAdd,
   savedNotice,
+  onOpenExport,
 }: LibraryViewProps) {
   // Plan 14-02 Task 3 — the h1 focus target (tabindex=-1 pattern; text and
   // level byte-stable per D14-25) + the previous-view ref for the
@@ -288,6 +296,14 @@ export function LibraryView({
   // partition (standaloneArticles/chaptersByBook, D12-01), and both folds
   // (latest-location, grapheme totals).
   const { status, snapshot } = useLibrarySnapshot();
+  // Issue #46 — the Legacy-domain notice: host rule × content rule (a pure
+  // fold over THIS snapshot — no separate load) × the origin-only dismissal.
+  const [legacyNoticeDismissed, setLegacyNoticeDismissed] = useState(isLegacyNoticeDismissed);
+  const showLegacyNotice =
+    status === "ready" &&
+    !legacyNoticeDismissed &&
+    onLegacyDomain() &&
+    holdsReaderContent(snapshot);
   // Issue #115 — the persisted library sort. The context hydrates from the
   // localStorage mirror on first paint and Dexie on mount; librarySort's
   // schema default ("recently-added") keeps pre-#115 rows byte-behaved.
@@ -752,6 +768,19 @@ export function LibraryView({
           </button>
         </div>
       </header>
+      {/* Issue #46 — the Legacy-domain notice: at the top of Library, after
+          the page heading and before the list (Library only — never Reader,
+          Highlights or Collections). Dismiss moves focus to the h1. */}
+      {showLegacyNotice && (
+        <LegacyDomainNotice
+          onExport={onOpenExport}
+          onDismiss={() => {
+            dismissLegacyNotice();
+            setLegacyNoticeDismissed(true);
+            h1Ref.current?.focus();
+          }}
+        />
+      )}
       {/* (1) Issue #67 (locked IA, variant A) — the reading-stats line is
           merged INTO the header block: a quiet right-aligned line directly
           under the h1+Add row (no longer a standalone strip between

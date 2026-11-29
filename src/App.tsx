@@ -349,6 +349,9 @@ function AppInner() {
   // aria-expanded and the dialog's open prop both read from this. Lifted here
   // so Header (the trigger) and SettingsPanel (the dialog) share one source.
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Issue #46 — the Legacy-domain notice opens Settings focused on "Export
+  // library bundle"; every other trigger opens it at the first control.
+  const [settingsFocus, setSettingsFocus] = useState<"export-bundle" | undefined>(undefined);
   // Phase 5 Plan 05-03 (D5-09): annotations drawer open state — same lifting
   // pattern as settingsOpen. Header (the trigger) and ArticleView (which mounts
   // the drawer + handles navigate-back close) share one source of truth.
@@ -619,7 +622,10 @@ function AppInner() {
     <>
       <SkipLink />
       <Header
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => {
+          setSettingsFocus(undefined);
+          setSettingsOpen(true);
+        }}
         settingsOpen={settingsOpen}
         onToggleMode={handleToggleMode}
         articleMounted={view.name === "article"}
@@ -639,7 +645,11 @@ function AppInner() {
         correctionViewActive={view.name === "article" && correctionViewActive}
         onToggleCorrectionView={() => correctionToggleHandlerRef.current?.()}
       />
-      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsPanel
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        initialFocus={settingsFocus}
+      />
       {/* Issue #84 (decision #70) — the ONE app-level AddDialog, mounted
           from its FIRST open onward (issue #112 — the open-prop flip owns
           every close path, focus restore included). ANY successful save
@@ -685,6 +695,10 @@ function AppInner() {
             addOpen={addOpen}
             onOpenAdd={openAdd}
             savedNotice={addSavedNotice}
+            onOpenExport={() => {
+              setSettingsFocus("export-bundle");
+              setSettingsOpen(true);
+            }}
           />
         ) : view.name === "review" ? (
           <ReviewView hasAppHistory={hasAppHistory} scopedArticleId={view.articleId} />

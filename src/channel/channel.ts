@@ -14,8 +14,25 @@ const NEXT_HOSTNAME = "next.reader.thelemina.dev";
  * deployment URLs, localhost) is Production.
  */
 export function channelForHostname(hostname: string): Channel {
-  const host = hostname.trim().toLowerCase().replace(/:\d+$/, "");
-  return host === NEXT_HOSTNAME ? "next" : "production";
+  return normalizeHost(hostname) === NEXT_HOSTNAME ? "next" : "production";
+}
+
+/** The one host normalization both host rules share: case- and port-blind. */
+function normalizeHost(hostname: string): string {
+  return hostname.trim().toLowerCase().replace(/:\d+$/, "");
+}
+
+/** Issue #46 — the Legacy domain (ADR 0013: still serves Production, no
+ * redirect, because libraries live in per-origin IndexedDB). Exact match. */
+const LEGACY_HOSTNAME = "lem-reader.vercel.app";
+
+/**
+ * True only when the hostname is exactly the Legacy domain, with the Channel
+ * rule's normalization. The new address, the Next domain, raw deployment
+ * URLs and local hosts are never Legacy.
+ */
+export function isLegacyDomain(hostname: string): boolean {
+  return normalizeHost(hostname) === LEGACY_HOSTNAME;
 }
 
 /**
@@ -59,4 +76,19 @@ export function currentChannel(): Channel {
     if (override === "next" || override === "production") return override;
   }
   return channelForHostname(window.location.hostname);
+}
+
+/**
+ * Whether the running page is on the Legacy domain. DEV-only test seam (the
+ * currentChannel() twin): e2e forces it with `window.__lemLegacyDomainOverride
+ * = true` because the local host is never Legacy. Stripped from the
+ * production build.
+ */
+export function onLegacyDomain(): boolean {
+  if (import.meta.env.DEV) {
+    const override = (window as unknown as { __lemLegacyDomainOverride?: unknown })
+      .__lemLegacyDomainOverride;
+    if (typeof override === "boolean") return override;
+  }
+  return isLegacyDomain(window.location.hostname);
 }

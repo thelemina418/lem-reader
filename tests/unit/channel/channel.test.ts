@@ -1,7 +1,7 @@
 // Issue #45 — the Channel rule: Next ONLY on the exact Next hostname
 // (case- and port-insensitive); every other host is Production.
 import { describe, expect, it } from "vitest";
-import { channelForHostname, versionLine } from "../../../src/channel/channel";
+import { channelForHostname, isLegacyDomain, versionLine } from "../../../src/channel/channel";
 
 describe("channelForHostname", () => {
   it.each(["next.reader.thelemina.dev", "NEXT.reader.thelemina.dev:443"])("%s is Next", (host) => {
@@ -27,5 +27,23 @@ describe("versionLine", () => {
 
   it("is the version alone on Production", () => {
     expect(versionLine("production", "2.1.0", "da62507")).toBe("2.1.0");
+  });
+});
+
+// Issue #46 — the Legacy-domain rule: ONLY the exact Legacy hostname, with
+// the Channel rule's host normalization (case- and port-insensitive).
+describe("isLegacyDomain", () => {
+  it.each(["lem-reader.vercel.app", "LEM-READER.vercel.app:443"])("%s is Legacy", (host) => {
+    expect(isLegacyDomain(host)).toBe(true);
+  });
+
+  it.each([
+    "reader.thelemina.dev",
+    "next.reader.thelemina.dev",
+    "lem-reader-abc123.vercel.app",
+    "localhost",
+    "127.0.0.1",
+  ])("%s is not Legacy", (host) => {
+    expect(isLegacyDomain(host)).toBe(false);
   });
 });

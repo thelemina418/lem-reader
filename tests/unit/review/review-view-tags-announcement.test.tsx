@@ -129,6 +129,7 @@ const snapshot: LibrarySnapshot = {
   articleNotes: [],
   readingSessions: [],
   completionByTargetKey: new Map(),
+  collectionCount: 0,
 };
 
 vi.mocked(useLibrarySnapshot).mockReturnValue({ status: "ready", snapshot });
