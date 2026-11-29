@@ -131,6 +131,19 @@ test.describe("Change a block's type (#74)", () => {
     await expect(paragraphChoice).toHaveAttribute("aria-disabled", "true");
     await expect(paragraphChoice).toHaveAccessibleDescription("This block is already a paragraph.");
     await expect(typeMenu(page).getByRole("button", { name: "Heading 1" })).toBeFocused();
+    // #99 — the menu scrolls, so it clips: the focused choice's ring (2px
+    // outline at a 2px offset) must fit inside it, edge rows included.
+    const ringFits = await typeMenu(page).evaluate((menu) => {
+      const ring = document.activeElement!.getBoundingClientRect();
+      const box = menu.getBoundingClientRect();
+      return (
+        ring.top - 4 >= box.top &&
+        ring.left - 4 >= box.left &&
+        ring.right + 4 <= box.right &&
+        ring.bottom + 4 <= box.bottom
+      );
+    });
+    expect(ringFits).toBe(true);
     // Escape closes the menu and returns focus to the block.
     await page.keyboard.press("Escape");
     await expect(typeMenu(page)).toHaveCount(0);
