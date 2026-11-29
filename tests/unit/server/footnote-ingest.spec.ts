@@ -535,6 +535,82 @@ describe("half-matched footnotes (issue #60)", () => {
   }, 60_000);
 });
 
+/** Issue #97 — a WordPress (Gutenberg) article with Word-style `_ftnN`
+ * notes, trimmed from a real page with its structure kept: every body
+ * paragraph shares the notes' `p.wp-block-paragraph` shape, and the notes sit
+ * under a "References" heading in the same section as the body. */
+const GUTENBERG_WORD_NOTES_HTML = `<!doctype html>
+<html lang="en">
+<head><title>What makes Marxism scientific?</title></head>
+<body>
+<header><nav><a href="/">Home</a></nav></header>
+<main><article>
+<h1>What makes Marxism scientific?</h1>
+<section class="article-content">
+  <p class="wp-block-paragraph">Opening paragraph. ${FILLER}</p>
+  <p class="wp-block-paragraph">A method that is constantly tested<a href="#_ftn1" id="_ftnref1"><sup><sup>[1]</sup></sup></a> against reality. ${FILLER}</p>
+  <h2 class="wp-block-heading">Three sources</h2>
+  <p class="wp-block-paragraph">Philosophy, economics and politics<a href="#_ftn2" id="_ftnref2"><sup><sup>[2]</sup></sup></a> together. ${FILLER}</p>
+  <p class="wp-block-paragraph">A middle paragraph without notes. ${FILLER}</p>
+  <p class="wp-block-paragraph">Labour transforms nature<a href="#_ftn3" id="_ftnref3"><sup><sup>[3]</sup></sup></a> and itself. ${FILLER}</p>
+  <p class="wp-block-paragraph">That is the scientific method. Let us begin.</p>
+  <hr class="wp-block-separator has-alpha-channel-opacity"/>
+  <h2 class="wp-block-heading">References</h2>
+  <p class="wp-block-paragraph"><a href="#_ftnref1" id="_ftn1"><sup><sup>[1]</sup></sup></a> K Marx, Capital, Vol. 1, pg 104</p>
+  <p class="wp-block-paragraph"><a href="#_ftnref2" id="_ftn2"><sup><sup>[2]</sup></sup></a> V I Lenin, Collected Works, Vol. 19, pg 21</p>
+  <p class="wp-block-paragraph"><a href="#_ftnref3" id="_ftn3"><sup><sup>[3]</sup></sup></a> K Marx, Capital, Vol. 1, pg 283</p>
+</section>
+</article></main>
+</body>
+</html>`;
+
+describe("notes that share the body's shape (issue #97)", () => {
+  it("never takes body paragraphs as unreferenced notes", async () => {
+    const { article } = await ingest(GUTENBERG_WORD_NOTES_HTML, "https://example.com/marxism");
+    expect(article.footnotes).toHaveLength(3);
+    expect(noteTexts(article)).toEqual([
+      "K Marx, Capital, Vol. 1, pg 104",
+      "V I Lenin, Collected Works, Vol. 19, pg 21",
+      "K Marx, Capital, Vol. 1, pg 283",
+    ]);
+    expect(refMarks(article).map((r: { footnoteId: string }) => r.footnoteId)).toEqual([
+      "fn-1",
+      "fn-2",
+      "fn-3",
+    ]);
+    const text = normalizeText(article);
+    for (const words of [
+      "Opening paragraph.",
+      "A middle paragraph without notes.",
+      "Let us begin.",
+    ]) {
+      expect(text.split(words)).toHaveLength(2); // in the body, exactly once
+    }
+    expect(text.indexOf("Opening paragraph.")).toBeLessThan(text.indexOf("Let us begin."));
+  });
+
+  it("keeps an unreferenced note in the run after the detected notes", async () => {
+    const html = GUTENBERG_WORD_NOTES_HTML.replace(
+      "</section>",
+      '<p class="wp-block-paragraph"><a href="#_ftnref4" id="_ftn4"><sup>[4]</sup></a> An orphaned note.</p></section>',
+    );
+    const { article } = await ingest(html, "https://example.com/marxism");
+    expect(noteTexts(article)).toHaveLength(4);
+    expect(noteTexts(article)[3]).toBe("An orphaned note.");
+  });
+
+  it("leaves a paragraph after the notes in the body when it is not a note", async () => {
+    const html = GUTENBERG_WORD_NOTES_HTML.replace(
+      "</section>",
+      '<p class="wp-block-paragraph">This article first appeared in the print edition.</p></section>',
+    );
+    const { article } = await ingest(html, "https://example.com/marxism");
+    expect(article.footnotes).toHaveLength(3);
+    expect(normalizeText(article)).toContain("This article first appeared in the print edition.");
+    expect(noteTexts(article).join(" ")).not.toContain("print edition");
+  });
+});
+
 /** A Pandoc-style article with `n` referenced notes. */
 function manyNotesHtml(n: number): string {
   const refs = Array.from(
