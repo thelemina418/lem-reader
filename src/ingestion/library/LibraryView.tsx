@@ -768,19 +768,6 @@ export function LibraryView({
           </button>
         </div>
       </header>
-      {/* Issue #46 — the Legacy-domain notice: at the top of Library, after
-          the page heading and before the list (Library only — never Reader,
-          Highlights or Collections). Dismiss moves focus to the h1. */}
-      {showLegacyNotice && (
-        <LegacyDomainNotice
-          onExport={onOpenExport}
-          onDismiss={() => {
-            dismissLegacyNotice();
-            setLegacyNoticeDismissed(true);
-            h1Ref.current?.focus();
-          }}
-        />
-      )}
       {/* (1) Issue #67 (locked IA, variant A) — the reading-stats line is
           merged INTO the header block: a quiet right-aligned line directly
           under the h1+Add row (no longer a standalone strip between
@@ -796,6 +783,20 @@ export function LibraryView({
         ready={status === "ready"}
         finishedCount={stateCounts.finished}
       />
+      {/* Issue #46 — the Legacy-domain notice: at the top of Library, after
+          the header block (h1 row + stats line) and before the list
+          (Library only — never Reader, Highlights or Collections). Dismiss
+          moves focus to the h1. */}
+      {showLegacyNotice && (
+        <LegacyDomainNotice
+          onExport={onOpenExport}
+          onDismiss={() => {
+            dismissLegacyNotice();
+            setLegacyNoticeDismissed(true);
+            h1Ref.current?.focus();
+          }}
+        />
+      )}
       {/* (2) Issue #67 — the ONE toolbar band: the view switcher, search,
           and tag filter grouped in a single bordered container directly
           under the header. The switcher still governs the list (D14-22:

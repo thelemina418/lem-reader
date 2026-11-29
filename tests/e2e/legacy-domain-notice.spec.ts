@@ -7,11 +7,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { ArticleSchema } from "../../src/content/schema";
+import { STARTER_ARTICLE_ID } from "../../src/persistence/starterArticleStore";
 import { openArticle, seedHighlightRecord, wipeDatabase } from "./annotations/_fixtures";
 import { seedStoreRows } from "./library/seedStoreRows";
 import { BASE } from "./_base";
 
-const STARTER_ID = "getting-started";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const NOTICE_HEADING = "Lem Reader has a new address: reader.thelemina.dev";
 
@@ -129,7 +129,7 @@ test.describe("Legacy (forced through the test seam)", () => {
     await libraryReady(page);
     await seedHighlightRecord(page, {
       id: "legacy-notice-highlight",
-      articleId: STARTER_ID,
+      articleId: STARTER_ARTICLE_ID,
       revision: 1,
       position: { start: 0, end: 5 },
       quote: { prefix: "", exact: "Getti", suffix: "ng" },
@@ -149,6 +149,8 @@ test.describe("Legacy (forced through the test seam)", () => {
     page,
   }) => {
     await seedReaderArticle(page);
+    let downloads = 0;
+    page.on("download", () => downloads++);
     const exportButton = notice(page).getByRole("button", { name: "Export your library" });
     await exportButton.focus();
     await page.keyboard.press("Enter");
@@ -160,6 +162,7 @@ test.describe("Legacy (forced through the test seam)", () => {
     await expect(settings).toBeHidden();
     await expect(exportButton).toBeFocused();
     await expect(notice(page)).toBeVisible();
+    expect(downloads).toBe(0);
   });
 
   test("keyboard: Dismiss hides the notice, focuses the Library heading, and stays dismissed after reload", async ({
