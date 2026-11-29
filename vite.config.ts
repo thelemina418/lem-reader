@@ -3,6 +3,7 @@ import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteIngestMiddleware } from "./dev-server/ingest-middleware";
 import { lemE2eIdentityPlugin } from "./dev-server/e2e-identity.mjs";
+import { resolveCommitSha } from "./scripts/lib/commit-sha.mjs";
 
 // Phase 9 (D9-04 / 09-RESEARCH A3) — the export bundle's diagnostic-only
 // appVersion field. The version is read from package.json AT CONFIG LOAD
@@ -10,7 +11,7 @@ import { lemE2eIdentityPlugin } from "./dev-server/e2e-identity.mjs";
 // src/). The identifier `__APP_VERSION__` is define-replaced at build time;
 // `src/vite-env.d.ts` declares it for TypeScript. bundle.ts's
 // resolveAppVersion() guards with typeof so unit tests (no define) get
-// "dev" instead of a ReferenceError.
+// "dev" instead of a ReferenceError (moved to src/channel/channel.ts, #45).
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf-8")) as {
   version: string;
 };
@@ -62,5 +63,8 @@ export default defineConfig({
     // Phase 9 (D9-04 / A3): diagnostic-only appVersion — single-sourced from
     // package.json at config load, never a hardcoded copy.
     __APP_VERSION__: JSON.stringify(pkg.version),
+    // Issue #45: the short commit SHA for the Next channel's version line —
+    // LEM_COMMIT_SHA (deploy.yml), then git, then "dev"; never fails the build.
+    __APP_COMMIT__: JSON.stringify(resolveCommitSha()),
   },
 });

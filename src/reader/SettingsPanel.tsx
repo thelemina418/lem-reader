@@ -67,6 +67,12 @@ import { downloadBlob } from "../portability/download";
 // "Your data" cluster announces through it) + the shared spinner arc for
 // the unified in-flight register.
 import { CloseIcon } from "../ui/icons";
+import {
+  currentChannel,
+  resolveAppCommit,
+  resolveAppVersion,
+  versionLine,
+} from "../channel/channel";
 import { BusyButton } from "../ui/BusyButton";
 import { StatusRegion } from "../ui/StatusRegion";
 // Issue #86 (decision #73) — the custom-theme slots (issue #120: TWO
@@ -1013,6 +1019,11 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
               Reset to defaults
             </button>
           </div>
+          {/* Issue #45 — the static version line (not a control): the
+            version alone on Production; channel + version + commit on Next. */}
+          <p className="settings-version">
+            {versionLine(currentChannel(), resolveAppVersion(), resolveAppCommit())}
+          </p>
         </div>
       </dialog>
 
