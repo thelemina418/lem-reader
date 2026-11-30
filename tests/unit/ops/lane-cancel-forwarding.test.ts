@@ -5,13 +5,14 @@ import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 
 // Every lemcentre lane whose trusted launcher waits on a driver-plane verdict.
-// `output` lanes record the launcher exit for later steps; the smoke lane
-// exits with it.
+// `output` lanes record the launcher exit for later steps; the smoke and
+// factory-validation lanes exit with it.
 const lanes = [
   { workflow: "browser-guest-diagnostics.yml", launcher: "browser-diagnostics", output: true },
   { workflow: "e2e-linux-shadow.yml", launcher: "browser-suite", output: true },
   { workflow: "nightly-linux-shadow.yml", launcher: "browser-nightly", output: true },
   { workflow: "browser-guest-smoke.yml", launcher: "browser-smoke", output: false },
+  { workflow: "factory-validation.yml", launcher: "factory-validate", output: false },
 ] as const;
 
 function launchStep(workflow: string, launcher: string, fake: string): string {
