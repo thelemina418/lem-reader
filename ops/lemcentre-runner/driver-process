@@ -143,7 +143,9 @@ for running in "$JOBS"/*.running; do
     echo "driver-process: claim $(basename "$running" .running) is unreadable/corrupt — sweeping at the LONGEST (nightly) bound ${NIGHTLY_STALE_SECONDS}s; never guessing a shorter lane" >&2
   fi
   id="$(basename "$running" .running)"
-  if [[ "$lane" == browser-* && "$id" =~ ^[0-9a-f]{32}$ ]] &&
+  # A cancelled claim left by a dead driver concludes as cancelled for every
+  # lane (lem-reader #109 added the unit lane's cancellation path).
+  if [[ "$id" =~ ^[0-9a-f]{32}$ ]] &&
      { [ -e "$JOBS/$id.cancel" ] || [ -L "$JOBS/$id.cancel" ]; }; then
     printf '{"exit": 5}\n' > "$JOBS/$id.result.tmp"
     mv "$JOBS/$id.result.tmp" "$JOBS/$id.result"
@@ -179,6 +181,17 @@ for job in "${queue[@]}"; do
   id="$(basename "$job" .job)"
   running="$JOBS/$id.running"
   mv "$job" "$running"
+
+  # Cancelled while queued (lem-reader #109): nothing runs, the verdict is
+  # the cancellation, and the next pass collects it with the marker.
+  if [[ "$id" =~ ^[0-9a-f]{32}$ ]] &&
+     { [ -e "$JOBS/$id.cancel" ] || [ -L "$JOBS/$id.cancel" ]; }; then
+    printf '{"exit": 5}\n' > "$JOBS/$id.result.tmp"
+    mv "$JOBS/$id.result.tmp" "$JOBS/$id.result"
+    rm -f "$running" "$JOBS/$id.artifacts" "$JOBS/$id.artifacts.tmp"
+    echo "driver-process: envelope $id was cancelled before it ran (exit 5)" >&2
+    continue
+  fi
 
   verdict=3
   # Fail-closed envelope validation (issue #277 shape; #279's optional
@@ -239,17 +252,25 @@ PYEOF
     head="$(python3 -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["head"])' "$running")"
     checkout="$(python3 -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["checkout"])' "$running")"
     if [ "$lane" = "unit" ]; then
-      # Byte-identical to the pre-lane path: INNER with the same arguments
-      # in the same order (the optional --diagnostics pair only when the
-      # envelope asked for it).
+      # INNER with the pre-lane arguments in the same order (the optional
+      # --diagnostics pair only when the envelope asked for it), plus this
+      # job's cancel marker (lem-reader #109) when the spool name is a
+      # well-formed id.
       inner_args=("$head" "$checkout")
       if [ "$want_diag" = true ]; then
         inner_args+=("--diagnostics" "--artifact-sink" "$JOBS/$id.artifacts")
+      fi
+      if [[ "$id" =~ ^[0-9a-f]{32}$ ]]; then
+        inner_args+=("--cancel-file" "$JOBS/$id.cancel")
       fi
       if "$INNER" "${inner_args[@]}"; then
         verdict=0
       else
         verdict=$?
+      fi
+      if [ -e "$JOBS/$id.cancel" ] || [ -L "$JOBS/$id.cancel" ]; then
+        verdict=5
+        rm -f "$JOBS/$id.artifacts" "$JOBS/$id.artifacts.tmp"
       fi
     else
       # Browser lanes run the pinned browser entry (issue #282 lane
