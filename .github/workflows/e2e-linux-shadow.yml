@@ -135,8 +135,27 @@ jobs:
           #   (infrastructure-visible: the shared host heavy-test lease was
           #   not grantable within the bounded admission wait — owner
           #   prefix factory-shadow/<short-sha>).
+          # Actions signals only this shell on cancellation, and bash defers
+          # traps while a foreground command runs. Run the launcher in the
+          # background and forward INT/TERM so it marks its spool job
+          # cancelled and the driver plane tears the guest down (lem-reader
+          # #2: a foreground launcher was killed later as an orphan, and the
+          # guest ran on for 23 minutes after the cancel).
+          launcher_pid=
+          cancel() {
+            trap '' INT TERM
+            if [ -n "$launcher_pid" ]; then
+              kill -TERM "$launcher_pid" 2>/dev/null || true
+              wait "$launcher_pid" || true
+            fi
+            exit 130
+          }
+          trap cancel INT TERM
+          /usr/local/libexec/factory-ci/browser-suite "--shard=$SHARD" "$HEAD_SHA" "$GITHUB_WORKSPACE" &
+          launcher_pid=$!
           code=0
-          /usr/local/libexec/factory-ci/browser-suite "--shard=$SHARD" "$HEAD_SHA" "$GITHUB_WORKSPACE" || code=$?
+          wait "$launcher_pid" || code=$?
+          trap - INT TERM
           echo "exit=$code" >> "$GITHUB_OUTPUT"
           echo "e2e-linux-shadow: launcher exit $code"
       - name: Verify the exported diagnostics bundle
