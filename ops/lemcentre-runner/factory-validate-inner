@@ -18,10 +18,19 @@
 # exit path (trap), and when this process dies outright (the holder watches
 # its stdin FIFO; its write end closes with this process).
 #
+# Cancellation (lem-reader #109): driver-process passes --cancel-file, the
+# spool's <id>.cancel marker for this job. When the marker appears (the
+# runner-side wrapper writes it on INT/TERM or at its deadline), this
+# wrapper stops before taking the lease, or interrupts the running harness:
+# SIGINT to the harness's own process group, so run.py's `finally` kills
+# the QEMU guest and driver sessions and removes the runtime, then SIGKILL
+# for anything left after HARNESS_STOP_SECONDS. The lease is released by
+# the EXIT trap as on every other path.
+#
 # Exit codes: 0 green · passthrough of ci_validate.py (2 harness red,
-# 3 preparation failure) · 4 boundary refusal · 6 heavy-lease admission
-# refused (bounded wait expired / lease tooling failure) — visible red, never
-# a silent pass.
+# 3 preparation failure) · 4 boundary refusal · 5 cancelled · 6 heavy-lease
+# admission refused (bounded wait expired / lease tooling failure) — visible
+# red, never a silent pass.
 set -euo pipefail
 
 CI_DIR="/usr/local/libexec/factory-ci"
@@ -43,6 +52,8 @@ HEAVY_LEASE_CLI="${CI_DIR}/heavy-lease.mjs"
 ADMISSION_WAIT_SECONDS=600
 LEASE_TTL_MINUTES=120
 HOLDER=""
+HARNESS=""
+HARNESS_STOP_SECONDS=60
 LEASE_FIFO=""
 LEASE_RECORD="${SCRATCH}/lease-record.json"
 
@@ -65,15 +76,18 @@ ACTUAL="$(git -c safe.directory="$FLEET" -C "$FLEET" rev-parse HEAD)"
 [ -z "$(git -c safe.directory="$FLEET" -C "$FLEET" status --porcelain --untracked-files=no)" ] ||
   fail_boundary "$FLEET has tracked changes; refusing (harness must be exactly the pinned revision)"
 
-SHA="${1:?usage: factory-validate-inner <head-sha> <lem-reader-checkout> [--diagnostics] [--artifact-sink <path>] [--lane <name>]}"
-CHECKOUT="${2:?usage: factory-validate-inner <head-sha> <lem-reader-checkout> [--diagnostics] [--artifact-sink <path>] [--lane <name>]}"
+USAGE="usage: factory-validate-inner <head-sha> <lem-reader-checkout> [--diagnostics] [--artifact-sink <path>] [--lane <name>] [--cancel-file <path>]"
+SHA="${1:?$USAGE}"
+CHECKOUT="${2:?$USAGE}"
 shift 2 || true
 DIAGNOSTICS=false
 SINK=""
 LANE=""
+CANCEL_FILE=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --diagnostics) DIAGNOSTICS=true ;;
+    --cancel-file) CANCEL_FILE="${2:?--cancel-file requires a path}"; shift ;;
     --artifact-sink) SINK="${2:?--artifact-sink requires a path}"; shift ;;
     --lane) LANE="${2:?--lane requires a value}"; shift ;;
     *) fail_boundary "unknown argument: $1" ;;
@@ -97,6 +111,14 @@ esac
 mkdir -p "$SCRATCH"
 echo "factory-validate-inner: lemfleet @${ACTUAL} validating lem-reader @${SHA}"
 
+cancel_requested() {
+  [ -n "$CANCEL_FILE" ] && { [ -e "$CANCEL_FILE" ] || [ -L "$CANCEL_FILE" ]; }
+}
+if cancel_requested; then
+  echo "factory-validate-inner: cancelled before the lease was taken (exit 5)" >&2
+  exit 5
+fi
+
 # ── Host heavy-test lease (issue #280) ──────────────────────────────────────
 # Acquired as lemci from the root-owned control plane BEFORE any harness
 # work: payload builds and guest boot both sit inside the held epoch. The
@@ -105,7 +127,23 @@ echo "factory-validate-inner: lemfleet @${ACTUAL} validating lem-reader @${SHA}"
 # its stdin FIFO closes or it is signalled, and releases itself. A fifo (not
 # plain stdin) ties the holder's lifetime to THIS process exactly — SIGKILL
 # of this wrapper closes fd 9 and the holder releases within its poll.
+# Stop the harness's process group: SIGINT first, so run.py's `finally`
+# reaps the guest it started in separate sessions, then SIGKILL whatever is
+# left once the bound expires.
+stop_harness() {
+  [ -n "$HARNESS" ] || return 0
+  kill -INT -- "-$HARNESS" 2>/dev/null || true
+  local waited=0
+  while kill -0 "$HARNESS" 2>/dev/null && [ "$waited" -lt "$HARNESS_STOP_SECONDS" ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  kill -KILL -- "-$HARNESS" 2>/dev/null || true
+  wait "$HARNESS" 2>/dev/null || true
+  HARNESS=""
+}
 lease_cleanup() {
+  stop_harness
   if [ -n "$HOLDER" ]; then
     kill "$HOLDER" 2>/dev/null || true
     wait "$HOLDER" 2>/dev/null || true
@@ -148,6 +186,10 @@ exec 9>"$LEASE_FIFO" # held for this process's lifetime: closes on ANY exit
 # by the admission wait plus startup/teardown slack.
 admission_deadline=$((ADMISSION_WAIT_SECONDS + 60))
 while [ ! -s "$LEASE_RECORD" ]; do
+  if cancel_requested; then
+    echo "factory-validate-inner: cancelled while waiting for the lease (exit 5)" >&2
+    exit 5
+  fi
   if ! kill -0 "$HOLDER" 2>/dev/null; then
     wait "$HOLDER" 2>/dev/null || true
     HOLDER=""
@@ -170,12 +212,39 @@ HARNESS_ARGS=(--head "$SHA" --checkout "$CHECKOUT" --scratch "$SCRATCH")
 if [ "$DIAGNOSTICS" = true ]; then
   HARNESS_ARGS+=(--diagnostics)
 fi
-{
-  echo "=== $(date -Is) head=$SHA pin=$ACTUAL diagnostics=$DIAGNOSTICS lane=${LANE:-unit} ==="
-  env -i HOME="$SCRATCH" PATH="/opt/factory/node/bin:/usr/bin:/bin" \
-    /usr/bin/python3 -B "$FLEET/proof/f4a/ci_validate.py" "${HARNESS_ARGS[@]}" \
-    --lease-file "$HEAVY_LEASE_FILE" --lease-record "$LEASE_RECORD"
-} >> "$SCRATCH/last-run.log" 2>&1 || status=$?
+echo "=== $(date -Is) head=$SHA pin=$ACTUAL diagnostics=$DIAGNOSTICS lane=${LANE:-unit} ===" \
+  >> "$SCRATCH/last-run.log"
+# The harness runs in its own session, so a cancellation can signal it as
+# a group while this wrapper keeps the lease and writes the verdict. The
+# shim execs in place ($! stays the group id) after restoring SIGINT: bash
+# starts background jobs with SIGINT ignored, and Python only raises
+# KeyboardInterrupt (which runs run.py's guest teardown) when SIGINT was
+# at its default on entry.
+/usr/bin/python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.setsid()
+os.execv(sys.argv[1], sys.argv[1:])' \
+  /usr/bin/env -i HOME="$SCRATCH" PATH="/opt/factory/node/bin:/usr/bin:/bin" \
+  /usr/bin/python3 -B "$FLEET/proof/f4a/ci_validate.py" "${HARNESS_ARGS[@]}" \
+  --lease-file "$HEAVY_LEASE_FILE" --lease-record "$LEASE_RECORD" \
+  >> "$SCRATCH/last-run.log" 2>&1 &
+HARNESS=$!
+cancelled=false
+while kill -0 "$HARNESS" 2>/dev/null; do
+  if cancel_requested; then
+    cancelled=true
+    echo "factory-validate-inner: cancellation requested; stopping the harness" >&2
+    stop_harness
+    break
+  fi
+  sleep 1
+done
+if [ "$cancelled" = true ]; then
+  echo "factory-validate-inner: harness stopped after cancellation (exit 5)" >&2
+  exit 5
+fi
+wait "$HARNESS" || status=$?
+HARNESS=""
 
 # Diagnostics sidecar: only for diagnostics runs with a sink, only from a
 # pointer the pinned harness itself validated. A missing pointer (no
