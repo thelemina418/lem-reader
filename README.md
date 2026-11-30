@@ -14,9 +14,9 @@ The project began as an experiment in accessible browser pagination: can a respo
 
 ## Live demo
 
-Explore the production build at **[lem-reader.vercel.app](https://lem-reader.vercel.app/)**. The library is stored locally in your browser, so you can read the included guide, add public content, change reading settings, highlight passages, and export your library without creating an account.
+Explore Production at **[reader.thelemina.dev](https://reader.thelemina.dev/)**. The library is stored locally in your browser, so you can read the included guide, add public content, change reading settings, highlight passages, and export your library without creating an account.
 
-Export your library before clearing site data, and do not rely on the demo deployment as the only copy of important material.
+Export your library before clearing site data, and do not rely on Production as the only copy of important material.
 
 ## What it does
 
@@ -78,25 +78,18 @@ Open `http://localhost:5173`. A Getting Started article is included, so the read
 | `npm run typecheck`          | Type-check with `tsc` (strict, no emit)            |
 | `npm run format:check`       | Verify Prettier formatting                         |
 | `npm run perf`               | Run the browser performance budget harness         |
-| `npm run deploy:vercel`      | Emergency only: hand-deploy straight to Production |
+| `npm run deploy:vercel`      | Emergency deploy only — see runbook                |
 
 Playwright tests require its browser binaries. Install them once with `npx playwright install` if they are not already present.
 
-## Production deployment
+## Channels
 
-The public demo is hosted on Vercel. [`vercel.json`](vercel.json) runs `npm run build` and publishes `dist`. The build also creates a self-contained Node function at `/api/ingest`, allowing production to use the same validated ingestion pipeline as local development.
+Lem Reader is served on two channels ([ADR 0013](docs/adr/0013-release-channels-promote-tested-build.md)):
 
-Lem Reader's own deploys run from [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) ([ADR 0013](docs/adr/0013-release-channels-promote-tested-build.md)): every push to `main` goes to Next, and publishing a Release promotes that exact build to Production. `npm run deploy:vercel` remains only as the emergency path.
+- **Production** at [reader.thelemina.dev](https://reader.thelemina.dev/), also served at the Legacy domain [lem-reader.vercel.app](https://lem-reader.vercel.app/).
+- **Next** at [next.reader.thelemina.dev](https://next.reader.thelemina.dev/), updated on every push to `main` and marked as Next wherever it is shown.
 
-To deploy your own fork:
-
-```bash
-npm ci
-npx vercel login
-npm run deploy:vercel
-```
-
-The first deployment links the checkout to a Vercel project and writes machine-specific configuration to the gitignored `.vercel/` directory. Confirm the returned production URL, then test both the SPA and at least one URL ingestion.
+Production moves only on a published release, which promotes the exact build Next already ran. Each channel and domain keeps its own local library; move between them with export and import. How to cut a release, roll back, and the emergency path: [`ops/release/README.md`](ops/release/README.md).
 
 Vercel applies a request-body ceiling before application code runs. Binary PDF or EPUB uploads above roughly 3.4 MB decoded may reach the platform's 4.5 MB request limit after base64/JSON encoding and return the app's calm server-error state. Supporting larger uploads requires a direct blob-upload path rather than raising Lem Reader's own ingestion limit.
 
