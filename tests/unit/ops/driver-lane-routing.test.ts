@@ -227,12 +227,16 @@ function logLines(path: string): unknown[] {
     .map((line) => JSON.parse(line));
 }
 
+function cancelMarker(fakes: Fakes): string {
+  return join(fakes.spool, `${ID}.cancel`);
+}
+
 beforeAll(() => {
   expect(existsSync(source), "driver-process must exist in ops/").toBe(true);
 });
 
 describe("driver-process lane routing (issue #282)", () => {
-  test("absent lane stays the byte-identical unit path: INNER with the legacy arguments", () => {
+  test("absent lane stays the unit path: INNER with the legacy arguments plus its cancel marker", () => {
     const fakes = makeFakes();
     enqueue(fakes.spool, {});
     const runResult = run(makeDriver(fakes));
@@ -240,7 +244,7 @@ describe("driver-process lane routing (issue #282)", () => {
     expect(result(fakes.spool)).toBe(0);
     const calls = logLines(fakes.innerLog) as string[][];
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toEqual([HEAD, fakes.checkout]);
+    expect(calls[0]).toEqual([HEAD, fakes.checkout, "--cancel-file", cancelMarker(fakes)]);
     // no browser entry, no sidecar staging
     expect(existsSync(fakes.browserLog)).toBe(false);
     expect(existsSync(fakes.stageLog)).toBe(false);
@@ -253,7 +257,7 @@ describe("driver-process lane routing (issue #282)", () => {
     expect(result(fakes.spool)).toBe(0);
     const calls = logLines(fakes.innerLog) as string[][];
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toEqual([HEAD, fakes.checkout]);
+    expect(calls[0]).toEqual([HEAD, fakes.checkout, "--cancel-file", cancelMarker(fakes)]);
     expect(existsSync(fakes.browserLog)).toBe(false);
   });
 
@@ -267,7 +271,49 @@ describe("driver-process lane routing (issue #282)", () => {
       "--diagnostics",
       "--artifact-sink",
       join(fakes.spool, `${ID}.artifacts`),
+      "--cancel-file",
+      cancelMarker(fakes),
     ]);
+  });
+
+  // lem-reader #109: the unit lane honours the same cancel marker as the
+  // browser lanes.
+  test("a unit job cancelled while it runs concludes as 5 and drops its diagnostics", () => {
+    const fakes = makeFakes();
+    // The fake INNER exits 0 but the marker landed while it ran.
+    writeFileSync(
+      fakes.inner,
+      `#!/usr/bin/env python3
+import sys
+open(sys.argv[sys.argv.index("--cancel-file") + 1], "w").close()
+open(sys.argv[sys.argv.index("--artifact-sink") + 1], "w").close()
+`,
+    );
+    const driver = makeDriver(fakes);
+    enqueue(fakes.spool, { diagnostics: true });
+    expect(run(driver).status).toBe(0);
+    expect(result(fakes.spool)).toBe(5);
+    expect(existsSync(join(fakes.spool, `${ID}.artifacts`))).toBe(false);
+
+    // The next pass collects the unread verdict with its marker.
+    expect(run(driver).status).toBe(0);
+    expect(existsSync(cancelMarker(fakes))).toBe(false);
+    expect(result(fakes.spool)).toBeUndefined();
+  });
+
+  test.each([
+    ["the unit lane", {}],
+    ["a browser lane", { lane: "browser-suite" }],
+  ] as const)("%s cancelled before it is claimed never runs: exit 5", (_name, envelope) => {
+    const fakes = makeFakes();
+    writeFileSync(cancelMarker(fakes), "");
+    enqueue(fakes.spool, envelope as Envelope);
+    const runResult = run(makeDriver(fakes));
+    expect(runResult.status).toBe(0);
+    expect(result(fakes.spool)).toBe(5);
+    expect(existsSync(fakes.innerLog)).toBe(false);
+    expect(existsSync(fakes.browserLog)).toBe(false);
+    expect(runResult.stderr).toMatch(/cancelled before it ran/);
   });
 
   test.each([
@@ -366,8 +412,15 @@ describe("driver-process lane routing (issue #282)", () => {
     const fakes = makeFakes();
     const driver = makeDriver(fakes);
     const marker = join(fakes.spool, `${ID}.cancel`);
-    writeFileSync(marker, "");
-    writeFileSync(fakes.browserExit, "2\n");
+    // The marker lands while the browser entry runs (a marker present at
+    // claim time skips the run altogether; see the unclaimed cases).
+    writeFileSync(
+      fakes.browserCi,
+      `import sys
+open(sys.argv[sys.argv.index("--cancel-file") + 1], "w").close()
+raise SystemExit(2)
+`,
+    );
     enqueue(fakes.spool, { lane: "browser-diagnostics" });
 
     expect(run(driver).status).toBe(0);
@@ -435,6 +488,22 @@ describe("driver-process lane-aware stale sweep (issue #282)", () => {
     utimesSync(running, now - ageSeconds, now - ageSeconds);
     return id;
   }
+
+  test.each([
+    ["a unit", null],
+    ["a browser", "browser-suite"],
+  ] as const)("%s claim with a cancel marker left by a dead driver concludes as 5", (_n, lane) => {
+    const fakes = makeFakes();
+    const running = join(fakes.spool, `${ID}.running`);
+    writeFileSync(
+      running,
+      `${JSON.stringify({ id: ID, head: HEAD, checkout: join(fakes.runnerWork, "pr-1"), ...(lane ? { lane } : {}) })}\n`,
+    );
+    writeFileSync(cancelMarker(fakes), "");
+    expect(run(makeDriver(fakes)).status).toBe(0);
+    expect(existsSync(running)).toBe(false);
+    expect(result(fakes.spool)).toBe(5);
+  });
 
   test("a nightly claim older than STALE_SECONDS but younger than NIGHTLY_STALE_SECONDS survives", () => {
     const fakes = makeFakes();

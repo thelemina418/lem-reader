@@ -15,9 +15,10 @@
 # inside the driver (factory-validate-inner) at execution time.
 #
 # Exit codes: 0 green · 2 harness red · 3 preparation failure ·
-# 4 boundary refusal · 5 driver-plane timeout/failure · routed browser
-# lanes additionally surface 6 lease refusal and 33/34 guest/launcher
-# provisioning refusals (passed through the driver plane unchanged).
+# 4 boundary refusal · 5 driver-plane timeout/failure or cancellation ·
+# routed browser lanes additionally surface 6 lease refusal and 33/34
+# guest/launcher provisioning refusals (passed through the driver plane
+# unchanged).
 set -euo pipefail
 
 CI_DIR="/usr/local/libexec/factory-ci"
@@ -90,13 +91,47 @@ else
 fi
 mv "$ENVELOPE.tmp" "$ENVELOPE.job"
 
+# Cancellation (lem-reader #109), the same contract as the browser
+# launchers' launcher_common.wait_for_verdict: on INT/TERM, or when the
+# whole-wait deadline expires, mark THIS envelope cancelled (the name is
+# derived from the trusted random id; no caller-supplied path, no remote
+# PIDs signalled). The driver plane stops the harness when it sees the
+# marker, and collects the unread verdict on a later pass. Give an
+# active claim a few seconds to tear down before returning, but never
+# wait on a dead driver plane.
+request_cancel() {
+  (set -C; : > "$ENVELOPE.cancel") 2>/dev/null || true
+  echo "factory-validate: $1; cancellation requested (exit 5)" >&2
+  if [ -e "$ENVELOPE.running" ]; then
+    local until=$((SECONDS + 8))
+    while [ ! -f "$ENVELOPE.result" ] && [ "$SECONDS" -lt "$until" ]; do
+      sleep 0.2
+    done
+  fi
+}
+on_signal() {
+  trap '' INT TERM
+  [ -z "${sleeper:-}" ] || kill "$sleeper" 2>/dev/null || true
+  request_cancel interrupted
+  exit 5
+}
+sleeper=
+trap on_signal INT TERM
+
 DEADLINE=$((SECONDS + DEADLINE_SECONDS))
 until [ -f "$ENVELOPE.result" ] || [ "$SECONDS" -ge "$DEADLINE" ]; do
-  sleep "$POLL_SECONDS"
+  # A background sleep keeps the wait interruptible: bash runs traps
+  # only between foreground commands.
+  sleep "$POLL_SECONDS" &
+  sleeper=$!
+  wait "$sleeper" || true
+  sleeper=
 done
+trap - INT TERM
 
 if [ ! -f "$ENVELOPE.result" ]; then
   echo "factory-validate: driver plane did not return a verdict within ${DEADLINE_SECONDS}s; failing visibly" >&2
+  request_cancel "wrapper deadline"
   exit 5
 fi
 
