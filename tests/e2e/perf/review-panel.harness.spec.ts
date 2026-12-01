@@ -4,18 +4,23 @@
 //
 //   npm run perf:review-panel
 //
-// Two measurements per sample:
+// Three measurements per sample:
 //   (a) open: from the Library, click the Primary nav "Annotations" link and
 //       record click → the first animation frame in which the Annotations h1
 //       AND its review rows are in the DOM (openToVisibleMs);
 //   (b) keystroke: with the panel settled and the search box empty, press one
 //       key ("w") and record keydown → the first animation frame in which the
 //       rendered row count differs from the pre-keystroke count
-//       (keyToUpdatedMs).
+//       (keyToUpdatedMs);
+//   (c) commit: on the (still filtered) panel, click Remove on the first
+//       highlight without a note (immediate removal, no dialog) and record
+//       click → the first frame in which the row count changed — the write
+//       landed, the snapshot reloaded and the fresh rows are on screen
+//       (removeToFreshRowsMs). Each sample removes one seeded highlight.
 // Each carries the longest main-thread task and total blocking time from the
 // input event until the main thread has been quiet for a second (Long Tasks,
 // PerformanceObserver "longtask"). The first sample of each is recorded as a
-// Chromium performance trace (test-results/review-panel/{open,keystroke}.json;
+// Chromium performance trace (test-results/review-panel/{open,keystroke,commit}.json;
 // attribute with `node tests/e2e/perf/trace-attribution.mjs <trace.json>`).
 //
 // Chromium only (trace + longtask APIs). Report-only: results land in
@@ -170,6 +175,7 @@ test("perf: Annotations destination on the heavy library", async ({
 
   const open: Sample[] = [];
   const keystroke: Sample[] = [];
+  const commit: Sample[] = [];
   for (let i = 0; i < SAMPLES; i++) {
     // (a) Library → Annotations.
     await page.goto(`${BASE}/#/`);
@@ -204,6 +210,27 @@ test("perf: Annotations destination on the heavy library", async ({
     await page.keyboard.press(KEY);
     keystroke.push(await collect(page));
     if (i === 0) await browser.stopTracing();
+
+    // (c) a curation commit from the panel: Remove on a highlight with no
+    // note (immediate — no confirm dialog). Click → the row is gone, i.e.
+    // the write landed, the snapshot reloaded and the fresh rows rendered
+    // (spec #100: "a fresh, never-stale row").
+    const target = page
+      .locator("li.review-item", { hasNot: page.locator(".review-note-preview") })
+      .getByRole("button", { name: /^Remove highlight:/ })
+      .first();
+    await target.scrollIntoViewIfNeeded();
+    await waitForQuiet(page);
+    await arm(page, "click", "update");
+    if (i === 0) {
+      await browser.startTracing(page, {
+        path: resolve(TRACE_DIR, "commit.json"),
+        categories: TRACE_CATEGORIES,
+      });
+    }
+    await target.click();
+    commit.push(await collect(page));
+    if (i === 0) await browser.stopTracing();
   }
 
   const summary = {
@@ -218,7 +245,12 @@ test("perf: Annotations destination on the heavy library", async ({
     },
     openToVisible: summarize(open),
     keyToUpdated: { key: KEY, ...summarize(keystroke) },
-    traces: [resolve(TRACE_DIR, "open.json"), resolve(TRACE_DIR, "keystroke.json")],
+    removeToFreshRows: summarize(commit),
+    traces: [
+      resolve(TRACE_DIR, "open.json"),
+      resolve(TRACE_DIR, "keystroke.json"),
+      resolve(TRACE_DIR, "commit.json"),
+    ],
   };
   mkdirSync(OUT_DIR, { recursive: true });
   writeFileSync(resolve(OUT_DIR, "review-panel.json"), JSON.stringify(summary, null, 2));
@@ -228,6 +260,7 @@ test("perf: Annotations destination on the heavy library", async ({
         loadavg: summary.loadavg,
         open: { ...summary.openToVisible, samples: open.map((s) => s.longTasks) },
         keystroke: { ...summary.keyToUpdated, samples: keystroke.map((s) => s.longTasks) },
+        commit: { ...summary.removeToFreshRows, samples: commit.map((s) => s.longTasks) },
       },
       null,
       2,
@@ -236,5 +269,6 @@ test("perf: Annotations destination on the heavy library", async ({
 
   expect(open).toHaveLength(SAMPLES);
   expect(keystroke).toHaveLength(SAMPLES);
+  expect(commit).toHaveLength(SAMPLES);
   expect(pageErrors, "no uncaught errors during measurement").toEqual([]);
 });
