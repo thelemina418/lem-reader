@@ -16,6 +16,11 @@
 //
 // Values are exactly graphemeLength(article) / mainTextLength(article) —
 // on a miss they are computed by those functions.
+//
+// The key is scoped to the article id: the fingerprint is 53 bits, so two
+// different texts could in principle collide — scoped, a collision could
+// only ever be between two versions of ONE article, never hand one article
+// another article's totals.
 
 import type { CanonicalArticle } from "./types";
 import { graphemeLength, mainTextLength } from "./normalizeText";
@@ -32,14 +37,30 @@ export interface TextLengths {
 const MAX_ENTRIES = 8192;
 const memo = new Map<string, TextLengths>();
 
-function contentKey(article: CanonicalArticle): string {
-  const content = JSON.stringify([article.lang, article.blocks, article.footnotes]);
-  return `${content.length}:${fingerprintText(content)}`;
+// Articles are immutable once parsed, so an object's key is computed once
+// (the snapshot keys every article on load; the review panel reuses it).
+const keyByObject = new WeakMap<CanonicalArticle, string>();
+
+/**
+ * The article's content identity: its id plus a fingerprint of exactly what
+ * its text is a function of (lang, blocks, footnotes). Two article objects
+ * with the same key carry the same text — a reload of an unchanged row
+ * keys equal; an edit, re-import, correction or repair keys differently.
+ * Cached per object.
+ */
+export function articleContentKey(article: CanonicalArticle): string {
+  let key = keyByObject.get(article);
+  if (key === undefined) {
+    const content = JSON.stringify([article.lang, article.blocks, article.footnotes]);
+    key = `${JSON.stringify(article.id)}:${content.length}:${fingerprintText(content)}`;
+    keyByObject.set(article, key);
+  }
+  return key;
 }
 
 /** The article's grapheme lengths, memoized by content (see header). */
 export function textLengthsOf(article: CanonicalArticle): TextLengths {
-  const key = contentKey(article);
+  const key = articleContentKey(article);
   let lengths = memo.get(key);
   if (lengths === undefined) {
     lengths = { total: graphemeLength(article), main: mainTextLength(article) };

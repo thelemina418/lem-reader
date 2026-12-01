@@ -39,6 +39,7 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
+import { reviewListSettled } from "./_list";
 import {
   articleNoteRow,
   confidentHighlightOn,
@@ -203,11 +204,10 @@ test("search matches article-note text, annotation tags, and quotes; composes wi
 
   // Article-note TEXT only matches the note row.
   await search.fill("seasonal arc");
+  await reviewListSettled(page);
   await expect(page.locator(".review-badge-note")).toHaveCount(1);
-  // (The unfiltered list also carries one note badge — wait for the
-  // deferred list update itself, issue #102.)
-  await expect.poll(() => rowTexts(page)).toHaveLength(1);
   const noteMatches = await rowTexts(page);
+  expect(noteMatches).toHaveLength(1);
   expect(noteMatches[0]).toContain("overarching reflection on the notebook");
 
   // An ANNOTATION TAG on the article note matches.
@@ -264,29 +264,21 @@ test("date sort interleaves the kinds; position/article sorts trail notes (no pr
   expect(aTexts[2]).toContain(QUOTE_A_OLD_KEY);
 
   // Position sort: highlights lead in position order; the note trails.
-  // (Issue #102 — rows render from a deferred update, so a sort change
-  // lands a moment after the select; these order reads retry.)
+  // (Issue #102 — the rows land in a deferred render; read them once the
+  // list is no longer busy.)
   await page.getByLabel("Sort", { exact: true }).selectOption("position");
-  await expect
-    .poll(async () => {
-      const texts = await sectionA.locator(".review-quote").allTextContents();
-      return [
-        texts[0]?.includes(QUOTE_A_OLD_KEY),
-        texts[1]?.includes(QUOTE_A_NEW_KEY),
-        texts[2]?.includes("overarching reflection"),
-      ];
-    })
-    .toEqual([true, true, true]);
+  await reviewListSettled(page);
+  const aPositionTexts = await sectionA.locator(".review-quote").allTextContents();
+  expect(aPositionTexts[0]).toContain(QUOTE_A_OLD_KEY);
+  expect(aPositionTexts[1]).toContain(QUOTE_A_NEW_KEY);
+  expect(aPositionTexts[2]).toContain("overarching reflection");
 
   // Article sort: sections by title (Alpha before Beta) — the entry order
   // follows the same position voice inside each section.
   await page.getByLabel("Sort", { exact: true }).selectOption("article");
-  await expect
-    .poll(async () => {
-      const titles = await page.locator("section.review-section h2").allTextContents();
-      return titles[0]?.includes(TITLE_A);
-    })
-    .toBe(true);
+  await reviewListSettled(page);
+  const sectionTitles = await page.locator("section.review-section h2").allTextContents();
+  expect(sectionTitles[0]).toContain(TITLE_A);
 });
 
 // ── 4. Direct editing from review ────────────────────────────────────────────

@@ -109,6 +109,7 @@ import {
   type HighlightReviewEntry,
   type ConfidenceFilter,
   type ReviewDerivation,
+  type ClassifiedReview,
   type ReviewEntry,
   type ReviewFilters,
   type ReviewSection,
@@ -613,6 +614,10 @@ const ReviewSections = memo(function ReviewSections({
  * region owns the loading copy), so the first paint is never blocked on
  * the rows. */
 const EMPTY_DERIVATION: ReviewDerivation = { sections: [], orphanEntries: [] };
+const EMPTY_VIEW: { classified: ClassifiedReview | null; derivation: ReviewDerivation } = {
+  classified: null,
+  derivation: EMPTY_DERIVATION,
+};
 
 /**
  * ReviewView — the cross-article annotation review panel, the Annotations
@@ -835,41 +840,42 @@ export function ReviewView({
   // coercion keeps the hidden select's value honest across a Back/Forward
   // re-entry).
   const scoped = scopedArticleId !== undefined;
-  const effectiveFilters: ReviewFilters = {
-    articleTag: filters.articleTag,
-    annotationTag: filters.annotationTag,
-    articleId: scopedArticleId ?? null,
-    confidence: filters.confidence,
-    type: filters.type,
-    query: filters.query,
-  };
-  const effectiveSort: ReviewSort = scoped && sort === "article" ? "date" : sort;
-  // Issue #102 — the derivation stays pure (D10-09) but is split and
-  // memoized: CLASSIFY (one quote resolution per highlight) depends only on
-  // the snapshot rows, so it reruns when — and only when — a snapshot load
-  // hands us fresh arrays (every curation commit invalidates the snapshot,
-  // so a commit is always re-classified), and on a large library it runs
-  // in short slices instead of one long task (useClassifiedReview; null
-  // until the first classification settles — the loading copy shows). The
-  // cheap filter/group/sort reruns per filter, sort or keystroke.
-  const { classified } = useClassifiedReview(articles, highlights, notes, articleNotes);
-  const derivation = useMemo(
-    () =>
-      classified === null
-        ? EMPTY_DERIVATION
-        : selectReviewSections(classified, effectiveFilters, effectiveSort),
-    // effectiveFilters is rebuilt each render from these primitives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const effectiveFilters = useMemo<ReviewFilters>(
+    () => ({
+      articleTag: filters.articleTag,
+      annotationTag: filters.annotationTag,
+      articleId: scopedArticleId ?? null,
+      confidence: filters.confidence,
+      type: filters.type,
+      query: filters.query,
+    }),
     [
-      classified,
       filters.articleTag,
       filters.annotationTag,
       filters.confidence,
       filters.type,
       filters.query,
       scopedArticleId,
-      effectiveSort,
     ],
+  );
+  const effectiveSort: ReviewSort = scoped && sort === "article" ? "date" : sort;
+  // Issue #102 — the derivation stays pure (D10-09) but is split and
+  // memoized: CLASSIFY (one quote resolution per highlight) depends only on
+  // the snapshot rows, so it reruns when — and only when — a snapshot load
+  // hands us fresh arrays (every curation commit invalidates the snapshot,
+  // so a commit is always re-classified; unchanged rows reuse their result,
+  // so that normally lands in the same render), and on a large library the
+  // first classification runs in short slices instead of one long task
+  // (useClassifiedReview; null until it settles — the loading copy shows;
+  // `pending` while a reload's spill-over completes). The cheap
+  // filter/group/sort reruns per filter, sort or keystroke.
+  const { classified, pending } = useClassifiedReview(articles, highlights, notes, articleNotes);
+  const derivation = useMemo(
+    () =>
+      classified === null
+        ? EMPTY_DERIVATION
+        : selectReviewSections(classified, effectiveFilters, effectiveSort),
+    [classified, effectiveFilters, effectiveSort],
   );
 
   // Issue #76 — scope resolution: the scoped article's record (its
@@ -889,9 +895,28 @@ export function ReviewView({
   // derivation so the .status branch below stays honest). Issue #210 — the
   // stored set spans BOTH kinds: a library holding only article notes is
   // NOT a no-content library.
-  const derivedEmpty = derivation.sections.length === 0 && derivation.orphanEntries.length === 0;
-  // Issue #102 — the rows render from this deferred copy (see ReviewSections).
-  const shownDerivation = useDeferredValue(derivation, EMPTY_DERIVATION);
+  // Issue #102 — the rows render from a deferred copy (see ReviewSections)
+  // so a filter, sort or keystroke never blocks on re-rendering the list.
+  // A snapshot reload (a curation commit) is NOT deferred: its rows replace
+  // the previous ones in the same render, so a removed or edited row is
+  // never on screen once the fresh snapshot is in (spec #100). That render
+  // is cheap — unchanged rows keep their entry objects (useClassifiedReview
+  // reuses them), so their memoized rows are skipped. The first open stays
+  // deferred (nothing was shown yet). The status copy reads the SAME shown
+  // derivation, so what is announced always describes the rows on screen;
+  // `listBusy` is the honest in-between (rows catching up with the
+  // controls, or a reload still classifying).
+  const current = useMemo(() => ({ classified, derivation }), [classified, derivation]);
+  const deferred = useDeferredValue(current, EMPTY_VIEW);
+  const shown =
+    deferred.classified !== null && deferred.classified !== classified ? current : deferred;
+  const shownDerivation = shown.derivation;
+  const listBusy = pending || shown !== current;
+  const isEmpty = (d: ReviewDerivation) => d.sections.length === 0 && d.orphanEntries.length === 0;
+  // No rows on screen AND none coming: the shown list is empty and the
+  // current one agrees (so the copy holds steady across keystrokes that
+  // keep matching nothing), with no classification still in flight.
+  const derivedEmpty = !pending && isEmpty(shownDerivation) && isEmpty(derivation);
 
   // Serialize complete slot applications, including their fresh tag read.
   // Snapshot refresh is asynchronous; it cannot supply the next union's base.
@@ -1105,6 +1130,7 @@ export function ReviewView({
         {(status === "loading" || (status === "ready" && classified === null)) && (
           <p>Opening your annotations…</p>
         )}
+        {status === "ready" && classified !== null && pending && <p>Updating your annotations…</p>}
         {status === "error" && (
           <>
             <h2>Couldn't open your annotations.</h2>
@@ -1332,9 +1358,11 @@ export function ReviewView({
           memoized list: React renders a large list in interruptible
           slices instead of one long blocking task, and urgent updates (a
           search keystroke, a dialog opening) never re-render the rows. The
-          status region above still reads the current derivation, so the
-          empty-state copy is never stale. */}
-      <ReviewSections derivation={shownDerivation} renderEntry={renderEntry} />
+          status region above reads the same shown derivation, and the list
+          is aria-busy while it catches up with the controls. */}
+      <div className="review-list" aria-busy={listBusy || undefined}>
+        <ReviewSections derivation={shownDerivation} renderEntry={renderEntry} />
+      </div>
       {/* Plan 10-05 curation wiring (+ issue #117's tags editor). All three
           dialogs are always mounted
           (showModal requires DOM presence). The commit handlers share ONE

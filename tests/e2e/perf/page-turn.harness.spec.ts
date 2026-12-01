@@ -31,7 +31,7 @@
 // A second, shorter pass covers scrolling mode (PageDown scrolls; the
 // "new frame" there is the first rAF after the scroll position changed).
 //
-// Chromium only. Report-only: results land in .perf-turn-tmp/page-turn.json
+// Chromium only. Report-only: results land in .perf-interaction-tmp/page-turn.json
 // and on stdout; the budget entry is proposed in the PR for maintainer
 // approval (budget.json is NOT touched here, and nothing is written to
 // .perf-tmp/, which budget.compare.ts merges as repagination samples).
@@ -44,7 +44,7 @@ import { BASE } from "../_base";
 import { seedHeavyLibrary } from "../_heavyLibrary";
 import { HEAVY_LIBRARY_DEFAULTS } from "../../fixtures/heavyLibrary";
 
-const OUT_DIR = resolve(process.cwd(), ".perf-turn-tmp");
+const OUT_DIR = resolve(process.cwd(), ".perf-interaction-tmp");
 const TRACE_DIR = resolve(process.cwd(), "test-results", "page-turn");
 const SAVE_DEBOUNCE_MS = 1200;
 const SLOW_TASK_MS = 100;

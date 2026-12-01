@@ -19,7 +19,7 @@
 // attribute with `node tests/e2e/perf/trace-attribution.mjs <trace.json>`).
 //
 // Chromium only (trace + longtask APIs). Report-only: results land in
-// .perf-nav-tmp/review-panel.json and on stdout — never .perf-tmp/ (the
+// .perf-interaction-tmp/review-panel.json and on stdout — never .perf-tmp/ (the
 // repagination budget comparison merges every JSON file there). The budget
 // entry is proposed in the PR for maintainer approval; budget.json is NOT
 // touched here.
@@ -34,7 +34,7 @@ import { HEAVY_LIBRARY_DEFAULTS } from "../../fixtures/heavyLibrary";
 
 const SAMPLES = 5;
 const KEY = "w";
-const OUT_DIR = resolve(process.cwd(), ".perf-nav-tmp");
+const OUT_DIR = resolve(process.cwd(), ".perf-interaction-tmp");
 const TRACE_DIR = resolve(process.cwd(), "test-results", "review-panel");
 const TRACE_CATEGORIES = [
   "devtools.timeline",
