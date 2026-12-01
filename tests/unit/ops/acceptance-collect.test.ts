@@ -33,9 +33,11 @@ import {
 import {
   adjudicateNightlyRun,
   adjudicateThreeConsecutive,
+  artifactInWindow,
   buildSuiteTimeline,
   emptyCollectState,
   readAcceptanceEvidence,
+  readRunAttempts,
   validateNightlyRevision,
 } from "../../../ops/lemcentre-runner/acceptance-collect.mjs";
 
@@ -235,6 +237,70 @@ describe("buildSuiteTimeline", () => {
     expect(timeline).toHaveLength(1);
     expect(timeline[0]).toMatchObject({ runId: null, conclusion: "success" });
     expect(timeline[0]!.source).toBe("check-run");
+  });
+});
+
+describe("readRunAttempts", () => {
+  // GitHub's real shapes: the run carries its latest run_attempt; each
+  // attempt is served at attempts/{n}; there is NO attempts-list endpoint.
+  function fakeGitHub(latest: number) {
+    const paths: string[] = [];
+    const getJson = (path: string) => {
+      paths.push(path);
+      if (path === "actions/runs/9900") return { id: 9900, run_attempt: latest };
+      const match = path.match(/^actions\/runs\/9900\/attempts\/(\d+)$/);
+      if (match && Number(match[1]) <= latest) {
+        return {
+          id: 9900,
+          run_attempt: Number(match[1]),
+          status: "completed",
+          conclusion: "success",
+        };
+      }
+      throw new Error(`gh: Not Found (HTTP 404) for ${path}`);
+    };
+    return { getJson, paths };
+  }
+
+  test("reads every attempt by number, oldest first, without the nonexistent list endpoint", () => {
+    const { getJson, paths } = fakeGitHub(3);
+    const attempts = readRunAttempts(9900, getJson);
+    expect(attempts.map((attempt) => attempt.run_attempt)).toEqual([1, 2, 3]);
+    expect(paths).not.toContain("actions/runs/9900/attempts");
+  });
+
+  test("the expanded attempts make a three-attempt re-run count as three executions", () => {
+    const run = checkRunFixture("e2e-reference", {
+      details_url: "https://github.com/thelemina418/lem-reader/actions/runs/9900/job/1",
+    });
+    const timeline = buildSuiteTimeline(
+      [run],
+      new Map([[9900, readRunAttempts(9900, fakeGitHub(3).getJson)]]),
+    );
+    expect(timeline.map((entry) => [entry.attempt, entry.source])).toEqual([
+      [1, "attempt"],
+      [2, "attempt"],
+      [3, "attempt"],
+    ]);
+    expect(adjudicateThreeConsecutive(timeline).satisfied).toBe(true);
+  });
+});
+
+describe("artifactInWindow", () => {
+  // A re-run's same-named upload replaces the earlier attempt's artifact:
+  // the run keeps ONE, and it belongs to exactly one attempt.
+  const attempt2 = { start: "2026-11-30T17:32:39Z", end: "2026-11-30T18:56:15Z" };
+  const attempt3 = { start: "2026-11-30T18:56:15Z", end: null };
+  const uploaded = "2026-11-30T19:38:25Z";
+
+  test("credits the surviving artifact only to the attempt that uploaded it", () => {
+    expect(artifactInWindow(uploaded, attempt3)).toBe(true);
+    expect(artifactInWindow(uploaded, attempt2)).toBe(false);
+  });
+
+  test("an unreadable timestamp is never a match", () => {
+    expect(artifactInWindow(undefined, attempt3)).toBe(false);
+    expect(artifactInWindow(uploaded, { start: "", end: null })).toBe(false);
   });
 });
 
@@ -615,6 +681,17 @@ describe("renderRecord", () => {
     expect(text).toContain("tests/e2e/perf/budget.json");
   });
 
+  test("renders the nightly's per-engine exhaustive rows from its evidence reports", () => {
+    const state = emptyCollectState();
+    state.resolvedSha = "f".repeat(40);
+    state.nightly.evidence = readAcceptanceEvidence(nightlyEvidenceZip());
+    const text = renderRecord(state);
+    const section = text.slice(text.indexOf("Per-engine exhaustive results:"));
+    for (const engine of ["chromium", "firefox", "webkit"]) {
+      expect(section).toMatch(new RegExp(`\\| ${engine} \\| \\d+✓`));
+    }
+  });
+
   test("the render never asserts acceptance — the decision stays an owner placeholder", () => {
     const state = emptyCollectState();
     state.resolvedSha = "f".repeat(40);
@@ -665,16 +742,39 @@ describe("carryOverOwnerSections", () => {
 // ------------------------------------------- committed presentation record --
 
 describe("the committed presentation record", () => {
-  test("is exactly the tool's own template render (prettier-normalized) — provably not collected evidence", async () => {
-    const committed = readFileSync(
-      join("docs", "verification", "2026-11-18-284-acceptance-evidence.md"),
-      "utf8",
-    );
-    const rendered = await prettierFormat(renderRecord(emptyCollectState()), {
-      parser: "markdown",
-    });
-    expect(committed).toBe(rendered);
-  });
+  const committed = readFileSync(
+    join("docs", "verification", "2026-11-18-284-acceptance-evidence.md"),
+    "utf8",
+  );
+  const decision =
+    committed.match(
+      /<!-- OWNER:decision:start -->\n([\s\S]*?)\n<!-- OWNER:decision:end -->/,
+    )?.[1] ?? "";
+  const decided = !/UNCOLLECTED/.test(decision);
+
+  test.runIf(!decided)(
+    "while undecided, is exactly the tool's own template render (prettier-normalized) — provably not collected evidence",
+    async () => {
+      const rendered = await prettierFormat(renderRecord(emptyCollectState()), {
+        parser: "markdown",
+      });
+      expect(committed).toBe(rendered);
+    },
+  );
+
+  test.runIf(decided)(
+    "once decided, carries an explicit owner verdict and keeps every owner section filled",
+    () => {
+      expect(decision.trim()).toMatch(/^\*\*(Accepted|Not accepted)\*\*, \d{4}-\d{2}-\d{2}/);
+      const { filledOwnerIds } = carryOverOwnerSections(
+        committed,
+        renderRecord(emptyCollectState()),
+      );
+      expect(filledOwnerIds).toHaveLength(
+        (renderRecord(emptyCollectState()).match(/<!-- OWNER:[a-z-]+:start -->/g) ?? []).length,
+      );
+    },
+  );
 });
 
 describe("adjudicateThreeConsecutive", () => {
