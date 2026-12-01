@@ -352,7 +352,7 @@ export function renderRecord(state) {
     for (const engine of NIGHTLY_ENGINES) {
       const report = evidence.reports[engine];
       const row = report
-        ? (summarizeReportImported(report).engines ?? []).find((entry) => entry.project === engine)
+        ? (summarizeReport(report).engines ?? []).find((entry) => entry.project === engine)
         : null;
       lines.push(
         `| ${engine} | ${row ? fmtEngineRow(row) : MISSING(evidence.reportErrors[engine] ?? "report absent")} |`,

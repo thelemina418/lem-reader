@@ -138,6 +138,20 @@ export declare function buildSuiteTimeline(
   attemptsByRunId: Map<number, AttemptRun[]>,
 ): TimelineEntry[];
 
+/** Every attempt of one workflow run, oldest first, read through
+ * `actions/runs/{id}` + `actions/runs/{id}/attempts/{n}` (GitHub has no
+ * attempts-list endpoint). */
+export declare function readRunAttempts(
+  runId: number,
+  getJson: (path: string) => AttemptRun,
+): AttemptRun[];
+
+/** Whether an artifact's upload time falls in [start, next attempt start). */
+export declare function artifactInWindow(
+  createdAt: string | null | undefined,
+  window: { start: string | null | undefined; end: string | null | undefined },
+): boolean;
+
 export declare function adjudicateThreeConsecutive(
   timeline: TimelineEntry[],
   required?: number,
