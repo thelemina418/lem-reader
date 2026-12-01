@@ -102,7 +102,10 @@ async function measureOnce(page: Page): Promise<NavSample> {
       { capture: true, once: true },
     );
   });
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Library" }).click();
+  await page
+    .getByRole("navigation", { name: "Primary" })
+    .getByRole("link", { name: "Library" })
+    .click();
   await page.waitForFunction(
     () => (window as unknown as Record<string, unknown>).__navVisible !== undefined,
     undefined,
@@ -176,9 +179,15 @@ test("perf: reader → library navigation on the heavy library", async ({
       articleNotes: lib.articleNotes.length,
       readingSessions: lib.readingSessions.length,
     },
-    clickToVisibleMs: { median: median(sorted("clickToVisibleMs")), max: sorted("clickToVisibleMs").at(-1) },
+    clickToVisibleMs: {
+      median: median(sorted("clickToVisibleMs")),
+      max: sorted("clickToVisibleMs").at(-1),
+    },
     longestTaskMs: { median: median(sorted("longestTaskMs")), max: sorted("longestTaskMs").at(-1) },
-    totalBlockingMs: { median: median(sorted("totalBlockingMs")), max: sorted("totalBlockingMs").at(-1) },
+    totalBlockingMs: {
+      median: median(sorted("totalBlockingMs")),
+      max: sorted("totalBlockingMs").at(-1),
+    },
     samples,
     trace: resolve(TRACE_DIR, "trace.json"),
   };

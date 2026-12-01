@@ -116,7 +116,9 @@ const iso = (offsetMs: number) => new Date(EPOCH + offsetMs).toISOString();
 export function heavyLibrary(options: HeavyLibraryOptions = {}): HeavyLibrary {
   const o = { ...HEAVY_LIBRARY_DEFAULTS, ...options };
   const rand = prng(o.seed);
-  const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!;
+  function pick<T>(list: readonly T[]): T {
+    return list[Math.floor(rand() * list.length)]!;
+  }
   const int = (n: number) => Math.floor(rand() * n);
 
   // Sentence boundaries per article (normalized-text grapheme ranges) so
