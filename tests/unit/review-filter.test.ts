@@ -1435,7 +1435,7 @@ describe("classifyReviewEntries + selectReviewSections (issue #102)", () => {
 });
 
 describe("classifyReviewEntriesInSteps (issue #102 — never one long task)", () => {
-  it("pauses between highlights and finishes with exactly the one-shot classification", () => {
+  it("pauses after each highlight it resolves and finishes with exactly the one-shot classification", () => {
     const steps = classifyReviewEntriesInSteps(
       sampleArticles,
       sampleHighlights,
@@ -1448,7 +1448,12 @@ describe("classifyReviewEntriesInSteps (issue #102 — never one long task)", ()
       pauses++;
       step = steps.next();
     }
-    expect(pauses).toBeGreaterThanOrEqual(sampleHighlights.length);
+    // Orphans (no article) need no resolution, so no pause.
+    const resolvable = sampleHighlights.filter((h) =>
+      sampleArticles.some((a) => a.id === h.articleId),
+    );
+    expect(resolvable.length).toBeGreaterThan(1);
+    expect(pauses).toBeGreaterThanOrEqual(resolvable.length);
     expect(step.value).toEqual(
       classifyReviewEntries(sampleArticles, sampleHighlights, sampleNotes, sampleArticleNotes),
     );

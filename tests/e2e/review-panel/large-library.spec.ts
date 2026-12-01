@@ -6,6 +6,9 @@
 // rendering (content-visibility). None of that may change what a keyboard
 // or screen-reader user can reach:
 //   - every annotation still renders as a row, in one list;
+//   - EVERY row's controls are keyboard-reachable: in the tab order (not
+//     inert, hidden or tabindex=-1), they take focus, and focus brings
+//     them on screen; Tab crosses from one article's section to the next;
 //   - Tab moves from an offscreen row straight into the next row, which
 //     scrolls into view;
 //   - a dialog opened from a far, offscreen row returns focus to its
@@ -39,14 +42,55 @@ async function openAnnotations(page: Page): Promise<number> {
 const rows = (page: Page) => page.locator("li.review-item");
 
 test.describe("Annotations destination — large library (issue #102)", () => {
-  test("every annotation renders as a row, and the count line agrees", async ({ page }) => {
+  test("every annotation renders as a keyboard-reachable row, and the count line agrees", async ({
+    page,
+  }) => {
     const expected = await openAnnotations(page);
     await expect(page.locator(".review-count")).toHaveText(`${expected} annotations`);
     // Nothing honest is hidden while the list settles: no empty-state copy.
     await expect(page.getByText("No annotations match these filters.")).toHaveCount(0);
+
+    // EVERY row is keyboard-reachable. One in-page pass over every row (a
+    // real Tab walk over ~2,500 controls would dominate the run; the Tab
+    // tests below prove the order between rows and sections): each control
+    // must be tabbable and must actually receive focus — the focus a Tab
+    // moves — scrolled into the viewport. Problems are collected, not
+    // thrown, so one run names every unreachable row.
+    const report = await page.evaluate(() => {
+      const problems: string[] = [];
+      const items = [...document.querySelectorAll<HTMLLIElement>("li.review-item")];
+      let controls = 0;
+      items.forEach((item, i) => {
+        const focusables = [
+          ...item.querySelectorAll<HTMLElement>("a[href], button:not([disabled])"),
+        ];
+        if (focusables.length === 0) problems.push(`row ${i}: no keyboard control`);
+        for (const el of focusables) {
+          controls++;
+          const name = `row ${i} ${el.tagName.toLowerCase()} "${el.textContent?.trim()}"`;
+          if (el.tabIndex < 0) problems.push(`${name}: tabindex ${el.tabIndex}`);
+          if (el.closest("[inert], [hidden], [aria-hidden='true']")) {
+            problems.push(`${name}: inside an inert/hidden subtree`);
+          }
+          el.focus();
+          if (document.activeElement !== el) {
+            problems.push(`${name}: did not take focus`);
+            continue;
+          }
+          const rect = el.getBoundingClientRect();
+          if (rect.bottom <= 0 || rect.top >= window.innerHeight || rect.height === 0) {
+            problems.push(`${name}: focused but not on screen`);
+          }
+        }
+      });
+      return { rows: items.length, controls, problems };
+    });
+    expect(report.rows).toBe(expected);
+    expect(report.controls).toBeGreaterThanOrEqual(expected);
+    expect(report.problems).toEqual([]);
   });
 
-  test("Tab leaves an offscreen row into the next row, which scrolls into view", async ({
+  test("Tab leaves an offscreen row into the next row and one section into the next", async ({
     page,
   }) => {
     await openAnnotations(page);
@@ -54,16 +98,40 @@ test.describe("Annotations destination — large library (issue #102)", () => {
     const next = rows(page).nth(301);
     // The row's LAST control, reached by script (its position, not the
     // traversal, is what this test sets up), then a real Tab.
-    const lastControl = from.locator("a, button:not([disabled])").last();
+    const lastControl = from.locator("a[href], button:not([disabled])").last();
     await lastControl.focus();
     await expect(lastControl).toBeFocused();
     await expect(lastControl).toBeInViewport();
     await page.keyboard.press("Tab");
-    const firstOfNext = next.locator("a, button:not([disabled])").first();
+    const firstOfNext = next.locator("a[href], button:not([disabled])").first();
     await expect(firstOfNext).toBeFocused();
     await expect(firstOfNext).toBeInViewport();
     await page.keyboard.press("Shift+Tab");
     await expect(lastControl).toBeFocused();
+
+    // And across a section boundary: the last row of one article's section
+    // into the first row of the next (headings are not tab stops).
+    const sections = page.locator("section.review-section");
+    expect(await sections.count()).toBeGreaterThan(11);
+    const sectionEnd = sections
+      .nth(10)
+      .locator("li.review-item")
+      .last()
+      .locator("a[href], button:not([disabled])")
+      .last();
+    await sectionEnd.focus();
+    await expect(sectionEnd).toBeFocused();
+    await page.keyboard.press("Tab");
+    const nextSectionStart = sections
+      .nth(11)
+      .locator("li.review-item")
+      .first()
+      .locator("a[href], button:not([disabled])")
+      .first();
+    await expect(nextSectionStart).toBeFocused();
+    await expect(nextSectionStart).toBeInViewport();
+    await page.keyboard.press("Shift+Tab");
+    await expect(sectionEnd).toBeFocused();
   });
 
   test("a dialog opened from a far row returns focus to its trigger, on screen", async ({

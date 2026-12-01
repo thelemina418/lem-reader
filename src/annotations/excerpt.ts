@@ -25,9 +25,9 @@ import {
   BLOCK_SEPARATOR,
   articleGraphemeIndex,
   blockNormalizedText,
+  clusterTextIndex,
 } from "../content/normalizeText";
 import type { TextPositionSelector } from "../content/normalizeText";
-import { clusterTextIndex } from "./resolution";
 import type { Block, CanonicalArticle } from "../content/schema";
 
 /** The calm ellipsis — exactly one U+2026 (never three dots). */

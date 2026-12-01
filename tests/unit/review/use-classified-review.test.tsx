@@ -2,12 +2,14 @@
 // classification, computed once per snapshot rows and spread over short
 // main-thread slices on a large library. The seam: what the hook returns for
 // the rows it is given — immediately for a small library, eventually (never
-// stale once settled) for a large one, and the previous classification while
-// a fresh one completes (the snapshot's stale-while-revalidate rule).
-import { describe, expect, it } from "vitest";
+// stale once settled) for a large one. A reload after a curation commit
+// reuses the previous classification for every unchanged row, so it lands
+// within the same render; work that does spill over never shows a removed
+// or edited row as current (spec #100 "fresh, never-stale row").
+import { describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { useClassifiedReview } from "../../../src/routes/review/useClassifiedReview";
-import { classifyReviewEntries } from "../../../src/routes/review/reviewFilter";
+import { classifyReviewEntries, type ReviewEntry } from "../../../src/routes/review/reviewFilter";
 import { heavyLibrary } from "../../fixtures/heavyLibrary";
 import type { ArticleNote } from "../../../src/persistence/articleNotesStore";
 import type { CanonicalArticle, HighlightRecord, NoteRecord } from "../../../src/content/schema";
@@ -38,6 +40,12 @@ const base: Rows = {
 const oneShot = (r: Rows) =>
   classifyReviewEntries(r.articles, r.highlights, r.notes, r.articleNotes);
 
+// A snapshot load reads every row fresh from IndexedDB: equal content, new
+// objects. structuredClone stands in for that read.
+const reload = (r: Rows): Rows => structuredClone(r);
+const ids = (c: { entries: readonly ReviewEntry[] } | null) =>
+  (c?.entries ?? []).map((e) => (e.kind === "highlight" ? e.highlight.id : e.note.id));
+
 function useRows(rows: Rows, sliceMs?: number) {
   return useClassifiedReview(
     rows.articles,
@@ -50,9 +58,27 @@ function useRows(rows: Rows, sliceMs?: number) {
 
 describe("useClassifiedReview (issue #102)", () => {
   it("classifies a small library within the first render", () => {
-    const { result } = renderHook(() => useRows(base));
+    // Genuinely small (no book-length article), so the first slice holds
+    // it even on a loaded machine.
+    const tiny = heavyLibrary({
+      articles: 3,
+      longArticles: 0,
+      paragraphsPerArticle: 3,
+      paragraphsPerLongArticle: 0,
+      highlights: 6,
+      articleNotes: 2,
+      readingSessions: 0,
+      locations: 0,
+    });
+    const rows: Rows = {
+      articles: tiny.articles,
+      highlights: tiny.highlights,
+      notes: tiny.notes,
+      articleNotes: tiny.articleNotes,
+    };
+    const { result } = renderHook(() => useRows(rows));
     expect(result.current.pending).toBe(false);
-    expect(result.current.classified).toEqual(oneShot(base));
+    expect(result.current.classified).toEqual(oneShot(rows));
   });
 
   it("spreads a library that does not fit one slice over later tasks, then settles", async () => {
@@ -65,6 +91,7 @@ describe("useClassifiedReview (issue #102)", () => {
 
   const removedHighlight = lib.highlights[3]!;
   const editedNote = lib.notes[0]!;
+  const editedNoteArticle = lib.highlights.find((h) => h.id === editedNote.highlightId)!.articleId;
   const changes: Array<[string, Rows]> = [
     [
       "a highlight added",
@@ -130,21 +157,72 @@ describe("useClassifiedReview (issue #102)", () => {
       rerender({ rows: second });
       await waitFor(() => expect(result.current.pending).toBe(false));
       expect(result.current.classified).toEqual(oneShot(second));
+      // A snapshot reload of the same rows (fresh objects, equal content).
+      rerender({ rows: reload(second) });
+      await waitFor(() => expect(result.current.pending).toBe(false));
+      expect(result.current.classified).toEqual(oneShot(second));
     }
   });
 
-  it("keeps showing the previous classification while a fresh one completes", async () => {
-    const { result, rerender } = renderHook(({ rows }) => useRows(rows, 0), {
-      initialProps: { rows: base },
+  it("a reload after a curation commit is classified within the same render, segmenting nothing", async () => {
+    const { result, rerender } = renderHook(({ rows }) => useRows(rows), {
+      initialProps: { rows: reload(base) },
     });
     await waitFor(() => expect(result.current.pending).toBe(false));
-    const settled = result.current.classified;
-    const next = { ...base, highlights: base.highlights.slice(1) };
+    const next = reload({
+      ...base,
+      highlights: base.highlights.filter((h) => h.id !== removedHighlight.id),
+      notes: base.notes.map((n) => (n.id === editedNote.id ? { ...n, text: "Edited." } : n)),
+    });
+    const expected = oneShot(reload(next));
+    const segment = vi.spyOn(Intl.Segmenter.prototype, "segment");
+    try {
+      rerender({ rows: next });
+      expect(result.current.pending).toBe(false);
+      expect(result.current.classified).toEqual(expected);
+      expect(segment).not.toHaveBeenCalled();
+    } finally {
+      segment.mockRestore();
+    }
+  });
+
+  it("while a reload is still classifying, no removed or edited row is shown as current", async () => {
+    const { result, rerender } = renderHook(({ rows }) => useRows(rows, 0), {
+      initialProps: { rows: reload(base) },
+    });
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    const next = reload({
+      ...base,
+      // Changed anchors on the OTHER articles force real work, so the job
+      // cannot finish in one zero-budget slice; the edited note's row is
+      // reused and must already show its new text.
+      highlights: base.highlights
+        .filter((h) => h.id !== removedHighlight.id)
+        .map((h) =>
+          h.articleId === editedNoteArticle
+            ? h
+            : { ...h, position: { ...h.position, start: h.position.start + 1 } },
+        ),
+      notes: base.notes.map((n) => (n.id === editedNote.id ? { ...n, text: "Edited." } : n)),
+    });
     rerender({ rows: next });
     expect(result.current.pending).toBe(true);
-    expect(result.current.classified).toBe(settled);
+    const shown = result.current.classified;
+    expect(ids(shown)).not.toContain(removedHighlight.id);
+    const editedRow = shown?.entries.find(
+      (e) => e.kind === "highlight" && e.note?.id === editedNote.id,
+    );
+    expect(editedRow?.kind === "highlight" && editedRow.note?.text).toBe("Edited.");
+    // Every row shown is a fresh row exactly as a from-scratch
+    // classification of the fresh snapshot shows it.
+    const expected = oneShot(reload(next));
+    const expectedById = new Map(expected.entries.map((e, i) => [ids(expected)[i], e] as const));
+    const shownIds = ids(shown);
+    shown?.entries.forEach((entry, i) => {
+      expect(entry).toEqual(expectedById.get(shownIds[i]!));
+    });
     await waitFor(() => expect(result.current.pending).toBe(false));
-    expect(result.current.classified).toEqual(oneShot(next));
+    expect(result.current.classified).toEqual(oneShot(reload(next)));
   });
 
   it("the same rows (an unrelated re-render) never re-classify", () => {

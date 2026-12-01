@@ -19,7 +19,7 @@
 //
 // Pure domain logic — no DOM, no React, no side effects. jsdom-safe to unit
 // test with synthetic fixtures.
-import { articleGraphemeIndex, graphemeClusters } from "../content/normalizeText";
+import { articleGraphemeIndex, clusterTextIndex, graphemeClusters } from "../content/normalizeText";
 import type { CanonicalArticle } from "../content/types";
 import type { TextPositionSelector, TextQuoteSelector } from "../content/normalizeText";
 
@@ -58,37 +58,6 @@ export function findAllOccurrences(
     positions.push(i);
   }
   return positions;
-}
-
-/** A cluster array's joined text plus the UTF-16 start offset of every
- * cluster (`starts[n]` is the text length). */
-export interface ClusterTextIndex {
-  readonly text: string;
-  readonly starts: Int32Array;
-}
-
-// Keyed by array identity: cluster arrays come from the per-article index
-// caches (articleGraphemeIndex, MemoizedArticleText) and are never mutated
-// (readonly by type), so an entry stays valid for the array's lifetime.
-const clusterTextIndexCache = new WeakMap<readonly string[], ClusterTextIndex>();
-
-/** Issue #102 — the cached joined text + cluster start offsets of a cluster
- * array: string offset of cluster `i` in O(1), instead of
- * `clusters.slice(0, i).join("").length` (O(article) per call). */
-export function clusterTextIndex(clusters: readonly string[]): ClusterTextIndex {
-  let index = clusterTextIndexCache.get(clusters);
-  if (!index) {
-    const starts = new Int32Array(clusters.length + 1);
-    let offset = 0;
-    for (let i = 0; i < clusters.length; i++) {
-      starts[i] = offset;
-      offset += clusters[i]!.length;
-    }
-    starts[clusters.length] = offset;
-    index = { text: clusters.join(""), starts };
-    clusterTextIndexCache.set(clusters, index);
-  }
-  return index;
 }
 
 /** The cluster ordinal starting exactly at string offset `at`, or -1. */

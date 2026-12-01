@@ -11,34 +11,51 @@
 //     before its first paint exactly as before. A library that does not fit
 //     one slice continues in short background tasks (a few ms each) and the
 //     page stays responsive meanwhile.
-//   - While a fresh classification completes, the previous one stays on
-//     screen — the snapshot's own stale-while-revalidate rule (a reload never
-//     rewinds the panel to empty). Before any classification has settled the
-//     hook reports `classified: null`; the view treats that as still loading.
+//   - A reload (every curation commit) reuses the last settled
+//     classification for each unchanged row (classifyReviewEntriesInSteps'
+//     `previous`), so it normally completes in the in-render slice: the
+//     fresh rows are on screen in the same render as the fresh snapshot.
+//   - Should a reload still spill past the slice (new anchors on a long
+//     article), the hook shows the job's progress — fresh rows already
+//     classified — and `pending`; never the previous classification, so a
+//     removed or edited row is never shown as current (spec #100). Before
+//     any classification has settled the hook reports `classified: null`;
+//     the view treats that as still loading.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ArticleNote } from "../../persistence/articleNotesStore";
 import type { CanonicalArticle, HighlightRecord, NoteRecord } from "../../content/schema";
-import { classifyReviewEntriesInSteps, type ClassifiedReview } from "./reviewFilter";
+import {
+  classifyReviewEntriesInSteps,
+  type ClassificationProgress,
+  type ClassifiedReview,
+} from "./reviewFilter";
 
 /** Time budget per main-thread slice (ms) — well under the 50 ms long-task
  * line, leaving room for React's own work in the same task. */
 const DEFAULT_SLICE_MS = 12;
 
-type Steps = Generator<void, ClassifiedReview, void>;
+type Steps = Generator<ClassificationProgress, ClassifiedReview, void>;
 
 interface Job {
   readonly steps: Steps;
   /** Set when the in-render first slice finished the whole job. */
   readonly result: ClassifiedReview | null;
+  /** A reload's fresh rows classified by the end of the in-render slice —
+   * shown while the job finishes (null on the first classification, which
+   * shows the loading copy instead). */
+  readonly progress: ClassifiedReview | null;
 }
 
 /** Advance the job for up to `budgetMs` (at least one step). */
-function runSlice(steps: Steps, budgetMs: number): ClassifiedReview | null {
+function runSlice(
+  steps: Steps,
+  budgetMs: number,
+): { done: true; value: ClassifiedReview } | { done: false; value: ClassificationProgress } {
   const deadline = performance.now() + budgetMs;
   for (;;) {
     const step = steps.next();
-    if (step.done) return step.value;
-    if (performance.now() >= deadline) return null;
+    if (step.done) return { done: true, value: step.value };
+    if (performance.now() >= deadline) return { done: false, value: step.value };
   }
 }
 
@@ -65,16 +82,21 @@ export function useClassifiedReview(
   options?: { readonly sliceMs?: number },
 ): { classified: ClassifiedReview | null; pending: boolean } {
   const sliceMs = options?.sliceMs ?? DEFAULT_SLICE_MS;
-  const job = useMemo<Job>(() => {
-    const steps = classifyReviewEntriesInSteps(articles, highlights, notes, articleNotes);
-    return { steps, result: runSlice(steps, sliceMs) };
-  }, [articles, highlights, notes, articleNotes, sliceMs]);
-
   // The most recently SETTLED classification and the job it came from. A
   // job finished in render needs no state (and must not set any: rows that
   // change identity on every render would otherwise re-render forever); it
-  // is only remembered as the fallback for a later job still in progress.
+  // is only remembered as the base a later job reuses unchanged rows from.
   const lastSettled = useRef<{ job: Job; classified: ClassifiedReview } | null>(null);
+  const job = useMemo<Job>(() => {
+    // The ref holds a settled, immutable value; the job only READS it, to
+    // reuse unchanged rows' results (content-checked, never by identity).
+    const previous = lastSettled.current?.classified ?? null;
+    const steps = classifyReviewEntriesInSteps(articles, highlights, notes, articleNotes, previous);
+    const first = runSlice(steps, sliceMs);
+    return first.done
+      ? { steps, result: first.value, progress: null }
+      : { steps, result: null, progress: previous === null ? null : first.value() };
+  }, [articles, highlights, notes, articleNotes, sliceMs]);
   // Bumped when a background job finishes, to re-render with its result.
   const [, setBackgroundDone] = useState<Job | null>(null);
 
@@ -86,24 +108,21 @@ export function useClassifiedReview(
     if (lastSettled.current?.job === job) return;
     let cancel = () => {};
     const run = () => {
-      const result = runSlice(job.steps, sliceMs);
-      if (result === null) {
+      const slice = runSlice(job.steps, sliceMs);
+      if (!slice.done) {
         cancel = scheduleTask(run);
         return;
       }
-      lastSettled.current = { job, classified: result };
+      lastSettled.current = { job, classified: slice.value };
       setBackgroundDone(job);
     };
     cancel = scheduleTask(run);
     return () => cancel();
   }, [job, sliceMs]);
 
-  // The ref holds a settled, immutable value; reading it in render only
-  // chooses what to show while a newer job is still running.
+  // Reading the settled ref in render only picks up a background job's
+  // result (the state bump above re-renders for it).
   const settled = lastSettled.current;
   const current = job.result ?? (settled?.job === job ? settled.classified : null);
-  return {
-    classified: current ?? settled?.classified ?? null,
-    pending: current === null,
-  };
+  return { classified: current ?? job.progress, pending: current === null };
 }

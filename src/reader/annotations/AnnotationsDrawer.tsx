@@ -26,7 +26,7 @@
 // Pitfall 8: excerpts + notes render as React text children. NEVER raw HTML.
 import { effectiveZoom } from "./anchorPosition";
 import { ArticleNotes } from "./ArticleNotes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHighlightOverlay } from "./HighlightOverlay";
 // Plan 19-02 (D19-10) — the excerpt derivation routes through the ONE
 // shared pure helper (first fragment + calm ellipsis for spans).
@@ -151,8 +151,12 @@ export function AnnotationsDrawer({
   // re-renders on every page turn and passes fresh inline handlers; with
   // the list rebuilt each time, a heavily annotated article spent about
   // half of every turn's render rebuilding this (usually closed) drawer.
+  // Updated after commit (never written during render); the list only
+  // reads it from event handlers, which always run after that.
   const actionsRef = useRef({ onNavigate, onEditNote, onDelete });
-  actionsRef.current = { onNavigate, onEditNote, onDelete };
+  useLayoutEffect(() => {
+    actionsRef.current = { onNavigate, onEditNote, onDelete };
+  });
 
   // Sort by reading order: grapheme start offset ascending (D5-09 canonical
   // order). Ambiguous/orphan entries use the stored hint position; confident

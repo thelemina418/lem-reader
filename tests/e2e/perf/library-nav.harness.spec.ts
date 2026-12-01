@@ -19,7 +19,7 @@
 // `node tests/e2e/perf/trace-attribution.mjs <trace.json>`).
 //
 // Chromium only: the trace API and the longtask entry type are Chromium's.
-// Report-only for now: results land in .perf-nav-tmp/library-nav.json and
+// Report-only for now: results land in .perf-interaction-tmp/library-nav.json and
 // on stdout; the budget entry is proposed in the PR for maintainer approval
 // (the CI budget is user-approved — budget.json is NOT touched here).
 
@@ -32,7 +32,7 @@ import { seedHeavyLibrary } from "../_heavyLibrary";
 import { HEAVY_LIBRARY_DEFAULTS } from "../../fixtures/heavyLibrary";
 
 const SAMPLES = 5;
-const OUT_DIR = resolve(process.cwd(), ".perf-nav-tmp");
+const OUT_DIR = resolve(process.cwd(), ".perf-interaction-tmp");
 const TRACE_DIR = resolve(process.cwd(), "test-results", "library-nav");
 
 interface NavSample {
