@@ -104,6 +104,8 @@ import { firstFragmentExcerpt, fullQuoteDisplay } from "../../annotations/excerp
 // note preview.
 import { hasNoteContent } from "../../annotations/noteText";
 import {
+  derivationRowCount,
+  LONG_REVIEW_LIST_ROWS,
   selectReviewSections,
   type ArticleNoteReviewEntry,
   type HighlightReviewEntry,
@@ -118,6 +120,7 @@ import {
 } from "./reviewFilter";
 import { formatIsoDate } from "../../ingestion/library/formatDate";
 import { useClassifiedReview } from "./useClassifiedReview";
+import { revealFocusedRow } from "./revealFocusedRow";
 import { ReviewNoteDialog, NOTE_SAVE_FAILED_COPY } from "./ReviewNoteDialog";
 // Issue #117 — the in-place highlight-tag editor + its shared failure copy.
 import { ReviewTagsDialog, TAGS_SAVE_FAILED_COPY } from "./ReviewTagsDialog";
@@ -1382,7 +1385,20 @@ export function ReviewView({
           search keystroke, a dialog opening) never re-render the rows. The
           status region above reads the same shown derivation, and the list
           is aria-busy while it catches up with the controls. */}
-      <div className="review-list" aria-busy={listBusy || undefined}>
+      {/* review-list-long: a long list lets offscreen cards skip rendering
+          (LONG_REVIEW_LIST_ROWS says why a short one does not). onFocus:
+          the reveal guarantee that goes with it — a focused row is always
+          brought on screen (WebKit does not do it for a skipped card above
+          the viewport; see revealFocusedRow). */}
+      <div
+        className={
+          derivationRowCount(shownDerivation) >= LONG_REVIEW_LIST_ROWS
+            ? "review-list review-list-long"
+            : "review-list"
+        }
+        aria-busy={listBusy || undefined}
+        onFocus={revealFocusedRow}
+      >
         <ReviewSections derivation={shownDerivation} renderEntry={renderEntry} />
       </div>
       {/* Plan 10-05 curation wiring (+ issue #117's tags editor). All three

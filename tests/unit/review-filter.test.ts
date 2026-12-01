@@ -22,6 +22,7 @@ import {
   classifyReviewEntries,
   classifyReviewEntriesInSteps,
   deriveReviewSections,
+  derivationRowCount,
   selectReviewSections,
   type ConfidenceValue,
   type ReviewEntry,
@@ -319,6 +320,12 @@ describe("deriveReviewSections — join + tri-state classification", () => {
     const sectionEntryCount = derivation.sections.reduce((n, s) => n + s.entries.length, 0);
     expect(sectionEntryCount).toBe(4); // hl-early, hl-late, hl-alpha, hl-ambiguous
     expect(derivation.sections.some((s) => s.key === "ghost-article")).toBe(false);
+  });
+
+  it("derivationRowCount counts every rendered row: section entries plus the orphan tail (#102)", () => {
+    const derivation = derive(sampleArticles, sampleHighlights, sampleNotes, noFilters, "date");
+    expect(derivationRowCount(derivation)).toBe(5);
+    expect(derivationRowCount({ sections: [], orphanEntries: [] })).toBe(0);
   });
 
   it("quote matching the article body exactly once → status 'confident'", () => {

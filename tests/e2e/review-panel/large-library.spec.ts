@@ -18,6 +18,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
 import { seedHeavyLibrary } from "../_heavyLibrary";
+import { pressTab } from "../annotations/_fixtures";
 
 const OPTIONS = {
   articles: 40,
@@ -36,6 +37,8 @@ async function openAnnotations(page: Page): Promise<number> {
   await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
   const expected = lib.highlights.length + lib.articleNotes.length;
   await expect(page.locator("li.review-item")).toHaveCount(expected, { timeout: 60_000 });
+  // A long list: offscreen cards skip rendering — the path this file proves.
+  await expect(page.locator(".review-list")).toHaveClass(/\breview-list-long\b/);
   return expected;
 }
 
@@ -55,12 +58,21 @@ test.describe("Annotations destination — large library (issue #102)", () => {
     // tests below prove the order between rows and sections): each control
     // must be tabbable and must actually receive focus — the focus a Tab
     // moves — scrolled into the viewport. Problems are collected, not
-    // thrown, so one run names every unreachable row.
-    const report = await page.evaluate(() => {
+    // thrown, so one run names every unreachable row. "Scrolled into the
+    // viewport" is read by the next rendering update: WebKit performs its
+    // focus reveal there, not synchronously inside focus() (Chromium and
+    // Firefox reveal synchronously, so they never wait).
+    const report = await page.evaluate(async () => {
       const problems: string[] = [];
+      const nextFrame = () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const onScreen = (el: HTMLElement) => {
+        const rect = el.getBoundingClientRect();
+        return !(rect.bottom <= 0 || rect.top >= window.innerHeight || rect.height === 0);
+      };
       const items = [...document.querySelectorAll<HTMLLIElement>("li.review-item")];
       let controls = 0;
-      items.forEach((item, i) => {
+      for (const [i, item] of items.entries()) {
         const focusables = [
           ...item.querySelectorAll<HTMLElement>("a[href], button:not([disabled])"),
         ];
@@ -77,12 +89,13 @@ test.describe("Annotations destination — large library (issue #102)", () => {
             problems.push(`${name}: did not take focus`);
             continue;
           }
-          const rect = el.getBoundingClientRect();
-          if (rect.bottom <= 0 || rect.top >= window.innerHeight || rect.height === 0) {
-            problems.push(`${name}: focused but not on screen`);
+          if (!onScreen(el)) {
+            await nextFrame();
+            if (!onScreen(el)) await nextFrame();
+            if (!onScreen(el)) problems.push(`${name}: focused but not on screen`);
           }
         }
-      });
+      }
       return { rows: items.length, controls, problems };
     });
     expect(report.rows).toBe(expected);
@@ -97,17 +110,22 @@ test.describe("Annotations destination — large library (issue #102)", () => {
     const from = rows(page).nth(300);
     const next = rows(page).nth(301);
     // The row's LAST control, reached by script (its position, not the
-    // traversal, is what this test sets up), then a real Tab.
+    // traversal, is what this test sets up), then a real Tab — pressTab,
+    // the repo's sequential-navigation key (macOS WebKit follows Safari's
+    // default, where plain Tab skips links and buttons; Option+Tab walks
+    // them). Shift+Tab back must ALSO bring the earlier row on screen: a
+    // reveal upward, the case WebKit's content-visibility skips.
     const lastControl = from.locator("a[href], button:not([disabled])").last();
     await lastControl.focus();
     await expect(lastControl).toBeFocused();
     await expect(lastControl).toBeInViewport();
-    await page.keyboard.press("Tab");
+    await pressTab(page);
     const firstOfNext = next.locator("a[href], button:not([disabled])").first();
     await expect(firstOfNext).toBeFocused();
     await expect(firstOfNext).toBeInViewport();
-    await page.keyboard.press("Shift+Tab");
+    await pressTab(page, { shift: true });
     await expect(lastControl).toBeFocused();
+    await expect(lastControl).toBeInViewport();
 
     // And across a section boundary: the last row of one article's section
     // into the first row of the next (headings are not tab stops).
@@ -121,7 +139,8 @@ test.describe("Annotations destination — large library (issue #102)", () => {
       .last();
     await sectionEnd.focus();
     await expect(sectionEnd).toBeFocused();
-    await page.keyboard.press("Tab");
+    await expect(sectionEnd).toBeInViewport();
+    await pressTab(page);
     const nextSectionStart = sections
       .nth(11)
       .locator("li.review-item")
@@ -130,8 +149,9 @@ test.describe("Annotations destination — large library (issue #102)", () => {
       .first();
     await expect(nextSectionStart).toBeFocused();
     await expect(nextSectionStart).toBeInViewport();
-    await page.keyboard.press("Shift+Tab");
+    await pressTab(page, { shift: true });
     await expect(sectionEnd).toBeFocused();
+    await expect(sectionEnd).toBeInViewport();
   });
 
   test("a dialog opened from a far row returns focus to its trigger, on screen", async ({
