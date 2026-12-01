@@ -330,6 +330,50 @@ export function footnoteRows(article: CanonicalArticle): readonly FootnoteRow[] 
   return articleGraphemeIndex(article).footnoteRows;
 }
 
+/** A cluster array's joined text plus the UTF-16 start offset of every
+ * cluster (`starts[n]` is the text length). */
+export interface ClusterTextIndex {
+  readonly text: string;
+  readonly starts: Int32Array;
+}
+
+// Keyed by array identity: cluster arrays come from the per-article index
+// caches (articleGraphemeIndex, MemoizedArticleText) and are never mutated
+// (readonly by type), so an entry stays valid for the array's lifetime.
+const clusterTextIndexCache = new WeakMap<readonly string[], ClusterTextIndex>();
+
+/** Issue #102 — the cached joined text + cluster start offsets of a cluster
+ * array: string offset of cluster `i` in O(1), instead of
+ * `clusters.slice(0, i).join("").length` (O(article) per call). */
+export function clusterTextIndex(clusters: readonly string[]): ClusterTextIndex {
+  let index = clusterTextIndexCache.get(clusters);
+  if (!index) {
+    const starts = new Int32Array(clusters.length + 1);
+    let offset = 0;
+    for (let i = 0; i < clusters.length; i++) {
+      starts[i] = offset;
+      offset += clusters[i]!.length;
+    }
+    starts[clusters.length] = offset;
+    index = { text: clusters.join(""), starts };
+    clusterTextIndexCache.set(clusters, index);
+  }
+  return index;
+}
+
+/**
+ * Let `fresh` use the index already built for `source` (issue #102 review).
+ * The caller guarantees the two carry the same text — the review panel
+ * calls it only when their content keys (textLengthMemo.articleContentKey:
+ * id + lang/blocks/footnotes) match, i.e. a snapshot reload re-read an
+ * unchanged row as a new object. No-op when `source` has no index yet or
+ * `fresh` already has one.
+ */
+export function shareGraphemeIndex(fresh: CanonicalArticle, source: CanonicalArticle): void {
+  const index = articleIndexCache.get(source);
+  if (index !== undefined && !articleIndexCache.has(fresh)) articleIndexCache.set(fresh, index);
+}
+
 /**
  * The per-article grapheme index (built once per article object, then cached).
  *

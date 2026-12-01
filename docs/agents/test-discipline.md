@@ -29,6 +29,7 @@ Run `uptime` first. A load average above ~6 on the 10-core reference box means c
 - Unit: `npm run test:unit -- --run tests/unit/<area>` (whole suite baseline ≈25 s; minutes-long means contention — see above)
 - Use affected specs locally; include all three engines for layout, focus, selection, zoom, and reflow changes. CI supplies full functional-suite evidence. Run a local full suite only to investigate a suite-wide failure or when CI evidence is unavailable and comprehensive verification is needed.
 - Calibration and performance sampling use separate commands (`npm run calibrate`, `npm run perf`). Run them for measurement/pagination/font changes; nightly reference CI runs both with the existing thresholds.
+- Large-library performance (spec #100): seed the deterministic heavy library and measure in Chromium. `npm run perf:library-nav` (report-only, not in CI) measures reader → library navigation; `npm run perf:review-panel` (report-only) measures opening the Annotations destination and a search keystroke on it; `npm run perf:page-turn` (report-only) measures page-turn latency in the annotated book-length article, paginated and scrolling. Seed, trace attribution, and how to add a measurement: [heavy-library-seed.md](heavy-library-seed.md).
 
 Cap test-command timeouts at 15 minutes. A run that outlives the documented budget signals contention, machine sleep, or a hang; investigate (`uptime`, `ps`) rather than wait out a larger timeout.
 

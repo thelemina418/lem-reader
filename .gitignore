@@ -17,6 +17,7 @@ test-results
 coverage
 .calibration-tmp/
 .perf-tmp/
+.perf-interaction-tmp/
 
 # Local real-PDF calibration corpus (D11-04) — licensing/size keep real PDFs
 # local; only DERIVED evidence commits (tests/unit/server/pdf-calibration/).

@@ -51,6 +51,7 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
+import { reviewListSettled } from "./_list";
 import {
   confidentHighlightOn,
   highlightRow,
@@ -314,16 +315,20 @@ test.describe("RECV-01.b review-panel listing (10-04 cross-article + filters + s
     await seedCorpusAndOpenReview(page);
 
     const sort = page.getByLabel("Sort", { exact: true });
+    // Issue #102 — the rows render from a deferred (time-sliced) update;
+    // each order is read once the list is no longer busy.
     // The default is pinned, not assumed.
     await expect(sort).toHaveValue("date");
 
     // Date (default): sections by newest entry createdAt — B's single
     // corpus-newest highlight puts B first. B's title is alpha-LATER, so
     // this ordering is deliberately NOT alpha order.
+    await reviewListSettled(page);
     expect(await sectionHeadingTexts(page)).toEqual([TITLE_B, TITLE_A]);
 
     // Article: title localeCompare — the order flips to alpha.
     await sort.selectOption("article");
+    await reviewListSettled(page);
     expect(await sectionHeadingTexts(page)).toEqual([TITLE_A, TITLE_B]);
 
     // Position: sections follow the seeded library order (A first, B
@@ -332,6 +337,7 @@ test.describe("RECV-01.b review-panel listing (10-04 cross-article + filters + s
     // (A1, the earlier-position excerpt, first — the mirrored opposite of
     // the newest-first DOM order asserted under the default Date sort).
     await sort.selectOption("position");
+    await reviewListSettled(page);
     expect(await sectionHeadingTexts(page)).toEqual([TITLE_A, TITLE_B]);
     expect(await quoteTextsInSection(page, TITLE_A)).toEqual([EXCERPT_A1, EXCERPT_A2]);
   });

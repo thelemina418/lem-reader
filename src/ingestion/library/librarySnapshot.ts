@@ -98,7 +98,7 @@ import type {
   ReadingSessionRecord,
 } from "../../content/schema";
 import type { ArticleNote } from "../../persistence/articleNotesStore";
-import { graphemeLength, mainTextLength } from "../../content/normalizeText";
+import { textLengthsOf } from "../../content/textLengthMemo";
 import { listArticles } from "../../content/repository";
 import { loadAllLocations } from "../../persistence/locationStore";
 import { loadAllHighlights } from "../../persistence/highlightsStore";
@@ -345,6 +345,11 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
   // Spec #68 / #71 — every total is over the article AS READ (the one
   // correction engine), so hidden blocks are left out of reading time,
   // progress and completion.
+  // Issue #101 — the lengths come from the content-keyed memo
+  // (textLengthsOf): article rows are fresh objects on every load, so the
+  // per-object grapheme index never hit and each load re-segmented the
+  // whole library (the multi-second reader → library freeze). Values are
+  // exactly mainTextLength / graphemeLength of the article as read.
   const readingArticleById = new Map<string, CanonicalArticle>();
   for (const article of articles) {
     const list = corrections.get(article.id);
@@ -353,7 +358,7 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
   const readingOf = (article: CanonicalArticle) => readingArticleById.get(article.id) ?? article;
   const totalsByArticleId = new Map<string, number>();
   for (const article of articles) {
-    totalsByArticleId.set(article.id, mainTextLength(readingOf(article)));
+    totalsByArticleId.set(article.id, textLengthsOf(readingOf(article)).main);
   }
 
   // THE latest-location fold — readingPosition's one fold (Issue #2).
@@ -368,7 +373,7 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     const offset = fromLegacyEndPin(
       loc.graphemeOffset,
       totalsByArticleId.get(article.id)!,
-      graphemeLength(reading),
+      textLengthsOf(reading).total,
     );
     if (offset !== loc.graphemeOffset) {
       latestLocationByArticleId.set(article.id, { ...loc, graphemeOffset: offset });

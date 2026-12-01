@@ -367,6 +367,49 @@ describe("findAllOccurrences matches a naive reference implementation", () => {
     expect(findAllOccurrences(["a"], ["a", "b"])).toEqual([]);
   });
 
+  // Issue #102 — the string-search fast path must keep cluster semantics:
+  // a match only counts when it starts AND ends on cluster boundaries of the
+  // haystack and spans exactly needle.length clusters.
+  it("overlapping occurrences are all found", () => {
+    const hay = ["a", "a", "a", "a"];
+    expect(findAllOccurrences(hay, ["a", "a"])).toEqual([0, 1, 2]);
+  });
+
+  it("a string match that starts inside a haystack cluster is not an occurrence", () => {
+    // "é" as e + combining acute is ONE cluster; needle "́x" never starts a cluster.
+    const hay = ["é", "x", "y"];
+    expect(findAllOccurrences(hay, ["́", "x"])).toEqual([]);
+    expect(findAllOccurrences(hay, ["é", "x"])).toEqual([0]);
+  });
+
+  it("a string match that ends inside a haystack cluster is not an occurrence", () => {
+    const hay = ["x", "é", "y"];
+    expect(findAllOccurrences(hay, ["x", "e"])).toEqual([]);
+  });
+
+  it("an equal string split into a different cluster count is not an occurrence", () => {
+    // Same UTF-16 text, different segmentation: the needle has 2 clusters
+    // where the haystack has 1 — the naive scan compares 2 haystack clusters.
+    const hay = ["👩‍👧", "z"];
+    expect(findAllOccurrences(hay, ["👩", "‍👧"])).toEqual(naiveOccurrences(hay, ["👩", "‍👧"]));
+    expect(findAllOccurrences(["ab", "c", "ab", "c"], ["a", "b"])).toEqual(
+      naiveOccurrences(["ab", "c", "ab", "c"], ["a", "b"]),
+    );
+  });
+
+  it("repeated searches over the same haystack stay correct", () => {
+    const clusters = articleGraphemeIndex(multiBlockArticle()).clusters;
+    for (const [s, e] of [
+      [0, 5],
+      [10, 18],
+      [3, 4],
+      [clusters.length - 6, clusters.length],
+    ] as const) {
+      const needle = clusters.slice(s, e);
+      expect(findAllOccurrences(clusters, needle)).toEqual(naiveOccurrences(clusters, needle));
+    }
+  });
+
   it("real-article clusters with a sampled needle agree with the naive scan", () => {
     const clusters = articleGraphemeIndex(multiBlockArticle()).clusters;
     const needle = clusters.slice(10, 18);
