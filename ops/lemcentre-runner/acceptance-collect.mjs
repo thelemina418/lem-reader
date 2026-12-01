@@ -55,6 +55,7 @@ import { basename, dirname, resolve } from "node:path";
 import { unzipSync } from "fflate";
 import {
   MAC_PRODUCER,
+  pickProducerArtifact,
   SHADOW_PRODUCER,
   ghApiBinary,
   ghApiJson,
@@ -596,17 +597,18 @@ function fetchEngineRows(repo, producer, checkRun, window = null) {
   if (runId === null) return { error: `cannot derive workflow run id from details_url` };
   const artifacts = artifactsFor(repo, runId);
   if (artifacts.error) return { error: artifacts.error };
-  const artifact = (artifacts.artifacts ?? []).find((entry) => entry?.name === producer.artifact);
-  if (!artifact) return { error: `artifact ${producer.artifact} not present on run ${runId}` };
-  // A re-run attempt's upload replaces the same-named artifact, so the run
-  // keeps only one: credit it only to the attempt whose window contains
-  // its upload, never to every attempt of the run.
-  if (window && !artifactInWindow(artifact.created_at, window)) {
+  const picked = pickProducerArtifact(artifacts.artifacts, producer, window?.attempt ?? null);
+  if (picked.error) return { error: `${picked.error} on run ${runId}` };
+  const artifact = picked.artifact;
+  // A legacy (pre-#113) same-named artifact was replaced by each re-run,
+  // so the run keeps only one: credit it only to the attempt whose window
+  // contains its upload, never to every attempt of the run.
+  if (picked.legacy && window && !artifactInWindow(artifact.created_at, window)) {
     return {
-      error: `artifact ${producer.artifact} on run ${runId} was uploaded by another attempt (${artifact.created_at}); this attempt's report was replaced`,
+      error: `artifact ${artifact.name} on run ${runId} was uploaded by another attempt (${artifact.created_at}); this attempt's report was replaced`,
     };
   }
-  if (artifact.expired) return { error: `artifact ${producer.artifact} expired (7-day retention)` };
+  if (artifact.expired) return { error: `artifact ${artifact.name} expired (7-day retention)` };
   try {
     const report = readArtifactReportImported(ghApiBinary(artifact.archive_download_url), producer);
     return { rows: summarizeReportImported(report).engines ?? [] };
@@ -720,6 +722,7 @@ function collectState(repo, shaArg) {
       const attempts = attemptsByRunId.get(entry.runId) ?? [];
       const next = attempts.find((attempt) => Number(attempt?.run_attempt) === entry.attempt + 1);
       const fetched = fetchEngineRows(repo, producer, run, {
+        attempt: entry.attempt,
         start: entry.startedAt,
         end: next?.run_started_at ?? null,
       });

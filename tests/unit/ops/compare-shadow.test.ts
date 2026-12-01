@@ -29,6 +29,7 @@ import {
   engineRows,
   parseRunId,
   pickCheckRun,
+  pickProducerArtifact,
   readArtifactReport,
   renderComparison,
 } from "../../../ops/lemcentre-runner/compare-shadow.mjs";
@@ -138,6 +139,55 @@ describe("parseRunId", () => {
   test("returns null for shapes it cannot parse (never guesses)", () => {
     expect(parseRunId("https://example.com/elsewhere")).toBeNull();
     expect(parseRunId(undefined)).toBeNull();
+  });
+});
+
+describe("pickProducerArtifact (#113: one Mac artifact per attempt)", () => {
+  const named = (name: string) => ({ name, created_at: "2026-12-01T00:00:00Z" });
+  const perAttempt = [1, 2, 3].map((n) => named(`playwright-artifacts-reference-attempt-${n}`));
+
+  test("ci.yml uploads the Mac report under the per-attempt name the producer reads", () => {
+    const workflow = readFileSync(join(".github", "workflows", "ci.yml"), "utf8");
+    expect(workflow).toContain(`name: ${MAC_PRODUCER.artifact}-attempt-\${{ github.run_attempt }}`);
+    expect(MAC_PRODUCER.perAttempt).toBe(true);
+  });
+
+  test("picks exactly the requested attempt's artifact", () => {
+    const picked = pickProducerArtifact(perAttempt, MAC_PRODUCER, 2);
+    expect(picked).toMatchObject({
+      artifact: { name: "playwright-artifacts-reference-attempt-2" },
+      legacy: false,
+    });
+  });
+
+  test("with no attempt given, picks the highest attempt (the check run's latest)", () => {
+    const shuffled = [perAttempt[2]!, perAttempt[0]!, perAttempt[1]!].reverse();
+    expect(pickProducerArtifact(shuffled, MAC_PRODUCER)).toMatchObject({
+      artifact: { name: "playwright-artifacts-reference-attempt-3" },
+    });
+  });
+
+  test("a missing attempt is a named error, never another attempt's report", () => {
+    const picked = pickProducerArtifact(perAttempt.slice(1), MAC_PRODUCER, 1);
+    expect(picked).toEqual({
+      error: "artifact playwright-artifacts-reference-attempt-1 not present",
+    });
+  });
+
+  test("a pre-#113 run falls back to the legacy name, flagged legacy", () => {
+    const picked = pickProducerArtifact([named("playwright-artifacts-reference")], MAC_PRODUCER, 1);
+    expect(picked).toMatchObject({
+      artifact: { name: "playwright-artifacts-reference" },
+      legacy: true,
+    });
+  });
+
+  test("single-name producers are unchanged and never legacy", () => {
+    const picked = pickProducerArtifact([named("e2e-linux-shadow-report")], SHADOW_PRODUCER, 2);
+    expect(picked).toMatchObject({ artifact: { name: "e2e-linux-shadow-report" }, legacy: false });
+    expect(pickProducerArtifact([], SHADOW_PRODUCER)).toEqual({
+      error: "artifact e2e-linux-shadow-report not present",
+    });
   });
 });
 

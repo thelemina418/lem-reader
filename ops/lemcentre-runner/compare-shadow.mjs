@@ -45,6 +45,9 @@ export const MAC_PRODUCER = {
   check: "e2e-reference",
   workflow: "ci.yml job e2e-reference on [self-hosted, macOS, reference]",
   artifact: "playwright-artifacts-reference",
+  // ci.yml uploads `${artifact}-attempt-${run_attempt}` (#113); runs from
+  // before that carry the single legacy `${artifact}` name.
+  perAttempt: true,
   member: ".test-reports/functional.json",
 };
 
@@ -72,6 +75,39 @@ export function parseRunId(detailsUrl) {
   if (typeof detailsUrl !== "string") return null;
   const match = detailsUrl.match(/\/actions\/runs\/(\d+)\/job\//);
   return match ? Number(match[1]) : null;
+}
+
+/** Pick a producer's report artifact from a run's artifact list.
+ * Per-attempt producers: the artifact for `attempt`, or the highest
+ * attempt when `attempt` is null (the check run reflects the latest
+ * attempt). Falls back to the legacy single name, flagged `legacy: true`
+ * because a re-run replaced it — the caller must not credit it to every
+ * attempt. Returns {artifact, legacy} | {error}. */
+export function pickProducerArtifact(artifacts, producer, attempt = null) {
+  const list = Array.isArray(artifacts) ? artifacts : [];
+  if (producer.perAttempt) {
+    const prefix = `${producer.artifact}-attempt-`;
+    const perAttempt = list
+      .map((entry) => ({ entry, n: Number(String(entry?.name ?? "").slice(prefix.length)) }))
+      .filter(
+        ({ entry, n }) =>
+          String(entry?.name ?? "").startsWith(prefix) && Number.isInteger(n) && n > 0,
+      );
+    const chosen =
+      attempt === null
+        ? perAttempt.sort((a, b) => b.n - a.n)[0]
+        : perAttempt.find(({ n }) => n === Number(attempt));
+    if (chosen) return { artifact: chosen.entry, legacy: false };
+    if (attempt !== null && perAttempt.length > 0) {
+      return { error: `artifact ${prefix}${attempt} not present` };
+    }
+  }
+  const legacy = list.find((entry) => entry?.name === producer.artifact);
+  if (legacy) return { artifact: legacy, legacy: Boolean(producer.perAttempt) };
+  const wanted = producer.perAttempt
+    ? `${producer.artifact}-attempt-${attempt ?? "<n>"}`
+    : producer.artifact;
+  return { error: `artifact ${wanted} not present` };
 }
 
 /** Read the PR-suite JSON report out of a downloaded artifact zip using the
@@ -312,9 +348,10 @@ function fetchReport(repo, producer, checkRun) {
   } catch (error) {
     return { error: error.message };
   }
-  const artifact = (artifacts.artifacts ?? []).find((entry) => entry?.name === producer.artifact);
-  if (!artifact) return { error: `artifact ${producer.artifact} not present on run ${runId}` };
-  if (artifact.expired) return { error: `artifact ${producer.artifact} expired (7-day retention)` };
+  const picked = pickProducerArtifact(artifacts.artifacts, producer);
+  if (picked.error) return { error: `${picked.error} on run ${runId}` };
+  const artifact = picked.artifact;
+  if (artifact.expired) return { error: `artifact ${artifact.name} expired (7-day retention)` };
   try {
     return { report: readArtifactReport(ghApiBinary(artifact.archive_download_url), producer) };
   } catch (error) {
