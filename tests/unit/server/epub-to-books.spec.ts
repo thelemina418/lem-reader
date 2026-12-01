@@ -30,6 +30,7 @@ import {
   frontMatterBook,
   imageChapterBook,
   mixedAdmissionBook,
+  nestedFigureBook,
   missingContainerBook,
   ncxOnlyBook,
   oebpsNestedBook,
@@ -548,5 +549,37 @@ describe("epubToBooks — 20-06 container extraction", () => {
     expect(draft.figureRefusedCount).toBe(FIGURE_SPAM_COUNT - MAX_FIGURES_PER_ARTICLE);
     // The beyond-cap figures keep alt + caption-free placeholders with alt intact.
     expect(refused.every((f) => f.alt.length > 0)).toBe(true);
+  });
+
+  it("a figure nested in a quotation or list item resolves exactly like a top-level one (#92)", async () => {
+    const result = await epubToBooks(nestedFigureBook());
+    expect(result.chapters.length).toBe(1);
+    const draft = result.chapters[0] as ChapterDraft;
+    const figures = figuresOf(draft);
+    expect(figures.map((f) => f.alt)).toEqual([
+      "A figure quoted inside a passage.",
+      "An animated plate inside a list item.",
+    ]);
+    const [quoted, listed] = figures as [FigureBlockT, FigureBlockT];
+
+    // Admitted inside <blockquote>: asset ref + stored dims, no originalSrc.
+    expect(quoted.src).toBe(`asset:${EXPECTED_PNG_ASSET_ID}`);
+    expect(quoted.width).toBe(8);
+    expect(quoted.height).toBe(6);
+    expect(quoted.originalSrc).toBeUndefined();
+    expect(captionText(quoted)).toBe("The quoted figure caption.");
+
+    // Refused inside <li>: src omitted, alt + caption intact.
+    expect("src" in listed).toBe(false);
+    expect(listed.originalSrc).toBeUndefined();
+    expect(captionText(listed)).toBe("The listed figure caption stays.");
+
+    // Every draft asset is referenced by a block — no orphans.
+    const referenced = new Set(figures.map((f) => f.src));
+    expect(draft.assets.length).toBe(1);
+    for (const a of draft.assets) expect(referenced.has(`asset:${a.assetId}`)).toBe(true);
+    // The disclosure count equals the refused figures actually in the output.
+    expect(draft.figureRefusedCount).toBe(figures.filter((f) => !("src" in f)).length);
+    expect(draft.figureRefusedCount).toBe(1);
   });
 });
