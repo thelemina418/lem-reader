@@ -19,7 +19,10 @@
 // a pure module; Node is authoritative for pure logic).
 import { describe, expect, it } from "vitest";
 import {
+  classifyReviewEntries,
+  classifyReviewEntriesInSteps,
   deriveReviewSections,
+  selectReviewSections,
   type ConfidenceValue,
   type ReviewEntry,
   type ReviewFilters,
@@ -1364,5 +1367,90 @@ describe("deriveReviewSections — search (issue #210)", () => {
     );
     expect(derivation.sections).toEqual([]);
     expect(derivation.orphanEntries).toEqual([]);
+  });
+});
+
+// ── Issue #102 — classify once per snapshot, filter/sort per keystroke ───────
+
+describe("classifyReviewEntries + selectReviewSections (issue #102)", () => {
+  const corpus = {
+    articles: sampleArticles,
+    highlights: sampleHighlights,
+    notes: sampleNotes,
+    articleNotes: sampleArticleNotes,
+  };
+  const filterMatrix: ReviewFilters[] = [
+    noFilters,
+    { ...noFilters, query: "harbor" },
+    { ...noFilters, query: "  CLOUDS " },
+    { ...noFilters, confidence: "orphan" },
+    { ...noFilters, confidence: "ambiguous" },
+    { ...noFilters, type: "highlights" },
+    { ...noFilters, type: "article-notes" },
+    { ...noFilters, annotationTag: "MARGIN" },
+    { ...noFilters, articleTag: "essay" },
+    { ...noFilters, articleId: "zebra-piece" },
+  ];
+  const sorts: ReviewSort[] = ["date", "article", "position"];
+
+  it("selecting from one classification equals the full derivation for every filter × sort", () => {
+    const classified = classifyReviewEntries(
+      corpus.articles,
+      corpus.highlights,
+      corpus.notes,
+      corpus.articleNotes,
+    );
+    for (const filters of filterMatrix) {
+      for (const sort of sorts) {
+        expect(selectReviewSections(classified, filters, sort)).toEqual(
+          deriveReviewSections(
+            corpus.articles,
+            corpus.highlights,
+            corpus.notes,
+            corpus.articleNotes,
+            filters,
+            sort,
+          ),
+        );
+      }
+    }
+  });
+
+  it("repeated selections reuse the classified entries and never disturb them", () => {
+    const classified = classifyReviewEntries(
+      corpus.articles,
+      corpus.highlights,
+      corpus.notes,
+      corpus.articleNotes,
+    );
+    const first = selectReviewSections(classified, noFilters, "date");
+    selectReviewSections(classified, { ...noFilters, query: "harbor" }, "article");
+    const again = selectReviewSections(classified, noFilters, "date");
+    expect(again).toEqual(first);
+    // Same entry objects (stable identity lets memoized rows skip re-render).
+    const ids = (d: typeof first) => d.sections.flatMap((s) => s.entries);
+    expect(ids(again)).toEqual(ids(first));
+    ids(again).forEach((entry, i) => expect(entry).toBe(ids(first)[i]));
+  });
+});
+
+describe("classifyReviewEntriesInSteps (issue #102 — never one long task)", () => {
+  it("pauses between highlights and finishes with exactly the one-shot classification", () => {
+    const steps = classifyReviewEntriesInSteps(
+      sampleArticles,
+      sampleHighlights,
+      sampleNotes,
+      sampleArticleNotes,
+    );
+    let pauses = 0;
+    let step = steps.next();
+    while (!step.done) {
+      pauses++;
+      step = steps.next();
+    }
+    expect(pauses).toBeGreaterThanOrEqual(sampleHighlights.length);
+    expect(step.value).toEqual(
+      classifyReviewEntries(sampleArticles, sampleHighlights, sampleNotes, sampleArticleNotes),
+    );
   });
 });

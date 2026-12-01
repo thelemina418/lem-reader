@@ -23,9 +23,9 @@
 //   - D10-13: tri-state re-derivation runs through the SHIPPED
 //     resolveQuoteSelectorInText (src/annotations/resolution.ts — the
 //     canonical D5-02 core, REUSE-DO-NOT-FORK) with per-article memoized
-//     clusters via the LIFTED MemoizedArticleText
-//     (src/portability/conflicts.ts) — zero per-highlight recompute of
-//     normalizeText/graphemeClusters (the Phase 9 conflicts pattern).
+//     clusters (since issue #102, the shared articleGraphemeIndex — the same
+//     clusters the lifted MemoizedArticleText computed) — zero per-highlight
+//     recompute of normalizeText/graphemeClusters.
 //
 // Issue #210 — the review's second row kind:
 //   - ArticleNote rows join the SAME derivation: one filter set, one sort
@@ -66,7 +66,7 @@
 import { resolveQuoteSelectorInText } from "../../annotations/resolution";
 import { isHiddenByCorrections } from "../../content/corrections/engine";
 import { wordsUnchanged } from "../../annotations/storedHighlight";
-import { MemoizedArticleText } from "../../portability/conflicts";
+import { articleGraphemeIndex } from "../../content/normalizeText";
 import { effectiveTitle } from "../../ingestion/library/effectiveMetadata";
 // Issue #117 — the ONE case-insensitive tag comparison (tagText.sameTag —
 // the Q7A discipline) backs the annotation-tag dimension: annotation tags
@@ -212,7 +212,7 @@ function byNewestFirst(a: ReviewEntry, b: ReviewEntry): number {
  *       foreign bundle ids never reach property access; T-10-01a), exactly
  *       the markdown.ts collectHighlightEntries join shape. Article notes
  *       join by their own articleId (issue #210).
- *   (b) CLASSIFY — ONE MemoizedArticleText per call; each highlight with an
+ *   (b) CLASSIFY — per-article cached clusters; each highlight with an
  *       article resolves through resolveQuoteSelectorInText against the
  *       per-article memoized clusters (D10-13). Non-string results map to
  *       "confident" (the conflicts.ts resolveHighlightStatus mapping).
@@ -251,14 +251,59 @@ export function deriveReviewSections(
   filters: ReviewFilters,
   sort: ReviewSort,
 ): ReviewDerivation {
+  return selectReviewSections(
+    classifyReviewEntries(articles, highlights, notes, articleNotes),
+    filters,
+    sort,
+  );
+}
+
+/**
+ * Issue #102 — the snapshot-dependent half of the derivation, steps (a)
+ * JOIN + (b) CLASSIFY. This is the expensive part (one quote resolution per
+ * highlight), and it depends only on the library rows — never on filters or
+ * sort — so callers compute it once per snapshot and reuse it across every
+ * filter/sort/search change (selectReviewSections). Opaque to callers.
+ */
+export interface ClassifiedReview {
+  readonly articles: readonly CanonicalArticle[];
+  readonly entries: readonly ReviewEntry[];
+}
+
+export function classifyReviewEntries(
+  articles: readonly CanonicalArticle[],
+  highlights: readonly HighlightRecord[],
+  notes: readonly NoteRecord[],
+  articleNotes: readonly ArticleNote[],
+): ClassifiedReview {
+  const steps = classifyReviewEntriesInSteps(articles, highlights, notes, articleNotes);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * Issue #102 — the same classification as a resumable job: it pauses (yields)
+ * after each highlight, so a caller can spread a large library's
+ * classification over several short main-thread tasks
+ * (useClassifiedReview). The finished value is exactly what
+ * classifyReviewEntries returns — it is the same code.
+ */
+export function* classifyReviewEntriesInSteps(
+  articles: readonly CanonicalArticle[],
+  highlights: readonly HighlightRecord[],
+  notes: readonly NoteRecord[],
+  articleNotes: readonly ArticleNote[],
+): Generator<void, ClassifiedReview, void> {
   // (a) JOIN — the markdown.ts collectHighlightEntries shape (Map.get only).
   const articleById = new Map(articles.map((a) => [a.id, a] as const));
   const noteByHighlightId = new Map(notes.map((n) => [n.highlightId, n] as const));
 
-  // (b) CLASSIFY — memoized tri-state (D10-13): one MemoizedArticleText per
-  // call means normalizeText/graphemeClusters run once per article id, not
-  // once per highlight.
-  const memoizedText = new MemoizedArticleText();
+  // (b) CLASSIFY — memoized tri-state (D10-13): normalizeText/
+  // graphemeClusters run once per article, not once per highlight. Issue
+  // #102 — through the shared per-article index (articleGraphemeIndex; the
+  // same clusters MemoizedArticleText computed) so the rows' quote display,
+  // which verifies against that index, does not segment each article again.
   const entries: ReviewEntry[] = [];
   for (const highlight of highlights) {
     const article = articleById.get(highlight.articleId); // Map.get — T-10-01a
@@ -272,7 +317,7 @@ export function deriveReviewSections(
       // never re-attached by the loose fallback across a corrected boundary.
       const exactOnly = wordsUnchanged(article, highlight);
       const resolved = resolveQuoteSelectorInText(
-        memoizedText.clustersFor(article),
+        articleGraphemeIndex(article).clusters,
         highlight.quote,
         article.lang,
         exactOnly ? undefined : highlight.position,
@@ -294,6 +339,7 @@ export function deriveReviewSections(
     if (resolvedPosition) entry.resolvedPosition = resolvedPosition;
     if (note) entry.note = note;
     entries.push(entry);
+    yield;
   }
   // Issue #210 — the second row kind joins the SAME entry stream, with its
   // coarse anchor status (confident = article present, orphan = vanished).
@@ -306,6 +352,32 @@ export function deriveReviewSections(
     );
   }
 
+  return { articles, entries };
+}
+
+/** Lowercased search haystacks, cached per (immutable) classified entry so
+ * each keystroke pays only the substring tests. */
+const haystackCache = new WeakMap<ReviewEntry, string>();
+function cachedHaystack(entry: ReviewEntry): string {
+  let haystack = haystackCache.get(entry);
+  if (haystack === undefined) {
+    haystack = entryHaystack(entry);
+    haystackCache.set(entry, haystack);
+  }
+  return haystack;
+}
+
+/**
+ * Issue #102 — the cheap, per-keystroke half: steps (c) FILTER, (d) GROUP,
+ * (e) SORT over an existing classification. Pure: the classified entries
+ * are not mutated and are passed through by identity.
+ */
+export function selectReviewSections(
+  classified: ClassifiedReview,
+  filters: ReviewFilters,
+  sort: ReviewSort,
+): ReviewDerivation {
+  const { articles, entries } = classified;
   // (c) FILTER — AND-composed (D10-08): every active filter must pass.
   // (Hoisted narrowings — property narrowing does not survive callbacks.)
   const { articleTag, annotationTag, type } = filters;
@@ -337,7 +409,7 @@ export function deriveReviewSections(
       if (entryArticleId !== filters.articleId) return false;
     }
     if (q.length > 0) {
-      if (!entryHaystack(entry).includes(q)) return false;
+      if (!cachedHaystack(entry).includes(q)) return false;
     }
     if (filters.confidence !== "all") {
       // Both kinds carry an honest status (tri-state / coarse pair), so the
