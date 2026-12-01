@@ -38,20 +38,71 @@ export function findAllOccurrences(
   if (needle.length === 0 || haystack.length < needle.length) return [];
   const positions: number[] = [];
   const needleStr = needle.join("");
-  // First-cluster guard (260819-tld): a position whose first cluster differs
-  // from the needle's first cluster can never produce an equal joined string,
-  // so skip it WITHOUT the slice+join comparison. On a ~100k-cluster article
-  // this removes the per-position array-slice + string-join allocation; only
-  // positions whose first cluster matches pay the join. Semantics identical.
-  const firstCluster = needle[0]!;
-  const limit = haystack.length - needle.length;
-  for (let i = 0; i <= limit; i++) {
-    if (haystack[i] !== firstCluster) continue;
-    if (haystack.slice(i, i + needle.length).join("") === needleStr) {
-      positions.push(i);
-    }
+  // Issue #102 — native string search over the haystack's cached joined
+  // text, instead of a per-cluster JS scan (the review panel resolves
+  // thousands of highlights against ~300k-cluster articles; the scan was
+  // O(article) per highlight and dominated its trace). A string hit counts
+  // only when it starts and ends on haystack cluster boundaries AND spans
+  // exactly needle.length clusters — precisely the old condition
+  // `haystack.slice(i, i + needle.length).join("") === needleStr`.
+  const { text, starts } = clusterTextIndex(haystack);
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf(needleStr, from);
+    if (at === -1) break;
+    from = at + 1;
+    const i = clusterOrdinalAt(starts, at);
+    if (i === -1) continue; // starts inside a cluster
+    const end = i + needle.length;
+    if (end > haystack.length || starts[end] !== at + needleStr.length) continue;
+    positions.push(i);
   }
   return positions;
+}
+
+/** A cluster array's joined text plus the UTF-16 start offset of every
+ * cluster (`starts[n]` is the text length). */
+export interface ClusterTextIndex {
+  readonly text: string;
+  readonly starts: Int32Array;
+}
+
+// Keyed by array identity: cluster arrays come from the per-article index
+// caches (articleGraphemeIndex, MemoizedArticleText) and are never mutated
+// (readonly by type), so an entry stays valid for the array's lifetime.
+const clusterTextIndexCache = new WeakMap<readonly string[], ClusterTextIndex>();
+
+/** Issue #102 — the cached joined text + cluster start offsets of a cluster
+ * array: string offset of cluster `i` in O(1), instead of
+ * `clusters.slice(0, i).join("").length` (O(article) per call). */
+export function clusterTextIndex(clusters: readonly string[]): ClusterTextIndex {
+  let index = clusterTextIndexCache.get(clusters);
+  if (!index) {
+    const starts = new Int32Array(clusters.length + 1);
+    let offset = 0;
+    for (let i = 0; i < clusters.length; i++) {
+      starts[i] = offset;
+      offset += clusters[i]!.length;
+    }
+    starts[clusters.length] = offset;
+    index = { text: clusters.join(""), starts };
+    clusterTextIndexCache.set(clusters, index);
+  }
+  return index;
+}
+
+/** The cluster ordinal starting exactly at string offset `at`, or -1. */
+function clusterOrdinalAt(starts: Int32Array, at: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const v = starts[mid]!;
+    if (v === at) return mid;
+    if (v < at) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return -1;
 }
 
 /**

@@ -6172,6 +6172,15 @@ main#main > .status:empty {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
   border-inline-start: 5px solid var(--highlight);
+  /* Issue #102 — a heavily annotated library mounts thousands of cards at
+     once; offscreen cards skip style + layout + paint until they near the
+     viewport (they stay in the DOM and the accessibility tree, so focus,
+     find-in-page and screen readers reach every row). `auto` remembers each
+     card's real height once rendered, so the scroll extent settles instead
+     of jumping; the estimate is one typical card. The card's own border,
+     radius and focus/hover decoration paint outside the containment. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 9rem;
 }
 .review-item-color-yellow {
   border-inline-start-color: var(--highlight-yellow);

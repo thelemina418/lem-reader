@@ -27,6 +27,7 @@ import {
   blockNormalizedText,
 } from "../content/normalizeText";
 import type { TextPositionSelector } from "../content/normalizeText";
+import { clusterTextIndex } from "./resolution";
 import type { Block, CanonicalArticle } from "../content/schema";
 
 /** The calm ellipsis — exactly one U+2026 (never three dots). */
@@ -110,9 +111,16 @@ function verifiedQuoteStart(
   position: TextPositionSelector | null | undefined,
 ): number | null {
   if (!article || !position) return null;
-  const index = articleGraphemeIndex(article);
-  if (index.clusters.slice(position.start, position.end).join("") !== exact) return null;
-  return index.clusters.slice(0, position.start).join("").length;
+  const { clusters } = articleGraphemeIndex(article);
+  // Issue #102 — O(1) offsets from the cached cluster text index (the old
+  // prefix slice+join was O(article) per row, per render). Positions are
+  // schema non-negative ints; clamp exactly as Array.prototype.slice did.
+  const { text, starts } = clusterTextIndex(clusters);
+  const s = Math.min(position.start, clusters.length);
+  const e = Math.min(position.end, clusters.length);
+  const quote = e > s ? text.slice(starts[s]!, starts[e]!) : "";
+  if (quote !== exact) return null;
+  return starts[s]!;
 }
 
 /**
