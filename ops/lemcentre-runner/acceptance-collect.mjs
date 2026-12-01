@@ -591,13 +591,21 @@ function artifactsFor(repo, runId) {
 
 /** Download a producer's report artifact zip and read its JSON report —
  * the #281 machinery (readArtifactReport), never guessing. {rows}|{error}. */
-function fetchEngineRows(repo, producer, checkRun) {
+function fetchEngineRows(repo, producer, checkRun, window = null) {
   const runId = parseRunId(checkRun.details_url);
   if (runId === null) return { error: `cannot derive workflow run id from details_url` };
   const artifacts = artifactsFor(repo, runId);
   if (artifacts.error) return { error: artifacts.error };
   const artifact = (artifacts.artifacts ?? []).find((entry) => entry?.name === producer.artifact);
   if (!artifact) return { error: `artifact ${producer.artifact} not present on run ${runId}` };
+  // A re-run attempt's upload replaces the same-named artifact, so the run
+  // keeps only one: credit it only to the attempt whose window contains
+  // its upload, never to every attempt of the run.
+  if (window && !artifactInWindow(artifact.created_at, window)) {
+    return {
+      error: `artifact ${producer.artifact} on run ${runId} was uploaded by another attempt (${artifact.created_at}); this attempt's report was replaced`,
+    };
+  }
   if (artifact.expired) return { error: `artifact ${producer.artifact} expired (7-day retention)` };
   try {
     const report = readArtifactReportImported(ghApiBinary(artifact.archive_download_url), producer);
@@ -605,6 +613,25 @@ function fetchEngineRows(repo, producer, checkRun) {
   } catch (error) {
     return { error: error.message };
   }
+}
+
+/** Every attempt of one workflow run, oldest first. GitHub has no
+ * attempts-LIST endpoint (`actions/runs/{id}/attempts` is a 404): read the
+ * run's latest `run_attempt`, then each `actions/runs/{id}/attempts/{n}`.
+ * `getJson(path)` is the repo-relative gh-api seam; it throws on failure. */
+export function readRunAttempts(runId, getJson) {
+  const latest = Number(getJson(`actions/runs/${runId}`)?.run_attempt ?? 0);
+  const attempts = [];
+  for (let n = 1; n <= latest; n++) attempts.push(getJson(`actions/runs/${runId}/attempts/${n}`));
+  return attempts;
+}
+
+/** Whether an artifact's upload time falls in [start, next attempt start). */
+export function artifactInWindow(createdAt, window) {
+  const created = Date.parse(createdAt ?? "");
+  const start = Date.parse(window.start ?? "");
+  const end = window.end ? Date.parse(window.end) : Infinity;
+  return Number.isFinite(created) && Number.isFinite(start) && created >= start && created < end;
 }
 
 /** Collect the full read-only state for a candidate SHA. Throws on
@@ -658,8 +685,10 @@ function collectState(repo, shaArg) {
       ...new Set(runs.map((run) => parseRunId(run?.details_url)).filter((id) => id !== null)),
     ]) {
       try {
-        const payload = ghApiJson(repo, `actions/runs/${runId}/attempts`);
-        attemptsByRunId.set(runId, payload?.workflow_runs ?? []);
+        attemptsByRunId.set(
+          runId,
+          readRunAttempts(runId, (path) => ghApiJson(repo, path)),
+        );
       } catch {
         // degradation: the check run's own (latest) conclusion is used and
         // named honestly via source "check-run"
@@ -688,7 +717,12 @@ function collectState(repo, shaArg) {
         });
         continue;
       }
-      const fetched = fetchEngineRows(repo, producer, run);
+      const attempts = attemptsByRunId.get(entry.runId) ?? [];
+      const next = attempts.find((attempt) => Number(attempt?.run_attempt) === entry.attempt + 1);
+      const fetched = fetchEngineRows(repo, producer, run, {
+        start: entry.startedAt,
+        end: next?.run_started_at ?? null,
+      });
       suite.engines.push({
         runId: entry.runId,
         attempt: entry.attempt,
