@@ -26,7 +26,7 @@
 // Pitfall 8: excerpts + notes render as React text children. NEVER raw HTML.
 import { effectiveZoom } from "./anchorPosition";
 import { ArticleNotes } from "./ArticleNotes";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHighlightOverlay } from "./HighlightOverlay";
 // Plan 19-02 (D19-10) — the excerpt derivation routes through the ONE
 // shared pure helper (first fragment + calm ellipsis for spans).
@@ -146,15 +146,29 @@ export function AnnotationsDrawer({
 
   const { highlights } = useHighlightOverlay();
 
+  // Issue #103 — the entry actions read the LATEST handlers through a ref,
+  // so the list below depends on the highlights alone. ArticleView
+  // re-renders on every page turn and passes fresh inline handlers; with
+  // the list rebuilt each time, a heavily annotated article spent about
+  // half of every turn's render rebuilding this (usually closed) drawer.
+  const actionsRef = useRef({ onNavigate, onEditNote, onDelete });
+  actionsRef.current = { onNavigate, onEditNote, onDelete };
+
   // Sort by reading order: grapheme start offset ascending (D5-09 canonical
   // order). Ambiguous/orphan entries use the stored hint position; confident
   // entries use the resolved position. Falls back to a large offset so
   // unresolved entries appear at the end if their position is null.
-  const sorted = [...highlights].sort((a, b) => {
-    const aStart = a.resolvedPosition?.start ?? a.record.position.start ?? Number.MAX_SAFE_INTEGER;
-    const bStart = b.resolvedPosition?.start ?? b.record.position.start ?? Number.MAX_SAFE_INTEGER;
-    return aStart - bStart;
-  });
+  const sorted = useMemo(
+    () =>
+      [...highlights].sort((a, b) => {
+        const aStart =
+          a.resolvedPosition?.start ?? a.record.position.start ?? Number.MAX_SAFE_INTEGER;
+        const bStart =
+          b.resolvedPosition?.start ?? b.record.position.start ?? Number.MAX_SAFE_INTEGER;
+        return aStart - bStart;
+      }),
+    [highlights],
+  );
 
   // Sync the `open` prop with the underlying <dialog> state (VERBATIM from
   // SettingsPanel L42-79 — Pitfall 1 + WebKit quirk).
@@ -229,6 +243,103 @@ export function AnnotationsDrawer({
       window.visualViewport?.removeEventListener("resize", fitViewport);
     };
   }, [open]);
+
+  // Issue #103 — built from the highlights alone (see actionsRef above):
+  // a re-render that changes nothing the rows show reuses this element, so
+  // React skips the whole list.
+  const entryList = useMemo(
+    () => (
+      <ol className="drawer-list">
+        {sorted.map((h) => {
+          // Plan 19-02 (D19-10): excerpts derive from the FIRST FRAGMENT
+          // of the stored quote via the shared pure helper — per-surface
+          // caps unchanged (visible 120 / jump aria 60). Honesty rule: no
+          // ellipsis on a complete single-fragment highlight.
+          const excerpt = firstFragmentExcerpt(h.record.quote.exact, EXCERPT_MAX_CHARS);
+          const ariaExcerpt = firstFragmentExcerpt(h.record.quote.exact, 60);
+          const noteText = h.note?.text ?? "";
+          const isUnresolved = h.status === "ambiguous" || h.status === "orphan";
+          const flagText =
+            h.status === "ambiguous"
+              ? "Couldn't find a unique match"
+              : h.status === "orphan"
+                ? "Couldn't relocate this highlight"
+                : null;
+          // D5-04 explanatory body under the flag (UI-SPEC §Interaction
+          // 30). Ambiguous: the passage may have changed; the reader can
+          // still read the excerpt below or delete the highlight. Orphan
+          // shares the same body — the flag text already distinguishes
+          // the kind. Edit is disabled because the underlying anchor is
+          // uncertain; Delete stays enabled (D5-04 — "delete is always
+          // available").
+          const unresolvedBody = isUnresolved
+            ? "The passage may have changed. You can still read the highlighted text below or delete this highlight."
+            : null;
+
+          // Build the aria-label for the jump button (UI-SPEC §Copywriting).
+          const ariaLabel = isUnresolved
+            ? `Go to highlight: ${ariaExcerpt}. This highlight can't be located, so jumping is disabled.`
+            : `Go to highlight: ${ariaExcerpt}${
+                hasNoteContent(noteText) ? `; ${truncate(noteText, 60)}` : ""
+              }`;
+
+          return (
+            <li key={h.record.id} className="drawer-item" data-highlight-id={h.record.id}>
+              <button
+                type="button"
+                className="drawer-entry"
+                aria-label={ariaLabel}
+                disabled={isUnresolved}
+                onClick={() => {
+                  if (!isUnresolved) {
+                    actionsRef.current.onNavigate(h.record.id);
+                  }
+                }}
+              >
+                <span className="drawer-entry-excerpt">{excerpt}</span>
+                {flagText && <span className="drawer-entry-flag">{flagText}</span>}
+                {unresolvedBody && <span className="drawer-entry-body">{unresolvedBody}</span>}
+                {!flagText && hasNoteContent(noteText) && (
+                  <span className="drawer-entry-note">{truncate(noteText, NOTE_MAX_CHARS)}</span>
+                )}
+              </button>
+              <span className="drawer-entry-actions">
+                {/* Issue #89 — the curation cluster rides the shared .btn
+                  vocabulary (the .review-row-action register); the bare
+                  .drawer-entry-action class stays as the e2e locator
+                  hook. Delete hints its consequence on hover (the
+                  shared destructive-hover rule in app.css). */}
+                <button
+                  type="button"
+                  className="btn btn-quiet drawer-entry-action"
+                  onClick={(event) => {
+                    // Safari pointer clicks do not focus buttons by default.
+                    // Capture this list action before opening the modal.
+                    event.currentTarget.focus();
+                    actionsRef.current.onEditNote(h.record.id);
+                  }}
+                  disabled={isUnresolved}
+                >
+                  Edit note
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-quiet drawer-entry-action drawer-entry-action-delete"
+                  onClick={(event) => {
+                    event.currentTarget.focus();
+                    actionsRef.current.onDelete(h.record.id);
+                  }}
+                >
+                  Delete
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    ),
+    [sorted],
+  );
 
   const countFormatter = new Intl.NumberFormat(navigator.language);
 
@@ -310,98 +421,7 @@ export function AnnotationsDrawer({
               </p>
             </StatusRegion>
           ) : (
-            <ol className="drawer-list">
-              {sorted.map((h) => {
-                // Plan 19-02 (D19-10): excerpts derive from the FIRST FRAGMENT
-                // of the stored quote via the shared pure helper — per-surface
-                // caps unchanged (visible 120 / jump aria 60). Honesty rule: no
-                // ellipsis on a complete single-fragment highlight.
-                const excerpt = firstFragmentExcerpt(h.record.quote.exact, EXCERPT_MAX_CHARS);
-                const ariaExcerpt = firstFragmentExcerpt(h.record.quote.exact, 60);
-                const noteText = h.note?.text ?? "";
-                const isUnresolved = h.status === "ambiguous" || h.status === "orphan";
-                const flagText =
-                  h.status === "ambiguous"
-                    ? "Couldn't find a unique match"
-                    : h.status === "orphan"
-                      ? "Couldn't relocate this highlight"
-                      : null;
-                // D5-04 explanatory body under the flag (UI-SPEC §Interaction
-                // 30). Ambiguous: the passage may have changed; the reader can
-                // still read the excerpt below or delete the highlight. Orphan
-                // shares the same body — the flag text already distinguishes
-                // the kind. Edit is disabled because the underlying anchor is
-                // uncertain; Delete stays enabled (D5-04 — "delete is always
-                // available").
-                const unresolvedBody = isUnresolved
-                  ? "The passage may have changed. You can still read the highlighted text below or delete this highlight."
-                  : null;
-
-                // Build the aria-label for the jump button (UI-SPEC §Copywriting).
-                const ariaLabel = isUnresolved
-                  ? `Go to highlight: ${ariaExcerpt}. This highlight can't be located, so jumping is disabled.`
-                  : `Go to highlight: ${ariaExcerpt}${
-                      hasNoteContent(noteText) ? `; ${truncate(noteText, 60)}` : ""
-                    }`;
-
-                return (
-                  <li key={h.record.id} className="drawer-item" data-highlight-id={h.record.id}>
-                    <button
-                      type="button"
-                      className="drawer-entry"
-                      aria-label={ariaLabel}
-                      disabled={isUnresolved}
-                      onClick={() => {
-                        if (!isUnresolved) {
-                          onNavigate(h.record.id);
-                        }
-                      }}
-                    >
-                      <span className="drawer-entry-excerpt">{excerpt}</span>
-                      {flagText && <span className="drawer-entry-flag">{flagText}</span>}
-                      {unresolvedBody && (
-                        <span className="drawer-entry-body">{unresolvedBody}</span>
-                      )}
-                      {!flagText && hasNoteContent(noteText) && (
-                        <span className="drawer-entry-note">
-                          {truncate(noteText, NOTE_MAX_CHARS)}
-                        </span>
-                      )}
-                    </button>
-                    <span className="drawer-entry-actions">
-                      {/* Issue #89 — the curation cluster rides the shared .btn
-                        vocabulary (the .review-row-action register); the bare
-                        .drawer-entry-action class stays as the e2e locator
-                        hook. Delete hints its consequence on hover (the
-                        shared destructive-hover rule in app.css). */}
-                      <button
-                        type="button"
-                        className="btn btn-quiet drawer-entry-action"
-                        onClick={(event) => {
-                          // Safari pointer clicks do not focus buttons by default.
-                          // Capture this list action before opening the modal.
-                          event.currentTarget.focus();
-                          onEditNote(h.record.id);
-                        }}
-                        disabled={isUnresolved}
-                      >
-                        Edit note
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-quiet drawer-entry-action drawer-entry-action-delete"
-                        onClick={(event) => {
-                          event.currentTarget.focus();
-                          onDelete(h.record.id);
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
+            entryList
           )}
         </div>
       </div>
