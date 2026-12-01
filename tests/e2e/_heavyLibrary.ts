@@ -11,7 +11,11 @@
 
 import { expect, type Page } from "@playwright/test";
 import { BASE } from "./_base";
-import { heavyLibrary, type HeavyLibrary, type HeavyLibraryOptions } from "../fixtures/heavyLibrary";
+import {
+  heavyLibrary,
+  type HeavyLibrary,
+  type HeavyLibraryOptions,
+} from "../fixtures/heavyLibrary";
 
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 

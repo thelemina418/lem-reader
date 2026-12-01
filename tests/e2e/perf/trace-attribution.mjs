@@ -19,7 +19,8 @@ if (!file) {
   console.error("usage: trace-attribution.mjs <trace.json> [--min=50] [--top=15]");
   process.exit(2);
 }
-const opt = (name, dflt) => Number(args.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt);
+const opt = (name, dflt) =>
+  Number(args.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt);
 const MIN_MS = opt("min", 50);
 const TOP = opt("top", 15);
 
@@ -46,7 +47,11 @@ const [mainPid, mainTid] = main.split(":").map(Number);
 const tasks = events
   .filter(
     (e) =>
-      e.name === "RunTask" && e.ph === "X" && e.pid === mainPid && e.tid === mainTid && e.dur / 1000 > MIN_MS,
+      e.name === "RunTask" &&
+      e.ph === "X" &&
+      e.pid === mainPid &&
+      e.tid === mainTid &&
+      e.dur / 1000 > MIN_MS,
   )
   .sort((a, b) => a.ts - b.ts);
 
@@ -62,7 +67,12 @@ for (const e of events) {
   const p = profiles.get(e.id);
   if (!p) continue;
   const cpu = e.args.data.cpuProfile ?? {};
-  for (const n of cpu.nodes ?? []) nodes.set(`${e.id}:${n.id}`, { ...n, key: `${e.id}:${n.id}`, pkey: n.parent === undefined ? undefined : `${e.id}:${n.parent}` });
+  for (const n of cpu.nodes ?? [])
+    nodes.set(`${e.id}:${n.id}`, {
+      ...n,
+      key: `${e.id}:${n.id}`,
+      pkey: n.parent === undefined ? undefined : `${e.id}:${n.parent}`,
+    });
   const deltas = e.args.data.timeDeltas ?? [];
   (cpu.samples ?? []).forEach((id, i) => {
     p.t += deltas[i] ?? 0;
@@ -83,7 +93,9 @@ const label = (n) => {
 };
 
 console.log(`trace: ${file}`);
-console.log(`main thread ${main}; ${tasks.length} task(s) > ${MIN_MS} ms; ${samples.length} CPU samples\n`);
+console.log(
+  `main thread ${main}; ${tasks.length} task(s) > ${MIN_MS} ms; ${samples.length} CPU samples\n`,
+);
 for (const task of tasks) {
   const start = task.ts;
   const end = task.ts + task.dur;
@@ -111,7 +123,9 @@ for (const task of tasks) {
       .slice(0, TOP)
       .map(([l, c]) => `    ${((100 * c) / total).toFixed(1).padStart(5)}%  ${l}`)
       .join("\n");
-  console.log(`── task @${((start - tasks[0].ts) / 1000).toFixed(0)} ms: ${(task.dur / 1000).toFixed(0)} ms, ${inside.length} samples`);
+  console.log(
+    `── task @${((start - tasks[0].ts) / 1000).toFixed(0)} ms: ${(task.dur / 1000).toFixed(0)} ms, ${inside.length} samples`,
+  );
   console.log("  self:");
   console.log(fmt(self));
   console.log("  inclusive:");

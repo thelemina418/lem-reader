@@ -2,13 +2,13 @@
 
 A deterministic, schema-valid personal library at the scale a long-time reader builds up. Use it to reproduce and measure performance problems that only show on a big, heavily annotated library (spec #100: #101 reader → library navigation, #102 review panel, #103 page-turn lag).
 
-| Piece | Path | What it does |
-| --- | --- | --- |
-| Generator | `tests/fixtures/heavyLibrary.ts` | `heavyLibrary(options?)` builds every row in Node and validates each with the app's own Zod schema. Pure data with no browser. |
-| Seeder | `tests/e2e/_heavyLibrary.ts` | `seedHeavyLibrary(page, options?)` wipes IndexedDB, boots the app, writes the rows in one transaction, and lands on the Library after a full reload. |
-| Contract | `tests/unit/fixtures/heavy-library.test.ts` | Pins the seed: deterministic, the documented scale, and every highlight resolving to its own passage. |
-| Measurement | `tests/e2e/perf/library-nav.harness.spec.ts` | The #101 harness (`npm run perf:library-nav`). Copy its recorder for new measurements. |
-| Trace attribution | `tests/e2e/perf/trace-attribution.mjs` | `node tests/e2e/perf/trace-attribution.mjs <trace.json> [--min=50] [--top=15]` lists each long task with its top functions by self and inclusive time. |
+| Piece             | Path                                         | What it does                                                                                                                                           |
+| ----------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Generator         | `tests/fixtures/heavyLibrary.ts`             | `heavyLibrary(options?)` builds every row in Node and validates each with the app's own Zod schema. Pure data with no browser.                         |
+| Seeder            | `tests/e2e/_heavyLibrary.ts`                 | `seedHeavyLibrary(page, options?)` wipes IndexedDB, boots the app, writes the rows in one transaction, and lands on the Library after a full reload.   |
+| Contract          | `tests/unit/fixtures/heavy-library.test.ts`  | Pins the seed: deterministic, the documented scale, and every highlight resolving to its own passage.                                                  |
+| Measurement       | `tests/e2e/perf/library-nav.harness.spec.ts` | The #101 harness (`npm run perf:library-nav`). Copy its recorder for new measurements.                                                                 |
+| Trace attribution | `tests/e2e/perf/trace-attribution.mjs`       | `node tests/e2e/perf/trace-attribution.mjs <trace.json> [--min=50] [--top=15]` lists each long task with its top functions by self and inclusive time. |
 
 ## Default scale
 
