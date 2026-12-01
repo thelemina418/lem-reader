@@ -34,7 +34,7 @@
 // splittingBlockText equality before/after).
 import type { Block } from "../src/content/schema";
 import { embedThumbnailAlt, mapEmbedCards, type EmbedCard } from "../src/content/embedCard";
-import { forEachContentBlock } from "../src/content/blockTree";
+import { forEachContentBlock, mapContentBlocks } from "../src/content/blockTree";
 import { ASSET_SCHEME } from "../src/content/assets/referencedAssets";
 import type { ImageAsset, ImageAssetRefusal } from "./fetchImageAsset";
 import { fetchImageAsset } from "./fetchImageAsset";
@@ -82,7 +82,10 @@ export function rewriteFiguresWithAssets(
   resolution: Map<string, AssetResolution>,
   claimedSrc: (src: string) => boolean = (src) => HTTP_SRC.test(src),
 ): Block[] {
-  return blocks.map((b) => {
+  // The shared walk (src/content/blockTree.ts) owns the descent into
+  // quotations and list items, so the caller's predicate applies at every
+  // depth the collect steps reach (issue #92: a private recursion dropped it).
+  return mapContentBlocks(blocks, (b) => {
     if (b.kind === "figure") {
       const src = b.src;
       if (typeof src !== "string" || !claimedSrc(src)) return b;
@@ -109,21 +112,6 @@ export function rewriteFiguresWithAssets(
             width: res.width,
             height: res.height,
           };
-    }
-    if (b.kind === "blockquote") {
-      return { ...b, children: rewriteFiguresWithAssets(b.children, resolution) };
-    }
-    if (b.kind === "bulleted-list") {
-      return {
-        ...b,
-        items: b.items.map((i) => ({ content: rewriteFiguresWithAssets(i.content, resolution) })),
-      };
-    }
-    if (b.kind === "numbered-list") {
-      return {
-        ...b,
-        items: b.items.map((i) => ({ content: rewriteFiguresWithAssets(i.content, resolution) })),
-      };
     }
     return b;
   });

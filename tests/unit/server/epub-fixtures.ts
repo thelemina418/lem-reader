@@ -1362,6 +1362,65 @@ ${figs}
   return { entries, tocXml: nav, tocKind: "nav", topLevelCount: 1 };
 }
 
+/** 27. nestedFigureBook — issue #92: one readerable chapter whose ONLY
+ * figures sit inside a quotation and a list item: an admissible PNG inside
+ * <blockquote> and an animated GIF (refuses "animated") inside <ul><li>.
+ * The chapter lives at text/ so both chapter-relative srcs resolve through
+ * the ../ path math, exactly like the top-level figureChapterBook cells. */
+function nestedFigureBookSpec(): FixtureSpec {
+  const ps = chapterParagraphs("Chapter 1. Nested", 0)
+    .map((p) => `    <p>${p}</p>`)
+    .join("\n");
+  const doc = `<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+  <head>
+    <title>Chapter 1. Nested</title>
+  </head>
+  <body>
+    <section>
+      <h2>Chapter 1. Nested</h2>
+${ps}
+      <blockquote>
+        <p>A quoted passage introduces its plate.</p>
+        <figure><img src="../images/nested-ok.png" alt="A figure quoted inside a passage."/><figcaption>The quoted figure caption.</figcaption></figure>
+      </blockquote>
+      <ul>
+        <li><figure><img src="../images/nested-anim.gif" alt="An animated plate inside a list item."/><figcaption>The listed figure caption stays.</figcaption></figure></li>
+      </ul>
+    </section>
+  </body>
+</html>
+`;
+  const toc: TocEntry[] = [{ label: "Chapter 1. Nested", href: "text/ch1.xhtml" }];
+  const manifest: ManifestItem[] = [
+    { id: "nav", href: "nav.xhtml", mediaType: "application/xhtml+xml", properties: "nav" },
+    { id: "c1", href: "text/ch1.xhtml", mediaType: "application/xhtml+xml" },
+    { id: "nested-ok", href: "images/nested-ok.png", mediaType: "image/png" },
+    { id: "nested-anim", href: "images/nested-anim.gif", mediaType: "image/gif" },
+  ];
+  const nav = navDocXml("Contents", toc);
+  const opf = opfXml({
+    version: "3.0",
+    title: "The Synthetic Book",
+    authors: ["Ada Author"],
+    language: "en",
+    identifier: "urn:uuid:synthetic-book-nested-figures",
+    manifest,
+    spine: [{ idref: "nav", linear: "no" }, { idref: "c1" }],
+  });
+  const entries: EpubEntries = {
+    mimetype: mimetypeEntry(),
+    "META-INF/container.xml": deflated(containerXml("content.opf")),
+    "content.opf": deflated(opf),
+    "nav.xhtml": deflated(nav),
+    // STORED: the marker carrier (both nested srcs stay byte-visible).
+    "text/ch1.xhtml": stored(doc),
+    "images/nested-ok.png": binaryStored(Buffer.from(FIGURE_PNG_B64, "base64")),
+    "images/nested-anim.gif": binaryStored(Buffer.from(ANIMATED_GIF_B64, "base64")),
+  };
+  return { entries, tocXml: nav, tocKind: "nav", topLevelCount: 1 };
+}
+
 // ── Declared-size patch (the 09-04 technique — never materialize bytes) ─────
 
 /** Patch the zip CENTRAL DIRECTORY's declared uncompressed size for one
@@ -1575,6 +1634,11 @@ export function figureSpamBook(): Uint8Array {
   return zipBook(figureSpamBookSpec());
 }
 
+/** 27. Figures nested in a quotation and a list item (issue #92). */
+export function nestedFigureBook(): Uint8Array {
+  return zipBook(nestedFigureBookSpec());
+}
+
 // ── Self-check helpers ───────────────────────────────────────────────────────
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -1671,6 +1735,7 @@ const FIXTURES: NamedFixture[] = [
   { name: "renderedFigureBook", build: renderedFigureBook, spec: renderedFigureBookSpec },
   { name: "refusedFigureBook", build: refusedFigureBook, spec: refusedFigureBookSpec },
   { name: "figureSpamBook", build: figureSpamBook, spec: figureSpamBookSpec },
+  { name: "nestedFigureBook", build: nestedFigureBook, spec: nestedFigureBookSpec },
 ];
 
 function selfCheck(): void {
@@ -1738,6 +1803,8 @@ function selfCheck(): void {
   disc("refusedFigureBook", "images/still-anim.gif", true);
   disc("figureSpamBook", "images/spam-1.png", true);
   disc("figureSpamBook", `images/spam-${FIGURE_SPAM_COUNT}.png`, true);
+  disc("nestedFigureBook", "../images/nested-ok.png", true);
+  disc("nestedFigureBook", "../images/nested-anim.gif", true);
 
   // bombEntryBook: the DECLARED central-directory size must equal the
   // exported lie (the 12-02 spec asserts it exceeds the REAL
