@@ -90,7 +90,11 @@ export function useClassifiedReview(
   const job = useMemo<Job>(() => {
     // The ref holds a settled, immutable value; the job only READS it, to
     // reuse unchanged rows' results (content-checked, never by identity).
-    const previous = lastSettled.current?.classified ?? null;
+    // An empty classification (the placeholder snapshot before the first
+    // load, or a library with no annotations yet) is no basis: the first
+    // real classification is a first open, shown with the loading copy.
+    const settled = lastSettled.current?.classified ?? null;
+    const previous = settled !== null && settled.entries.length > 0 ? settled : null;
     const steps = classifyReviewEntriesInSteps(articles, highlights, notes, articleNotes, previous);
     const first = runSlice(steps, sliceMs);
     return first.done

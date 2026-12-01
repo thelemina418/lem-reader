@@ -473,7 +473,7 @@ const ReviewRow = memo(function ReviewRow({
  *
  * All text renders as React text children (T-10-02b — escaping by default).
  */
-function ArticleNoteReviewRow({
+const ArticleNoteReviewRow = memo(function ArticleNoteReviewRow({
   entry,
   editing,
   onEdit,
@@ -549,11 +549,30 @@ function ArticleNoteReviewRow({
       </div>
     </>
   );
-}
+});
 
 /** Issue #102 — one article's section as its own memoized fiber, so React
  * can yield between sections while rendering a large list, and a section
  * whose entries did not change skips re-rendering. */
+/** A section re-renders only when what it shows changed: every derivation
+ * builds fresh section objects, but after a curation commit most sections
+ * hold the very same (reused) entry objects. */
+function sameSectionProps(
+  a: { section: ReviewSection; renderEntry: (entry: ReviewEntry) => ReactNode },
+  b: { section: ReviewSection; renderEntry: (entry: ReviewEntry) => ReactNode },
+): boolean {
+  if (a.renderEntry !== b.renderEntry) return false;
+  if (a.section === b.section) return true;
+  const x = a.section;
+  const y = b.section;
+  return (
+    x.key === y.key &&
+    x.article === y.article &&
+    x.entries.length === y.entries.length &&
+    x.entries.every((entry, i) => entry === y.entries[i])
+  );
+}
+
 const ReviewSectionView = memo(function ReviewSectionView({
   section,
   renderEntry,
@@ -571,7 +590,7 @@ const ReviewSectionView = memo(function ReviewSectionView({
       <ul className="review-section-list">{section.entries.map(renderEntry)}</ul>
     </section>
   );
-});
+}, sameSectionProps);
 
 /**
  * Issue #102 — the grouped sections + the never-drop orphan tail (D10-04/
@@ -901,18 +920,19 @@ export function ReviewView({
   // the previous ones in the same render, so a removed or edited row is
   // never on screen once the fresh snapshot is in (spec #100). That render
   // is cheap — unchanged rows keep their entry objects (useClassifiedReview
-  // reuses them), so their memoized rows are skipped. The first open stays
-  // deferred (nothing was shown yet). The status copy reads the SAME shown
+  // reuses them), so their memoized rows are skipped. Only rows on screen
+  // can be stale, so with none shown (the first open, an empty filter
+  // result) the list stays deferred. The status copy reads the SAME shown
   // derivation, so what is announced always describes the rows on screen;
   // `listBusy` is the honest in-between (rows catching up with the
   // controls, or a reload still classifying).
+  const isEmpty = (d: ReviewDerivation) => d.sections.length === 0 && d.orphanEntries.length === 0;
   const current = useMemo(() => ({ classified, derivation }), [classified, derivation]);
   const deferred = useDeferredValue(current, EMPTY_VIEW);
   const shown =
-    deferred.classified !== null && deferred.classified !== classified ? current : deferred;
+    deferred.classified !== classified && !isEmpty(deferred.derivation) ? current : deferred;
   const shownDerivation = shown.derivation;
   const listBusy = pending || shown !== current;
-  const isEmpty = (d: ReviewDerivation) => d.sections.length === 0 && d.orphanEntries.length === 0;
   // No rows on screen AND none coming: the shown list is empty and the
   // current one agrees (so the copy holds steady across keystrokes that
   // keep matching nothing), with no classification still in flight.
@@ -972,6 +992,12 @@ export function ReviewView({
       noteEditorOpeningRef.current = false;
     },
     [captureRowNeighbors, noteEditorTarget],
+  );
+
+  // A stable handler, so the memoized article-note rows skip re-rendering.
+  const startNoteEditor = useCallback(
+    (entry: ArticleNoteReviewEntry, trigger: HTMLElement) => void openNoteEditor(entry, trigger),
+    [openNoteEditor],
   );
 
   // The safe-close focus handoff: the action cluster RESTS (unmounts) while
@@ -1071,11 +1097,7 @@ export function ReviewView({
                 onClosed={closeNoteEditor}
               />
             )}
-            <ArticleNoteReviewRow
-              entry={entry}
-              editing={editing}
-              onEdit={(e, trigger) => void openNoteEditor(e, trigger)}
-            />
+            <ArticleNoteReviewRow entry={entry} editing={editing} onEdit={startNoteEditor} />
           </li>
         );
       }
@@ -1095,7 +1117,7 @@ export function ReviewView({
         </li>
       );
     },
-    [noteEditorTarget, closeNoteEditor, openNoteEditor, reviewBases, handleRemoveRequest],
+    [noteEditorTarget, closeNoteEditor, startNoteEditor, reviewBases, handleRemoveRequest],
   );
 
   return (
