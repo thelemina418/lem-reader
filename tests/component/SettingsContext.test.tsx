@@ -29,6 +29,7 @@ vi.mock("../../src/persistence/settingsStore", () => ({
 import { SettingsProvider, useSettings } from "../../src/settings/SettingsContext";
 import { DEFAULT_SETTINGS } from "../../src/settings/defaults";
 import { PRESET_SEEDS } from "../../src/settings/customTheme";
+import { SETTINGS_MIRROR_KEY } from "../../src/settings/settingsMirror";
 import { loadSettings, saveSettings } from "../../src/persistence/settingsStore";
 import { defaultHighlightSlots } from "../../src/content/schema";
 import type { ReaderSettings } from "../../src/content/schema";
@@ -44,6 +45,8 @@ let latest: {
   reset: ReturnType<typeof useSettings>["reset"];
   storageState: ReturnType<typeof useSettings>["storageState"];
   resetLocalData: ReturnType<typeof useSettings>["resetLocalData"];
+  flushPendingSave: ReturnType<typeof useSettings>["flushPendingSave"];
+  reloadFromStorage: ReturnType<typeof useSettings>["reloadFromStorage"];
 } | null = null;
 
 function Probe() {
@@ -469,6 +472,62 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
     });
     expect(latest?.settings).toEqual(DEFAULT_SETTINGS);
     expect(latest?.storageState).toBe("ok");
+  });
+
+  it("reloadFromStorage() adopts an imported row's highlight slots and drops the stale pending write", async () => {
+    render(
+      <SettingsProvider>
+        <Probe />
+      </SettingsProvider>,
+    );
+    await waitFor(() => expect(loadMock).toHaveBeenCalledTimes(1));
+    // A pending pre-import edit (still inside the debounce)...
+    act(() => latest?.update({ theme: "dark" }));
+    // ...then the import replaces the stored row with different slots.
+    const importedSlots = defaultHighlightSlots().map((slot, i) =>
+      i === 0 ? { ...slot, name: "Imported", tags: ["from-bundle"] } : slot,
+    );
+    const imported: ReaderSettings = {
+      ...DEFAULT_SETTINGS,
+      highlightSlots: importedSlots,
+      defaultHighlightSlotId: importedSlots[1]!.id,
+    };
+    loadMock.mockResolvedValue({ ok: true, settings: imported });
+    await act(async () => {
+      await latest?.reloadFromStorage();
+    });
+    expect(latest?.settings.highlightSlots).toEqual(importedSlots);
+    expect(latest?.settings.defaultHighlightSlotId).toBe(importedSlots[1]!.id);
+    // The first-paint mirror follows, so a reload paints the imported slots.
+    expect(
+      JSON.parse(window.localStorage.getItem(SETTINGS_MIRROR_KEY) ?? "null")?.highlightSlots,
+    ).toEqual(importedSlots);
+    // The stale pending write never lands over the import.
+    await new Promise((r) => setTimeout(r, 500));
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("flushPendingSave() lands a debounced edit immediately and resolves after it", async () => {
+    render(
+      <SettingsProvider>
+        <Probe />
+      </SettingsProvider>,
+    );
+    const slots = defaultHighlightSlots().map((slot, i) =>
+      i === 0 ? { ...slot, name: "Just edited" } : slot,
+    );
+    act(() => latest?.update({ highlightSlots: slots }));
+    expect(saveMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await latest?.flushPendingSave();
+    });
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(saveMock.mock.calls[0]?.[0]).toMatchObject({ highlightSlots: slots });
+    // Nothing pending afterwards — a second flush is a no-op.
+    await act(async () => {
+      await latest?.flushPendingSave();
+    });
+    expect(saveMock).toHaveBeenCalledTimes(1);
   });
 
   it("does NOT register a beforeunload listener (bfcache-safe — Pitfall 4)", () => {
