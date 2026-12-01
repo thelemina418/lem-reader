@@ -32,6 +32,7 @@ import {
   missingContainerBook,
   mixedAdmissionBook,
   ncxOnlyBook,
+  nestedFigureBook,
   oebpsNestedBook,
   protoPollutionOpf,
   publisherSplitBook,
@@ -254,6 +255,19 @@ describe("ingest — epub skip disclosure (D12-11)", () => {
     expect(articles[0]?.provenance.title).toBe("Chapter 1. Loomings");
     expect(articles[0]?.ingestionMeta?.annotationsDegraded).toBeUndefined();
     expect(articles[1]?.ingestionMeta?.annotationsDegraded).toBe(true);
+  });
+
+  it("nestedFigureBook → the chapter with figures in a quotation and a list item is admitted, not skipped (#92)", async () => {
+    // A chapter-relative src left un-rewritten would fail ArticleSchema
+    // (figure src is httpUrl | assetRef) and skip the whole chapter — for a
+    // one-chapter book, an epub-empty refusal.
+    const { book, articles, skippedCount } = expectBookEnvelope(
+      await ingestEpub(nestedFigureBook()),
+    );
+    expect(articles).toHaveLength(1);
+    expect(skippedCount).toBe(0);
+    expect(book.skippedChapterCount).toBe(0);
+    expect(() => ArticleSchema.parse(articles[0])).not.toThrow();
   });
 });
 

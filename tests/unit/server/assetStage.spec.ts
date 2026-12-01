@@ -176,6 +176,37 @@ describe("rewriteFiguresWithAssets", () => {
     expect(figs[1]?.src).toMatch(/^asset:img-[a-z0-9]{12}$/); // list-nested accept
     expect(figs[2]?.src).toBeUndefined(); // pre-existing no-src figure
   });
+
+  it("applies the caller's claimedSrc at every depth — quotation, bulleted and numbered list items (#92)", () => {
+    const ok = fakeAsset("../images/ok.png");
+    const blocks: Block[] = [
+      { kind: "blockquote", children: [fig("../images/ok.png", "Quoted")] },
+      { kind: "bulleted-list", items: [{ content: [fig("../images/bad.gif", "Bulleted")] }] },
+      {
+        kind: "numbered-list",
+        items: [{ content: [fig("../images/ok.png", "Numbered")] }],
+        start: 1,
+      },
+    ];
+    const out = rewriteFiguresWithAssets(
+      blocks,
+      new Map<string, AssetResolution>([
+        ["../images/ok.png", ok],
+        ["../images/bad.gif", "animated"],
+      ]),
+      () => true,
+    );
+    const figs = findFigures(out);
+    expect(figs).toHaveLength(3);
+    expect(figs[0]?.src).toBe("asset:" + ok.assetId);
+    expect(figs[0]?.width).toBe(640);
+    expect(figs[0]?.height).toBe(480);
+    expect(figs[0]?.originalSrc).toBeUndefined();
+    expect(figs[1] && "src" in figs[1]).toBe(false);
+    expect(figs[1]?.originalSrc).toBeUndefined();
+    expect(figs[1]?.alt).toBe("Bulleted");
+    expect(figs[2]?.src).toBe("asset:" + ok.assetId);
+  });
 });
 
 // ── runAssetStage (collect / budget / deadline / fetch) ─────────────────────
