@@ -69,7 +69,16 @@
 //   - T-10-02c (tampering): the jump hash is template-built from validated
 //     record ids only; hashchange consumers re-parse through the same
 //     App.tsx regex grammar.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { CanonicalArticle } from "../../content/types";
 import { footnoteRowAt } from "../../content/normalizeText";
 import { TagFilter } from "../../ingestion/library/TagFilter";
@@ -95,16 +104,23 @@ import { firstFragmentExcerpt, fullQuoteDisplay } from "../../annotations/excerp
 // note preview.
 import { hasNoteContent } from "../../annotations/noteText";
 import {
-  deriveReviewSections,
+  derivationRowCount,
+  LONG_REVIEW_LIST_ROWS,
+  selectReviewSections,
   type ArticleNoteReviewEntry,
   type HighlightReviewEntry,
   type ConfidenceFilter,
+  type ReviewDerivation,
+  type ClassifiedReview,
   type ReviewEntry,
   type ReviewFilters,
+  type ReviewSection,
   type ReviewSort,
   type ReviewTypeFilter,
 } from "./reviewFilter";
 import { formatIsoDate } from "../../ingestion/library/formatDate";
+import { useClassifiedReview } from "./useClassifiedReview";
+import { revealFocusedRow } from "./revealFocusedRow";
 import { ReviewNoteDialog, NOTE_SAVE_FAILED_COPY } from "./ReviewNoteDialog";
 // Issue #117 — the in-place highlight-tag editor + its shared failure copy.
 import { ReviewTagsDialog, TAGS_SAVE_FAILED_COPY } from "./ReviewTagsDialog";
@@ -277,7 +293,10 @@ function noteHighlightLabel(entry: HighlightReviewEntry): string | null {
  * All text renders as React text children (T-10-02b/T-10-05a — escaping by
  * default; stored/imported text never becomes markup).
  */
-function ReviewRow({
+// Issue #102 — memoized: entries are identity-stable per snapshot load
+// (classifyReviewEntries) and the handlers are stable setters/callbacks, so
+// a search keystroke or filter change re-renders only the rows it adds.
+const ReviewRow = memo(function ReviewRow({
   entry,
   onEditNote,
   onEditTags,
@@ -431,7 +450,7 @@ function ReviewRow({
       </div>
     </>
   );
-}
+});
 
 /**
  * Issue #210 — one ARTICLE-NOTE review row. The quiet counterpart of
@@ -457,7 +476,7 @@ function ReviewRow({
  *
  * All text renders as React text children (T-10-02b — escaping by default).
  */
-function ArticleNoteReviewRow({
+const ArticleNoteReviewRow = memo(function ArticleNoteReviewRow({
   entry,
   editing,
   onEdit,
@@ -533,7 +552,94 @@ function ArticleNoteReviewRow({
       </div>
     </>
   );
+});
+
+/** Issue #102 — one article's section as its own memoized fiber, so React
+ * can yield between sections while rendering a large list, and a section
+ * whose entries did not change skips re-rendering. */
+/** A section re-renders only when what it shows changed: every derivation
+ * builds fresh section objects, but after a curation commit most sections
+ * hold the very same (reused) entry objects. */
+function sameSectionProps(
+  a: { section: ReviewSection; renderEntry: (entry: ReviewEntry) => ReactNode },
+  b: { section: ReviewSection; renderEntry: (entry: ReviewEntry) => ReactNode },
+): boolean {
+  if (a.renderEntry !== b.renderEntry) return false;
+  if (a.section === b.section) return true;
+  const x = a.section;
+  const y = b.section;
+  return (
+    x.key === y.key &&
+    x.article === y.article &&
+    x.entries.length === y.entries.length &&
+    x.entries.every((entry, i) => entry === y.entries[i])
+  );
 }
+
+const ReviewSectionView = memo(function ReviewSectionView({
+  section,
+  renderEntry,
+}: {
+  section: ReviewSection;
+  renderEntry: (entry: ReviewEntry) => ReactNode;
+}) {
+  const host = sourceHost(section.article);
+  return (
+    <section className="review-section">
+      <h2>
+        {effectiveTitle(section.article)}
+        {host !== null && <span className="review-section-host"> · {host}</span>}
+      </h2>
+      <ul className="review-section-list">{section.entries.map(renderEntry)}</ul>
+    </section>
+  );
+}, sameSectionProps);
+
+/**
+ * Issue #102 — the grouped sections + the never-drop orphan tail (D10-04/
+ * D10-05/D10-06), memoized on (derivation, renderEntry) so urgent renders of
+ * the page skip the rows entirely. Markup is byte-identical to the former
+ * inline rendering.
+ */
+const ReviewSections = memo(function ReviewSections({
+  derivation,
+  renderEntry,
+}: {
+  derivation: ReviewDerivation;
+  renderEntry: (entry: ReviewEntry) => ReactNode;
+}) {
+  return (
+    <>
+      {derivation.sections.map((section) => (
+        <ReviewSectionView key={section.key} section={section} renderEntry={renderEntry} />
+      ))}
+      {/* D10-05 — the never-drop orphan tail. Issue #210 — the tail holds
+          BOTH annotation kinds (a vanished article's notes keep rendering,
+          badged "Article missing"), so the heading names the surface's own
+          vocabulary ("Annotations without an article") instead of the
+          markdown export's highlight-specific heading. Rows here have no
+          jump/open affordance at all — but ARE curatable in place (D10-11:
+          notes are keyed to highlightId, and a delete needs only the
+          highlight row; an orphaned article note still edits in place and
+          still opens nowhere — there is no article to open). */}
+      {derivation.orphanEntries.length > 0 && (
+        <section className="review-section review-section-orphan">
+          <h2>Annotations without an article</h2>
+          <ul className="review-section-list">{derivation.orphanEntries.map(renderEntry)}</ul>
+        </section>
+      )}
+    </>
+  );
+});
+
+/** The deferred list's first value on mount: nothing yet (the status
+ * region owns the loading copy), so the first paint is never blocked on
+ * the rows. */
+const EMPTY_DERIVATION: ReviewDerivation = { sections: [], orphanEntries: [] };
+const EMPTY_VIEW: { classified: ClassifiedReview | null; derivation: ReviewDerivation } = {
+  classified: null,
+  derivation: EMPTY_DERIVATION,
+};
 
 /**
  * ReviewView — the cross-article annotation review panel, the Annotations
@@ -756,22 +862,42 @@ export function ReviewView({
   // coercion keeps the hidden select's value honest across a Back/Forward
   // re-entry).
   const scoped = scopedArticleId !== undefined;
-  const effectiveFilters: ReviewFilters = {
-    articleTag: filters.articleTag,
-    annotationTag: filters.annotationTag,
-    articleId: scopedArticleId ?? null,
-    confidence: filters.confidence,
-    type: filters.type,
-    query: filters.query,
-  };
+  const effectiveFilters = useMemo<ReviewFilters>(
+    () => ({
+      articleTag: filters.articleTag,
+      annotationTag: filters.annotationTag,
+      articleId: scopedArticleId ?? null,
+      confidence: filters.confidence,
+      type: filters.type,
+      query: filters.query,
+    }),
+    [
+      filters.articleTag,
+      filters.annotationTag,
+      filters.confidence,
+      filters.type,
+      filters.query,
+      scopedArticleId,
+    ],
+  );
   const effectiveSort: ReviewSort = scoped && sort === "article" ? "date" : sort;
-  const derivation = deriveReviewSections(
-    articles,
-    highlights,
-    notes,
-    articleNotes,
-    effectiveFilters,
-    effectiveSort,
+  // Issue #102 — the derivation stays pure (D10-09) but is split and
+  // memoized: CLASSIFY (one quote resolution per highlight) depends only on
+  // the snapshot rows, so it reruns when — and only when — a snapshot load
+  // hands us fresh arrays (every curation commit invalidates the snapshot,
+  // so a commit is always re-classified; unchanged rows reuse their result,
+  // so that normally lands in the same render), and on a large library the
+  // first classification runs in short slices instead of one long task
+  // (useClassifiedReview; null until it settles — the loading copy shows;
+  // `pending` while a reload's spill-over completes). The cheap
+  // filter/group/sort reruns per filter, sort or keystroke.
+  const { classified, pending } = useClassifiedReview(articles, highlights, notes, articleNotes);
+  const derivation = useMemo(
+    () =>
+      classified === null
+        ? EMPTY_DERIVATION
+        : selectReviewSections(classified, effectiveFilters, effectiveSort),
+    [classified, effectiveFilters, effectiveSort],
   );
 
   // Issue #76 — scope resolution: the scoped article's record (its
@@ -791,7 +917,29 @@ export function ReviewView({
   // derivation so the .status branch below stays honest). Issue #210 — the
   // stored set spans BOTH kinds: a library holding only article notes is
   // NOT a no-content library.
-  const derivedEmpty = derivation.sections.length === 0 && derivation.orphanEntries.length === 0;
+  // Issue #102 — the rows render from a deferred copy (see ReviewSections)
+  // so a filter, sort or keystroke never blocks on re-rendering the list.
+  // A snapshot reload (a curation commit) is NOT deferred: its rows replace
+  // the previous ones in the same render, so a removed or edited row is
+  // never on screen once the fresh snapshot is in (spec #100). That render
+  // is cheap — unchanged rows keep their entry objects (useClassifiedReview
+  // reuses them), so their memoized rows are skipped. Only rows on screen
+  // can be stale, so with none shown (the first open, an empty filter
+  // result) the list stays deferred. The status copy reads the SAME shown
+  // derivation, so what is announced always describes the rows on screen;
+  // `listBusy` is the honest in-between (rows catching up with the
+  // controls, or a reload still classifying).
+  const isEmpty = (d: ReviewDerivation) => d.sections.length === 0 && d.orphanEntries.length === 0;
+  const current = useMemo(() => ({ classified, derivation }), [classified, derivation]);
+  const deferred = useDeferredValue(current, EMPTY_VIEW);
+  const shown =
+    deferred.classified !== classified && !isEmpty(deferred.derivation) ? current : deferred;
+  const shownDerivation = shown.derivation;
+  const listBusy = pending || shown !== current;
+  // No rows on screen AND none coming: the shown list is empty and the
+  // current one agrees (so the copy holds steady across keystrokes that
+  // keep matching nothing), with no classification still in flight.
+  const derivedEmpty = !pending && isEmpty(shownDerivation) && isEmpty(derivation);
 
   // Serialize complete slot applications, including their fresh tag read.
   // Snapshot refresh is asynchronous; it cannot supply the next union's base.
@@ -847,6 +995,12 @@ export function ReviewView({
       noteEditorOpeningRef.current = false;
     },
     [captureRowNeighbors, noteEditorTarget],
+  );
+
+  // A stable handler, so the memoized article-note rows skip re-rendering.
+  const startNoteEditor = useCallback(
+    (entry: ArticleNoteReviewEntry, trigger: HTMLElement) => void openNoteEditor(entry, trigger),
+    [openNoteEditor],
   );
 
   // The safe-close focus handoff: the action cluster RESTS (unmounts) while
@@ -925,50 +1079,49 @@ export function ReviewView({
    *  session is open, host the shared ArticleNoteEditor above the foot (the
    *  writing area replaces the row body — no stale preview, no navigation,
    *  no reading-position change). */
-  const renderEntry = (entry: ReviewEntry) => {
-    if (entry.kind === "article-note") {
-      const editing = noteEditorTarget?.entry.note.id === entry.note.id;
+  const renderEntry = useCallback(
+    (entry: ReviewEntry) => {
+      if (entry.kind === "article-note") {
+        const editing = noteEditorTarget?.entry.note.id === entry.note.id;
+        return (
+          <li
+            key={entry.note.id}
+            className="review-item review-item-note"
+            data-article-note-id={entry.note.id}
+            inert={noteEditorTarget !== null && !editing}
+          >
+            {editing && noteEditorTarget !== null && (
+              <ArticleNoteEditor
+                key={noteEditorTarget.entry.note.id}
+                initial={noteEditorTarget.entry.note}
+                recovered={noteEditorTarget.recovered}
+                saved
+                onStatusChange={setAnnouncement}
+                onClosed={closeNoteEditor}
+              />
+            )}
+            <ArticleNoteReviewRow entry={entry} editing={editing} onEdit={startNoteEditor} />
+          </li>
+        );
+      }
       return (
         <li
-          key={entry.note.id}
-          className="review-item review-item-note"
-          data-article-note-id={entry.note.id}
-          inert={noteEditorTarget !== null && !editing}
+          key={entry.highlight.id}
+          inert={noteEditorTarget !== null}
+          {...reviewStripeProps(entry.highlight.customColor, reviewBases, entry.highlight.color)}
         >
-          {editing && noteEditorTarget !== null && (
-            <ArticleNoteEditor
-              key={noteEditorTarget.entry.note.id}
-              initial={noteEditorTarget.entry.note}
-              recovered={noteEditorTarget.recovered}
-              saved
-              onStatusChange={setAnnouncement}
-              onClosed={closeNoteEditor}
-            />
-          )}
-          <ArticleNoteReviewRow
+          <ReviewRow
             entry={entry}
-            editing={editing}
-            onEdit={(e, trigger) => void openNoteEditor(e, trigger)}
+            onEditNote={setNoteTarget}
+            onEditTags={setTagsTarget}
+            onRemove={handleRemoveRequest}
+            onChangeColor={setColorTarget}
           />
         </li>
       );
-    }
-    return (
-      <li
-        key={entry.highlight.id}
-        inert={noteEditorTarget !== null}
-        {...reviewStripeProps(entry.highlight.customColor, reviewBases, entry.highlight.color)}
-      >
-        <ReviewRow
-          entry={entry}
-          onEditNote={setNoteTarget}
-          onEditTags={setTagsTarget}
-          onRemove={handleRemoveRequest}
-          onChangeColor={setColorTarget}
-        />
-      </li>
-    );
-  };
+    },
+    [noteEditorTarget, closeNoteEditor, startNoteEditor, reviewBases, handleRemoveRequest],
+  );
 
   return (
     <main id="main">
@@ -999,7 +1152,10 @@ export function ReviewView({
           library/drawer empties' anatomy. */}
       <StatusRegion>
         {announcement !== null && <p>{announcement}</p>}
-        {status === "loading" && <p>Opening your annotations…</p>}
+        {(status === "loading" || (status === "ready" && classified === null)) && (
+          <p>Opening your annotations…</p>
+        )}
+        {status === "ready" && classified !== null && pending && <p>Updating your annotations…</p>}
         {status === "error" && (
           <>
             <h2>Couldn't open your annotations.</h2>
@@ -1016,6 +1172,7 @@ export function ReviewView({
         )}
         {status === "ready" &&
           (highlights.length > 0 || articleNotes.length > 0) &&
+          classified !== null &&
           derivedEmpty &&
           // Issue #76 (decision #72) — the two zero-matches states share one
           // gate (rows exist, none survive the derivation): the vanished-
@@ -1222,33 +1379,28 @@ export function ReviewView({
           render through ONE kind-aware row renderer: highlights keep the
           jump-overlay + curation-cluster row; article notes carry the
           explicit Open article action + the inline editor session. */}
-      {derivation.sections.map((section) => {
-        const host = sourceHost(section.article);
-        return (
-          <section className="review-section" key={section.key}>
-            <h2>
-              {effectiveTitle(section.article)}
-              {host !== null && <span className="review-section-host"> · {host}</span>}
-            </h2>
-            <ul className="review-section-list">{section.entries.map(renderEntry)}</ul>
-          </section>
-        );
-      })}
-      {/* D10-05 — the never-drop orphan tail. Issue #210 — the tail holds
-          BOTH annotation kinds (a vanished article's notes keep rendering,
-          badged "Article missing"), so the heading names the surface's own
-          vocabulary ("Annotations without an article") instead of the
-          markdown export's highlight-specific heading. Rows here have no
-          jump/open affordance at all — but ARE curatable in place (D10-11:
-          notes are keyed to highlightId, and a delete needs only the
-          highlight row; an orphaned article note still edits in place and
-          still opens nowhere — there is no article to open). */}
-      {derivation.orphanEntries.length > 0 && (
-        <section className="review-section review-section-orphan">
-          <h2>Annotations without an article</h2>
-          <ul className="review-section-list">{derivation.orphanEntries.map(renderEntry)}</ul>
-        </section>
-      )}
+      {/* Issue #102 — the sections render from a DEFERRED derivation inside a
+          memoized list: React renders a large list in interruptible
+          slices instead of one long blocking task, and urgent updates (a
+          search keystroke, a dialog opening) never re-render the rows. The
+          status region above reads the same shown derivation, and the list
+          is aria-busy while it catches up with the controls. */}
+      {/* review-list-long: a long list lets offscreen cards skip rendering
+          (LONG_REVIEW_LIST_ROWS says why a short one does not). onFocus:
+          the reveal guarantee that goes with it — a focused row is always
+          brought on screen (WebKit does not do it for a skipped card above
+          the viewport; see revealFocusedRow). */}
+      <div
+        className={
+          derivationRowCount(shownDerivation) >= LONG_REVIEW_LIST_ROWS
+            ? "review-list review-list-long"
+            : "review-list"
+        }
+        aria-busy={listBusy || undefined}
+        onFocus={revealFocusedRow}
+      >
+        <ReviewSections derivation={shownDerivation} renderEntry={renderEntry} />
+      </div>
       {/* Plan 10-05 curation wiring (+ issue #117's tags editor). All three
           dialogs are always mounted
           (showModal requires DOM presence). The commit handlers share ONE

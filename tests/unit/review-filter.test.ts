@@ -19,7 +19,11 @@
 // a pure module; Node is authoritative for pure logic).
 import { describe, expect, it } from "vitest";
 import {
+  classifyReviewEntries,
+  classifyReviewEntriesInSteps,
   deriveReviewSections,
+  derivationRowCount,
+  selectReviewSections,
   type ConfidenceValue,
   type ReviewEntry,
   type ReviewFilters,
@@ -316,6 +320,12 @@ describe("deriveReviewSections — join + tri-state classification", () => {
     const sectionEntryCount = derivation.sections.reduce((n, s) => n + s.entries.length, 0);
     expect(sectionEntryCount).toBe(4); // hl-early, hl-late, hl-alpha, hl-ambiguous
     expect(derivation.sections.some((s) => s.key === "ghost-article")).toBe(false);
+  });
+
+  it("derivationRowCount counts every rendered row: section entries plus the orphan tail (#102)", () => {
+    const derivation = derive(sampleArticles, sampleHighlights, sampleNotes, noFilters, "date");
+    expect(derivationRowCount(derivation)).toBe(5);
+    expect(derivationRowCount({ sections: [], orphanEntries: [] })).toBe(0);
   });
 
   it("quote matching the article body exactly once → status 'confident'", () => {
@@ -1364,5 +1374,95 @@ describe("deriveReviewSections — search (issue #210)", () => {
     );
     expect(derivation.sections).toEqual([]);
     expect(derivation.orphanEntries).toEqual([]);
+  });
+});
+
+// ── Issue #102 — classify once per snapshot, filter/sort per keystroke ───────
+
+describe("classifyReviewEntries + selectReviewSections (issue #102)", () => {
+  const corpus = {
+    articles: sampleArticles,
+    highlights: sampleHighlights,
+    notes: sampleNotes,
+    articleNotes: sampleArticleNotes,
+  };
+  const filterMatrix: ReviewFilters[] = [
+    noFilters,
+    { ...noFilters, query: "harbor" },
+    { ...noFilters, query: "  CLOUDS " },
+    { ...noFilters, confidence: "orphan" },
+    { ...noFilters, confidence: "ambiguous" },
+    { ...noFilters, type: "highlights" },
+    { ...noFilters, type: "article-notes" },
+    { ...noFilters, annotationTag: "MARGIN" },
+    { ...noFilters, articleTag: "essay" },
+    { ...noFilters, articleId: "zebra-piece" },
+  ];
+  const sorts: ReviewSort[] = ["date", "article", "position"];
+
+  it("selecting from one classification equals the full derivation for every filter × sort", () => {
+    const classified = classifyReviewEntries(
+      corpus.articles,
+      corpus.highlights,
+      corpus.notes,
+      corpus.articleNotes,
+    );
+    for (const filters of filterMatrix) {
+      for (const sort of sorts) {
+        expect(selectReviewSections(classified, filters, sort)).toEqual(
+          deriveReviewSections(
+            corpus.articles,
+            corpus.highlights,
+            corpus.notes,
+            corpus.articleNotes,
+            filters,
+            sort,
+          ),
+        );
+      }
+    }
+  });
+
+  it("repeated selections reuse the classified entries and never disturb them", () => {
+    const classified = classifyReviewEntries(
+      corpus.articles,
+      corpus.highlights,
+      corpus.notes,
+      corpus.articleNotes,
+    );
+    const first = selectReviewSections(classified, noFilters, "date");
+    selectReviewSections(classified, { ...noFilters, query: "harbor" }, "article");
+    const again = selectReviewSections(classified, noFilters, "date");
+    expect(again).toEqual(first);
+    // Same entry objects (stable identity lets memoized rows skip re-render).
+    const ids = (d: typeof first) => d.sections.flatMap((s) => s.entries);
+    expect(ids(again)).toEqual(ids(first));
+    ids(again).forEach((entry, i) => expect(entry).toBe(ids(first)[i]));
+  });
+});
+
+describe("classifyReviewEntriesInSteps (issue #102 — never one long task)", () => {
+  it("pauses after each highlight it resolves and finishes with exactly the one-shot classification", () => {
+    const steps = classifyReviewEntriesInSteps(
+      sampleArticles,
+      sampleHighlights,
+      sampleNotes,
+      sampleArticleNotes,
+    );
+    let pauses = 0;
+    let step = steps.next();
+    while (!step.done) {
+      pauses++;
+      step = steps.next();
+    }
+    // Orphans (no article) need no resolution, so no pause.
+    const resolvable = sampleHighlights.filter((h) =>
+      sampleArticles.some((a) => a.id === h.articleId),
+    );
+    expect(resolvable.length).toBeGreaterThan(1);
+    expect(pauses).toBeGreaterThanOrEqual(resolvable.length);
+    expect(step.value).toEqual(
+      classifyReviewEntries(sampleArticles, sampleHighlights, sampleNotes, sampleArticleNotes),
+    );
   });
 });

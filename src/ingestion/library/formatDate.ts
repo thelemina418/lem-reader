@@ -12,8 +12,22 @@
  */
 export function formatIsoDate(iso: string, dateStyle: "medium" | "short" = "medium"): string {
   try {
-    return new Intl.DateTimeFormat(navigator.language, { dateStyle }).format(new Date(iso));
+    return dateFormatter(navigator.language, dateStyle).format(new Date(iso));
   } catch {
     return iso;
   }
+}
+
+// Issue #102 — constructing an Intl.DateTimeFormat is far costlier than
+// formatting with one; list surfaces format thousands of rows per render.
+// Keyed by the locale read at call time, so a language change still applies.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function dateFormatter(locale: string, dateStyle: "medium" | "short"): Intl.DateTimeFormat {
+  const key = `${locale}\u0000${dateStyle}`;
+  let formatter = formatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(locale, { dateStyle });
+    formatters.set(key, formatter);
+  }
+  return formatter;
 }

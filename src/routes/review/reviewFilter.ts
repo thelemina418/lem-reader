@@ -23,9 +23,9 @@
 //   - D10-13: tri-state re-derivation runs through the SHIPPED
 //     resolveQuoteSelectorInText (src/annotations/resolution.ts — the
 //     canonical D5-02 core, REUSE-DO-NOT-FORK) with per-article memoized
-//     clusters via the LIFTED MemoizedArticleText
-//     (src/portability/conflicts.ts) — zero per-highlight recompute of
-//     normalizeText/graphemeClusters (the Phase 9 conflicts pattern).
+//     clusters (since issue #102, the shared articleGraphemeIndex — the same
+//     clusters the lifted MemoizedArticleText computed) — zero per-highlight
+//     recompute of normalizeText/graphemeClusters.
 //
 // Issue #210 — the review's second row kind:
 //   - ArticleNote rows join the SAME derivation: one filter set, one sort
@@ -66,7 +66,9 @@
 import { resolveQuoteSelectorInText } from "../../annotations/resolution";
 import { isHiddenByCorrections } from "../../content/corrections/engine";
 import { wordsUnchanged } from "../../annotations/storedHighlight";
-import { MemoizedArticleText } from "../../portability/conflicts";
+import { articleGraphemeIndex, shareGraphemeIndex } from "../../content/normalizeText";
+import { articleContentKey } from "../../content/textLengthMemo";
+import { isCorrectedArticle, textStamp } from "../../content/sameText";
 import { effectiveTitle } from "../../ingestion/library/effectiveMetadata";
 // Issue #117 — the ONE case-insensitive tag comparison (tagText.sameTag —
 // the Q7A discipline) backs the annotation-tag dimension: annotation tags
@@ -173,6 +175,23 @@ export interface ReviewDerivation {
   orphanEntries: ReviewEntry[];
 }
 
+/** Issue #102 — the row count from which the list lets offscreen cards skip
+ * rendering (`content-visibility: auto`, the `.review-list-long` class). A
+ * short list gains nothing from skipping a few cards, and skipping is not
+ * free: a skipped card is laid out at an estimated height and re-laid out
+ * at its real one when it nears the viewport — in WebKit only AFTER the
+ * scroll that brought it there, so the controls below it move a moment
+ * after they appeared (a pointer aimed at one lands on its neighbour). Below
+ * this count every card renders up front and nothing moves. */
+export const LONG_REVIEW_LIST_ROWS = 100;
+
+/** Every row the derivation renders: section entries plus the orphan tail. */
+export function derivationRowCount(derivation: ReviewDerivation): number {
+  let rows = derivation.orphanEntries.length;
+  for (const section of derivation.sections) rows += section.entries.length;
+  return rows;
+}
+
 // ── Row vocabularies (the derivation's own sort/search voices) ───────────────
 
 /** The entry's creation instant — the date-sort key for BOTH kinds. */
@@ -212,7 +231,7 @@ function byNewestFirst(a: ReviewEntry, b: ReviewEntry): number {
  *       foreign bundle ids never reach property access; T-10-01a), exactly
  *       the markdown.ts collectHighlightEntries join shape. Article notes
  *       join by their own articleId (issue #210).
- *   (b) CLASSIFY — ONE MemoizedArticleText per call; each highlight with an
+ *   (b) CLASSIFY — per-article cached clusters; each highlight with an
  *       article resolves through resolveQuoteSelectorInText against the
  *       per-article memoized clusters (D10-13). Non-string results map to
  *       "confident" (the conflicts.ts resolveHighlightStatus mapping).
@@ -251,61 +270,283 @@ export function deriveReviewSections(
   filters: ReviewFilters,
   sort: ReviewSort,
 ): ReviewDerivation {
+  return selectReviewSections(
+    classifyReviewEntries(articles, highlights, notes, articleNotes),
+    filters,
+    sort,
+  );
+}
+
+/**
+ * Issue #102 — the snapshot-dependent half of the derivation, steps (a)
+ * JOIN + (b) CLASSIFY. This is the expensive part (one quote resolution per
+ * highlight), and it depends only on the library rows — never on filters or
+ * sort — so callers compute it once per snapshot and reuse it across every
+ * filter/sort/search change (selectReviewSections). Opaque to callers.
+ */
+export interface ClassifiedReview {
+  readonly articles: readonly CanonicalArticle[];
+  readonly entries: readonly ReviewEntry[];
+}
+
+export function classifyReviewEntries(
+  articles: readonly CanonicalArticle[],
+  highlights: readonly HighlightRecord[],
+  notes: readonly NoteRecord[],
+  articleNotes: readonly ArticleNote[],
+  previous?: ClassifiedReview | null,
+): ClassifiedReview {
+  const steps = classifyReviewEntriesInSteps(articles, highlights, notes, articleNotes, previous);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** What a paused classification job can show so far: only rows of the
+ * FRESH snapshot, each fully classified (rows still waiting for their
+ * quote resolution are left out — never shown with a guessed or previous
+ * status). */
+export type ClassificationProgress = () => ClassifiedReview;
+
+// ── Reuse across loads (issue #102 review: "a fresh, never-stale row") ──────
+// A snapshot load re-reads every row from IndexedDB as a new object, and
+// every curation commit reloads the snapshot. A highlight's classification
+// is a pure function of its anchor and its article's text, so a reload
+// reuses the previous classification of every highlight whose anchor and
+// article text are unchanged, and resolves only the rest. Equality is by
+// content, never by object identity:
+//   - article text: articleContentKey (id + lang/blocks/footnotes) plus the
+//     text stamp (revision, corrections/repair fingerprint). A CORRECTED
+//     article is never reused across loads — its hidden-block status reads
+//     the correction engine's per-object result — so its highlights
+//     re-resolve each load.
+//   - highlight anchor: articleId + quote + position + its stamp fields.
+// A wholly unchanged row (article, highlight and note all equal) reuses the
+// previous entry object itself, so the rows' memoization holds.
+
+/** Per-object JSON, for content equality of rows across loads. */
+const jsonCache = new WeakMap<object, string>();
+function jsonOf(value: object): string {
+  let json = jsonCache.get(value);
+  if (json === undefined) {
+    json = JSON.stringify(value);
+    jsonCache.set(value, json);
+  }
+  return json;
+}
+
+/** The article's text identity for classification, or null when it must
+ * never be reused across loads (a corrected article — see above). */
+function textIdentity(article: CanonicalArticle): string | null {
+  if (isCorrectedArticle(article)) return null;
+  return `${articleContentKey(article)}|${JSON.stringify(textStamp(article))}`;
+}
+
+/** The article minus its text — what a row shows of it (title, tags, …). */
+const metadataCache = new WeakMap<CanonicalArticle, string>();
+function metadataOf(article: CanonicalArticle): string {
+  let json = metadataCache.get(article);
+  if (json === undefined) {
+    const { blocks: _blocks, footnotes: _footnotes, ...rest } = article;
+    void _blocks;
+    void _footnotes;
+    json = JSON.stringify(rest);
+    metadataCache.set(article, json);
+  }
+  return json;
+}
+
+function anchorKey(h: HighlightRecord): string {
+  // Everything classifyHighlight reads of the record: the article it joins,
+  // the quote, the position hint, and its text stamp (wordsUnchanged).
+  return JSON.stringify([h.articleId, h.quote, h.position, textStamp(h)]);
+}
+
+const sameRecord = (a: object | undefined, b: object | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && jsonOf(a) === jsonOf(b));
+
+/** (b) CLASSIFY one highlight against its article (D10-13, spec #68). */
+function classifyHighlight(
+  article: CanonicalArticle,
+  highlight: HighlightRecord,
+): { status: ConfidenceValue; resolvedPosition?: TextPositionSelector } {
+  // Spec #68 — the reader's rule (src/annotations/storedHighlight.ts):
+  // never re-attached by the loose fallback across a corrected boundary.
+  const exactOnly = wordsUnchanged(article, highlight);
+  const resolved = resolveQuoteSelectorInText(
+    articleGraphemeIndex(article).clusters,
+    highlight.quote,
+    article.lang,
+    exactOnly ? undefined : highlight.position,
+    { exactOnly },
+  );
+  const status: ConfidenceValue =
+    resolved === "orphan"
+      ? isHiddenByCorrections(article, highlight.quote)
+        ? "hidden"
+        : "orphan"
+      : resolved === "ambiguous"
+        ? resolved
+        : "confident";
+  return typeof resolved === "string" ? { status } : { status, resolvedPosition: resolved };
+}
+
+function highlightEntry(
+  highlight: HighlightRecord,
+  note: NoteRecord | undefined,
+  article: CanonicalArticle | undefined,
+  status: ConfidenceValue,
+  resolvedPosition: TextPositionSelector | undefined,
+): HighlightReviewEntry {
+  const entry: HighlightReviewEntry = article
+    ? { kind: "highlight", highlight, status, article }
+    : { kind: "highlight", highlight, status };
+  if (resolvedPosition) entry.resolvedPosition = resolvedPosition;
+  if (note) entry.note = note;
+  return entry;
+}
+
+/**
+ * Issue #102 — the same classification as a resumable job: it pauses (yields)
+ * after each highlight it has to resolve, so a caller can spread a large
+ * library's classification over several short main-thread tasks
+ * (useClassifiedReview). Each pause yields the job's progress — what can
+ * honestly be shown so far. The finished value is exactly what
+ * classifyReviewEntries returns — it is the same code.
+ *
+ * `previous` — the classification of an earlier snapshot load — lets a
+ * reload reuse every unchanged row's result (see "Reuse across loads"
+ * above); the finished value is identical (deep-equal) to classifying from
+ * scratch.
+ */
+export function* classifyReviewEntriesInSteps(
+  freshArticles: readonly CanonicalArticle[],
+  highlights: readonly HighlightRecord[],
+  notes: readonly NoteRecord[],
+  articleNotes: readonly ArticleNote[],
+  previous?: ClassifiedReview | null,
+): Generator<ClassificationProgress, ClassifiedReview, void> {
+  // Reuse prep: a fresh article equal in text to the previous load's keeps
+  // that one's classifications; equal in every field, it IS that article
+  // (so unchanged rows keep their entry objects).
+  const textSame = new Set<string>(); // article ids whose text is unchanged
+  let articles = freshArticles;
+  if (previous) {
+    const prevById = new Map(previous.articles.map((a) => [a.id, a] as const));
+    articles = freshArticles.map((article) => {
+      const prev = prevById.get(article.id); // Map.get — T-10-01a
+      if (prev === undefined) return article;
+      const identity = textIdentity(article);
+      if (identity === null || identity !== textIdentity(prev)) return article;
+      textSame.add(article.id);
+      if (metadataOf(article) === metadataOf(prev)) return prev;
+      shareGraphemeIndex(article, prev); // same text: rows need not re-segment
+      return article;
+    });
+  }
+
   // (a) JOIN — the markdown.ts collectHighlightEntries shape (Map.get only).
   const articleById = new Map(articles.map((a) => [a.id, a] as const));
   const noteByHighlightId = new Map(notes.map((n) => [n.highlightId, n] as const));
+  const prevEntryById = new Map<string, ReviewEntry>();
+  for (const entry of previous?.entries ?? []) {
+    prevEntryById.set(entry.kind === "highlight" ? entry.highlight.id : entry.note.id, entry);
+  }
 
-  // (b) CLASSIFY — memoized tri-state (D10-13): one MemoizedArticleText per
-  // call means normalizeText/graphemeClusters run once per article id, not
-  // once per highlight.
-  const memoizedText = new MemoizedArticleText();
-  const entries: ReviewEntry[] = [];
-  for (const highlight of highlights) {
+  const entries: Array<ReviewEntry | undefined> = new Array(
+    highlights.length + articleNotes.length,
+  );
+  const progress: ClassificationProgress = () => ({
+    articles,
+    entries: entries.filter((e): e is ReviewEntry => e !== undefined),
+  });
+
+  // Rows that need no quote resolution: reused highlights, and article
+  // notes (issue #210 — the second row kind joins the SAME entry stream,
+  // with its coarse anchor status: confident = article present, orphan =
+  // vanished).
+  const toResolve: number[] = [];
+  highlights.forEach((highlight, i) => {
     const article = articleById.get(highlight.articleId); // Map.get — T-10-01a
     const note = noteByHighlightId.get(highlight.id);
-    let status: ConfidenceValue;
-    let resolvedPosition: HighlightReviewEntry["resolvedPosition"];
     if (!article) {
-      status = "orphan"; // absent article → orphan, row KEPT (D10-05)
-    } else {
-      // Spec #68 — the reader's rule (src/annotations/storedHighlight.ts):
-      // never re-attached by the loose fallback across a corrected boundary.
-      const exactOnly = wordsUnchanged(article, highlight);
-      const resolved = resolveQuoteSelectorInText(
-        memoizedText.clustersFor(article),
-        highlight.quote,
-        article.lang,
-        exactOnly ? undefined : highlight.position,
-        { exactOnly },
-      );
-      if (typeof resolved !== "string") resolvedPosition = resolved;
-      status =
-        resolved === "orphan"
-          ? isHiddenByCorrections(article, highlight.quote)
-            ? "hidden"
-            : "orphan"
-          : resolved === "ambiguous"
-            ? resolved
-            : "confident";
+      entries[i] = highlightEntry(highlight, note, undefined, "orphan", undefined); // D10-05
+      return;
     }
-    const entry: HighlightReviewEntry = article
-      ? { kind: "highlight", highlight, status, article }
-      : { kind: "highlight", highlight, status };
-    if (resolvedPosition) entry.resolvedPosition = resolvedPosition;
-    if (note) entry.note = note;
-    entries.push(entry);
-  }
-  // Issue #210 — the second row kind joins the SAME entry stream, with its
-  // coarse anchor status (confident = article present, orphan = vanished).
-  for (const note of articleNotes) {
+    const prev = prevEntryById.get(highlight.id);
+    if (
+      prev?.kind !== "highlight" ||
+      prev.article === undefined ||
+      prev.article.id !== article.id ||
+      !textSame.has(article.id) ||
+      anchorKey(prev.highlight) !== anchorKey(highlight)
+    ) {
+      toResolve.push(i);
+      return;
+    }
+    entries[i] =
+      prev.article === article &&
+      sameRecord(prev.highlight, highlight) &&
+      sameRecord(prev.note, note)
+        ? prev
+        : highlightEntry(highlight, note, article, prev.status, prev.resolvedPosition);
+  });
+  articleNotes.forEach((note, j) => {
     const article = articleById.get(note.articleId); // Map.get — T-10-01a
-    entries.push(
-      article
-        ? { kind: "article-note", note, status: "confident", article }
-        : { kind: "article-note", note, status: "orphan" },
+    const prev = prevEntryById.get(note.id);
+    entries[highlights.length + j] =
+      prev?.kind === "article-note" && prev.article === article && sameRecord(prev.note, note)
+        ? prev
+        : article
+          ? { kind: "article-note", note, status: "confident", article }
+          : { kind: "article-note", note, status: "orphan" };
+  });
+
+  // (b) CLASSIFY — memoized tri-state (D10-13): normalizeText/
+  // graphemeClusters run once per article, not once per highlight. Issue
+  // #102 — through the shared per-article index (articleGraphemeIndex; the
+  // same clusters MemoizedArticleText computed) so the rows' quote display,
+  // which verifies against that index, does not segment each article again.
+  for (const i of toResolve) {
+    const highlight = highlights[i]!;
+    const article = articleById.get(highlight.articleId)!;
+    const { status, resolvedPosition } = classifyHighlight(article, highlight);
+    entries[i] = highlightEntry(
+      highlight,
+      noteByHighlightId.get(highlight.id),
+      article,
+      status,
+      resolvedPosition,
     );
+    yield progress;
   }
 
+  return { articles, entries: entries as ReviewEntry[] };
+}
+
+/** Lowercased search haystacks, cached per (immutable) classified entry so
+ * each keystroke pays only the substring tests. */
+const haystackCache = new WeakMap<ReviewEntry, string>();
+function cachedHaystack(entry: ReviewEntry): string {
+  let haystack = haystackCache.get(entry);
+  if (haystack === undefined) {
+    haystack = entryHaystack(entry);
+    haystackCache.set(entry, haystack);
+  }
+  return haystack;
+}
+
+/**
+ * Issue #102 — the cheap, per-keystroke half: steps (c) FILTER, (d) GROUP,
+ * (e) SORT over an existing classification. Pure: the classified entries
+ * are not mutated and are passed through by identity.
+ */
+export function selectReviewSections(
+  classified: ClassifiedReview,
+  filters: ReviewFilters,
+  sort: ReviewSort,
+): ReviewDerivation {
+  const { articles, entries } = classified;
   // (c) FILTER — AND-composed (D10-08): every active filter must pass.
   // (Hoisted narrowings — property narrowing does not survive callbacks.)
   const { articleTag, annotationTag, type } = filters;
@@ -337,7 +578,7 @@ export function deriveReviewSections(
       if (entryArticleId !== filters.articleId) return false;
     }
     if (q.length > 0) {
-      if (!entryHaystack(entry).includes(q)) return false;
+      if (!cachedHaystack(entry).includes(q)) return false;
     }
     if (filters.confidence !== "all") {
       // Both kinds carry an honest status (tri-state / coarse pair), so the
