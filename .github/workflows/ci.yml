@@ -94,7 +94,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-artifacts-reference
+          # One artifact per attempt: a re-run must not replace the
+          # previous attempt's report (#113 — acceptance counts attempts).
+          name: playwright-artifacts-reference-attempt-${{ github.run_attempt }}
           include-hidden-files: true
           path: |
             test-results/

@@ -7,8 +7,25 @@ export interface ProducerDefinition {
   check: string;
   workflow: string;
   artifact: string;
+  /** Uploaded as `${artifact}-attempt-${run_attempt}` (#113). */
+  perAttempt?: boolean;
   member: string;
 }
+
+export interface ArtifactEntry {
+  name?: string;
+  created_at?: string;
+  expired?: boolean;
+  archive_download_url?: string;
+}
+
+/** A run's report artifact for `attempt` (null = highest attempt); a
+ * legacy single-name artifact is flagged `legacy: true`. */
+export declare function pickProducerArtifact(
+  artifacts: ArtifactEntry[] | null | undefined,
+  producer: ProducerDefinition,
+  attempt?: number | null,
+): { artifact: ArtifactEntry; legacy: boolean; error?: undefined } | { error: string };
 
 export interface CheckRun {
   name: string;
