@@ -147,7 +147,7 @@ node ops/lemcentre-runner/compare-shadow.mjs --sha <sha> [--json <path>]
 ```
 
 For the given SHA it fetches both producers' check runs (latest attempt
-wins), then each side's uploaded JSON report (`playwright-artifacts-reference`
+wins), then each side's uploaded JSON report (`playwright-artifacts-reference-attempt-<n>`, latest attempt; legacy runs `playwright-artifacts-reference`
 → `.test-reports/functional.json` for the Mac; `e2e-linux-shadow-report` →
 `reports/e2e-pr.json`-exported member for the shadow) wherever the
 artifacts remain within their 7-day retention, and produces a per-engine
