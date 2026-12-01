@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <mask id="hexagram" maskUnits="userSpaceOnUse" x="-10" y="-10" width="140" height="140">
+      <rect x="-10" y="-10" width="140" height="140" fill="#fff" />
+      <path d="M50 71.2V82.8" stroke="#000" stroke-width="1.62" />
+      <path d="M50 21.2L71.65 58.7L28.35 33.7L50 71.2L71.65 33.7L28.35 58.7Z" fill="none" stroke="#000" stroke-width="3.6" stroke-miterlimit="10" />
+    </mask>
+  </defs>
+  <rect width="64" height="64" rx="10" fill="#fbf8f3" />
+  <svg x="3" y="3" width="58" height="58" viewBox="0 2.2 100 85">
+    <g fill="#1f1b16">
+      <path d="M3 10.4C20 1.6 40 4.8 50 20.8C60 4.8 80 1.6 97 10.4V74C80 65.2 60 67.6 50 82.8C40 67.6 20 65.2 3 74Z" mask="url(#hexagram)" />
+      <path d="M0 18V77.4C19 68.6 39 71 50 86.2C61 71 81 68.6 100 77.4V18H98.6V76C81 67.2 61 69.6 50 84.8C39 69.6 19 67.2 1.4 76V18Z" />
+    </g>
+  </svg>
+  <!-- Next channel: the brass corner sash, matching the header. -->
+  <path d="M0 23L23 0H39L0 39Z" fill="#fbf8f3" />
+  <path d="M0 26L26 0H36L0 36Z" fill="#b8862b" />
+</svg>

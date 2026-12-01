@@ -6235,7 +6235,7 @@ main#main > .status:empty {
 /* Approved LEM book mark: follows the active theme and link hover color. */
 .app-logo {
   display: block;
-  width: 60px;
+  width: 43px;
   height: 36px;
   flex-shrink: 0;
   background-color: currentColor;
@@ -8229,44 +8229,64 @@ dialog.reprocess-book {
   }
 }
 
-/* ── Issue #45 — the Next channel marker ────────────────────────────────────
-   Static text in .header-start, after the shell nav, in the band's Label
-   voice (13px/700 spaced caps — DESIGN.md type scale) on a brass-edged
-   board chip: the outline gives it a shape beyond color and survives forced
-   colors as a border. A fixed 22px block size sits well inside the 48px
-   row, which never grows. No transition/animation (A11Y-06). */
-.channel-marker {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
+/* ── Issue #45 — the Next channel sash ──────────────────────────────────────
+   A brass ribbon across the band's top-left corner, in the band's Label
+   voice (700 spaced caps), board ink on lit brass. Out of flow inside the
+   sticky header, so the 48px row never grows. pointer-events: none, and
+   z-index: -1 inside the header's stacking context paints it above the
+   band's enamel but beneath every control, so a control's focus ring always
+   draws over it. In forced colors the transparent block borders become
+   system-color rules, keeping the ribbon's shape. No transition/animation
+   (A11Y-06). The ribbon's outer edge reaches x + y ≈ 40px from the corner;
+   the header's inline-start padding below keeps the first thing in the row
+   clear of it. */
+.channel-sash {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: -1;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.channel-sash-ribbon {
+  position: absolute;
+  top: 8px;
+  left: -19px;
   box-sizing: border-box;
-  height: 22px;
-  padding-inline: var(--space-xs);
-  border: 1px solid var(--band-edge);
-  border-radius: var(--radius-2xs);
-  background: var(--board);
-  color: var(--board-text);
+  width: 68px;
+  height: 14px;
+  border-block: 1px solid transparent;
+  background: var(--band-edge);
+  color: var(--board);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: var(--label-tracking);
   text-transform: uppercase;
-  line-height: 1;
+  line-height: 12px;
+  text-align: center;
   white-space: nowrap;
+  transform: rotate(-45deg);
 }
-/* ≤639px the row has no width to give: the Reader already packs seven 44px
-   controls into 316 of 320px (the issue #19 budget). The marker therefore
-   hangs as a tab under the band's INLINE END — out of flow, so the row's
-   width and 48px height stay byte-identical to Production, and it sits in
-   one place on every destination. Inline end, because the open Menu panel
-   drops from the inline start and must never cover it; top clears the
-   2px progress hairline (fixed at 48px), so the band + hairline budget is
-   untouched. */
-@media (max-width: 639px) {
-  .channel-marker {
-    position: absolute;
-    top: calc(100% + 3px);
-    inset-inline-end: var(--space-xs);
-    height: 20px;
+.channel-sash-ribbon:dir(rtl) {
+  left: auto;
+  right: -19px;
+  transform: rotate(45deg);
+}
+.app-header[data-channel="next"] {
+  padding-inline-start: 40px;
+}
+/* ≤639px the band padding is --space-xs and the Reader's controls are
+   packed tight (the issue #19 budget): measured, the row leaves fewer than
+   the 36px this padding adds below 392px (at 360px the controls spread out
+   and use the slack again). So the padding that clears the sash applies
+   from 392px up. Narrower, the sash sits behind the Menu button's top-left
+   corner — beneath it in paint order, pointer-transparent — and the row
+   stays exactly Production's. */
+@media (max-width: 391px) {
+  .app-header[data-channel="next"] {
+    padding-inline-start: var(--space-xs);
   }
 }

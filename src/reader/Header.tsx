@@ -200,7 +200,23 @@ export function Header({
     };
   }, [navOpen]);
   return (
-    <header className="app-header" data-destination={destination}>
+    <header className="app-header" data-destination={destination} data-channel={channel}>
+      {/*
+        Issue #45, reshaped: the persistent Next channel marker is a brass
+        sash across the band's top-left corner. Plain static text (no role,
+        no focus stop, no live region, no motion): sighted readers see
+        "Next", screen readers hear "Next channel" first, before the brand
+        link. Out of flow, so the 48px row is untouched; it never takes
+        pointer events, and it paints beneath the band's controls so a focus
+        ring always draws over it. Production renders nothing.
+      */}
+      {channel === "next" && (
+        <span className="channel-sash">
+          <span className="channel-sash-ribbon">
+            Next<span className="visually-hidden"> channel</span>
+          </span>
+        </span>
+      )}
       {/*
         Plan 15-02 (D15-01): the brand link + the shell destination nav share
         ONE .header-start group — the single inline-start child of .app-header
@@ -346,20 +362,6 @@ export function Header({
             )}
           </ul>
         </nav>
-        {/*
-          Issue #45 — the persistent Next channel marker. Plain static text
-          (no role, no focus stop, no live region, no motion): sighted
-          readers see "Next", screen readers hear "Next channel". It sits
-          AFTER the nav so the Menu button keeps one position on both
-          channels; Production renders nothing. The brass outline gives it
-          a shape beyond color. Below 640px it hangs under the band's
-          inline end (app.css) — the row has no width left to give.
-        */}
-        {channel === "next" && (
-          <span className="channel-marker">
-            Next<span className="visually-hidden"> channel</span>
-          </span>
-        )}
       </div>
       {/*
         The inline-end controls share a .header-controls group so they sit
