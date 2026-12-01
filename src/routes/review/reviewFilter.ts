@@ -175,6 +175,23 @@ export interface ReviewDerivation {
   orphanEntries: ReviewEntry[];
 }
 
+/** Issue #102 — the row count from which the list lets offscreen cards skip
+ * rendering (`content-visibility: auto`, the `.review-list-long` class). A
+ * short list gains nothing from skipping a few cards, and skipping is not
+ * free: a skipped card is laid out at an estimated height and re-laid out
+ * at its real one when it nears the viewport — in WebKit only AFTER the
+ * scroll that brought it there, so the controls below it move a moment
+ * after they appeared (a pointer aimed at one lands on its neighbour). Below
+ * this count every card renders up front and nothing moves. */
+export const LONG_REVIEW_LIST_ROWS = 100;
+
+/** Every row the derivation renders: section entries plus the orphan tail. */
+export function derivationRowCount(derivation: ReviewDerivation): number {
+  let rows = derivation.orphanEntries.length;
+  for (const section of derivation.sections) rows += section.entries.length;
+  return rows;
+}
+
 // ── Row vocabularies (the derivation's own sort/search voices) ───────────────
 
 /** The entry's creation instant — the date-sort key for BOTH kinds. */
