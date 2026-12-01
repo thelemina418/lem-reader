@@ -233,17 +233,17 @@ function summarize({ turns, allTasks }: Series) {
   const noSave = turns.filter((t) => !afterSave.includes(t));
   const maxTask = (ts: Turn[]) => Math.max(0, ...ts.map((t) => t.longestTaskMs));
   return {
-    turns: turns.length,
+    turnCount: turns.length,
     latencyMs: { p50: q(0.5), p95: q(0.95), max: lat.at(-1) },
     longestTaskMs: maxTask(turns),
     slowTurns: turns.filter((t) => t.longestTaskMs > SLOW_TASK_MS).length,
     afterSave: {
-      turns: afterSave.length,
+      turnCount: afterSave.length,
       slowTurns: afterSave.filter((t) => t.longestTaskMs > SLOW_TASK_MS).length,
       longestTaskMs: maxTask(afterSave),
     },
     noSave: {
-      turns: noSave.length,
+      turnCount: noSave.length,
       slowTurns: noSave.filter((t) => t.longestTaskMs > SLOW_TASK_MS).length,
       longestTaskMs: maxTask(noSave),
     },
