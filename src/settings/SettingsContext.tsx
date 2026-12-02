@@ -55,6 +55,23 @@ interface SettingsContextValue {
    * called from a catch block or automatically on a storage failure.
    */
   resetLocalData: () => Promise<void>;
+  /**
+   * Persist any debounced settings write NOW and resolve once it has
+   * landed (or failed — failures still route to storageState, never
+   * throw). Readers of the stored row that run outside this provider — the
+   * bundle export — call it first so an edit made moments ago (inside the
+   * 400ms debounce) rides the export instead of the previous value.
+   */
+  flushPendingSave: () => Promise<void>;
+  /**
+   * Re-hydrate the live settings from the stored row, discarding any
+   * pending in-memory write. Called after something other than this
+   * provider replaced the stored row — the bundle import's "apply imported
+   * reading preferences" — so the running app shows the imported values
+   * (highlight slots, theme, typography…) and a later update() can never
+   * write the stale pre-import record back over them.
+   */
+  reloadFromStorage: () => Promise<void>;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -238,6 +255,39 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         clearSettingsMirror();
         setSettings(DEFAULT_SETTINGS);
         setStorageState("ok");
+      },
+      flushPendingSave: async () => {
+        if (saveTimer.current !== null) {
+          window.clearTimeout(saveTimer.current);
+          saveTimer.current = null;
+        }
+        const s = pendingRef.current;
+        if (!s) return;
+        pendingRef.current = null;
+        writeSettingsMirror(s);
+        try {
+          await saveSettings(s);
+        } catch (e) {
+          setStorageState(classifyStorageError(e));
+        }
+      },
+      reloadFromStorage: async () => {
+        // The stored row is the new truth — a pending write would clobber it.
+        if (saveTimer.current !== null) {
+          window.clearTimeout(saveTimer.current);
+          saveTimer.current = null;
+        }
+        pendingRef.current = null;
+        const result = await loadSettings().catch(
+          () => ({ ok: false, reason: "unavailable" }) as const,
+        );
+        if (result.ok) {
+          setSettings(result.settings);
+          setStorageState("ok");
+          writeSettingsMirror(result.settings);
+        } else {
+          setStorageState(result.reason);
+        }
       },
     }),
     [settings, storageState, scheduleSave],

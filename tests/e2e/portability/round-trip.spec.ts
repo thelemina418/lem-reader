@@ -293,6 +293,9 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
       showReadAloud: true,
       speechNoticeDismissed: false,
     });
+    // ...and the RUNNING app adopted them without a reload — the live
+    // settings re-hydrated from the imported row (theme tokens repaint).
+    await expect(pageB.locator("html")).toHaveAttribute("data-theme", "dark");
 
     // The fixture-backed highlight row is present on machine B.
     const fixtureHlRow = await readRow(pageB, "highlights", "hl-rt-fixture");
@@ -311,6 +314,11 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     const modeToggle = pageB.getByRole("button", { name: /^Reading mode:/ });
     await modeToggle.click(); // paginated → scrolling (imported prefs)
     await expect(modeToggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    // A settings change AFTER the import must build on the imported record,
+    // never write the pre-import in-memory one back over it.
+    await expect
+      .poll(async () => (await readRow(pageB, "settings", "reader-prefs"))?.value)
+      .toMatchObject({ theme: "dark", readingMode: "scrolling", showReadAloud: true });
     await expect(
       pageB.locator('mark.highlight[data-highlight-id="hl-rt-fixture"]'),
       "the fixture-backed highlight must render a visible mark on machine B",

@@ -305,7 +305,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
   // because document.activeElement is typed as Element | null.
   const triggerRef = useRef<HTMLElement | null>(null);
 
-  const { settings, update, reset } = useSettings();
+  const { settings, update, reset, flushPendingSave, reloadFromStorage } = useSettings();
 
   // Sync the `open` prop with the underlying <dialog> state. showModal()/close
   // are idempotent guards — only flip when state actually differs.
@@ -469,6 +469,9 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       // Issue #8 — the summary count is the EXACT article set the bundle
       // serialized (the build's own Dexie-only read; fixtures never ride),
       // so the status line can never disagree with the exported file.
+      // The bundle reads preferences from the stored row — land any edit
+      // still inside the settings debounce first so it rides the export.
+      await flushPendingSave();
       const { bytes, articleCount } = await buildBundle();
       downloadBlob([bytes], BUNDLE_FILENAME, "application/zip");
       // Terminal-granularity summary (RESEARCH A6).
@@ -633,6 +636,11 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       // re-derive from the imported rows; nothing stays stale behind the
       // panel.
       invalidateLibrarySnapshot();
+      // applyImport replaced the stored reader-prefs row; the live settings
+      // (highlight slots, theme, typography…) must re-hydrate from it, or
+      // the app keeps the pre-import values and the next settings change
+      // writes them back over the import.
+      if (plan.applyPreferences) await reloadFromStorage();
       setDataMessage(importOutcomeMessage(plan));
     } catch {
       // The Dexie transaction rolled back — local data is unchanged.
