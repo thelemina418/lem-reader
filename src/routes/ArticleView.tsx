@@ -1075,6 +1075,9 @@ export function ArticleView({
   // The leave landing for scrolling reading (paged reading lands through
   // PaginatedSurface's initialAnchorOffset), consumed once the reading
   // <article> is mounted again.
+  // The landing after a correction changes the article: leaving the
+  // Correction view, or (issue #124) a change made while reading — "Hide
+  // this notice" and its Undo.
   const pendingCorrectionExitRef = useRef<{ offset: number; refocus: boolean } | null>(null);
   const { scheduleLocationSave, saveLocationNow } = useScrollSave(article, articleRef, {
     readingEndOffset: assignment?.endOffset,
@@ -1808,6 +1811,8 @@ export function ArticleView({
         );
         currentAnchorOffsetRef.current = offset;
         lastPreciseAnchorRef.current = offset;
+        // Paged: the surface remounts on the new text (its key carries the
+        // corrections fingerprint) and opens at currentAnchorOffsetRef.
         pendingCorrectionExitRef.current = { offset, refocus: false };
         markProgrammaticScroll();
       }
@@ -3752,8 +3757,12 @@ export function ArticleView({
             flow: reporting never moves the reader's place. */}
         <EmbedTranscriptNotice notice={embedTranscript.notice} onDismiss={embedTranscript.dismiss}>
           {/* Issue #124 — "Notice hidden." with Undo: the second visible
-              card in the same fixed stack, so the two never overlap. */}
-          <HiddenNoticeStatus hidden={noticeHide.hidden} onUndo={noticeHide.undo} />
+              card in the same fixed stack, so the two never overlap. Held
+              back while the Correction view is up (undo lives there). */}
+          <HiddenNoticeStatus
+            state={correctionEntry === null ? noticeHide.state : null}
+            onUndo={noticeHide.undo}
+          />
         </EmbedTranscriptNotice>
         {/* The consequences dialog for every correction change — from the
             Correction view, and (issue #124) from "Hide this notice" while
@@ -3994,7 +4003,11 @@ export function ArticleView({
                           <PaginationSurface
                             // Scope changes discard the previous assignment's
                             // page publication, never its canonical article.
-                            key={`${article.id}:${chapterScope ?? "work"}`}
+                            // Issue #124 — so does a correction applied while
+                            // reading: the surface's windows and pages belong
+                            // to the text it was mounted on, and it reopens at
+                            // the carried passage (initialAnchorOffset).
+                            key={`${article.id}:${chapterScope ?? "work"}:${correctionsResult?.fingerprint ?? ""}`}
                             animatePageTurns={settings.animatePageTurns}
                             ref={surfaceRef}
                             article={article}

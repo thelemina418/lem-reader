@@ -4,21 +4,34 @@
 // becomes a hidden block: undoable, listed, re-applied on reprocessing,
 // dimmed in the Correction view), so it takes the one correction change
 // path (useCorrectionChanges) — preview, consequences when not clean,
-// apply. "Notice hidden." with Undo stays while that hide is the
-// article's latest correction: another correction (anywhere) or leaving
-// the article ends it, and undo then lives in the Correction view.
+// apply. "Notice hidden." with Undo stays while the corrections list is
+// the one that hide made: any other correction (anywhere — including
+// Ctrl+Z in the Correction view) or leaving the article ends it for good,
+// and undo then lives in the Correction view.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../content/types";
 import type { Correction } from "../content/schema";
-import { noticeHideCorrection, type CorrectionsResult } from "../content/corrections/engine";
+import {
+  noticeHideAvailable,
+  noticeHideCorrection,
+  type CorrectionsResult,
+} from "../content/corrections/engine";
 import { describeCorrection } from "../content/corrections/describe";
 import type { UnsupportedNoticeActions } from "../content/render/UnsupportedNoticeActionsContext";
 import type { CorrectionChange } from "./useCorrectionChanges";
 import { StatusRegion } from "../ui/StatusRegion";
 
 export const NOTICE_HIDDEN = "Notice hidden.";
+export const NOTICE_RESTORED = "Notice restored.";
 
-const PROBE = { id: "probe", createdAt: "1970-01-01T00:00:00.000Z" };
+/** What the status region reports, and the corrections list it is about. */
+export type NoticeHideState =
+  | {
+      readonly kind: "hidden";
+      readonly correction: Correction;
+      readonly list: readonly Correction[];
+    }
+  | { readonly kind: "restored"; readonly list: readonly Correction[] };
 
 interface Options {
   readonly articleId: string | null;
@@ -30,14 +43,15 @@ interface Options {
 
 export function useNoticeHide({ articleId, result, corrections, run }: Options): {
   actions: UnsupportedNoticeActions;
-  /** The hide the status region offers to undo; null when there is none. */
-  hidden: Correction | null;
+  state: NoticeHideState | null;
   undo: () => void;
 } {
-  const [hiddenId, setHiddenId] = useState<string | null>(null);
-  useEffect(() => setHiddenId(null), [articleId]);
-  const latest = corrections.at(-1);
-  const hidden = hiddenId !== null && latest?.id === hiddenId ? latest : null;
+  const [state, setState] = useState<NoticeHideState | null>(null);
+  useEffect(() => setState(null), [articleId]);
+  // Any other change to the list ends the report (and its Undo) for good.
+  useEffect(() => {
+    if (state !== null && corrections !== state.list) setState(null);
+  }, [state, corrections]);
 
   const resultRef = useRef(result);
   resultRef.current = result;
@@ -45,7 +59,7 @@ export function useNoticeHide({ articleId, result, corrections, run }: Options):
   correctionsRef.current = corrections;
 
   const canHide = useCallback(
-    (block: Block) => result !== null && noticeHideCorrection(result, block, PROBE) !== null,
+    (block: Block) => result !== null && noticeHideAvailable(result, block),
     [result],
   );
   const hide = useCallback(
@@ -58,60 +72,72 @@ export function useNoticeHide({ articleId, result, corrections, run }: Options):
       });
       if (!correction) return;
       const described = describeCorrection(correction);
+      const next = [...correctionsRef.current, correction];
       void run({
-        next: [...correctionsRef.current, correction],
+        next,
         title: "Hide this notice?",
         confirmLabel: "Hide notice",
-        // The visible region below announces it; the Correction view's
+        // The visible region below reports it; the Correction view's
         // visually-hidden region stays quiet so it is heard once.
         announce: "",
         undoAnnounce: `Undone: ${described}.`,
         redoAnnounce: `Redone: ${described}.`,
-        applied: () => setHiddenId(correction.id),
+        applied: () => setState({ kind: "hidden", correction, list: next }),
       });
     },
     [run],
   );
   const undo = useCallback(() => {
-    if (!hidden) return;
-    const described = describeCorrection(hidden);
+    if (state?.kind !== "hidden") return;
+    const described = describeCorrection(state.correction);
+    const next = correctionsRef.current.filter((c) => c.id !== state.correction.id);
     void run({
-      next: correctionsRef.current.filter((c) => c.id !== hidden.id),
+      next,
       title: "Undo this correction?",
       confirmLabel: "Undo correction",
-      announce: "Notice restored.",
+      announce: "",
       undoAnnounce: `Brought back: ${described}.`,
       redoAnnounce: `Undone: ${described}.`,
       reinstate: true,
+      applied: () => setState({ kind: "restored", list: next }),
     });
-  }, [hidden, run]);
+  }, [state, run]);
 
   const actions = useMemo(() => ({ canHide, hide }), [canHide, hide]);
-  return { actions, hidden, undo };
+  return { actions, state, undo };
 }
 
 /** The visible status region. Always mounted (a live region must exist
- * before its text changes); idle, it is empty and takes no space. Undo
- * takes focus when it appears: the button the reader pressed has gone
- * with its notice. */
+ * before its text changes); idle, it is empty and takes no space. Each
+ * report takes focus once — the control the reader pressed has gone (the
+ * notice with "Hide this notice", or Undo itself): Undo after a hide, the
+ * message after an undo. Never again on the same report, so returning
+ * from the Correction view (where the host passes null) never steals focus. */
 export function HiddenNoticeStatus({
-  hidden,
+  state,
   onUndo,
 }: {
-  hidden: Correction | null;
+  state: NoticeHideState | null;
   onUndo: () => void;
 }) {
   const undoRef = useRef<HTMLButtonElement>(null);
-  const shown = hidden?.id;
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  const focused = useRef<NoticeHideState | null>(null);
   useEffect(() => {
-    if (shown !== undefined) undoRef.current?.focus({ preventScroll: true });
-  }, [shown]);
+    if (state === null || focused.current === state) return;
+    focused.current = state;
+    (state.kind === "hidden" ? undoRef : messageRef).current?.focus({ preventScroll: true });
+  }, [state]);
   return (
-    <div className="transcript-notice-card" data-idle={hidden === null ? "" : undefined}>
+    <div className="transcript-notice-card" data-idle={state === null ? "" : undefined}>
       <StatusRegion className="hidden-notice-status">
-        {hidden === null ? null : <p>{NOTICE_HIDDEN}</p>}
+        {state === null ? null : (
+          <p ref={messageRef} tabIndex={-1}>
+            {state.kind === "hidden" ? NOTICE_HIDDEN : NOTICE_RESTORED}
+          </p>
+        )}
       </StatusRegion>
-      {hidden !== null ? (
+      {state?.kind === "hidden" ? (
         <button ref={undoRef} type="button" className="btn btn-quiet" onClick={onUndo}>
           Undo
         </button>

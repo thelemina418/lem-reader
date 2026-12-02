@@ -95,6 +95,45 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
     await expect(notice(page, VIDEO)).toHaveCount(1);
     await expect(status(page, /^Notice hidden\./)).toHaveCount(0);
     await expect(undo).toHaveCount(0);
+    // Focus never falls to the page: it rests on the report.
+    await expect(page.getByText("Notice restored.")).toBeFocused();
+  });
+
+  test("paged: the reader stays on the same page and passage across a hide and its Undo", async ({
+    page,
+  }) => {
+    const long = {
+      ...ARTICLE,
+      id: "harbour-notices-long",
+      provenance: { ...ARTICLE.provenance, title: "A Long Day at the Harbour" },
+      blocks: [
+        ...Array.from({ length: 40 }, (_, i) =>
+          para(`Paragraph ${i + 1}: the tide turns and the boats swing slowly on their moorings.`),
+        ),
+        { kind: "unsupported", originalKind: "embedded-video", plainDescription: VIDEO },
+        ...Array.from({ length: 40 }, (_, i) =>
+          para(`Paragraph ${i + 41}: the tide turns and the boats swing slowly on their moorings.`),
+        ),
+      ],
+    };
+    await freshLibrary(page, [long]);
+    await openArticle(page, long, "Paragraph 1:");
+    const next = page.getByRole("button", { name: "Next page" });
+    for (let i = 0; i < 40 && (await notice(page, VIDEO).count()) === 0; i++) await next.click();
+    await expect(notice(page, VIDEO)).toHaveCount(1);
+    const pageRegion = page.getByRole("region", { name: /^Page \d+$/ });
+    const where = await pageRegion.getAttribute("aria-label");
+    const firstLine = (await pageRegion.locator("p").first().textContent())!.slice(0, 14);
+
+    await hideNotice(page, VIDEO);
+    await expect(status(page, /^Notice hidden\./)).toHaveCount(1);
+    await expect(pageRegion).toHaveAttribute("aria-label", where!);
+    await expect(pageRegion.locator("p").first()).toContainText(firstLine);
+
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(notice(page, VIDEO)).toHaveCount(1);
+    await expect(pageRegion).toHaveAttribute("aria-label", where!);
+    await expect(pageRegion.locator("p").first()).toContainText(firstLine);
   });
 
   test("scrolling: hidden from reading, dimmed in the Correction view, in the corrections list; Undo goes once another correction is made", async ({
