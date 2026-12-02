@@ -4,8 +4,10 @@
 // visible text / container.querySelector only — RTL convention. jsdom is NOT
 // authoritative for layout, but native-element tag assertions ARE valid here
 // (the renderer's contract is "emit native element X for block kind Y").
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { UnsupportedNoticeActionsContext } from "../../src/content/render/UnsupportedNoticeActionsContext";
 import { BlockView, ArticleBody } from "../../src/content/render/BlockRenderer";
 import { InertInteractionContext } from "../../src/content/render/InlineRenderer";
 import type { Block, CanonicalArticle } from "../../src/content/types";
@@ -262,6 +264,55 @@ describe("BlockView — per-kind native element (DOC-02)", () => {
       screen.getByText(/Some content from the original article isn't supported yet/),
     ).not.toBeNull();
     expect(screen.getByText("An embedded video near the third section")).not.toBeNull();
+  });
+});
+
+describe("Hide this notice (#124)", () => {
+  const notice = unsupported("An embedded video near the third section");
+
+  it("offers a Hide this notice button inside the notice while reading, and hides that block", async () => {
+    const hide = vi.fn();
+    render(
+      <UnsupportedNoticeActionsContext.Provider value={{ canHide: () => true, hide }}>
+        <BlockView block={notice} />
+      </UnsupportedNoticeActionsContext.Provider>,
+    );
+    const group = screen.getByRole("group");
+    await userEvent.click(within(group).getByText(/isn't supported yet/));
+    const button = within(group).getByRole("button", { name: "Hide this notice" });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(hide).toHaveBeenCalledWith(notice);
+  });
+
+  it("offers nothing when the hide isn't available, outside reading, or in the Correction view", () => {
+    const { unmount } = render(
+      <UnsupportedNoticeActionsContext.Provider value={{ canHide: () => false, hide: vi.fn() }}>
+        <BlockView block={notice} />
+      </UnsupportedNoticeActionsContext.Provider>,
+    );
+    expect(screen.queryByRole("button", { name: "Hide this notice", hidden: true })).toBeNull();
+    unmount();
+    const outside = render(<BlockView block={notice} />);
+    expect(screen.queryByRole("button", { name: "Hide this notice", hidden: true })).toBeNull();
+    outside.unmount();
+    render(
+      <InertInteractionContext.Provider value={true}>
+        <UnsupportedNoticeActionsContext.Provider value={{ canHide: () => true, hide: vi.fn() }}>
+          <BlockView block={notice} />
+        </UnsupportedNoticeActionsContext.Provider>
+      </InertInteractionContext.Provider>,
+    );
+    expect(screen.queryByRole("button", { name: "Hide this notice", hidden: true })).toBeNull();
+  });
+
+  it("never offers it on prose", () => {
+    render(
+      <UnsupportedNoticeActionsContext.Provider value={{ canHide: () => true, hide: vi.fn() }}>
+        <BlockView block={paragraph("Ordinary prose.")} />
+      </UnsupportedNoticeActionsContext.Provider>,
+    );
+    expect(screen.queryByRole("button", { hidden: true })).toBeNull();
   });
 });
 

@@ -750,6 +750,37 @@ export function mergeCorrection(
   return { kind: "merge", id: meta.id, createdAt: meta.createdAt, target, next: nextTarget };
 }
 
+/** Issue #124 — the view block a block rendered from the corrected article
+ * is, by object identity (hiding only filters blocks, so every leaf of the
+ * corrected article IS its view article's block). */
+function viewBlockOf(result: CorrectionsResult, shown: Block): CorrectionViewBlock | undefined {
+  const laid = layoutOf(result.view.article).find((b) => b.block === shown);
+  return laid && result.view.allBlocks.find((b) => blockPathKey(b.path) === laid.key);
+}
+
+/**
+ * Issue #124 — can "Hide this notice" hide this block, as read, now? Only an
+ * unsupported block (hiding prose stays in the Correction view), and only
+ * when the Correction view's hide would be available for it.
+ */
+export function noticeHideAvailable(result: CorrectionsResult, shown: Block): boolean {
+  if (shown.kind !== "unsupported") return false;
+  const block = viewBlockOf(result, shown);
+  return block !== undefined && !block.hidden && hideAvailability(result, block).available;
+}
+
+/** Issue #124 — the hide correction "Hide this notice" makes: the same one
+ * the Correction view's X builds, so the block becomes an ordinary hidden
+ * block. Null when it isn't available. */
+export function noticeHideCorrection(
+  result: CorrectionsResult,
+  shown: Block,
+  meta: { id: string; createdAt: string },
+): Correction | null {
+  if (!noticeHideAvailable(result, shown)) return null;
+  return blockCorrection("hide", result, viewBlockOf(result, shown)!, meta);
+}
+
 /** Build the hide / unhide correction for a view block (the caller checked
  * availability). Null when the block has no text to target. */
 export function blockCorrection(

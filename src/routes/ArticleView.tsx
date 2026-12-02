@@ -243,7 +243,8 @@ import { ReadAloudBar } from "../reader/ReadAloudBar";
 import { formatIsoDate } from "../ingestion/library/formatDate";
 import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 import { textStamp } from "../content/sameText";
-import { EmbedCardActionsContext } from "../content/render/EmbedCardActionsContext";
+import { ReadingActionsProvider } from "../content/render/ReadingActionsProvider";
+import { HiddenNoticeStatus, useNoticeHide } from "../reader/HiddenNoticeStatus";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
 
 /** The D4-10 mode-toggle handler signature (App threads a ref of this shape). */
@@ -477,6 +478,8 @@ export function ArticleView({
     [originalArticle, corrections],
   );
   const article = correctionsResult?.article ?? null;
+  const correctionsResultRef = useRef(correctionsResult);
+  correctionsResultRef.current = correctionsResult;
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   // Phase 18 Plan 18-03 (ORNT-06, D18-05/08): the restoration marker mount
   // state — replaces the retired ResumeBanner's showResumeBanner flag. The
@@ -1072,6 +1075,9 @@ export function ArticleView({
   // The leave landing for scrolling reading (paged reading lands through
   // PaginatedSurface's initialAnchorOffset), consumed once the reading
   // <article> is mounted again.
+  // The landing after a correction changes the article: leaving the
+  // Correction view, or (issue #124) a change made while reading — "Hide
+  // this notice" and its Undo.
   const pendingCorrectionExitRef = useRef<{ offset: number; refocus: boolean } | null>(null);
   const { scheduleLocationSave, saveLocationNow } = useScrollSave(article, articleRef, {
     readingEndOffset: assignment?.endOffset,
@@ -1793,10 +1799,27 @@ export function ArticleView({
       // end it, so the reader's next Play speaks the corrected article
       // from their place (spec #68 story 9).
       stopReadAloud();
+      // Issue #124 — a change made while READING ("Hide this notice", its
+      // Undo) carries the reader's place across it, as leaving the
+      // Correction view does (ADR 0001 / ADR 0014): old reading offset →
+      // view → new reading offset, landed by the exit effect below.
+      const before = correctionsResultRef.current;
+      if (!correctionActiveRef.current && before && originalArticle) {
+        const after = applyCorrections(originalArticle, next);
+        const offset = after.view.readingOffsetFor(
+          before.view.viewOffsetFor(captureModeSwapAnchor(effectiveMode === "scrolling")),
+        );
+        currentAnchorOffsetRef.current = offset;
+        lastPreciseAnchorRef.current = offset;
+        // Paged: the surface remounts on the new text (its key carries the
+        // corrections fingerprint) and opens at currentAnchorOffsetRef.
+        pendingCorrectionExitRef.current = { offset, refocus: false };
+        markProgrammaticScroll();
+      }
       setCorrections(next);
       invalidateLibrarySnapshot();
     },
-    [stopReadAloud],
+    [stopReadAloud, originalArticle, captureModeSwapAnchor, effectiveMode, markProgrammaticScroll],
   );
   // Every Correction-view command, the list, undo and the announcements
   // (src/reader/useCorrectionCommands.ts).
@@ -1810,6 +1833,13 @@ export function ArticleView({
   const { announce: setCorrectionAnnouncement, setLanding: setCorrectionLanding } =
     correctionCommands;
   const correctionChanges = correctionCommands.changes;
+  // Issue #124 — "Hide this notice" while reading, and its Undo.
+  const noticeHide = useNoticeHide({
+    articleId: originalArticle?.id ?? null,
+    result: correctionsResult,
+    corrections,
+    run: correctionChanges.run,
+  });
   // Enter / leave — ONE path shared by the header button and the C shortcut.
   // Entry carries the reading position in (the mode-switch anchor capture);
   // leaving captures the focused or top-visible passage in the view and
@@ -3725,9 +3755,26 @@ export function ArticleView({
             region (it carries an Open link), appended after the established
             regions so their DOM order holds. Fixed, outside the reading
             flow: reporting never moves the reader's place. */}
-        <EmbedTranscriptNotice
-          notice={embedTranscript.notice}
-          onDismiss={embedTranscript.dismiss}
+        <EmbedTranscriptNotice notice={embedTranscript.notice} onDismiss={embedTranscript.dismiss}>
+          {/* Issue #124 — "Notice hidden." with Undo: the second visible
+              card in the same fixed stack, so the two never overlap. Held
+              back while the Correction view is up (undo lives there). */}
+          <HiddenNoticeStatus
+            state={correctionEntry === null ? noticeHide.state : null}
+            onUndo={noticeHide.undo}
+          />
+        </EmbedTranscriptNotice>
+        {/* The consequences dialog for every correction change — from the
+            Correction view, and (issue #124) from "Hide this notice" while
+            reading. A modal: where it sits in the tree doesn't matter. */}
+        <CorrectionConsequencesDialog
+          preview={correctionChanges.pending?.preview ?? null}
+          title={correctionChanges.pending?.title ?? ""}
+          confirmLabel={correctionChanges.pending?.confirmLabel ?? ""}
+          busy={correctionChanges.busy}
+          error={correctionChanges.pendingError}
+          onConfirm={() => void correctionChanges.confirmPending()}
+          onCancel={correctionChanges.cancelPending}
         />
         {/* Phase 18 Plan 18-03 (ORNT-06, D18-05/08): the passive restoration
             marker mounts ONLY when a reopen-restore genuinely landed (the
@@ -3834,15 +3881,6 @@ export function ArticleView({
                   />
                 }
               />
-              <CorrectionConsequencesDialog
-                preview={correctionChanges.pending?.preview ?? null}
-                title={correctionChanges.pending?.title ?? ""}
-                confirmLabel={correctionChanges.pending?.confirmLabel ?? ""}
-                busy={correctionChanges.busy}
-                error={correctionChanges.pendingError}
-                onConfirm={() => void correctionChanges.confirmPending()}
-                onCancel={correctionChanges.cancelPending}
-              />
             </>
           ) : (
             <>
@@ -3860,7 +3898,10 @@ export function ArticleView({
             outside (toolbar/popovers/drawer) render no figures and stay
             outside the provider. */}
               <AssetProvider article={article}>
-                <EmbedCardActionsContext.Provider value={embedTranscript.actions}>
+                <ReadingActionsProvider
+                  embedCard={embedTranscript.actions}
+                  unsupportedNotice={noticeHide.actions}
+                >
                   {/* Issue #220 — heldSlotTint drives the armed hold's live selection
             paint: the `held-slot-armed` root class switches on the ::selection
             rule, and the slot's derived tint rides the inline
@@ -3962,7 +4003,11 @@ export function ArticleView({
                           <PaginationSurface
                             // Scope changes discard the previous assignment's
                             // page publication, never its canonical article.
-                            key={`${article.id}:${chapterScope ?? "work"}`}
+                            // Issue #124 — so does a correction applied while
+                            // reading: the surface's windows and pages belong
+                            // to the text it was mounted on, and it reopens at
+                            // the carried passage (initialAnchorOffset).
+                            key={`${article.id}:${chapterScope ?? "work"}:${correctionsResult?.fingerprint ?? ""}`}
                             animatePageTurns={settings.animatePageTurns}
                             ref={surfaceRef}
                             article={article}
@@ -4341,7 +4386,7 @@ export function ArticleView({
                       />
                     )}
                   </article>
-                </EmbedCardActionsContext.Provider>
+                </ReadingActionsProvider>
               </AssetProvider>
               {/* Issue #9: SelectionToolbar renders purely from the
              useSelectionToolbar controller state. onHighlightAndNote reuses

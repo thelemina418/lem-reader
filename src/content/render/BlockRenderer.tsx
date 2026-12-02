@@ -95,6 +95,7 @@ import {
 import type { EmbedCard } from "../embedCard";
 import { transcriptVideoIdForCard } from "../embedTranscriptAction";
 import { EmbedCardActionsContext } from "./EmbedCardActionsContext";
+import { UnsupportedNoticeActionsContext } from "./UnsupportedNoticeActionsContext";
 import { formatIsoDate } from "../../ingestion/library/formatDate";
 
 /**
@@ -465,6 +466,7 @@ export function BlockView({
           <ul>
             <li>{block.plainDescription}</li>
           </ul>
+          <HideNoticeAction block={block} inert={inert} />
         </details>
       );
     case "embed-card":
@@ -477,6 +479,25 @@ export function BlockView({
         />
       );
   }
+}
+
+/**
+ * Issue #124 — "Hide this notice": hides this one unsupported block from
+ * reading (a hide correction, undoable from the status region). Inside the
+ * notice's own disclosure, so a collapsed notice lays out exactly as
+ * before. Absent outside reading (no provider), in the Correction view
+ * (inert — X hides blocks there), and when the hide isn't available.
+ */
+function HideNoticeAction({ block, inert }: { block: Block; inert: boolean }) {
+  const actions = useContext(UnsupportedNoticeActionsContext);
+  if (inert || !actions || !actions.canHide(block)) return null;
+  return (
+    <p className="disclosure-actions">
+      <button type="button" className="btn btn-quiet" onClick={() => actions.hide(block)}>
+        Hide this notice
+      </button>
+    </p>
+  );
 }
 
 /**

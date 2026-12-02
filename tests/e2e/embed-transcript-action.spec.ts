@@ -95,7 +95,7 @@ function actionButton(page: Page) {
 }
 
 function transcriptStatus(page: Page) {
-  return page.locator(".transcript-notice [role='status']");
+  return page.locator(".transcript-notice .transcript-notice-status");
 }
 
 async function ensureMode(page: Page, mode: "paginated" | "scrolling"): Promise<void> {
