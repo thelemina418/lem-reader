@@ -31,6 +31,9 @@
 // command the owner passes a `landing`: the moved words' block is focused
 // and becomes the precise passage leaving returns to.
 //
+// Change type (#74, #126): T (or the button) opens the type choices for
+// the current block; inside that menu P, 1–6, Q, C, K set a type directly.
+//
 // Position: the owner passes the entry offset (view coordinates); on mount
 // the view lands that block under the header and focuses it. The owner
 // calls `captureOffset()` on leave: the focused block when it is in view,
@@ -168,6 +171,16 @@ interface CorrectionViewProps {
   typeChoicesFor?: (block: CorrectionViewBlock) => readonly TypeChoiceCommand[];
   /** Run a Change type choice (the owner previews, applies, announces). */
   onChangeType?: (block: CorrectionViewBlock, choice: TypeChoiceCommand) => void;
+}
+
+/** Keys as `<kbd>`s, `separator` between them. */
+function keyList(keys: readonly string[], separator: string) {
+  return keys.map((k, i) => (
+    <span key={k}>
+      {i > 0 ? separator : null}
+      <kbd>{k}</kbd>
+    </span>
+  ));
 }
 
 function frameOf(el: Element | null): HTMLElement | null {
@@ -560,8 +573,13 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
       return () => window.removeEventListener("keydown", onKey);
     }, [typeChoicesFor]);
     const chooseType = (choice: TypeChoiceCommand) => {
-      // An unavailable choice says why beside it; the menu stays open.
-      if (!current || busy || !choice.available) return;
+      if (!current || busy) return;
+      // An unavailable choice says why beside it and the owner announces
+      // the reason (#126); the menu stays open.
+      if (!choice.available) {
+        onChangeType?.(current, choice);
+        return;
+      }
       setTypeMenuOpen(false);
       focusCurrentBlock();
       onChangeType?.(current, choice);
@@ -584,9 +602,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
         if (choice) {
           event.preventDefault();
           event.stopPropagation();
-          if (!current || busy) return;
-          if (choice.available) chooseType(choice);
-          else onChangeType?.(current, choice);
+          chooseType(choice);
           return;
         }
       }
@@ -665,19 +681,8 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
             {CORRECTION_SHORTCUTS.map((shortcut) => (
               <div key={shortcut.label} className="correction-shortcut">
                 <dt>
-                  {shortcut.keys.map((k, i) => (
-                    <span key={k}>
-                      {i > 0 ? " " : null}
-                      <kbd>{k}</kbd>
-                    </span>
-                  ))}
-                  {shortcut.then ? ", then " : null}
-                  {shortcut.then?.map((k, i) => (
-                    <span key={k}>
-                      {i > 0 ? " · " : null}
-                      <kbd>{k}</kbd>
-                    </span>
-                  ))}
+                  {keyList(shortcut.keys, " ")}
+                  {shortcut.then ? <>, then {keyList(shortcut.then, " · ")}</> : null}
                 </dt>
                 <dd>{shortcut.label}</dd>
               </div>
@@ -749,7 +754,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
                 <ul>
                   {typeChoices.map((choice) => {
                     const reason = `${typeMenuId}-${choice.label.replace(/\s+/g, "-")}`;
-                    const key = typeChoiceKey(choice.to);
+                    const choiceKey = typeChoiceKey(choice.to);
                     return (
                       <li key={choice.label}>
                         <button
@@ -757,10 +762,10 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
                           className="correction-type-choice"
                           aria-disabled={!choice.available || busy ? "true" : undefined}
                           aria-describedby={choice.available ? undefined : reason}
-                          aria-keyshortcuts={key}
+                          aria-keyshortcuts={choiceKey}
                           onClick={() => chooseType(choice)}
                         >
-                          {choice.label} <kbd aria-hidden="true">{key}</kbd>
+                          {choice.label} <kbd aria-hidden="true">{choiceKey}</kbd>
                         </button>
                         {!choice.available && choice.reason ? (
                           <span id={reason} className="correction-type-reason">

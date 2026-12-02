@@ -7,6 +7,7 @@
 // (Ctrl/Cmd chords stay the browser's: Ctrl+C copies, Ctrl+X cuts).
 
 import type { BlockTypeChoice } from "../content/schema";
+import { BLOCK_TYPE_CHOICES } from "../content/corrections/setType";
 
 export interface CorrectionShortcut {
   /** Key names as shown, e.g. ["Shift+←", "Shift+→"]. */
@@ -24,7 +25,7 @@ export const CORRECTION_SHORTCUTS: readonly CorrectionShortcut[] = [
   { keys: ["S"], label: "Split the current block at the caret" },
   { keys: ["J"], label: "Merge the current block with the next block" },
   { keys: ["T"], label: "Change the current block's type" },
-  { keys: ["T"], then: ["P", "1–6", "Q", "C", "K"], label: "Set the type directly" },
+  { keys: ["T"], then: typeChoiceKeysShown(), label: "Set the type directly" },
   { keys: ["Shift+←", "Shift+→"], label: "Select words in the current block, a word at a time" },
   { keys: ["Esc"], label: "Clear the selection" },
   { keys: ["]"], label: "Move the selected words to the next block" },
@@ -58,4 +59,13 @@ export function typeChoiceKey(to: BlockTypeChoice): string {
     case "code-block":
       return "K";
   }
+}
+
+/** The menu's keys as the shortcuts list shows them, in menu order, the
+ * heading digits folded to one "1–6". Derived, so the list can't drift. */
+function typeChoiceKeysShown(): string[] {
+  const keys = BLOCK_TYPE_CHOICES.map(({ to }) => typeChoiceKey(to));
+  const digits = keys.filter((k) => /^\d$/.test(k));
+  const range = `${digits[0]}–${digits[digits.length - 1]}`;
+  return keys.flatMap((k) => (!/^\d$/.test(k) ? [k] : k === digits[0] ? [range] : []));
 }
