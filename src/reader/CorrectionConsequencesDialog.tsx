@@ -5,11 +5,17 @@
 // consequence accepted explicitly; apply stays disabled until all are).
 // Highlights are named by their words with what happens to them.
 //
-// Focus contract — the WipeConfirm pattern: showModal on open (focus
-// trapped, background inert), explicit initial focus on the SAFE action
-// (Cancel — never the confirming one), Esc / backdrop route through the
-// same onCancel as the Cancel button (the parent's `open` flip owns every
-// close), and focus returns to the element that had it on open.
+// Focus contract: showModal on open (focus trapped, background inert),
+// Esc / backdrop route through the same onCancel as the Cancel button (the
+// parent's `open` flip owns every close), and focus returns to the element
+// that had it on open. Initial focus (issue #125) depends on what is at
+// stake. With no chapter consequences (removed collection entries or
+// completions) — highlight outcomes, dropped formatting, and the other
+// lines here are all undone by Ctrl+Z — focus starts on the confirming
+// button, so Enter applies. With any chapter consequence (session undo only
+// restores chapter rows accepted in this session), it starts on the SAFE
+// action, Cancel — the WipeConfirm pattern — and each consequence must be
+// accepted before apply is enabled.
 //
 // Nothing here writes: the parent applies on confirm. Cancel leaves
 // everything untouched.
@@ -133,6 +139,8 @@ export function CorrectionConsequencesDialog({
   const contents = preview?.contents ?? [];
   const droppedMarks = preview?.droppedMarks ?? [];
   const ready = accepted.size === chapters.length;
+  // #125 — confirm-first unless chapters are affected.
+  const focusConfirm = chapters.length === 0;
 
   return (
     <dialog
@@ -226,6 +234,7 @@ export function CorrectionConsequencesDialog({
               className="btn btn-primary"
               onClick={onConfirm}
               disabled={busy || !ready}
+              data-initial-focus={focusConfirm || undefined}
             >
               {confirmLabel}
             </button>
@@ -234,7 +243,7 @@ export function CorrectionConsequencesDialog({
               className="btn btn-quiet"
               onClick={onCancel}
               disabled={busy}
-              data-initial-focus
+              data-initial-focus={!focusConfirm || undefined}
             >
               Cancel
             </button>

@@ -140,7 +140,8 @@ test.describe("Split and merge blocks (#75)", () => {
 
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page)).toHaveAccessibleName("Merge these blocks?");
-    await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+    // Highlights only (undoable): focus starts on the confirming button (#125).
+    await expect(dialog(page).getByRole("button", { name: "Merge with next" })).toBeFocused();
     await expect(dialog(page).getByRole("list", { name: /Highlights/ })).toContainText("the gulls");
     await dialog(page).getByRole("button", { name: "Cancel" }).click();
     await expect(dialog(page)).toBeHidden();

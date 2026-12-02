@@ -2,9 +2,11 @@
 // Spec #68 / issue #72 — consequences before applying (seam 3). A hide that
 // affects the reader's data opens the consequences dialog first: it names
 // the highlight by its words ("will not show while hidden") or the chapter
-// with its completion and collection entry, focus moves in (to Cancel) and
-// back to the block on close, Cancel / Esc change nothing, and confirming
-// applies the correction together with the accepted chapter changes.
+// with its completion and collection entry, focus moves in and back to the
+// block on close, Cancel / Esc change nothing, and confirming applies the
+// correction together with the accepted chapter changes. Issue #125: focus
+// starts on the confirming button (Enter applies) unless chapters are
+// affected — then it starts on Cancel and the checklist gates apply.
 import { test, expect, type Page } from "@playwright/test";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { ArticleSchema } from "../../../src/content/schema";
@@ -98,15 +100,24 @@ test.describe("Consequences before applying (#72)", () => {
     await gulls.focus();
     await page.keyboard.press("x");
 
-    // Focus moves into the dialog, onto the safe action.
+    // Only a highlight is affected (undoable), so focus starts on the
+    // confirming action: Enter applies (#125).
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page)).toHaveAccessibleName("Hide this block?");
-    await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
     await expect(dialog(page).getByRole("list", { name: /Highlights/ })).toHaveText(
       /“past the breakwater” — will not show while hidden; returns if you unhide/,
     );
+    await expect(dialog(page).getByRole("button", { name: "Hide block" })).toBeFocused();
 
-    await dialog(page).getByRole("button", { name: "Hide block" }).click();
+    // Esc still cancels, and nothing changes.
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeHidden();
+    await expect(gulls).toBeFocused();
+    await expect(gulls).not.toHaveAttribute("data-hidden", "true");
+
+    await page.keyboard.press("x");
+    await expect(dialog(page).getByRole("button", { name: "Hide block" })).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(dialog(page)).toBeHidden();
     // Focus back on the block it was opened from.
     await expect(gulls).toBeFocused();
@@ -166,6 +177,8 @@ test.describe("Consequences before applying (#72)", () => {
     await page.keyboard.press("x");
 
     await expect(dialog(page)).toBeVisible();
+    // A chapter consequence keeps the safe default: focus on Cancel.
+    await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
     await expect(dialog(page)).toContainText(
       `Remove finished status for chapter “Open water” (${OPEN_WATER!.id}).`,
     );
