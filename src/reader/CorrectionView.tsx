@@ -71,7 +71,11 @@ import {
   type SelectionCommandKind,
   type SelectionCommands,
 } from "../content/corrections/moveWords";
-import { CORRECTION_SHORTCUTS, SELECTION_COMMAND_KEYS } from "./correctionShortcuts";
+import {
+  CORRECTION_SHORTCUTS,
+  SELECTION_COMMAND_KEYS,
+  typeChoiceKey,
+} from "./correctionShortcuts";
 
 /** Header band height — the same line the reading anchors measure from. */
 const HEADER_PX = 48;
@@ -569,6 +573,23 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
         closeTypeMenu();
         return;
       }
+      // Issue #126 — each choice's key sets the type directly. The menu owns
+      // these keys while it has focus (C doesn't leave, digits aren't
+      // highlight slots). An unavailable choice only announces its reason;
+      // the menu stays open.
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        const choice = typeChoices.find(
+          (c) => typeChoiceKey(c.to).toLowerCase() === event.key.toLowerCase(),
+        );
+        if (choice) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!current || busy) return;
+          if (choice.available) chooseType(choice);
+          else onChangeType?.(current, choice);
+          return;
+        }
+      }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       const items = Array.from(typeMenuRef.current?.querySelectorAll<HTMLElement>("button") ?? []);
       const i = items.indexOf(document.activeElement as HTMLElement);
@@ -650,6 +671,13 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
                       <kbd>{k}</kbd>
                     </span>
                   ))}
+                  {shortcut.then ? ", then " : null}
+                  {shortcut.then?.map((k, i) => (
+                    <span key={k}>
+                      {i > 0 ? " · " : null}
+                      <kbd>{k}</kbd>
+                    </span>
+                  ))}
                 </dt>
                 <dd>{shortcut.label}</dd>
               </div>
@@ -721,6 +749,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
                 <ul>
                   {typeChoices.map((choice) => {
                     const reason = `${typeMenuId}-${choice.label.replace(/\s+/g, "-")}`;
+                    const key = typeChoiceKey(choice.to);
                     return (
                       <li key={choice.label}>
                         <button
@@ -728,9 +757,10 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
                           className="correction-type-choice"
                           aria-disabled={!choice.available || busy ? "true" : undefined}
                           aria-describedby={choice.available ? undefined : reason}
+                          aria-keyshortcuts={key}
                           onClick={() => chooseType(choice)}
                         >
-                          {choice.label}
+                          {choice.label} <kbd aria-hidden="true">{key}</kbd>
                         </button>
                         {!choice.available && choice.reason ? (
                           <span id={reason} className="correction-type-reason">

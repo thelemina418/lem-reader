@@ -8021,7 +8021,8 @@ dialog.reprocess-book {
   color: var(--ink-soft);
   cursor: not-allowed;
 }
-.correction-command kbd {
+.correction-command kbd,
+.correction-type-choice kbd {
   font: inherit;
   font-size: 0.75rem;
   padding-inline: 0.25em;
