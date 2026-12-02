@@ -4,6 +4,8 @@ Web-article ingestion refused at the article level whenever anything was imperfe
 
 Limits are disclosed in place, never silent: `annotationsDegraded` (ambiguous anchor samples — highlights may be unreliable; orphan samples still refuse, as a normalization-bug canary), a count-first `extractionWarning` whenever unsupported blocks are present, and one note region at the top of the reading view carrying the low-confidence sentence, "Some content could not be processed. See the original." (linked to `provenance.sourceUrl` when it exists), and the warnings. EPUB chapters follow the same split: anchor-ambiguous chapters are admitted flagged, chapters that fail parse or the orphan canary are still skipped and counted.
 
+_Multi-column PDFs are no longer a refusal: superseded in that part by ADR 0016, which rebuilds reading order from page geometry._
+
 ## Considered Options
 
 - Relaxing the anchor gate's threshold (refuse only when ≥3 of 5 samples fail) — rejected: keeps refusing some readable articles; the flag is honest at any threshold.

@@ -132,6 +132,10 @@ _Avoid_: deleted block, removed content
 Running an existing article through ingestion again — re-fetching its address, or the reader choosing the original file again — so it gains what ingestion has since learned. Always the reader's explicit choice, previewed before it applies; never automatic. The reader's corrections are re-applied, and any that no longer fit are listed, never dropped silently.
 _Avoid_: re-import (that is library import), refresh, sync
 
+**Reading order**:
+The sequence in which a document's text is meant to be read — down each column, then on to the next column or the next full-width element, then the next page. For a laid-out document such as a PDF, ingest works it out from where the text sits on the page, never from the order the file happens to store it in; text is never presented woven across columns.
+_Avoid_: content order, stream order (that is how the file stores text), layout order
+
 **Embed card**:
 What the article shows in place of embedded content from another service — a video, a social post — captured when the article was added: what it is, who made it, its text or title, and a way to open the original. Nothing from the other service is loaded while reading. A card that could not capture the content says so on itself.
 _Avoid_: embed (for what the reader sees), widget, player, preview
