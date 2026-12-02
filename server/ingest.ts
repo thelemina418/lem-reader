@@ -800,6 +800,10 @@ export async function ingest(
     // pdfFilenameHint — the sibling channel for the pdf branch's D11-07
     // filename fallback. Undefined for the other three paths.
     let pdfFilenameHint: string | undefined;
+    // Issue #120 / ADR 0016 — the pdf branch's pages whose reading order was
+    // worked out from the layout without confidence ([] for every other
+    // path, and for a PDF whose every page is sure).
+    let readingOrderUncertainPages: number[] = [];
     // transcriptMeta + transcriptWarnings — the #39 youtube branch's block-
     // keyed timing metadata (ingestionMeta.transcript) and its chapter
     // edge-rule disclosures (merged into extractionWarnings). Undefined/[]
@@ -977,7 +981,8 @@ export async function ingest(
       }
       finalUrl = undefined;
       const extracted = await pdfToBlocks(new Uint8Array(bytes));
-      ({ blocks, footnotes, lang, provenancePartial, isReaderable } = extracted);
+      ({ blocks, footnotes, lang, provenancePartial, isReaderable, readingOrderUncertainPages } =
+        extracted);
       outlineEvidence = []; // PDF outline evidence rides a later slice
       // D7-07 immutability mirror — id = pdf-<shortHash(base64 channel)>.
       id = `pdf-${shortHash(b64)}`;
@@ -1182,6 +1187,9 @@ export async function ingest(
           ...transcriptWarnings,
           ...footnotesOmittedWarning(omittedFootnoteCount),
         ],
+        // Issue #120 / ADR 0016 — admitted flagged, never refused: the
+        // limit note names the pages. Absent when every page was sure.
+        ...(readingOrderUncertainPages.length > 0 ? { readingOrderUncertainPages } : {}),
         // Issue #39 — the youtube branch's block-keyed timing metadata.
         // Absent for every other source (Pitfall 9 additive-optional).
         ...(transcriptMeta !== undefined ? { transcript: transcriptMeta } : {}),

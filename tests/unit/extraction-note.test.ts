@@ -15,6 +15,7 @@ import {
   extractionNote,
   partialContentWarnings,
   PARTIAL_CONTENT_NOTE,
+  readingOrderNote,
 } from "../../src/routes/extractionNote";
 import { ArticleSchema } from "../../src/content/schema";
 import type { CanonicalArticle } from "../../src/content/schema";
@@ -132,5 +133,40 @@ describe("partial-content + annotations disclosures (ADR-0003)", () => {
     expect(annotationsNote(makeArticle(HIGH))).toBeUndefined();
     expect(annotationsNote(makeArticle())).toBeUndefined();
     expect(annotationsNote(makeArticle({ ...HIGH, annotationsDegraded: false }))).toBeUndefined();
+  });
+});
+
+// Issue #120 / ADR 0016 — the uncertain-reading-order disclosure for PDFs
+// whose page order was worked out from the layout without confidence. The
+// note names the pages; confident pages carry no note.
+describe("readingOrderNote (issue #120, ADR 0016)", () => {
+  const PDF = { ...HIGH, source: "pdf", origin: "upload" };
+
+  it("names one uncertain page, byte-pinned", () => {
+    expect(readingOrderNote(makeArticle({ ...PDF, readingOrderUncertainPages: [3] }))).toBe(
+      "The reading order on page 3 was worked out from the layout and may be out of sequence.",
+    );
+  });
+
+  it("names two uncertain pages, byte-pinned (the ADR 0016 example)", () => {
+    expect(readingOrderNote(makeArticle({ ...PDF, readingOrderUncertainPages: [1, 20] }))).toBe(
+      "The reading order on pages 1 and 20 was worked out from the layout and may be out of sequence.",
+    );
+  });
+
+  it("names three or more uncertain pages as a list, byte-pinned", () => {
+    expect(
+      readingOrderNote(makeArticle({ ...PDF, readingOrderUncertainPages: [2, 6, 8, 23] })),
+    ).toBe(
+      "The reading order on pages 2, 6, 8, and 23 was worked out from the layout and may be out of sequence.",
+    );
+  });
+
+  it("is silent when every page is confident or meta is absent", () => {
+    expect(readingOrderNote(makeArticle(PDF))).toBeUndefined();
+    expect(
+      readingOrderNote(makeArticle({ ...PDF, readingOrderUncertainPages: [] })),
+    ).toBeUndefined();
+    expect(readingOrderNote(makeArticle())).toBeUndefined();
   });
 });

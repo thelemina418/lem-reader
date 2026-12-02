@@ -1,8 +1,10 @@
 # PDF Calibration — threshold tuning against real PDFs (SC#4b, D11-04/05/06)
 
 The font-size→heading and vertical-gap→paragraph thresholds (and every
-detection number in `server/pdfToBlocks.ts`'s `PDF_THRESHOLDS`) are
-calibrated against **real PDFs** before promotion. This document is the
+detection number in `server/pdfToBlocks.ts`'s `PDF_THRESHOLDS`, plus the
+reading-order rebuild's `PDF_READING_ORDER_THRESHOLDS` in
+`server/pdfReadingOrder.ts` — ADR 0016) are calibrated against **real
+PDFs** before promotion. This document is the
 workflow contract: how evidence is derived locally and replayed in CI.
 
 ## Why real PDFs stay local (the accepted limitation)
@@ -14,10 +16,13 @@ evidence** only:
 - `tests/unit/server/pdf-calibration/manifest.json` — corpus file list +
   SHA-256 integrity hashes + expected class + producer
 - `tests/unit/server/pdf-calibration/ground-truth/*.json` — human-corrected
-  block labels for admitted-class PDFs
+  block labels for single-column and borderline PDFs
+- `tests/unit/server/pdf-calibration/ground-truth/*.order.json` — reading-order
+  labels for multi-column PDFs (ADR 0016)
 - `tests/unit/server/pdf-calibration/pdf-evidence.json` — the derived
-  record: per-file verdicts, agreement numbers, and the exact
-  `PDF_THRESHOLDS` snapshot that produced them
+  record: per-file verdicts, agreement numbers, flagged and out-of-sequence
+  pages, and the exact threshold snapshot that produced them
+  (`PDF_THRESHOLDS`, plus the reading-order numbers under `readingOrder.`)
 
 This mirrors the Phase 3 committed-`calibration/fingerprint.json`
 discipline: a recorded artifact is the durable truth; the local corpus is
@@ -25,23 +30,62 @@ the re-derivation path. **CI cannot re-derive the numbers** — it replays the
 committed record against the bar. That limitation was explicitly accepted
 at phase planning.
 
-## The promotion bar (D11-06)
+## The promotion bar (D11-06, amended by ADR 0016)
 
 `validateEvidence` (in `tests/unit/server/pdf-calibration/harness.ts`)
 enforces, inside `npm run test` via the always-on `replay.spec.ts`:
 
-1. **Classification correctness, every entry:** single-column and borderline
-   PDFs → `admitted` (borderline — pull quotes/sidebars — is the D11-02
-   admit-side tuning pressure); scanned → `refused:pdf-scanned`; multi-column
-   → `refused:pdf-multi-column` (the specific reason — a scanned doc refused
-   as multi-column is still a misclassification).
-2. **Agreement ≥ 0.90, every admitted entry:** extracted structure vs
-   ground-truth labels (`matched-kind / max(labels, blocks)`, ±1 boundary
-   drift) AND `anchorRoundTrip: true` (the SC#4a selector round-trip gate
-   passed on the real PDF inside `ingest`).
-3. **No placeholders:** results non-empty (refuse-empty — the
+1. **Classification correctness, every entry:** single-column, borderline
+   and multi-column PDFs → `admitted` (borderline — pull quotes/sidebars —
+   is the D11-02 admit-side tuning pressure; columns are read from the
+   page's geometry, never refused); scanned → `refused:pdf-scanned` (the
+   specific reason).
+2. **`anchorRoundTrip: true`, every admitted entry:** the SC#4a selector
+   round-trip gate passed on the real PDF inside `ingest`.
+3. **Single-column and borderline — agreement ≥ 0.90 and no flagged
+   page:** extracted structure vs ground-truth labels
+   (`matched-kind / max(labels, blocks)`, ±1 boundary drift), and
+   `uncertainPages` empty — the reading-order rebuild must not change how
+   these documents read, so none may carry the "may be out of sequence"
+   note.
+4. **Multi-column — zero silent misorders:** the reading-order labels
+   (`<file>.order.json`) are walked through the article's text; every page
+   they find out of sequence (`misorderedPages`) must be one of the pages
+   the article flags (`uncertainPages`). A page out of order that the
+   reader is not told about fails the build.
+5. **No placeholders:** results non-empty (refuse-empty — the
    `fingerprint.compare.ts` exit-2 precedent), thresholds present, hashes
    agreeing with the manifest.
+
+### The corpus as derived (2026-12-01)
+
+| File                                         | Class         | Result                                                                                         |
+| -------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| `Lunar Meditation -word.pdf`                 | single-column | admitted, agreement 0.94, no flagged page                                                      |
+| `thelemina-resume-latex.pdf`                 | single-column | carried forward from 2026-08-17 (see below)                                                    |
+| `wage-labour-capital-1-col.pdf`              | single-column | carried forward from 2026-08-17 (see below)                                                    |
+| `TRACE_INSTITUTE_WHITE_PAPER-borderline.pdf` | borderline    | admitted, agreement 0.92, no flagged page                                                      |
+| `T.J.CHISUM HX DATA-scanned.pdf`             | scanned       | refused: `pdf-scanned`                                                                         |
+| `IDOM 50 editorial.pdf`                      | multi-column  | admitted, 4 pages, none out of sequence                                                        |
+| `How to build the organisation - RCI.pdf`    | multi-column  | admitted, 30 pages, none out of sequence                                                       |
+| `SR2 Digital.pdf`                            | multi-column  | admitted, 20 pages, none out of sequence; p1 flagged (cover masthead set over its cover lines) |
+
+**Carried forward.** The résumé and the `wage-labour` book were not present
+when the 2026-12-01 record was derived, so their results are copied from
+the 2026-08-17 record and marked `carriedForwardFrom`. Those numbers came
+from the earlier thresholds; the replay prints them as a warning on every
+run. The next `npm run calibrate:pdf` with the full corpus re-derives them —
+the derive never writes `carriedForwardFrom` itself.
+
+**Labelled, held out of the manifest.** `IDOM 55.pdf` (48-page magazine,
+two to three columns, margin captions, pull quotes — one of the three
+samples issue #120 names) is 15.8 MB, over the 10 MB `PDF_MAX_BYTES`
+import cap: `ingest` refuses it as `pdf-too-large` before reading order is
+reached, so the derive cannot record it. Its reading-order labels are
+committed (`ground-truth/IDOM 55.pdf.order.json`) and were checked locally
+through `pdfToBlocks`: no page out of sequence, none flagged. It caught the
+caption-woven-into-column defect the rebuild now handles. It joins the
+manifest if the import cap is raised for it.
 
 ## Local derive workflow
 
@@ -53,19 +97,25 @@ enforces, inside `npm run test` via the always-on `replay.spec.ts`:
    `manifest.json`.
 3. **Draft + correct ground truth.** The agent drafts labels from a first
    extraction; you correct them (see `ground-truth/README.md` for the
-   format; ~30–60 min for the corpus).
+   format; ~30–60 min for the corpus). Multi-column PDFs get reading-order
+   labels instead, drafted from an independent extractor (poppler
+   `pdftotext`) and settled against the page images where it and Lem
+   Reader disagree.
 4. **Derive.** `npm run calibrate:pdf` — env-gated
    (`PDF_CALIBRATION_DERIVE=1`) so CI never attempts the local-only derive.
    The derive verifies corpus presence + SHA-256 against the manifest
    (refuses on mismatch or absence), runs the real pipeline
    (`ingest({pdf})` → `pdfToBlocks` → the current `PDF_THRESHOLDS`),
-   computes agreement, and writes `pdf-evidence.json`.
+   computes agreement and the reading-order check, and writes
+   `pdf-evidence.json`.
 5. **Review + tune to bar.** If any file misclassifies or any admitted PDF
    lands below 0.90, adjust `PDF_THRESHOLDS` in `server/pdfToBlocks.ts` —
-   balanced BOTH directions (D11-02: refuse multi-column, admit
-   single-column; borderline is the pressure point) — confirm
-   `npx vitest run tests/unit/server/pdf-to-blocks.spec.ts` stays green
-   (synthetic extreme cases must never flip), and re-derive.
+   (or `PDF_READING_ORDER_THRESHOLDS` in `server/pdfReadingOrder.ts`) —
+   balanced BOTH directions (a column split where there is none changes a
+   single-column document; a missed split reads across columns) — confirm
+   `npx vitest run tests/unit/server/pdf-to-blocks.spec.ts
+tests/unit/server/pdf-reading-order.spec.ts` stays green (synthetic
+   extreme cases must never flip), and re-derive.
 6. **Commit derived evidence only** — manifest, ground truth,
    `pdf-evidence.json`, and any `PDF_THRESHOLDS` change. Never the PDFs.
 

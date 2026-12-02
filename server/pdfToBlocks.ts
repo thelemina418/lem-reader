@@ -26,11 +26,14 @@
 //     rejects with IngestionError("server-error") carrying a descriptive
 //     timeout message (the planner fold of the pdf-timeout reason).
 //
-// Reading-order invariants (Pitfalls 1/2):
+// Reading-order invariants (Pitfalls 1/2, ADR 0016):
 //   - PDF user-space y increases UP — lines sort y-DESCENDING.
-//   - Content-stream order is NOT reading order — multi-column documents are
-//     DETECTED and refused (pdf-multi-column) BEFORE any assembly runs.
-//     Nothing is ever silently reordered (D11-01).
+//   - Content-stream order is NOT reading order. Each page's reading order is
+//     rebuilt from where its text sits (`server/pdfReadingOrder.ts`): spreads
+//     split at the fold, columns read down one at a time, full-width
+//     elements in between. Pages the rebuild is unsure of are reported in
+//     `readingOrderUncertainPages` — the article is admitted flagged, never
+//     refused, and text is never woven across columns.
 //
 // ⚠️ Future maintainer: do NOT sort items by content-stream array order and
 // call it reading order; do NOT treat `hasEOL` as authoritative paragraph
@@ -47,6 +50,7 @@ import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } 
 import type { Block, InlineRun } from "../src/content/schema";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
+import { orderPage, type PageGeometry } from "./pdfReadingOrder";
 
 /** The pdfjs document proxy type without importing pdfjs internals — derived
  * from unpdf's own public surface (the classes are NOT re-exported from the
@@ -71,26 +75,8 @@ type ProvenancePartial = {
 // re-tune them in one place. Values are corpus-calibrated starting points per
 // 11-RESEARCH.md Patterns 3/4 + the assumptions log (A2).
 export const PDF_THRESHOLDS = {
-  // Pattern 3 — band-coverage gutter analysis (multi-column detection)
   /** y-tolerance for binning items into line bands, × modal line height. */
   bandYToleranceRatio: 0.3,
-  /** top/bottom text-extent fraction excluded as page furniture (Pitfall 4). */
-  marginBandRatio: 0.05,
-  /** x-run span above this fraction of the page text extent = spanning
-   * element (headers / pull quotes) — never votes, never splits regions. */
-  wideBandRatio: 0.55,
-  /** x-bin granularity for the coverage vote histogram, × modal fontSize. */
-  xBinEm: 0.5,
-  /** a bin is gutter when votes < this fraction of narrow x-run count. */
-  gutterVoteRatio: 0.2,
-  /** minimum gutter width, × modal fontSize (≈ 1 body em). */
-  minGutterEm: 1,
-  /** a separated region counts as a text column at ≥ this share of the
-   * narrow-run (column-candidate) text mass. */
-  colTextShare: 0.15,
-  /** page-weighted majority: columnar pages > this × text-bearing pages ⇒
-   * document refuses pdf-multi-column (D11-03). */
-  columnarMajorityRatio: 0.5,
   // Pattern 4 — scanned detection (per-page text floors)
   /** text-bearing needs ≥ this many non-whitespace items. */
   scannedItemFloor: 8,
@@ -132,8 +118,16 @@ export const PDF_THRESHOLDS = {
   /** digit-normalized first/last-band text repeating on ≥ this many pages is
    * furniture (running head/foot). */
   furnitureRepeatPages: 3,
-  /** a furniture candidate band must be at most this many characters. */
-  furnitureMaxChars: 60,
+  /** a page-edge band sharing a run of this many words with page-edge bands
+   * on furnitureRepeatPages pages is furniture (section-labelled running
+   * heads — ADR 0016 column calibration, SR2). */
+  furniturePhraseWords: 4,
+  /** a furniture candidate band must be at most this many characters.
+   * 60 → 100 at the ADR 0016 column calibration: the RCI pamphlet's running
+   * head ("4 How to build the organisation: Selected organisational
+   * documents of the RCI") is 79 characters and was read as body text on
+   * every page. */
+  furnitureMaxChars: 100,
   // Pattern 6b — super/subscript band merge. Calibrated against TRACE's
   // display equations: math script bands (8pt) sit 4.5–9.6pt from their base
   // band (10.9pt) and were splitting equations into 2–4 blocks. Merging a
@@ -164,6 +158,9 @@ export const PDF_THRESHOLDS = {
   // showed same-size bold sections ("Summary", "Core Strengths",
   // "Experience") need this arm, while 4+ word standalone lines ("Orphic
   // Hymn to Artemis") and sentence-shaped lines stay paragraphs.
+  /** a standalone short line must stop short of this share of its region's
+   * measure (ADR 0016: a narrow column's full first line is not a title). */
+  standaloneMeasureRatio: 0.85,
   /** bold-section fallback: standalone ASCII title at body size becomes a
    * heading when at most this many words. */
   sectionTitleMaxWords: 3,
@@ -197,13 +194,17 @@ function realItems(items: StructuredTextItem[]): StructuredTextItem[] {
  * page's line height. Falls back to the modal fontSize for single-line pages. */
 function modalLineDelta(items: StructuredTextItem[]): number {
   const ys = [...new Set(items.map((i) => round2(i.y)))].sort((a, b) => b - a);
+  // Steps under half an em are one line's items set a hair apart (763.8 vs
+  // 763.7 in a magazine running head), never a line height — counted, they
+  // can out-vote the real one on a column page (ADR 0016 calibration).
+  const floor = 0.5 * modalFontSize(items);
   const counts = new Map<number, number>();
   for (let i = 1; i < ys.length; i++) {
     const prev = ys[i - 1];
     const curr = ys[i];
     if (prev === undefined || curr === undefined) continue;
     const delta = round2(prev - curr);
-    if (delta <= 0) continue;
+    if (delta <= 0 || delta < floor) continue;
     counts.set(delta, (counts.get(delta) ?? 0) + 1);
   }
   let best = 0;
@@ -237,7 +238,7 @@ function modalFontSize(items: StructuredTextItem[], charWeighted = false): numbe
   return best > 0 ? best : 12;
 }
 
-// ── Line banding + x-runs (shared by detection and, in Task 2, assembly) ─────
+// ── Line banding (shared by furniture suppression and assembly) ──────────────
 /** One y-band ≈ one visual row. `y` is the band's topmost baseline; items are
  * kept in content order for downstream x-sorting. */
 interface LineBand {
@@ -263,34 +264,6 @@ function binIntoBands(items: StructuredTextItem[], tolerance: number): LineBand[
     }
   }
   return bands;
-}
-
-/** One contiguous x-cluster inside a y-band. Two-column rows share baselines,
- * so the COLUMN signal is the intra-band horizontal gap: a run breaks wherever
- * the x-gap exceeds `splitGap` (minGutterEm × modal fontSize). Whole-band
- * spans would merge column pairs into pseudo-headers and never detect shared-
- * baseline gutters — the x-run is the unit that votes in Pattern 3. */
-interface XRun {
-  minX: number;
-  maxX: number;
-  items: StructuredTextItem[];
-}
-
-function bandRuns(band: LineBand, splitGap: number): XRun[] {
-  const sorted = [...band.items].sort((a, b) => a.x - b.x);
-  const runs: XRun[] = [];
-  for (const it of sorted) {
-    const run = runs[runs.length - 1];
-    if (!run) {
-      runs.push({ minX: it.x, maxX: it.x + it.width, items: [it] });
-    } else if (it.x - run.maxX > splitGap) {
-      runs.push({ minX: it.x, maxX: it.x + it.width, items: [it] });
-    } else {
-      run.items.push(it);
-      run.maxX = Math.max(run.maxX, it.x + it.width);
-    }
-  }
-  return runs;
 }
 
 // ── Page-furniture suppression (11-06 calibration — Pattern 6a) ──────────────
@@ -331,23 +304,41 @@ export function stripPageFurniture(pages: StructuredTextItem[][]): StructuredTex
     bands: LineBand[];
     firstKey: string | null;
     lastKey: string | null;
+    /** the same edge bands read left to right, word-spaced — the shared-
+     * phrase comparison needs real word boundaries (content order can
+     * glue a section label to the publication name). */
+    firstPhraseKey: string | null;
+    lastPhraseKey: string | null;
   }
   const banded: PageBands[] = pages.map((page) => {
     const real = realItems(page);
     if (real.length === 0) {
-      return { bands: [], firstKey: null, lastKey: null };
+      return {
+        bands: [],
+        firstKey: null,
+        lastKey: null,
+        firstPhraseKey: null,
+        lastPhraseKey: null,
+      };
     }
     const lineDelta = modalLineDelta(real);
     const bands = binIntoBands(real, PDF_THRESHOLDS.bandYToleranceRatio * lineDelta);
     if (bands.length < 2) {
       // Single-band pages have no interior to protect furniture FROM —
       // never strip (a lone heading or lone paragraph is not furniture).
-      return { bands, firstKey: null, lastKey: null };
+      return { bands, firstKey: null, lastKey: null, firstPhraseKey: null, lastPhraseKey: null };
     }
     const textOf = (band: LineBand): string =>
       band.items
         .map((i) => i.str)
         .join("")
+        .replace(/\s+/g, " ")
+        .trim();
+    const spacedTextOf = (band: LineBand): string =>
+      [...band.items]
+        .sort((a, b) => a.x - b.x)
+        .map((i) => i.str)
+        .join(" ")
         .replace(/\s+/g, " ")
         .trim();
     const short = (t: string) => t.length > 0 && t.length <= PDF_THRESHOLDS.furnitureMaxChars;
@@ -362,38 +353,65 @@ export function stripPageFurniture(pages: StructuredTextItem[][]): StructuredTex
       Math.abs(edge.y - inner.y) > PDF_THRESHOLDS.paragraphGapRatio * lineDelta;
     const first = textOf(bands[0]!);
     const last = textOf(bands[bands.length - 1]!);
+    const firstEdge = short(first) && isolatedFromBody(bands[0]!, bands[1]!);
+    const lastEdge =
+      short(last) && isolatedFromBody(bands[bands.length - 1]!, bands[bands.length - 2]!);
     return {
       bands,
-      firstKey: short(first) && isolatedFromBody(bands[0]!, bands[1]!) ? furnitureKey(first) : null,
-      lastKey:
-        short(last) && isolatedFromBody(bands[bands.length - 1]!, bands[bands.length - 2]!)
-          ? furnitureKey(last)
-          : null,
+      firstKey: firstEdge ? furnitureKey(first) : null,
+      lastKey: lastEdge ? furnitureKey(last) : null,
+      firstPhraseKey: firstEdge ? furnitureKey(spacedTextOf(bands[0]!)) : null,
+      lastPhraseKey: lastEdge ? furnitureKey(spacedTextOf(bands[bands.length - 1]!)) : null,
     };
   });
 
   const repeatCounts = new Map<string, number>();
-  for (const { firstKey, lastKey } of banded) {
+  // Running heads that carry a section label beside the publication's name
+  // ("2 Socialist Revolution # 2 September | October 2017 Editorial") differ
+  // page to page; the phrase they share does not. A head shares a run of
+  // furniturePhraseWords words with heads on furnitureRepeatPages pages
+  // (ADR 0016 column calibration — SR2).
+  const phrases = (key: string): string[] => {
+    const words = key.split(" ").filter(Boolean);
+    const n = PDF_THRESHOLDS.furniturePhraseWords;
+    const out: string[] = [];
+    for (let i = 0; i + n <= words.length; i++) out.push(words.slice(i, i + n).join(" "));
+    return out;
+  };
+  const phrasePages = new Map<string, Set<number>>();
+  banded.forEach(({ firstKey, lastKey, firstPhraseKey, lastPhraseKey }, pageIndex) => {
     for (const key of [firstKey, lastKey]) {
       if (key) repeatCounts.set(key, (repeatCounts.get(key) ?? 0) + 1);
     }
-  }
-  const isFurniture = (key: string | null): boolean => {
+    for (const key of [firstPhraseKey, lastPhraseKey]) {
+      if (!key) continue;
+      for (const phrase of phrases(key)) {
+        const seen = phrasePages.get(phrase) ?? new Set<number>();
+        seen.add(pageIndex);
+        phrasePages.set(phrase, seen);
+      }
+    }
+  });
+  const isFurniture = (key: string | null, phraseKey: string | null): boolean => {
     if (key === null) return false;
     return (
-      isBarePageNumber(key) || (repeatCounts.get(key) ?? 0) >= PDF_THRESHOLDS.furnitureRepeatPages
+      isBarePageNumber(key) ||
+      (repeatCounts.get(key) ?? 0) >= PDF_THRESHOLDS.furnitureRepeatPages ||
+      phrases(phraseKey ?? "").some(
+        (phrase) => (phrasePages.get(phrase)?.size ?? 0) >= PDF_THRESHOLDS.furnitureRepeatPages,
+      )
     );
   };
 
   // Pass 2 — drop furniture band items.
   return pages.map((page, pageIndex) => {
-    const { bands, firstKey, lastKey } = banded[pageIndex]!;
+    const { bands, firstKey, lastKey, firstPhraseKey, lastPhraseKey } = banded[pageIndex]!;
     if (firstKey === null && lastKey === null) return page;
     const real = realItems(page);
     const drop = new Set<StructuredTextItem>();
-    if (isFurniture(firstKey)) for (const it of bands[0]!.items) drop.add(it);
+    if (isFurniture(firstKey, firstPhraseKey)) for (const it of bands[0]!.items) drop.add(it);
     const lastBand = bands[bands.length - 1];
-    if (lastBand && bands.length > 1 && isFurniture(lastKey)) {
+    if (lastBand && bands.length > 1 && isFurniture(lastKey, lastPhraseKey)) {
       for (const it of lastBand.items) drop.add(it);
     }
     if (drop.size === 0) return page;
@@ -403,132 +421,14 @@ export function stripPageFurniture(pages: StructuredTextItem[][]): StructuredTex
   });
 }
 
-// ── Per-page columnarity — band-coverage gutters (Pattern 3) ─────────────────
-/** Is this text-bearing page columnar? Band coverage with gutter analysis:
- * narrow x-runs vote per covered x-bin; a gutter is a contiguous low-vote
- * x-run at least minGutterEm wide; the page is columnar when the gutters
- * separate ≥ 2 regions each holding ≥ colTextShare of the narrow-run text
- * mass. Spanning runs (> wideBandRatio of the text extent) and margin bands
- * (top/bottom marginBandRatio of the vertical text extent — Pitfall 4 page
- * furniture) never vote. */
-function pageIsColumnar(items: StructuredTextItem[]): boolean {
-  if (items.length === 0) return false; // zero-item pages are never columnar
-
-  const lineDelta = modalLineDelta(items);
-  const fontSize = modalFontSize(items);
-  const bands = binIntoBands(items, PDF_THRESHOLDS.bandYToleranceRatio * lineDelta);
-
-  // Page text extent from item bboxes (single pass).
-  let extentMinX = Infinity;
-  let extentMaxX = -Infinity;
-  let textTop = -Infinity;
-  let textBottom = Infinity;
-  for (const it of items) {
-    extentMinX = Math.min(extentMinX, it.x);
-    extentMaxX = Math.max(extentMaxX, it.x + it.width);
-    textTop = Math.max(textTop, it.y);
-    textBottom = Math.min(textBottom, it.y);
-  }
-  const hExtent = Math.max(1, extentMaxX - extentMinX);
-  const vExtent = Math.max(1, textTop - textBottom);
-  const marginV = PDF_THRESHOLDS.marginBandRatio * vExtent;
-
-  // Narrow x-runs: drop margin bands (page furniture) and spanning runs.
-  const splitGap = PDF_THRESHOLDS.minGutterEm * fontSize;
-  const narrow: XRun[] = [];
-  for (const band of bands) {
-    if (band.y > textTop - marginV || band.y < textBottom + marginV) continue;
-    for (const run of bandRuns(band, splitGap)) {
-      if (run.maxX - run.minX > PDF_THRESHOLDS.wideBandRatio * hExtent) continue;
-      narrow.push(run);
-    }
-  }
-  if (narrow.length === 0) return false; // only spanning rows ⇒ no gutter to find
-
-  // Votes: each narrow run casts one binary vote per covered x-bin.
-  const binWidth = Math.max(1, PDF_THRESHOLDS.xBinEm * fontSize);
-  const binCount = Math.max(1, Math.ceil(hExtent / binWidth));
-  const votes: number[] = new Array<number>(binCount).fill(0);
-  for (const run of narrow) {
-    const first = Math.max(0, Math.floor((run.minX - extentMinX) / binWidth));
-    const last = Math.min(
-      binCount - 1,
-      Math.max(first, Math.ceil((run.maxX - extentMinX) / binWidth) - 1),
-    );
-    for (let b = first; b <= last; b++) {
-      votes[b] = (votes[b] ?? 0) + 1;
-    }
-  }
-
-  // Gutters: contiguous runs of low-vote bins, wide enough in ems.
-  const gutterThreshold = PDF_THRESHOLDS.gutterVoteRatio * narrow.length;
-  const minGutterWidth = PDF_THRESHOLDS.minGutterEm * fontSize;
-  const gutterRanges: Array<{ x0: number; x1: number }> = [];
-  let runStart: number | null = null;
-  for (let b = 0; b <= binCount; b++) {
-    const isGutterBin = b < binCount && (votes[b] ?? 0) < gutterThreshold;
-    if (isGutterBin && runStart === null) runStart = b;
-    if (runStart !== null && (!isGutterBin || b === binCount)) {
-      const width = (b - runStart) * binWidth;
-      if (width >= minGutterWidth) {
-        gutterRanges.push({
-          x0: extentMinX + runStart * binWidth,
-          x1: extentMinX + b * binWidth,
-        });
-      }
-      runStart = null;
-    }
-  }
-  if (gutterRanges.length === 0) return false;
-
-  // Regions = x-intervals between gutters. Column mass is attributed by
-  // x-CENTER over the narrow-run items (column text lives in narrow runs;
-  // spanning elements are not column text by construction).
-  let totalChars = 0;
-  for (const run of narrow) {
-    for (const it of run.items) totalChars += nonWsChars(it.str);
-  }
-  if (totalChars === 0) return false;
-
-  const regions: Array<{ x0: number; x1: number }> = [];
-  let cursor = extentMinX;
-  for (const g of gutterRanges) {
-    if (g.x0 > cursor) regions.push({ x0: cursor, x1: g.x0 });
-    cursor = g.x1;
-  }
-  if (extentMaxX > cursor) regions.push({ x0: cursor, x1: extentMaxX });
-  if (regions.length < 2) return false;
-
-  const regionChars: number[] = new Array<number>(regions.length).fill(0);
-  for (const run of narrow) {
-    for (const it of run.items) {
-      const center = it.x + it.width / 2;
-      for (let r = 0; r < regions.length; r++) {
-        const region = regions[r];
-        if (!region) continue;
-        if (center >= region.x0 && center < region.x1) {
-          regionChars[r] = (regionChars[r] ?? 0) + nonWsChars(it.str);
-          break;
-        }
-      }
-    }
-  }
-  const qualifying = regionChars.filter(
-    (chars) => chars >= PDF_THRESHOLDS.colTextShare * totalChars,
-  ).length;
-  return qualifying >= 2;
-}
-
 // ── classifyDocument — page-weighted document verdicts (Pattern 4 + D11-03) ──
-/** The document-level detection verdict. `multiColumn` weighs columnar pages
- * against TEXT-BEARING pages (a stray figure page must not refuse a prose
- * document); `scanned` weighs near-empty pages against ALL pages. */
+/** The document-level detection verdict: `scanned` weighs near-empty pages
+ * against ALL pages. Columns are no longer a document verdict (ADR 0016) —
+ * every page's reading order is rebuilt on its own. */
 export interface DocumentVerdict {
   totalPages: number;
   textBearingPages: number;
   nearEmptyPages: number;
-  columnarPages: number;
-  multiColumn: boolean;
   scanned: boolean;
 }
 
@@ -537,7 +437,6 @@ export interface DocumentVerdict {
 export function classifyDocument(pages: StructuredTextItem[][]): DocumentVerdict {
   let textBearingPages = 0;
   let nearEmptyPages = 0;
-  let columnarPages = 0;
   for (const page of pages) {
     const real = realItems(page);
     const chars = real.reduce((n, it) => n + nonWsChars(it.str), 0);
@@ -547,17 +446,12 @@ export function classifyDocument(pages: StructuredTextItem[][]): DocumentVerdict
       real.length < PDF_THRESHOLDS.nearEmptyItemFloor || chars < PDF_THRESHOLDS.nearEmptyCharFloor;
     if (isTextBearing) textBearingPages += 1;
     if (isNearEmpty) nearEmptyPages += 1;
-    if (isTextBearing && pageIsColumnar(real)) columnarPages += 1;
   }
   const totalPages = pages.length;
   return {
     totalPages,
     textBearingPages,
     nearEmptyPages,
-    columnarPages,
-    multiColumn:
-      textBearingPages > 0 &&
-      columnarPages > PDF_THRESHOLDS.columnarMajorityRatio * textBearingPages,
     scanned: totalPages > 0 && nearEmptyPages > PDF_THRESHOLDS.scannedMajorityRatio * totalPages,
   };
 }
@@ -643,6 +537,17 @@ export async function withPdfDocument<T>(
   } finally {
     await pdf.loadingTask.destroy();
   }
+}
+
+/** Each page's size in PDF user space (its MediaBox — the same space the
+ * text items' x/y live in), for finding a spread's fold (ADR 0016). */
+async function pageSizes(pdf: PDFDocumentProxy): Promise<PageGeometry[]> {
+  const sizes: PageGeometry[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = (await pdf.getPage(n)).view;
+    sizes.push({ width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) });
+  }
+  return sizes;
 }
 
 // ── Outline machinery — author-declared structure (Pattern 5, Pitfall 10) ────
@@ -777,14 +682,118 @@ const SECTION_TITLE_TEXT = /^[A-Za-z][A-Za-z0-9\s&'/,-]*$/;
  * separates real section headings from table rows and footnote markers. */
 const NUMBERED_SECTION_TEXT = /^\d+(\.\d+)+\s+\S/;
 
-/** Assemble ONE page's real items into ordered draft blocks: y-descending
+/** Assemble ONE page into ordered draft blocks, region by region in reading
+ * order (ADR 0016 — `orderPage`). A page with one region is read top to
+ * bottom exactly as before the rebuild — from its own items, not the
+ * region's drop-cap-joined copy, so a single-column document's blocks stay
+ * byte-identical to what it produced before. With several regions (columns, the
+ * halves of a spread), each region is assembled on its own — its own line
+ * height, its own paragraph gaps — and the regions follow one another. A
+ * paragraph that runs from the foot of one column to the head of the next
+ * is joined back into one block (`continuesAcrossRegions`). */
+function assemblePage(
+  pageIndex: number,
+  items: StructuredTextItem[],
+  regions: StructuredTextItem[][] = [items],
+): DraftBlock[] {
+  if (regions.length <= 1) return assembleRegion(pageIndex, items, false).drafts;
+  const drafts: DraftBlock[] = [];
+  for (const region of regions) {
+    const assembled = assembleRegion(pageIndex, region, true);
+    const [first, ...rest] = assembled.drafts;
+    const last = drafts[drafts.length - 1];
+    if (first && last && continuesAcrossRegions(last, first, assembled)) {
+      last.text = joinLines(last.text ?? "", first.text ?? "");
+      drafts.push(...rest);
+    } else {
+      drafts.push(...assembled.drafts);
+    }
+  }
+  return drafts;
+}
+
+/** Join two line texts: a trailing hyphen before a lowercase start
+ * dehyphenates (drop the hyphen, no space); anything else joins with one
+ * space. */
+function joinLines(text: string, line: string): string {
+  if (text.endsWith("-") && /^[a-z]/.test(line)) return text.slice(0, -1) + line;
+  return text + " " + line;
+}
+
+/** Does the paragraph at the foot of one region carry on at the head of the
+ * next? A column break mid-sentence is the common case. Evidence in order:
+ * a trailing hyphen or a lowercase start always continues; an indented
+ * first line always starts a new paragraph; otherwise an unfinished
+ * sentence continues, and a finished one continues only in a layout that
+ * marks new paragraphs by indenting them. */
+function continuesAcrossRegions(
+  last: DraftBlock,
+  first: DraftBlock,
+  region: { firstIndented: boolean; usesIndents: boolean },
+): boolean {
+  if (last.kind !== "paragraph" || first.kind !== "paragraph") return false;
+  if (last.fontSize !== first.fontSize || last.standalone || first.standalone) return false;
+  const previous = (last.text ?? "").trimEnd();
+  const next = (first.text ?? "").trimStart();
+  if (previous.endsWith("-") || /^\p{Ll}/u.test(next)) return true;
+  if (region.firstIndented) return false;
+  if (!ENDS_SENTENCE.test(previous)) return true;
+  return region.usesIndents;
+}
+
+/** A finished sentence: terminal punctuation, then any closing quotes or
+ * brackets. */
+const ENDS_SENTENCE = /[.!?:;…]["”’)\]]*$/u;
+
+/** Rejoin paragraphs a column layout broke apart (ADR 0016): a paragraph
+ * that stops mid-sentence above an in-column photo and carries on below it,
+ * or at the foot of a page and on at the head of the next. Only on pages
+ * whose reading order was rebuilt from columns, and only on strong evidence
+ * — the next part starts in lowercase after an unfinished sentence, or
+ * finishes a hyphenated word. Figure stand-ins between the parts move after
+ * the rejoined paragraph. */
+function joinColumnContinuations(drafts: DraftBlock[], columnPages: Set<number>): DraftBlock[] {
+  const out: DraftBlock[] = [];
+  for (const draft of drafts) {
+    // The most recent paragraph, looking past figure stand-ins only.
+    let k = out.length - 1;
+    while (k >= 0 && out[k]!.kind === "unsupported") k--;
+    const prev = k >= 0 ? out[k]! : null;
+    const continues =
+      prev !== null &&
+      prev.kind === "paragraph" &&
+      draft.kind === "paragraph" &&
+      columnPages.has(prev.pageIndex) &&
+      columnPages.has(draft.pageIndex) &&
+      draft.pageIndex - prev.pageIndex <= 1 &&
+      prev.fontSize === draft.fontSize &&
+      /^\p{Ll}/u.test((draft.text ?? "").trimStart()) &&
+      !ENDS_SENTENCE.test((prev.text ?? "").trimEnd());
+    if (continues) {
+      prev.text = joinLines((prev.text ?? "").trimEnd(), (draft.text ?? "").trimStart());
+    } else {
+      out.push(draft);
+    }
+  }
+  return out;
+}
+
+/** Assemble ONE region's real items into ordered draft blocks: y-descending
  * line bands → intra-line x-gap joins → paragraph grouping on vertical-gap /
  * font-regime change → hyphenation joins. A vertical gap beyond
  * figureGapLines line-heights emits ONE honest unsupported block between the
  * surrounding paragraphs (DOC-06 disclosure — figure-heavy PDFs may then
- * honestly derive low confidence downstream; ING-06 working, not a bug). */
-function assemblePage(pageIndex: number, items: StructuredTextItem[]): DraftBlock[] {
-  if (items.length === 0) return [];
+ * honestly derive low confidence downstream; ING-06 working, not a bug).
+ * Also reports how the region's first line and paragraphs are set, for the
+ * cross-region paragraph join. `inColumn` marks one region of a page with
+ * several (ADR 0016). */
+function assembleRegion(
+  pageIndex: number,
+  items: StructuredTextItem[],
+  inColumn: boolean,
+): { drafts: DraftBlock[]; firstIndented: boolean; usesIndents: boolean } {
+  const empty = { drafts: [], firstIndented: false, usesIndents: false };
+  if (items.length === 0) return empty;
   const lineDelta = modalLineDelta(items);
   let bands = binIntoBands(items, PDF_THRESHOLDS.bandYToleranceRatio * lineDelta);
 
@@ -828,8 +837,17 @@ function assemblePage(pageIndex: number, items: StructuredTextItem[]): DraftBloc
     const charCounts = bands.map(chars);
     const sizeQualified = (i: number): boolean =>
       sizes[i]! < (sizes[i - 1] ?? -Infinity) || sizes[i]! < (sizes[i + 1] ?? -Infinity);
+    // A whole word ("BRANCH", the last line of a display title) is never a
+    // script fragment, however short: scripts are indices and operators.
+    const isWord = (band: LineBand): boolean =>
+      /^\p{L}{3,}[\p{P}]?$/u.test(
+        band.items
+          .map((it) => it.str)
+          .join("")
+          .trim(),
+      );
     const charQualified = (i: number): boolean =>
-      charCounts[i]! <= PDF_THRESHOLDS.scriptFragmentChars;
+      charCounts[i]! <= PDF_THRESHOLDS.scriptFragmentChars && !isWord(bands[i]!);
     const isScriptBand = (i: number): boolean => charQualified(i) || sizeQualified(i);
     let changed = true;
     while (changed) {
@@ -845,8 +863,23 @@ function assemblePage(pageIndex: number, items: StructuredTextItem[]): DraftBloc
         // short lines, math-heavy body lines — keeps the tighter window so
         // paragraph line spacing never fuses.
         const window = charQualified(i) && sizeQualified(i) ? orphanTol : tol;
-        const prevOk = prev !== null && bottom(prev) - curr.y <= window;
-        const nextOk = next !== null && bottom(curr) - next.y <= window;
+        // A line of WORDS stacked over or under its neighbour — the second
+        // line of a display title set smaller than the first — is never
+        // script: script sits beside its base glyphs. (Equation lines, whose
+        // math-alphabet glyphs never spell plain words, keep merging.)
+        const stacked = (other: LineBand): boolean => {
+          const text = curr.items.map((it) => it.str).join(" ");
+          if ((text.match(/[A-Za-z]{3,}/g) ?? []).length < 2) return false;
+          const span = (band: LineBand) => ({
+            x0: Math.min(...band.items.map((it) => it.x)),
+            x1: Math.max(...band.items.map((it) => it.x + it.width)),
+          });
+          const a = span(curr);
+          const o = span(other);
+          return Math.min(a.x1, o.x1) - Math.max(a.x0, o.x0) > 0.5 * (a.x1 - a.x0);
+        };
+        const prevOk = prev !== null && bottom(prev) - curr.y <= window && !stacked(prev);
+        const nextOk = next !== null && bottom(curr) - next.y <= window && !stacked(next);
         let target: number | null = null;
         if (prevOk && nextOk) {
           target = bottom(prev) - curr.y <= bottom(curr) - next.y ? i - 1 : i + 1;
@@ -875,6 +908,10 @@ function assemblePage(pageIndex: number, items: StructuredTextItem[]): DraftBloc
   // Lines: dominant font by char weight; text joined with the x-gap rule.
   interface Line {
     y: number;
+    /** left / right edges — first-line indentation (cross-region joins)
+     * and the region's measure (standalone lines). */
+    x: number;
+    right: number;
     text: string;
     fontSize: number;
     fontFamily: string;
@@ -920,29 +957,66 @@ function assemblePage(pageIndex: number, items: StructuredTextItem[]): DraftBloc
         bestFamily = weight;
       }
     }
-    lines.push({ y: band.y, text, fontSize, fontFamily });
+    const right = Math.max(...sorted.map((it) => it.x + it.width));
+    lines.push({ y: band.y, x: sorted[0]?.x ?? 0, right, text, fontSize, fontFamily });
   }
-  if (lines.length === 0) return [];
+  if (lines.length === 0) return empty;
+
+  // Paragraph indentation, for joining paragraphs across column breaks: the
+  // region's left edge is its most common line start; an indented line
+  // starts half an em to four ems in from it.
+  const edgeCounts = new Map<number, number>();
+  for (const line of lines) {
+    const edge = Math.round(line.x);
+    edgeCounts.set(edge, (edgeCounts.get(edge) ?? 0) + 1);
+  }
+  let leftEdge = lines[0]!.x;
+  let edgeBest = 0;
+  for (const [edge, count] of edgeCounts) {
+    if (count > edgeBest) {
+      leftEdge = edge;
+      edgeBest = count;
+    }
+  }
+  // The measure: the region's usual line width, from its most common left
+  // and right edges (a full-width title above a column must not set it).
+  const rightCounts = new Map<number, number>();
+  for (const line of lines) {
+    const edge = Math.round(line.right);
+    rightCounts.set(edge, (rightCounts.get(edge) ?? 0) + 1);
+  }
+  let rightEdge = lines[0]!.right;
+  let rightBest = 0;
+  for (const [edge, count] of rightCounts) {
+    if (count > rightBest) {
+      rightEdge = edge;
+      rightBest = count;
+    }
+  }
+  const measure = rightEdge - leftEdge;
+  const isIndented = (line: Line): boolean =>
+    line.x > leftEdge + 0.5 * line.fontSize && line.x < leftEdge + 4 * line.fontSize;
+  const firstIndented = isIndented(lines[0]!);
+  const usesIndents = lines.some(
+    (line, i) =>
+      i > 0 &&
+      isIndented(line) &&
+      !isIndented(lines[i - 1]!) &&
+      lines[i - 1]!.y - line.y <= PDF_THRESHOLDS.paragraphGapRatio * lineDelta,
+  );
 
   const drafts: DraftBlock[] = [];
   let current: { texts: string[]; y: number; fontSize: number; standalone: boolean } | null = null;
-  let pageTopPending = true; // the next flushed paragraph opens this page
+  // The next flushed paragraph opens this page — or, in a later region, the
+  // head of a column, which likewise has no gap above it to measure.
+  let pageTopPending = true;
   const flush = (): void => {
     if (!current) return;
-    // Hyphenation join: a trailing hyphen before a lowercase-starting line
-    // dehyphenates (drop the hyphen, no space); anything else joins with a
-    // single space.
+    // Hyphenation join (joinLines): a trailing hyphen before a lowercase-
+    // starting line dehyphenates; anything else joins with a single space.
     let text = "";
     for (const [i, line] of current.texts.entries()) {
-      if (i === 0) {
-        text = line;
-        continue;
-      }
-      if (text.endsWith("-") && /^[a-z]/.test(line)) {
-        text = text.slice(0, -1) + line;
-      } else {
-        text += " " + line;
-      }
+      text = i === 0 ? line : joinLines(text, line);
     }
     text = text.trim();
     if (text.length > 0) {
@@ -978,6 +1052,11 @@ function assemblePage(pageIndex: number, items: StructuredTextItem[]): DraftBloc
       // A trailing hyphen means the line continues into the next one — it
       // is never a complete group (the hyphenation join must run).
       !line.text.trim().endsWith("-") &&
+      // In a column, a line running the full measure continues into the
+      // next one: a narrow column's paragraph first lines are short in
+      // WORDS (ADR 0016), but a title stops well short of the column's
+      // edge. (Single-region pages keep the calibrated 11-06 rule as is.)
+      !(inColumn && line.right - line.x >= PDF_THRESHOLDS.standaloneMeasureRatio * measure) &&
       prevLine.y - line.y > PDF_THRESHOLDS.paragraphGapRatio * lineDelta;
     if (prevLine) {
       const delta = prevLine.y - line.y;
@@ -1020,7 +1099,7 @@ function assemblePage(pageIndex: number, items: StructuredTextItem[]): DraftBloc
     prevLine = line;
   }
   flush();
-  return drafts;
+  return { drafts, firstIndented, usesIndents };
 }
 
 // ── Title sanity (D11-07 helper half) ─────────────────────────────────────────
@@ -1054,23 +1133,29 @@ export function saneInfoTitle(info: Record<string, unknown>): string | undefined
 }
 
 // ── Public adapter shape (identical to MarkdownToBlocksResult — locked) ───────
-/** PdfToBlocksResult — byte-identical shape to `MarkdownToBlocksResult`
- * (markdownToBlocks.ts L308-314). The orchestrator destructures every Stage-1
- * branch with the same code; a drift here breaks the fourth branch. */
+/** PdfToBlocksResult — `MarkdownToBlocksResult`'s shape (markdownToBlocks.ts)
+ * plus the PDF-only `readingOrderUncertainPages` (ADR 0016). The orchestrator
+ * destructures every Stage-1 branch with the same code for the shared
+ * fields; a drift there breaks the fourth branch. */
 export interface PdfToBlocksResult {
   blocks: Block[];
   footnotes: { id: string; content: InlineRun[] }[];
   lang: string;
   provenancePartial: ProvenancePartial;
   isReaderable: boolean;
+  /** ADR 0016 — 1-based numbers of the pages whose reading order was worked
+   * out from the layout without confidence ([] when every page is sure).
+   * PDF-only; the orchestrator discloses them in the limit note. */
+  readingOrderUncertainPages: number[];
 }
 
 /**
  * pdfToBlocks — the unpdf → Block tree adapter. One proxy runs getMeta +
  * extractTextItems + getOutline under the caps/timeout above; errors map via
- * mapPdfjsError BEFORE anything else; the scanned verdict refuses BEFORE the
- * multi-column verdict (a scanned doc has no columns to detect); only then
- * does assembly run: y-descending lines (Pitfall 1), paragraph grouping on
+ * mapPdfjsError BEFORE anything else; the scanned verdict refuses BEFORE any
+ * assembly; then each page's reading order is rebuilt from its geometry
+ * (ADR 0016) and assembly runs region by region: y-descending lines
+ * (Pitfall 1), paragraph grouping on
  * vertical gap / font regime, hyphenation joins, outline-first heading
  * coercion with the font-size fallback (D11-08), and honest unsupported
  * blocks for non-text regions (Task 2).
@@ -1080,18 +1165,20 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     let meta: Awaited<ReturnType<typeof getMeta>>;
     let text: Awaited<ReturnType<typeof extractTextItems>>;
     let outlineTargets: OutlineTarget[];
+    let pageGeometries: PageGeometry[];
     try {
       meta = await getMeta(pdf);
       text = await extractTextItems(pdf);
       outlineTargets = await outlineHeadingTargets(pdf);
+      pageGeometries = await pageSizes(pdf);
     } catch (err) {
       const mapped = mapPdfjsError(err);
       throw mapped ?? err;
     }
 
-    // Detection BEFORE assembly — never silently reorder (D11-01). Furniture
-    // (repeated running heads / bare page numbers — 11-06 calibration
-    // Pattern 6a) is stripped FIRST so classification, voting, and assembly
+    // Detection BEFORE assembly. Furniture (repeated running heads / bare
+    // page numbers — 11-06 calibration Pattern 6a) is stripped FIRST so
+    // classification, reading order, and assembly
     // all see the cleaned pages: furniture blocks polluted block agreement,
     // section-end gaps down to a lone folio manufactured unsupported
     // "figure" regions, and repeated head text made quote resolution
@@ -1104,12 +1191,6 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
         "This PDF looks like scanned images rather than text; an OCR tool could convert it first.",
       );
     }
-    if (verdict.multiColumn) {
-      throw new IngestionError(
-        "pdf-multi-column",
-        "This PDF has multiple text columns; its reading order cannot be reconstructed reliably yet.",
-      );
-    }
 
     // Char-count-weighted modal body fontSize — the heading fallback's
     // baseline (Pattern 5). Computed over the STRIPPED pages so running-head
@@ -1118,12 +1199,14 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     const bodyFontSize = modalFontSize(allReal, true);
 
     // Per-page assembly + the near-empty-page disclosure. A near-empty page
-    // inside an ADMITTED document (minority — majority already refused above)
+    // inside an ADMITTED document (minority — a scanned majority refused above)
     // emits ONE unsupported block instead of vanishing silently — EXCEPT a
     // page with ZERO real items after furniture stripping: that page is
     // honestly blank (its only content was a folio), not a "non-text region"
     // claiming a figure may live there.
-    const drafts: DraftBlock[] = [];
+    let drafts: DraftBlock[] = [];
+    const readingOrderUncertainPages: number[] = [];
+    const columnPages = new Set<number>();
     let textBearingPages = 0;
     strippedPages.forEach((pageItems, pageIndex) => {
       const real = realItems(pageItems);
@@ -1155,8 +1238,13 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
         });
         return;
       }
-      drafts.push(...assemblePage(pageIndex, real));
+      // ADR 0016 — rebuild the page's reading order from its geometry.
+      const order = orderPage(real, pageGeometries[pageIndex]);
+      if (order.uncertain) readingOrderUncertainPages.push(pageIndex + 1);
+      if (order.regions.length > 1) columnPages.add(pageIndex);
+      drafts.push(...assemblePage(pageIndex, real, order.regions));
     });
+    drafts = joinColumnContinuations(drafts, columnPages);
 
     // Resolve bookmark locations first, then require semantic corroboration.
     // Geometry alone must never promote prose. Fit/top-of-page destinations
@@ -1322,6 +1410,7 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       // them, and re-tuning requires re-running the derive harness (out of
       // scope for this gap closure).
       isReaderable: blocks.length >= 3 && (textBearingPages >= 1 || verdict.nearEmptyPages === 0),
+      readingOrderUncertainPages,
     };
   });
 }

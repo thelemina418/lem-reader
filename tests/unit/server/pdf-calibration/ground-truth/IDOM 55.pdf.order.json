@@ -1,0 +1,484 @@
+{
+  "source": "Drafted from poppler pdftotext (its own reading order, independent of Lem Reader's), one anchor per paragraph it found, kept only when unique in the document. Pages listed under 'adjudicated' disagreed with Lem Reader's order and were settled against the page image. Awaiting maintainer review.",
+  "adjudicated": [
+    {
+      "page": 2,
+      "note": "contents: a pdftotext merge of two entries (dropped)"
+    },
+    {
+      "page": 7,
+      "note": "the advert at the foot of the last column is read after that column, where it is placed"
+    },
+    {
+      "page": 8,
+      "note": "the standfirst under the headline is read before the drop-cap body; pdftotext puts it after"
+    },
+    {
+      "page": 12,
+      "note": "the drawing's caption heads the right column and is read with it"
+    },
+    {
+      "page": 20,
+      "note": "the pull quote sits in the middle column and is read where it is placed"
+    },
+    {
+      "page": 22,
+      "note": "the coin's caption heads its column and is read with it"
+    },
+    {
+      "page": 29,
+      "note": "the poster's caption heads its column and is read with it"
+    },
+    {
+      "page": 30,
+      "note": "the portrait caption heads its column and is read with it"
+    },
+    {
+      "page": 37,
+      "note": "the caption sits at the foot of its column and is read with it"
+    },
+    {
+      "page": 42,
+      "note": "the two book adverts head the middle and right columns and are read with them"
+    },
+    {
+      "page": 44,
+      "note": "the cover-montage caption heads the right column; column 1 opens with the quoted epigraph"
+    }
+  ],
+  "pages": [
+    {
+      "page": 2,
+      "anchors": [
+        "MARXISM Theoretical quarterly of the Revolutionary",
+        "Subscribe and get past issues at marxist.com/magazine",
+        "Cover and inside: Marx in 1866 in Margate, UK, and a manuscr"
+      ]
+    },
+    {
+      "page": 3,
+      "anchors": [
+        "WHAT MAKES MARXISM SCIENTIFIC? “There is no royal",
+        "n preparing the present issue, a comrade asked the",
+        "In order to answer our question, we will start from",
+        "it is not uncommon to hear Marxists, with every intention",
+        "Of course, Marxism is more than a claim or an arbitrary",
+        "Let us take an example of why the method matters. In"
+      ]
+    },
+    {
+      "page": 4,
+      "anchors": [
+        "food be destroyed to protect prices rather than",
+        "At this point, an astute reader would object that",
+        "Marx and Engels did not see their ideas as a rupture",
+        "not merely an intention or a starting point, but a"
+      ]
+    },
+    {
+      "page": 5,
+      "anchors": [
+        "On its own, the result is a static, disconnected list",
+        "Consider the history of science and its method, taking",
+        "no way of being developed further. Before the underlying",
+        "connections of the species and their traits could"
+      ]
+    },
+    {
+      "page": 6,
+      "anchors": [
+        "science itself. Before biology was a science proper,",
+        "At every stage, it was practical experience that",
+        "Diagram of mammalian evolution by Ernst Haeckel,",
+        "From the foregoing a reader could accept that science"
+      ]
+    },
+    {
+      "page": 7,
+      "anchors": [
+        "This process started with bipedalism. As our ancestors",
+        "Marx and Engels demonstrated that humanity is a",
+        "Revolutionary Communist International marxist.com/join",
+        "The truth is concrete, Hegel explained. To be concrete"
+      ]
+    },
+    {
+      "page": 8,
+      "anchors": [
+        "The revolutionary ideas of Karl Marx have profoundly",
+        "oday, more than 140 years after his death, the name",
+        "Marx was born on 5 May 1818 to a well-off family in the",
+        "Napoleon and the restoration of absolutist rule",
+        "Above: Karl Marx when he was at Bonn University, around",
+        "Liberalism was only just coming into being in Germany."
+      ]
+    },
+    {
+      "page": 9,
+      "anchors": [
+        "One of Marx’s earliest preserved writings is an essay",
+        "Following in his father’s footsteps, Marx began a",
+        "regularly with the ‘Borussia Corps’ – an aristocratic",
+        "And he resisted it, preferring instead the lofty"
+      ]
+    },
+    {
+      "page": 10,
+      "anchors": [
+        "a ‘metaphysics of law’ as he called it. He then thoroughly",
+        "What Marx took from Hegel was dialectical logic,",
+        "opposing and contradictory forces to be an essential",
+        "Left: Immanuel Kant Right: Johann Gottlieb Fichte",
+        "‘becoming’, of development, of being ‘negated’ and being"
+      ]
+    },
+    {
+      "page": 12,
+      "anchors": [
+        "new, higher forms, which arise out of the necessary",
+        "Marx’s conversion to dialectical philosophy also",
+        "liberal bourgeoisie had been followed not by a period",
+        "Drawing by Engels of a Left Hegelian meeting that",
+        "controversy that the publication of this work generated,"
+      ]
+    },
+    {
+      "page": 13,
+      "anchors": [
+        "throne. Rather than introducing a series of liberal",
+        "In May 1842, the 23-year-old Marx began to contribute",
+        "of wood that his revolutionary fire really starts",
+        "Suppression of the Second Canut workers’ revolt",
+        "edition of the Rheinische Zeitung a defence of the"
+      ]
+    },
+    {
+      "page": 14,
+      "anchors": [
+        "March. Exasperated by the constant pressure of surveillance",
+        "From his arrival in Paris in October 1843, Marx began",
+        "all the tangible phenomena of the universe, i.e. nature,",
+        "later describe Hegel’s system as a “colossal miscarriage”.28",
+        "Marx depicted as the Greek Titan Prometheus chained"
+      ]
+    },
+    {
+      "page": 15,
+      "anchors": [
+        "Ludwig Feuerbach Right: Christ in the House of His",
+        "Not only that, but for the first time Marx explicitly",
+        "On his arrival in Paris, Marx immediately began reading",
+        "Victor d’Hupay, who called for people to live in communes",
+        "and render the state redundant, leading to its eventual"
+      ]
+    },
+    {
+      "page": 16,
+      "anchors": [
+        "Above: Storming the Gate, from Käthe Kollwitz’s series",
+        "In particular, Marx identified that both the utopian",
+        "their action. In many ways they were less scientific",
+        "One of the most important turning points in Marx’s"
+      ]
+    },
+    {
+      "page": 17,
+      "anchors": [
+        "All of history was supposed to be the unfurling of",
+        "using man as a means to achieve its own aims; history",
+        "The publication of The Holy Family coincided with",
+        "really is. It always remained an abstraction: a fixed"
+      ]
+    },
+    {
+      "page": 18,
+      "anchors": [
+        "celebrates and worships the real ‘human essence’.",
+        "Armed with this philosophical method, Marx and Engels",
+        "The principles worked out in the Theses had an unfinished"
+      ]
+    },
+    {
+      "page": 19,
+      "anchors": [
+        "and Engels on the other hand, traced how the ideas",
+        "have rendered the great mass of humanity propertyless",
+        "It’s an interesting fact of history that the first",
+        "the League of the Just, a secret revolutionary organisation"
+      ]
+    },
+    {
+      "page": 20,
+      "anchors": [
+        "common denominator, such as ‘taxing the rich’, or lower",
+        "“The Communists disdain to conceal their views and",
+        "Today, more and more people are turning towards Marxism",
+        "Working clay model of a monument to Karl Marx by Soviet",
+        "indignation at the suffering of the oppressed. But"
+      ]
+    },
+    {
+      "page": 21,
+      "anchors": [
+        "MARXIST ECONOMICS Karl Marx is perhaps most famous",
+        "oday, even amongst his critics, Karl Marx is recognised",
+        "Economics developed as its own distinct discipline",
+        "of the capitalist system, through study and investigation.",
+        "Marx’s economic forerunners were primarily concerned",
+        "capital, rather than industrial production. For"
+      ]
+    },
+    {
+      "page": 22,
+      "anchors": [
+        "The French ‘Physiocrats’ of the 18th century represented",
+        "Gold coin minted in 1835 by the East India Company",
+        "who were described by the Physiocrats as a ‘sterile’",
+        "monarchy, church, state, and their various functionaries.",
+        "As capitalism matured, so too did the ideas of those"
+      ]
+    },
+    {
+      "page": 23,
+      "anchors": [
+        "Furthermore, he outlined, these productive powers",
+        "Smith and the classical economists correctly saw",
+        "of capitalism. “The wealth of those societies in which",
+        "“Labour alone”, he continues, “is the ultimate and real",
+        "Smith’s ideas about the labour theory of value – and"
+      ]
+    },
+    {
+      "page": 24,
+      "anchors": [
+        "the price of the ‘labour’ it can ‘command’ and set in motion",
+        "According to Smith’s second – false – definition of",
+        "therefore seems to get more than what they have paid",
+        "Adding to this confusion, Smith quietly ditched"
+      ]
+    },
+    {
+      "page": 25,
+      "anchors": [
+        "But what is the axis around which these oscillations",
+        "consume without the value – embodied in commodities",
+        "The root of Smith’s problems lay in his inability",
+        "confronts the capitalist on the market, and vice-versa."
+      ]
+    },
+    {
+      "page": 26,
+      "anchors": [
+        "system, yet also constrained by their own bourgeois,",
+        "Amongst subsequent classical economists, it was",
+        "wages. Furthermore, he saw that the landlords’ rents",
+        "Ricardo’s theoretical conclusions also contained",
+        "David Ricardo Opposite: Illustration from The Adventures",
+        "which was starting to stare the capitalists and"
+      ]
+    },
+    {
+      "page": 27,
+      "anchors": [
+        "Furthermore, the classical economists presented",
+        "By presenting capitalist production in this simplified",
+        "‘equilibrium’; to the optimum allocation of society’s"
+      ]
+    },
+    {
+      "page": 28,
+      "anchors": [
+        "Yet, due to their abstract analytical methods, all",
+        "The classical economists were ultimately the theoretical",
+        "they put it, “in order to prove that poverty need not",
+        "Theoretically, the Ricardian socialists took their"
+      ]
+    },
+    {
+      "page": 29,
+      "anchors": [
+        "their good intentions, therefore, they did not have",
+        "The rise of the English socialists demonstrated",
+        "1924 general election poster of the Liberal Party",
+        "view of value, which continues to be promoted in universitie",
+        "collapses before their collapse in practice. Here,",
+        "It was therefore left to Karl Marx (18181883) to take"
+      ]
+    },
+    {
+      "page": 30,
+      "anchors": [
+        "Marx in 1866 Opposite: Mammon and His Slave by Sascha",
+        "not reached simply through research and investigation,",
+        "It was Marx’s dialectical perspective that enabled",
+        "but is an objective relation. It is, Marx explained,"
+      ]
+    },
+    {
+      "page": 31,
+      "anchors": [
+        "Moreover, far from refuting the LTV, it is precisely",
+        "manner – with his emphasis on individual self-interest",
+        "Marx’s biggest breakthrough lay in solving the primary",
+        "believed (an idea he inherited from Ricardo), but is"
+      ]
+    },
+    {
+      "page": 32,
+      "anchors": [
+        "But this commodity of labour-power, Engels explains,",
+        "Armed with a clear understanding of the law of value",
+        "what the real causes of inflation are; why the bosses",
+        "From forms of development of the productive forces"
+      ]
+    },
+    {
+      "page": 33,
+      "anchors": [
+        "In mid-nineteenth century Russia, opposition to",
+        "he history of the Russian revolutionary movement",
+        "Through the story of a young girl escaping an arranged"
+      ]
+    },
+    {
+      "page": 34,
+      "anchors": [
+        "the father of Russian Marxism. As Plekhanov explained:",
+        "The Russia in which Chernyshevsky (1828-1889) was",
+        "higher education, who eventually rebelled against",
+        "The rebellion took the form of a conspiracy planned"
+      ]
+    },
+    {
+      "page": 35,
+      "anchors": [
+        "greed of landowners, while exposing the ills of serfdom.",
+        "At the centre of Russian problems was the liberation",
+        "by the tsarist regime, and its oppression and exploitation",
+        "nobility, which, on the one hand, has received an education",
+        "Tsar Nicholas I died in March 1855, leaving the throne"
+      ]
+    },
+    {
+      "page": 36,
+      "anchors": [
+        "of a provincial priest, it was upon entering university",
+        "absence of legal prohibition. Liberalism refuses",
+        "As mentioned earlier, many of the major political",
+        "– on the men who promise to fight against the regime"
+      ]
+    },
+    {
+      "page": 37,
+      "anchors": [
+        "“We differ from you not in ideas but in methods; not",
+        "Ivan Turgenev Right: Detail from Siege of Sevastopol",
+        "about unconscious creation, parliamentarism, trial",
+        "On 19 February 1861, Alexander II proclaimed the",
+        "as the landlords tended to keep the best plots for"
+      ]
+    },
+    {
+      "page": 38,
+      "anchors": [
+        "Peasants Reading the 1861 Emancipation Manifesto",
+        "regard to society they show contempt for the higher",
+        "Chernyshevsky began writing his novel in December",
+        "What Is To Be Done? presented a very different image"
+      ]
+    },
+    {
+      "page": 39,
+      "anchors": [
+        "his equal: she has complete freedom of movement, and",
+        "The heroes of What Is To Be Done? have an insatiable",
+        "To Be Done?, he explains that the bad behavior of individual",
+        "dialectical materialist understanding of the",
+        "Under the influence of Lopukhov and her friend Kirsanov,"
+      ]
+    },
+    {
+      "page": 40,
+      "anchors": [
+        "Chernyshevsky shows us here a cooperative inspired",
+        "The various theories encompassed by the term ‘utopian",
+        "Nonetheless, we can still gather from his journalistic"
+      ]
+    },
+    {
+      "page": 41,
+      "anchors": [
+        "leads to socialism. The whole history of the Russian",
+        "To his credit, Herzen, in exile in London, appalled",
+        "Georgi Plekhanov as a young Narodnik in 1877 Opposite:",
+        "of the peasants. Highly suspicious of anything coming",
+        "The illusions in the ‘socialism’ of the Russian peasantry",
+        "the first to popularise Marxism among the Russian"
+      ]
+    },
+    {
+      "page": 42,
+      "anchors": [
+        "possible to avoid the worst pitfalls of capitalism,",
+        "Learn the history of the Bolshevik Party, from the",
+        "and they are drawn towards the respectable bourgeois",
+        "As is probably not surprising to the reader by now,",
+        "Monument to Nikolai Chernyshevsky in Mariupol,",
+        "Lenin’s classic on the building of the revolutionary",
+        "greatest merit – what a revolutionary must be like,"
+      ]
+    },
+    {
+      "page": 43,
+      "anchors": [
+        "abriel Rockhill, an American academic, has written",
+        "they had, Rockhill attempts to uncover the material",
+        "Rockhill takes the 1950s as his starting point. This",
+        "Herbert Marcuse giving a lecture in Berlin, 1967",
+        "how the pinnacle of the US establishment put the"
+      ]
+    },
+    {
+      "page": 44,
+      "anchors": [
+        "“Books differ from all other propaganda media, primarily",
+        "that even left-wing culture could flourish in this",
+        "The Rockefeller Foundation invested $1.7 million",
+        "A selection from the dozens of international publications",
+        "It had offices in 35 countries, published over 20",
+        "There is a danger that, in having seen the scale of"
+      ]
+    },
+    {
+      "page": 45,
+      "anchors": [
+        "“It was not a matter of buying off and subverting individual",
+        "The strategy of the US ruling class for shaping and",
+        "continued working for this body for six years after",
+        "But why would the US state, in the midst of its notorious",
+        "Max Horkheimer (left) and Theodor Adorno (right) in",
+        "within the communist camp, as well as splits between"
+      ]
+    },
+    {
+      "page": 46,
+      "anchors": [
+        "Readers of Rockhill’s book who are unfamiliar with",
+        "Later, in 1929, Horkheimer and Erich Fromm launched",
+        "Throughout their careers, from the earliest days",
+        "A mass gathering of workers outside a steel factory",
+        "society, since these supposedly cause people to"
+      ]
+    },
+    {
+      "page": 47,
+      "anchors": [
+        "prestigious layers of academia. His materialism",
+        "Rockhill’s explanation for why he has written the",
+        "state as opposed to revolutionary struggle at home",
+        "Rockhill, on the other hand, has no confidence in the",
+        "Find our main polemic against the Frankfurt School"
+      ]
+    }
+  ]
+}

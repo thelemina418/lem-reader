@@ -146,6 +146,7 @@ function expectedSaved(id: string) {
     note: undefined,
     warnings: [] as string[],
     degraded: undefined,
+    readingOrder: undefined,
   };
 }
 
@@ -165,6 +166,7 @@ function flaggedArticle(id = "flagged-id"): CanonicalArticle {
       extractionConfidence: "low",
       extractionWarnings: ["1 image could not be fetched", "2 unsupported parts omitted"],
       annotationsDegraded: true,
+      readingOrderUncertainPages: [4],
     },
   } as unknown as CanonicalArticle;
 }
@@ -237,7 +239,7 @@ describe("addToLibrary — article path (url/paste/file)", () => {
   // carries the SAME disclosure sentences the reader view derives — the
   // ONE extraction-note copy derivations run against the row that JUST
   // saved, so the dialog can never drift from the reader view's wording.
-  it("flagged save carries the result payload: title, sourceUrl, note, warnings, degraded", async () => {
+  it("flagged save carries the result payload: title, sourceUrl, note, warnings, degraded, readingOrder", async () => {
     ingestUrlMock.mockResolvedValue({
       article: flaggedArticle(),
       confidence: { state: "low" },
@@ -253,6 +255,8 @@ describe("addToLibrary — article path (url/paste/file)", () => {
       note: "This article may be incomplete or inaccurate — it could not be read reliably.",
       warnings: ["1 image could not be fetched", "2 unsupported parts omitted"],
       degraded: "Highlights may be unreliable on this article.",
+      readingOrder:
+        "The reading order on page 4 was worked out from the layout and may be out of sequence.",
     });
   });
 
@@ -264,6 +268,7 @@ describe("addToLibrary — article path (url/paste/file)", () => {
     if (outcome.outcome !== "saved-article") return;
     expect(outcome.note).toBeUndefined();
     expect(outcome.degraded).toBeUndefined();
+    expect(outcome.readingOrder).toBeUndefined();
     expect(outcome.warnings).toEqual([]);
   });
 

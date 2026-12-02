@@ -477,6 +477,12 @@ export const IngestionMetaSchema = z.object({
   // it. The reader sees "Highlights may be unreliable on this article."
   // Additive-optional (Pitfall 9): absent = false, existing rows unchanged.
   annotationsDegraded: z.boolean().optional(),
+  // Issue #120 / ADR 0016 — 1-based numbers of the PDF pages whose reading
+  // order was worked out from the layout without confidence. The reader sees
+  // "The reading order on pages 1 and 20 was worked out from the layout and
+  // may be out of sequence." Additive-optional (Pitfall 9): absent = every
+  // page confident (and every non-PDF source), existing rows unchanged.
+  readingOrderUncertainPages: z.array(z.number().int().min(1)).optional(),
   // Phase 12 (Plan 12-01 Task 2) — ARCHITECTURE L401-402: epub-chapter
   // articles carry their book + position within it. Additive-optional;
   // existing rows parse unchanged (absent fields — Pitfall 9 backward-compat,

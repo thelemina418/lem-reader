@@ -1,9 +1,10 @@
 # ground-truth/ — human-corrected block labels (D11-06)
 
-One JSON file per **admitted-class** corpus PDF (single-column, borderline),
-named `<corpus-filename>.json` — e.g. corpus file `report.pdf` →
-`ground-truth/report.pdf.json`. Refused classes (scanned, multi-column) need
-no labels: their bar half is classification correctness only.
+One JSON file per single-column or borderline corpus PDF, named
+`<corpus-filename>.json` — e.g. corpus file `report.pdf` →
+`ground-truth/report.pdf.json`. Multi-column PDFs get reading-order labels
+instead (`<corpus-filename>.order.json`, below). Scanned PDFs need no
+labels: their bar half is classification correctness only.
 
 ## Label format
 
@@ -48,3 +49,35 @@ reading order:
 Ground truth is the promotion bar's numerator of truth — a wrong label file
 makes a tuned threshold set pass or fail for the wrong reason. When the
 metric and your reading of the document disagree, trust your reading.
+
+## Reading-order labels (ADR 0016)
+
+`<corpus-filename>.order.json` — for each page, short verbatim snippets of
+its running text in the order a reader meets them:
+
+```json
+{
+  "pages": [
+    { "page": 1, "anchors": ["The left column opens the article", "The right column carries on"] }
+  ]
+}
+```
+
+- An anchor is about 40 letters and digits from the start of a paragraph
+  (or of a column's first line). Matching ignores case, punctuation,
+  hyphenation and spacing — never the words.
+- The check walks every anchor through the extracted article: an anchor
+  found before an earlier one, missing, or found twice names its page as
+  out of sequence. The bar: every such page must be one the article flags.
+- Captions, adverts and pull quotes are read where the layout places them
+  (ADR 0016) — their anchors sit at that place.
+- `source` and `adjudicated` are notes for the reviewer; the harness reads
+  only `pages`.
+
+**Drafting.** The agent drafts anchors from poppler `pdftotext` — an
+extractor with its own reading order, independent of Lem Reader's — keeping
+one anchor per paragraph it finds when that anchor is unique in the
+document. Pages where `pdftotext` and Lem Reader disagree are settled
+against the page image and listed under `adjudicated` with the reason. On
+those pages the labels follow the order the image shows; a maintainer
+review is what makes them ground truth.

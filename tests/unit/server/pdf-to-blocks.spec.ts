@@ -2,12 +2,12 @@
 // Plan 11-02 Task 1 — the pdfToBlocks adapter suite (sibling of
 // `markdown-to-blocks.spec.ts`). Task 1 asserts the proxy lifecycle's typed
 // refusals, the pdfjs error mapping, the page cap, and the page-weighted
-// scanned / multi-column detection over BOTH the committed synthetic fixtures
+// scanned detection (columns are no longer a verdict — ADR 0016) over BOTH the committed synthetic fixtures
 // (real pdf.js extraction) and hand-built item arrays (detection algebra).
 //
 // Task 2 (same file) adds the assembly describes: headings (outline-first +
 // font-size fallback), hyphenation joins, x-gap space insertion, honest
-// unsupported blocks, title sanity, and the five-field adapter contract.
+// unsupported blocks, title sanity, and the six-field adapter contract.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,8 +101,19 @@ describe("pdfToBlocks — typed refusals (synthetic fixtures, real pdf.js)", () 
     await expect(refusalOf("synthetic-scanned.pdf")).resolves.toBe("pdf-scanned");
   });
 
-  it("synthetic-two-column.pdf refuses with pdf-multi-column (never silently reordered)", async () => {
-    await expect(refusalOf("synthetic-two-column.pdf")).resolves.toBe("pdf-multi-column");
+  it("synthetic-two-column.pdf is admitted, each column read down before the next (ADR 0016)", async () => {
+    const result = await pdfToBlocks(fixtureBytes("synthetic-two-column.pdf"));
+    expect(result.blocks.map((b) => textOf(b).slice(0, 20))).toEqual([
+      "Columns divide a pri",
+      "Magazines and journa",
+      "Screens inherited th",
+      "A repagination engin",
+      "The detector compare",
+      "Detection happens be",
+      "Refusal is honest fa",
+      "The reader keeps a p",
+    ]);
+    expect(result.readingOrderUncertainPages).toEqual([]);
   });
 
   it("synthetic-single-column.pdf resolves (admitted, not refused)", async () => {
@@ -179,18 +190,14 @@ describe("assertPageCap — pdf-too-large boundary", () => {
 
 // ── Task 1 — page-weighted detection algebra (D11-03 majorities) ─────────────
 describe("classifyDocument — page-weighted verdicts over hand-built items", () => {
-  it("2-of-3 columnar text-bearing pages → multiColumn true", () => {
+  it("columnar text-bearing pages are ordinary text-bearing pages (ADR 0016 — no column verdict)", () => {
     const verdict = classifyDocument([columnarPage(), columnarPage(), prosePage()]);
-    expect(verdict.textBearingPages).toBe(3);
-    expect(verdict.columnarPages).toBe(2);
-    expect(verdict.multiColumn).toBe(true);
-    expect(verdict.scanned).toBe(false);
-  });
-
-  it("1-of-3 columnar text-bearing pages → multiColumn false", () => {
-    const verdict = classifyDocument([columnarPage(), prosePage(), prosePage()]);
-    expect(verdict.columnarPages).toBe(1);
-    expect(verdict.multiColumn).toBe(false);
+    expect(verdict).toEqual({
+      totalPages: 3,
+      textBearingPages: 3,
+      nearEmptyPages: 0,
+      scanned: false,
+    });
   });
 
   it("2-of-3 near-empty pages → scanned true (majority of ALL pages)", () => {
@@ -198,7 +205,6 @@ describe("classifyDocument — page-weighted verdicts over hand-built items", ()
     expect(verdict.nearEmptyPages).toBe(2);
     expect(verdict.totalPages).toBe(3);
     expect(verdict.scanned).toBe(true);
-    expect(verdict.multiColumn).toBe(false);
   });
 
   it("1-of-3 near-empty pages → scanned false (a decorative cover admits)", () => {
@@ -207,12 +213,10 @@ describe("classifyDocument — page-weighted verdicts over hand-built items", ()
     expect(verdict.scanned).toBe(false);
   });
 
-  it("a page with zero text items is not text-bearing and cannot be columnar", () => {
+  it("a page with zero text items is not text-bearing", () => {
     const verdict = classifyDocument([[]]);
     expect(verdict.totalPages).toBe(1);
     expect(verdict.textBearingPages).toBe(0);
-    expect(verdict.columnarPages).toBe(0);
-    expect(verdict.multiColumn).toBe(false);
     expect(verdict.scanned).toBe(true); // 1-of-1 near-empty is a scanned majority
   });
 });
@@ -220,12 +224,9 @@ describe("classifyDocument — page-weighted verdicts over hand-built items", ()
 // ── Task 1 — the exported calibration surface (11-06 harness imports this) ───
 describe("PDF_THRESHOLDS — exported calibration surface", () => {
   it("carries the D11-02 starting values the calibration harness records", () => {
-    // Detection (Pattern 3/4) — the numbers the 11-06 evidence file snapshots.
-    expect(PDF_THRESHOLDS.wideBandRatio).toBe(0.55);
-    expect(PDF_THRESHOLDS.gutterVoteRatio).toBe(0.2);
-    expect(PDF_THRESHOLDS.minGutterEm).toBe(1);
-    expect(PDF_THRESHOLDS.colTextShare).toBe(0.15);
-    expect(PDF_THRESHOLDS.columnarMajorityRatio).toBe(0.5);
+    // Detection (Pattern 4) — the numbers the 11-06 evidence file snapshots.
+    // (The Pattern 3 column vote left with ADR 0016; reading-order numbers
+    // live in PDF_READING_ORDER_THRESHOLDS.)
     expect(PDF_THRESHOLDS.scannedItemFloor).toBe(8);
     expect(PDF_THRESHOLDS.scannedCharFloor).toBe(40);
     expect(PDF_THRESHOLDS.nearEmptyItemFloor).toBe(3);
@@ -249,9 +250,9 @@ function tinyPdf(lines: TextLine[]): Uint8Array {
   return new Uint8Array(serializePdf({ pages: [buildContentStream(lines)] }));
 }
 
-// ── Task 2 — adapter contract (five-field result, locked invariant) ──────────
-describe("pdfToBlocks — five-field adapter contract (single-column fixture)", () => {
-  it("resolves with exactly the MarkdownToBlocksResult-shaped five fields", async () => {
+// ── Task 2 — adapter contract (six-field result, locked invariant) ───────────
+describe("pdfToBlocks — six-field adapter contract (single-column fixture)", () => {
+  it("resolves with the MarkdownToBlocksResult-shaped fields plus readingOrderUncertainPages", async () => {
     const result = await pdfToBlocks(fixtureBytes("synthetic-single-column.pdf"));
     expect(Object.keys(result).sort()).toEqual([
       "blocks",
@@ -259,7 +260,9 @@ describe("pdfToBlocks — five-field adapter contract (single-column fixture)", 
       "isReaderable",
       "lang",
       "provenancePartial",
+      "readingOrderUncertainPages",
     ]);
+    expect(result.readingOrderUncertainPages).toEqual([]);
   });
 
   it("footnotes is empty, lang is 'en', isReaderable is true, blocks ≥ 3", async () => {
@@ -408,9 +411,8 @@ describe("pdfToBlocks — intra-line x-gap space rule (itemGapRatio × fontSize)
         { x: 60, y: 708, font: "F1", size: 12, text: `${label} third line of text` },
         // 64pt drop over the 16pt modal line delta → beyond paragraph
         // spacing (1.35×16) so this short line is its own block; still far
-        // under the 5×lineDelta figure-gap window, and full-width x=60 lines
-        // keep the page non-columnar (moot for the verdict — pageIsColumnar
-        // only runs on text-bearing pages — but honest to the shape).
+        // under the 5×lineDelta figure-gap window; full-width x=60 lines
+        // keep the page a single region.
         { x: 60, y: 644, font: "F1", size: 12, text: `${label} fourth line of text` },
       ]);
     const bytes = new Uint8Array(

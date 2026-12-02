@@ -25,18 +25,22 @@
 // (vitest owns TS module resolution — a plain-node run cannot resolve the
 // repo's extensionless imports, hence the spec-based driver).
 //
-// D11-06 promotion bar, enforced by validateEvidence:
+// D11-06 promotion bar (amended by ADR 0016), enforced by validateEvidence:
 //   1. classification correctness for EVERY corpus entry:
-//        single-column + borderline → admitted (borderline is the D11-02
-//        admit-side tuning pressure — pull quotes/sidebars must NOT refuse)
+//        single-column + borderline + multi-column → admitted (borderline
+//        is the D11-02 admit-side tuning pressure — pull quotes/sidebars
+//        must NOT refuse; multi-column pages are read, never refused)
 //        scanned        → refused:pdf-scanned
-//        multi-column   → refused:pdf-multi-column
-//   2. every admitted entry: block-level agreement ≥ 0.90 against
-//      ground-truth labels AND anchorRoundTrip === true (SC#4a — ingest's
+//   2. every admitted entry: anchorRoundTrip === true (SC#4a — ingest's
 //      probeRoundTripAnchor ran on the real PDF and did not refuse;
 //      post-ADR-0003 an "ambiguous" probe admits flagged rather than
 //      refusing)
-//   3. non-empty results (refuse-empty — fingerprint.compare.ts L205-211
+//   3. single-column + borderline: block-level agreement ≥ 0.90 against
+//      ground-truth labels, and NO page flagged — their reading is the
+//      same as before the rebuild
+//   4. multi-column: zero silent misorders — every page the reading-order
+//      labels find out of sequence is one of the pages the article flags
+//   5. non-empty results (refuse-empty — fingerprint.compare.ts L205-211
 //      precedent: never validate or write a placeholder record)
 //
 // Agreement metric (RESEARCH Pattern 8): align the extracted block sequence
@@ -48,6 +52,7 @@ import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { PDF_THRESHOLDS } from "../../../../server/pdfToBlocks";
+import { PDF_READING_ORDER_THRESHOLDS } from "../../../../server/pdfReadingOrder";
 import { ingest } from "../../../../server/ingest";
 import type { Block } from "../../../../src/content/schema";
 
@@ -65,6 +70,10 @@ export type PdfExpectedClass = z.infer<typeof PDF_CLASS_ENUM>;
 
 /** Classes whose promotion bar requires admission + ≥0.90 agreement. */
 export const ADMITTED_CLASSES: readonly PdfExpectedClass[] = ["single-column", "borderline"];
+
+/** Classes read from rebuilt page geometry (ADR 0016): admitted, judged by
+ * reading-order labels (zero silent misorders) instead of block labels. */
+export const ORDERED_CLASSES: readonly PdfExpectedClass[] = ["multi-column"];
 
 const SHA256_REGEX = /^[0-9a-f]{64}$/;
 
@@ -93,6 +102,14 @@ export const EvidenceResultSchema = z.object({
   verdict: z.string().regex(VERDICT_REGEX),
   agreement: z.number().min(0).max(1).optional(),
   anchorRoundTrip: z.boolean().optional(),
+  /** Pages the article flags "may be out of sequence" (ADR 0016), 1-based. */
+  uncertainPages: z.array(z.number().int().min(1)).optional(),
+  /** Pages the reading-order labels find out of sequence, 1-based. */
+  misorderedPages: z.array(z.number().int().min(1)).optional(),
+  /** Set only on a result copied from an earlier record because its PDF
+   * was absent from the derive (the earlier record's generatedAt). Its
+   * numbers were produced by that record's thresholds, not this one's. */
+  carriedForwardFrom: z.string().min(1).optional(),
 });
 export type EvidenceResult = z.infer<typeof EvidenceResultSchema>;
 
@@ -144,6 +161,21 @@ export type GroundTruthLabel = z.infer<typeof GroundTruthLabelSchema>;
 /** A whole label file — an ordered, non-empty array of labels. */
 export const GroundTruthFileSchema = z.array(GroundTruthLabelSchema).min(1);
 
+/** Reading-order labels (ADR 0016) for a multi-column PDF: per page, short
+ * verbatim snippets of its running text in the order a reader meets them.
+ * `ground-truth/<corpus-filename>.order.json`. */
+export const OrderLabelFileSchema = z.object({
+  pages: z
+    .array(
+      z.object({
+        page: z.number().int().min(1),
+        anchors: z.array(z.string().min(1)),
+      }),
+    )
+    .min(1),
+});
+export type OrderLabels = z.infer<typeof OrderLabelFileSchema>;
+
 // ── Manifest loading ─────────────────────────────────────────────────────────
 
 /** Parse + validate a manifest VALUE (pure — the in-memory fixtures of
@@ -170,6 +202,11 @@ export function loadManifest(manifestPath: string): CalibrationManifest {
 /** Load + validate a ground-truth label file. */
 export function loadGroundTruth(labelPath: string): GroundTruthLabel[] {
   return GroundTruthFileSchema.parse(JSON.parse(readFileSync(labelPath, "utf8")));
+}
+
+/** Load + validate a reading-order label file. */
+export function loadOrderLabels(labelPath: string): OrderLabels {
+  return OrderLabelFileSchema.parse(JSON.parse(readFileSync(labelPath, "utf8")));
 }
 
 /** Load + validate a committed evidence record. */
@@ -305,6 +342,45 @@ export function computeAgreement(labels: GroundTruthLabel[], blocks: Block[]): n
   return matched / denominator;
 }
 
+// ── Reading-order check (ADR 0016 — zero silent misorders) ──────────────────
+
+/** Letters and digits only, lowercased, compatibility-folded: an anchor
+ * matches through case, punctuation, hyphenation, ligatures and run
+ * boundaries, never through different words. */
+function normalizeForOrder(s: string): string {
+  return s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * misorderedPages — the pages whose running text the article does not read
+ * in sequence. Walks every page's anchors in label order through the
+ * article's text: an anchor found before an earlier anchor names its page.
+ * An anchor missing from the article, or found more than once, names its
+ * page too — its place cannot be confirmed.
+ */
+export function misorderedPages(labels: OrderLabels, blocks: Block[]): number[] {
+  const text = normalizeForOrder(blocks.map(blockText).join(" "));
+  const pages = new Set<number>();
+  let reached = -1;
+  for (const { page, anchors } of labels.pages) {
+    for (const anchor of anchors) {
+      const want = normalizeForOrder(anchor);
+      const at = text.indexOf(want);
+      if (want.length === 0 || at === -1 || text.indexOf(want, at + 1) !== -1) {
+        pages.add(page);
+      } else if (at < reached) {
+        pages.add(page);
+      } else {
+        reached = at;
+      }
+    }
+  }
+  return [...pages].sort((a, b) => a - b);
+}
+
 // ── validateEvidence (the D11-06 promotion bar — CI replays this) ───────────
 
 export type EvidenceValidation = { ok: true } | { ok: false; problems: string[] };
@@ -318,11 +394,10 @@ export function expectedVerdictForClass(cls: PdfExpectedClass): string {
   switch (cls) {
     case "single-column":
     case "borderline":
+    case "multi-column":
       return "admitted";
     case "scanned":
       return "refused:pdf-scanned";
-    case "multi-column":
-      return "refused:pdf-multi-column";
   }
 }
 
@@ -395,15 +470,41 @@ export function validateEvidence(
       );
     }
     if (result.verdict === "admitted") {
-      if (result.agreement === undefined) {
-        problems.push(`admitted result lacks agreement: ${entry.file}`);
-      } else if (result.agreement < 0.9) {
-        problems.push(
-          `admitted result below the 0.90 agreement bar: ${entry.file} (${result.agreement})`,
-        );
-      }
       if (result.anchorRoundTrip !== true) {
         problems.push(`admitted result lacks anchorRoundTrip === true: ${entry.file} (SC#4a)`);
+      }
+      if (ADMITTED_CLASSES.includes(entry.expectedClass)) {
+        if (result.agreement === undefined) {
+          problems.push(`admitted result lacks agreement: ${entry.file}`);
+        } else if (result.agreement < 0.9) {
+          problems.push(
+            `admitted result below the 0.90 agreement bar: ${entry.file} (${result.agreement})`,
+          );
+        }
+        // A carried-forward result predates the flag (ADR 0016) — it has
+        // nothing to record here, and says so by being carried forward.
+        if (result.carriedForwardFrom === undefined && result.uncertainPages === undefined) {
+          problems.push(`admitted result lacks uncertainPages: ${entry.file}`);
+        } else if ((result.uncertainPages ?? []).length > 0) {
+          problems.push(
+            `${entry.expectedClass} document flags pages as out of sequence: ${entry.file} (pages ${result.uncertainPages!.join(", ")}) — its reading must not change`,
+          );
+        }
+      }
+      if (ORDERED_CLASSES.includes(entry.expectedClass)) {
+        if (result.misorderedPages === undefined || result.uncertainPages === undefined) {
+          problems.push(
+            `multi-column result lacks reading-order evidence (misorderedPages + uncertainPages): ${entry.file}`,
+          );
+        } else {
+          const flagged = new Set(result.uncertainPages);
+          const silent = result.misorderedPages.filter((p) => !flagged.has(p));
+          if (silent.length > 0) {
+            problems.push(
+              `silent misorder in ${entry.file}: pages ${silent.join(", ")} are out of sequence but not flagged`,
+            );
+          }
+        }
       }
     }
   }
@@ -417,6 +518,18 @@ export function validateEvidence(
   }
 
   return problems.length === 0 ? { ok: true } : { ok: false, problems };
+}
+
+// ── The calibrated numbers ──────────────────────────────────────────────────
+
+/** Every detection number the evidence vouches for: PDF_THRESHOLDS, plus the
+ * reading-order rebuild's (ADR 0016) under a `readingOrder.` prefix — the
+ * two sets share some names. Replay pins the shipped values to this. */
+export function calibratedThresholds(): Record<string, number> {
+  const readingOrder = Object.fromEntries(
+    Object.entries(PDF_READING_ORDER_THRESHOLDS).map(([k, v]) => [`readingOrder.${k}`, v]),
+  );
+  return { ...PDF_THRESHOLDS, ...readingOrder };
 }
 
 // ── deriveEvidence (LOCAL mode — the real pipeline over the real corpus) ────
@@ -465,29 +578,31 @@ export async function deriveEvidence(paths: DerivePaths): Promise<PdfCalibration
       // ground truth: required for admitted-expected classes, computed
       // opportunistically for any admission (a misclassified scanned doc
       // admitted by the thresholds is exactly the evidence tuning needs).
+      const { blocks } = response.article;
+      const result: EvidenceResult = {
+        file: entry.file,
+        sha256: entry.sha256,
+        expectedClass: entry.expectedClass,
+        verdict: "admitted",
+        anchorRoundTrip: true,
+        uncertainPages: response.article.ingestionMeta?.readingOrderUncertainPages ?? [],
+      };
       const labelPath = join(paths.groundTruthDir, `${entry.file}.json`);
-      if (!existsSync(labelPath)) {
-        if (ADMITTED_CLASSES.includes(entry.expectedClass)) {
-          missingLabels.push(entry.file);
-        }
-        results.push({
-          file: entry.file,
-          sha256: entry.sha256,
-          expectedClass: entry.expectedClass,
-          verdict: "admitted",
-          anchorRoundTrip: true,
-        });
-      } else {
+      if (existsSync(labelPath)) {
         const labels = loadGroundTruth(labelPath);
-        results.push({
-          file: entry.file,
-          sha256: entry.sha256,
-          expectedClass: entry.expectedClass,
-          verdict: "admitted",
-          agreement: Math.round(computeAgreement(labels, response.article.blocks) * 10000) / 10000,
-          anchorRoundTrip: true,
-        });
+        result.agreement = Math.round(computeAgreement(labels, blocks) * 10000) / 10000;
+      } else if (ADMITTED_CLASSES.includes(entry.expectedClass)) {
+        missingLabels.push(entry.file);
       }
+      // Reading-order labels (ADR 0016): required for the classes judged
+      // by them, checked for any admission that has them.
+      const orderPath = join(paths.groundTruthDir, `${entry.file}.order.json`);
+      if (existsSync(orderPath)) {
+        result.misorderedPages = misorderedPages(loadOrderLabels(orderPath), blocks);
+      } else if (ORDERED_CLASSES.includes(entry.expectedClass)) {
+        missingLabels.push(`${entry.file} (reading-order labels)`);
+      }
+      results.push(result);
     } else if (!response.ok) {
       results.push({
         file: entry.file,
@@ -517,7 +632,7 @@ export async function deriveEvidence(paths: DerivePaths): Promise<PdfCalibration
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
-    thresholds: { ...PDF_THRESHOLDS },
+    thresholds: calibratedThresholds(),
     results,
   };
 }

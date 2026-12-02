@@ -226,6 +226,7 @@ import {
   extractionNote,
   partialContentWarnings,
   PARTIAL_CONTENT_NOTE,
+  readingOrderNote,
 } from "./extractionNote";
 // Issue #40 — the minimal speakable read-aloud path: the transport bar
 // (Play/Pause/Stop, fixed bottom) + the engine hook. Listening is reading
@@ -3531,6 +3532,7 @@ export function ArticleView({
   const note = extractionNote(article);
   const warnings = partialContentWarnings(article);
   const degradedNote = annotationsNote(article);
+  const orderNote = readingOrderNote(article);
   // The "See the original." escape hatch — one JSX derivation shared by the
   // low-confidence note and the partial-content heading (identical link,
   // byte-identical copy, by construction).
@@ -3592,6 +3594,17 @@ export function ArticleView({
           found ambiguous samples, so highlight anchoring may be unreliable.
           The text itself is fully readable — one calm sentence, no jargon. */}
       {degradedNote && <p className="meta annotations-note">{degradedNote}</p>}
+      {/* Issue #120 / ADR 0016 — the uncertain-reading-order disclosure: a
+          PDF's reading order is rebuilt from each page's layout, and the
+          pages the rebuild was unsure of are named, with the original as
+          the escape hatch when there is one. Confident pages: silence. */}
+      {orderNote && (
+        <p className="meta reading-order-note">
+          {orderNote}
+          {sourceUrl && " "}
+          {seeOriginal}
+        </p>
+      )}
       {/* Plan 12-06 (D12-08): epub-chapter context line — calm book
           provenance below the article provenance, epub-chapter only
           (chapterContext is non-null ONLY when the source is epub-chapter

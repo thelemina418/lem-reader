@@ -7,7 +7,7 @@
 // type assertions only — no enums, no namespaces, no parameter properties).
 //
 // WHY SYNTHETIC: these fixtures exercise CODE PATHS (adapter parsing, scanned
-// refusal, multi-column refusal, outline mapping, dehyphenation), NOT
+// refusal, column reading order, outline mapping, dehyphenation), NOT
 // calibration thresholds. They are committable by design. The D11-04 real-PDF
 // calibration corpus is a DIFFERENT thing entirely — it stays local +
 // gitignored (see README.md in this directory).
@@ -322,8 +322,9 @@ function singleColumnSpec(): FixtureSpec {
   return { pages: [page1, page2, page3] };
 }
 
-/** Fixture 2 — 2 two-column pages (refuse-side fixture for the D11-03
- * multi-column detector; each column carries well over 15% of page text). */
+/** Fixture 2 — 2 two-column pages, read column by column (ADR 0016; it was
+ * the refuse-side fixture for the retired multi-column refusal). Each column
+ * carries well over 15% of page text. */
 function twoColumnSpec(): FixtureSpec {
   const composeColumn = (paragraphs: string[]): TextLine[] =>
     composeParagraphs(paragraphs, 0, 740, COLUMN_WRAP_CHARS, 14, 6).lines.map((line) => ({
