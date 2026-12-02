@@ -125,8 +125,8 @@ The way of viewing an article while making corrections, entered and left like th
 _Avoid_: edit mode, editor
 
 **Hidden block**:
-A block the reader has hidden by correction: gone from reading, read-aloud, and reading time, but still shown dimmed in the correction view so it can be brought back. Never deleted.
-_Avoid_: deleted block, removed content
+A block the reader has hidden by correction: gone from reading, read-aloud, and reading time, but still shown dimmed in the correction view so it can be brought back. Never deleted. Dismissing an unsupported-content notice while reading is the same act — that block becomes a hidden block, one at a time — and the article's own disclosure of what could not be processed stays.
+_Avoid_: deleted block, removed content, dismissed notice (as a separate state)
 
 **Reprocessing**:
 Running an existing article through ingestion again — re-fetching its address, or the reader choosing the original file again — so it gains what ingestion has since learned. Always the reader's explicit choice, previewed before it applies; never automatic. The reader's corrections are re-applied, and any that no longer fit are listed, never dropped silently.

@@ -750,6 +750,28 @@ export function mergeCorrection(
   return { kind: "merge", id: meta.id, createdAt: meta.createdAt, target, next: nextTarget };
 }
 
+/**
+ * Issue #124 — "Hide this notice" on an unsupported block while READING:
+ * the same hide correction the Correction view's X builds, so the block
+ * becomes an ordinary hidden block. `shown` is the block as rendered from
+ * the corrected article, found in the view by object identity (hiding only
+ * filters blocks, so every leaf of the corrected article IS its view
+ * article's block). Null on prose (hiding prose stays in the Correction
+ * view), or when the hide isn't available here.
+ */
+export function noticeHideCorrection(
+  result: CorrectionsResult,
+  shown: Block,
+  meta: { id: string; createdAt: string },
+): Correction | null {
+  if (shown.kind !== "unsupported") return null;
+  const laid = layoutOf(result.view.article).find((b) => b.block === shown);
+  if (!laid) return null;
+  const block = result.view.allBlocks.find((b) => blockPathKey(b.path) === laid.key);
+  if (!block || block.hidden || !hideAvailability(result, block).available) return null;
+  return blockCorrection("hide", result, block, meta);
+}
+
 /** Build the hide / unhide correction for a view block (the caller checked
  * availability). Null when the block has no text to target. */
 export function blockCorrection(
