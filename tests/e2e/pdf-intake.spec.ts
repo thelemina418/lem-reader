@@ -36,12 +36,14 @@
 //     the body — proving both channels in one flow.
 //   - mapReasonToCopy calm strings (byte-pinned in pdf-copy.test.ts) are
 //     asserted here at the live .status surface with their distinguishing
-//     substrings: "looks like scanned images" / "multiple text columns" /
-//     "couldn't be opened" / "Already in your library."
+//     substrings: "looks like scanned images" / "couldn't be opened" /
+//     "Already in your library."
 //
 // Threat register (11-05-PLAN <threat_model>):
-//   - T-11-03 (Tampering, silently reordered multi-column text) → the
-//     two-column fixture must REFUSE (copy + zero PDF rows + no navigation).
+//   - T-11-03 (Tampering, silently reordered multi-column text) → since ADR
+//     0016 the two-column fixture is ADMITTED with its reading order rebuilt
+//     from the page geometry: each column is read down before the next, so
+//     column text is never interleaved.
 //   - T-11-04 (Info disclosure, refusal copy leakage) → assertions match
 //     the exact calm substrings; no enum/jargon appears.
 //   - T-11-13 (Repudiation, refusal with silent side effects) → EVERY
@@ -304,24 +306,29 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await expect(pdfLibraryRows(page)).toHaveCount(0);
   });
 
-  test("SC#3 multi-column refusal: columnar PDF refuses — never silently reorders", async ({
+  test("SC#3 columns (ADR 0016): a two-column PDF is admitted with each column read in order", async ({
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
 
     await uploadPdf(page, "journal-spread.pdf", TWO_COLUMN_PDF);
-
-    // The typed pdf-multi-column reason surfaces its calm copy.
-    await expect(ingestStatus(page, "multiple text columns")).toBeVisible({
-      timeout: 15_000,
-    });
+    await awaitAutoOpened(page, /#\/article\/pdf-/);
+    await waitForOpenedArticle(page);
 
     // The hard line (T-11-03): the reader never sees interleaved column
-    // text. No navigation, no library entry, zero PDF rows.
-    await expect(page).toHaveURL(/\/#\/$/);
-    await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS);
-    await expect(pdfLibraryRows(page)).toHaveCount(0);
+    // text. The left column's second paragraph comes before the right
+    // column's first one. Read from the always-mounted measurement body,
+    // which holds every block in document order whatever page is showing.
+    const texts = await page
+      .locator(".article-body-measurement [data-block-index]")
+      .allTextContents();
+    const leftSecond = texts.findIndex((t) => t.startsWith("Magazines and journals"));
+    const rightFirst = texts.findIndex((t) => t.startsWith("Screens inherited the convention"));
+    expect(leftSecond).toBeGreaterThanOrEqual(0);
+    expect(rightFirst).toBeGreaterThan(leftSecond);
+    // Every page was confident: no reading-order note.
+    await expect(page.locator(".reading-order-note")).toHaveCount(0);
   });
 
   test("corrupt refusal: non-PDF bytes refuse with the unreadable copy", async ({ page }) => {

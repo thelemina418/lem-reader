@@ -48,8 +48,6 @@ export function mapReasonToCopy(reason: IngestionFailureReason): string {
       return "This PDF is password-protected, so its text can't be read.";
     case "pdf-scanned":
       return "This PDF looks like scanned images rather than text. An OCR tool could convert it first.";
-    case "pdf-multi-column":
-      return "This PDF has multiple text columns, and its reading order can't be reconstructed reliably yet.";
     case "pdf-too-large":
       return "This PDF is too long or too large to read here.";
     // Phase 12 (ING-05) — the four EPUB refusal reasons. Calm DOC-06

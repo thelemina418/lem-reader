@@ -82,9 +82,12 @@ export async function importIntoCollection(
   if (libraryOutcome.outcome === "saved-article") {
     target = { kind: "article", articleId: libraryOutcome.articleId };
     saved = true;
-    notes = [libraryOutcome.note, ...libraryOutcome.warnings, libraryOutcome.degraded].filter(
-      (line): line is string => line !== undefined,
-    );
+    notes = [
+      libraryOutcome.note,
+      ...libraryOutcome.warnings,
+      libraryOutcome.degraded,
+      libraryOutcome.readingOrder,
+    ].filter((line): line is string => line !== undefined);
   } else if (libraryOutcome.outcome === "saved-book") {
     target = { kind: "book", bookId: libraryOutcome.bookId };
     saved = true;

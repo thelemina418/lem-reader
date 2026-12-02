@@ -8,8 +8,9 @@
 // producer — an ASR transcript is never silently upgraded to trusted.
 //
 // ADR-0003 extends this module into the note-copy policy for ALL flagged
-// admissions: partial content (extractionWarnings) and degraded annotations
-// (annotationsDegraded) get their sentences here too. TWO render surfaces
+// admissions: partial content (extractionWarnings), degraded annotations
+// (annotationsDegraded), and uncertain PDF reading order
+// (readingOrderUncertainPages — ADR 0016) get their sentences here too. TWO render surfaces
 // compose from these derivations: ArticleView owns the reader-view render
 // (including the "See the original." link from provenance.sourceUrl), and
 // since issue #112 the Add dialog's saved-result card composes the SAME
@@ -59,4 +60,19 @@ export function annotationsNote(article: CanonicalArticle): string | undefined {
   return article.ingestionMeta?.annotationsDegraded === true
     ? "Highlights may be unreliable on this article."
     : undefined;
+}
+
+/** readingOrderNote — the uncertain-reading-order disclosure (ADR 0016): a
+ * PDF's reading order is rebuilt from where its text sits on each page, and
+ * the pages the rebuild was unsure of are named. Confident pages carry no
+ * note. ArticleView appends the "See the original." link when the article
+ * has a sourceUrl. */
+export function readingOrderNote(article: CanonicalArticle): string | undefined {
+  const pages = article.ingestionMeta?.readingOrderUncertainPages ?? [];
+  if (pages.length === 0) return undefined;
+  const named =
+    pages.length === 1
+      ? `page ${pages[0]}`
+      : `pages ${new Intl.ListFormat("en-US", { type: "conjunction" }).format(pages.map(String))}`;
+  return `The reading order on ${named} was worked out from the layout and may be out of sequence.`;
 }

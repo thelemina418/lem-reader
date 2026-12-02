@@ -1,0 +1,241 @@
+{
+  "source": "Drafted from poppler pdftotext (its own reading order, independent of Lem Reader's), one anchor per paragraph it found, kept only when unique in the document. Pages listed under 'adjudicated' disagreed with Lem Reader's order and were settled against the page image. Awaiting maintainer review.",
+  "adjudicated": [
+    {
+      "page": 12,
+      "note": "pdftotext alternates the two columns paragraph by paragraph; the page reads column 1 to its foot, then column 2"
+    },
+    {
+      "page": 19,
+      "note": "pdftotext alternates the two columns paragraph by paragraph; the page reads column 1 to its foot, then column 2"
+    }
+  ],
+  "pages": [
+    {
+      "page": 2,
+      "anchors": ["INTRODUCTION August 2025 will see the World Congress"]
+    },
+    {
+      "page": 3,
+      "anchors": [
+        "WHAT IS A REVOLUTIONARY PARTY? Extract from Bolshevism:",
+        "The presence of a revolutionary party and leadership",
+        "a life-and-death situation, errors are paid for very"
+      ]
+    },
+    {
+      "page": 4,
+      "anchors": [
+        "our ideas and programme? This is not at all a simple",
+        "phers, lawyers, priests, and others willing to swallow"
+      ]
+    },
+    {
+      "page": 5,
+      "anchors": ["is most capable of defending their interests; the"]
+    },
+    {
+      "page": 6,
+      "anchors": [
+        "HOW DO WE BUILD? THE ROLE OF THE BRANCH Extract from",
+        "The branch is the key unit of the organisation. It",
+        "systematically, then we will accelerate the process",
+        "YOU MUST PREPARE POLITICALLY! Extract from ‘The Power",
+        "Political preparation is the key, not just to the"
+      ]
+    },
+    {
+      "page": 7,
+      "anchors": [
+        "they will overcome all obstacles, and they will make",
+        "What is required is a constant process of ‘sharpening’"
+      ]
+    },
+    {
+      "page": 8,
+      "anchors": [
+        "HOW TO TRAIN CADRES ROLE OF THE BRANCH Extract from",
+        "The most important objective of the branch is to",
+        "that comrades meet in their interventions in the",
+        "BALANCING QUANTITATIVE AND QUALITATIVE GROWTH",
+        "After very rapid growth a plateau can be hit, where"
+      ]
+    },
+    {
+      "page": 9,
+      "anchors": [
+        "One clear exaggeration was the idea that there are",
+        "The exaggeration that crept in was that the millions",
+        "It would be wrong to assume that the task of consolidation"
+      ]
+    },
+    {
+      "page": 10,
+      "anchors": [
+        "INVOLVE COMRADES IN THE WORK AND DISCUSS POLITICS",
+        "Ted Grant used to insist that new members be treated",
+        "is the wrong approach. The best way to educate the",
+        "LEADING COMRADES NEED TO PRIORITISE POLITICAL",
+        "This is a key aspect in building the organisation,"
+      ]
+    },
+    {
+      "page": 11,
+      "anchors": [
+        "sions with the new members. During such discussions,",
+        "One of the important tools we use in the work of educating",
+        "should be offered to join a reading group. But this"
+      ]
+    },
+    {
+      "page": 12,
+      "anchors": [
+        "The way to encourage comrades to read and educate",
+        "When new comrades enter our ranks, they do so with",
+        "This could touch upon anything, from current events",
+        "DELEGATION OF RESPONSIBILITIES Every branch, every",
+        "er comrades. They must maintain a careful balance",
+        "Extract from ‘On Organisational Problems’, by Fred",
+        "The difficulty of grand human constructions is"
+      ]
+    },
+    {
+      "page": 13,
+      "anchors": ["Do not lose yourself in secondary details which"]
+    },
+    {
+      "page": 14,
+      "anchors": [
+        "WHAT MAKES A GOOD BRANCH? THE POLITICAL DISCUSSION",
+        "Branch work involves many small organisational",
+        "er than delving too much into secondary details."
+      ]
+    },
+    {
+      "page": 15,
+      "anchors": [
+        "WE NEED TO BE PROFESSIONAL Extract from ‘On Party",
+        "Every revolutionary organization passes through",
+        "tions will fall down in the end. However, this is not",
+        "Every comrade should be kept regularly informed"
+      ]
+    },
+    {
+      "page": 16,
+      "anchors": [
+        "ORGANISATIONAL PART OF THE MEETING Extract from",
+        "Matters such as correspondence, reports, or organisational",
+        "SPLITTING A BRANCH Extract from ‘A Balance Sheet",
+        "Where there are sufficient cadres on the ground,",
+        "important results… It can allow for more comrades"
+      ]
+    },
+    {
+      "page": 17,
+      "anchors": [
+        "WE NEED A SENSE OF PROPORTION Extract from ‘A Balance",
+        "Ted Grant always insisted that one of the required",
+        "take the lead. But we should always do so by evaluating"
+      ]
+    },
+    {
+      "page": 18,
+      "anchors": [
+        "CONTACT WORK WE MUST CONVINCE PEOPLE! Extract from",
+        "It sometimes occurs that in the eagerness to recruit",
+        "ted line. Rather, it is first and foremost to convince"
+      ]
+    },
+    {
+      "page": 19,
+      "anchors": [
+        "can proceed to address these in a friendly but clear",
+        "At the same time it is important also to involve the",
+        "A rushed and organisational approach to contact",
+        "HOW TO SPEAK TO A CONTACT Extract from ‘How Can we Build",
+        "There are different techniques of contact work.",
+        "unites us, and gradually explain the reasons why",
+        "Remember that a dialogue presupposes two sides.",
+        "Contacts must feel able to ask questions, make comments,"
+      ]
+    },
+    {
+      "page": 20,
+      "anchors": [
+        "If you can’t recruit a contact, there are two possibilities:",
+        "LEARN TO BE JUDICIOUS Extract from ‘The Power of Ideas’:",
+        "When dealing with contacts, there is no one-size-fits-all",
+        "at the earliest possible opportunity, even if that"
+      ]
+    },
+    {
+      "page": 21,
+      "anchors": [
+        "DEMOCRATIC CENTRALISM Extract from ‘The Power of",
+        "One of the things that the enemies of Communism always",
+        "These ideas, which subordinate the organisation"
+      ]
+    },
+    {
+      "page": 22,
+      "anchors": [
+        "first of all, through the correct, democratic structures",
+        "But that does not alter the tasks and responsibility"
+      ]
+    },
+    {
+      "page": 23,
+      "anchors": [
+        "THE PAPER Extract from Bolshevism: The Road to Revolution,",
+        "The essential idea which runs through What Is To",
+        "al literature. It would be even truer to say ‘are not"
+      ]
+    },
+    {
+      "page": 24,
+      "anchors": [
+        "they merely adapted to the prejudices of the most",
+        "Pravda was much more than a paper. It was a real organiser.",
+        "Extract from ‘A Few Words on Lutte Ouvrière’, by Leon",
+        "A paper is a unified whole. It must not only exhort",
+        "The writer, especially in a newspaper, must start",
+        "We need a good paper organiser, who every week makes"
+      ]
+    },
+    {
+      "page": 25,
+      "anchors": ["vidually, to people around us, on campus, in the workplace"]
+    },
+    {
+      "page": 26,
+      "anchors": [
+        "FINANCES Extracts from ‘IMT Finance Resolution’,",
+        "Finances are a necessary and important part of our",
+        "serious about our work. It would appear as though"
+      ]
+    },
+    {
+      "page": 27,
+      "anchors": [
+        "fied, and incapable of sacrifice in the name of a great",
+        "The argument was over the question of a weekly paper,"
+      ]
+    },
+    {
+      "page": 28,
+      "anchors": ["the political will to make them happen. If you really"]
+    },
+    {
+      "page": 29,
+      "anchors": [
+        "A MARATHON, NOT A SPRINT Extract from ‘How Can We Build",
+        "Everybody knows that if you run the marathon at the",
+        "We must be very economical with our time. We must have"
+      ]
+    },
+    {
+      "page": 30,
+      "anchors": ["“Whatever you do, set yourself an objective, even a"]
+    }
+  ]
+}

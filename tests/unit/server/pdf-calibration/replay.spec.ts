@@ -15,8 +15,7 @@ import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PDF_THRESHOLDS } from "../../../../server/pdfToBlocks";
-import { loadEvidence, loadManifest, validateEvidence } from "./harness";
+import { calibratedThresholds, loadEvidence, loadManifest, validateEvidence } from "./harness";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MANIFEST_PATH = join(HERE, "manifest.json");
@@ -38,15 +37,22 @@ describe("calibration replay (CI — committed evidence at the D11-06 bar)", () 
     const manifest = loadManifest(MANIFEST_PATH);
     const evidence = loadEvidence(EVIDENCE_PATH);
     const validation = validateEvidence(manifest, evidence);
+    const carried = evidence.results.filter((r) => r.carriedForwardFrom);
+    if (carried.length > 0) {
+      console.warn(
+        "[pdf-calibration] carried forward, not re-derived — run npm run calibrate:pdf with the full corpus:\n" +
+          carried.map((r) => `  ${r.file} (from ${r.carriedForwardFrom})`).join("\n"),
+      );
+    }
     if (!validation.ok) {
       console.error("[pdf-calibration] D11-06 bar problems:\n" + validation.problems.join("\n"));
     }
     expect(validation.ok).toBe(true);
   });
 
-  it("pins the shipped PDF_THRESHOLDS to the calibrated snapshot (T-11-14 — no uncalibrated promotion)", () => {
+  it("pins the shipped PDF_THRESHOLDS and reading-order thresholds to the calibrated snapshot (T-11-14 — no uncalibrated promotion)", () => {
     expect(existsSync(EVIDENCE_PATH), MISSING_RECORD_MESSAGE).toBe(true);
     const evidence = loadEvidence(EVIDENCE_PATH);
-    expect({ ...PDF_THRESHOLDS }).toEqual(evidence.thresholds);
+    expect(calibratedThresholds()).toEqual(evidence.thresholds);
   });
 });

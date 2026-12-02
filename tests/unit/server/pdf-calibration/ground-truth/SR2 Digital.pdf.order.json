@@ -1,0 +1,270 @@
+{
+  "source": "Drafted from poppler pdftotext (its own reading order, independent of Lem Reader's), one anchor per paragraph it found, kept only when unique in the document. Pages listed under 'adjudicated' disagreed with Lem Reader's order and were settled against the page image. Awaiting maintainer review.",
+  "adjudicated": [
+    {
+      "page": 1,
+      "note": "cover: the masthead anchor is a pdftotext merge of the logo with the cover lines (dropped)"
+    },
+    {
+      "page": 2,
+      "note": "pdftotext sets the contents box inside the editorial; the page reads both editorial columns, then the three boxes along the foot, left to right"
+    },
+    {
+      "page": 18,
+      "note": "pdftotext merges the headline with a body sentence (that anchor dropped)"
+    }
+  ],
+  "pages": [
+    {
+      "page": 1,
+      "anchors": ["Issue #2 | Sept. / Oct. 2017 | $2 Regular Price | $5 Solidar"]
+    },
+    {
+      "page": 2,
+      "anchors": [
+        "Capitalism’s Impending Catastrophe and How to Stop",
+        "ike Katrina and Sandy before it, Hurricane Harvey",
+        "It’s been ten years since the first rumblings of the",
+        "The world’s serious capitalists are the opposite",
+        "Table of Contents 02 - Editorial 04 - Charlottesville",
+        "Six Issue Subscription $20 Solidarity Subscription",
+        "proud members of the Newspaper Guild | CWA Local 37002",
+        "is the official publication of the US section of",
+        "socialistrevolution.org facebook.com/socialistrevolutionIMT",
+        "For more information on the IMT, please contact us:"
+      ]
+    },
+    {
+      "page": 3,
+      "anchors": [
+        "In other words, they are doing everything they can",
+        "That is, if he hasn’t resigned by then, as the rumors",
+        "DSA is also positioned to play a significant role",
+        "Wall Street and the 1%—and certainly not in the midst",
+        "Charlottesville shows us what is at stake. Whether"
+      ]
+    },
+    {
+      "page": 4,
+      "anchors": [
+        "How the Working Class Can Fight and Defeat the Right",
+        "illions around the world watched as live streamed",
+        "The “Unite the Right” rally, far from a show of strength,",
+        "the right featured slogans from #BlackLivesMatter",
+        "but they also deepen that polarization. The whip",
+        "Marxism explains that for a set of ideas to become",
+        "On a world scale, the traditional class basis for"
+      ]
+    },
+    {
+      "page": 5,
+      "anchors": [
+        "all countries rely on brute force and will readily",
+        "On the day of the Charlottesville events, after remaining",
+        "plane, was the final straw that led to the resignation",
+        "Meanwhile, the Virginia chapter of the liberal American",
+        "That the working class is an overwhelming force",
+        "fighters like Heather Heyer and countless other",
+        "The labor unions must be clawed back from the careerist,"
+      ]
+    },
+    {
+      "page": 6,
+      "anchors": [
+        "arly this year, holding company SunTrust published",
+        "The IMAA’s data also indicate that, although the number",
+        "In the first chapters of Imperialism: The Highest",
+        "of these companies directly affect the wages and",
+        "What is guaranteed is that the working class will",
+        "that is undergoing a merger, you could still be affected.",
+        "And while much remains the same, much has also changed"
+      ]
+    },
+    {
+      "page": 7,
+      "anchors": [
+        "mmediately after the events in Charlottesville,",
+        "Meanwhile, “Unite the Right,” under the pressure of",
+        "in dozens of cities and towns, activating many people",
+        "Alarmed by this provocative deepening of the political",
+        "The US ruling class wishes very much to keep a lid",
+        "But as Trump at first backtracked and then reaffirmed",
+        "What was demonstrated in Boston, above all, was the",
+        "In the living struggle between the “right” of the racists",
+        "This was a clash of social forces, and ultimately,"
+      ]
+    },
+    {
+      "page": 8,
+      "anchors": [
+        "Only the Working Class Can Effectively Fight Racism!",
+        "arxists defend democratic rights and oppose their",
+        "As Malcolm X observed, “You can’t have capitalism without",
+        "the population. This capitalist violence takes",
+        "And while certain Democratic politicians, such",
+        "The dependence of the US ruling class on the extreme",
+        "US foreign policy as well. In 2016, the United Nations,",
+        "The US is a democracy, in the limited sense that democracy"
+      ]
+    },
+    {
+      "page": 9,
+      "anchors": [
+        "Hiroshima and Nagasaki: The “Fire and Fury” of US Imperialis",
+        "onald Trump’s latest threat— that North Korea would",
+        "As the war continued in the Pacific theater, the tide",
+        "On August 6, 1945, an atomic bomb dubbed “Little Boy”",
+        "However, in a 1946 report commissioned by the United",
+        "“Based on a detailed investigation of all the facts,",
+        "These findings were reinforced by many in the U.S",
+        "Nagasaki was of no material assistance in our war",
+        "These bombs were not dropped to prevent further",
+        "The horrific mass murders in Hiroshima and Nagasaki",
+        "For the millions living on and around the Korean"
+      ]
+    },
+    {
+      "page": 10,
+      "anchors": [
+        "Prison Strikes and the Third American Revolution",
+        "he US now incarcerates more than 2.2 million people—the",
+        "The unique level of exploitation endured by incarcerated",
+        "Hundreds of outsiders, including members of DSA",
+        "In response to the blatant exploitation in US prisons,",
+        "tica uprising of 1971. September 9 saw the eruption",
+        "More than a year earlier, in January 2015, FAM released",
+        "mates are out for self, don’t care if their fellow inmates",
+        "Prisoners are extremely isolated, and their communications",
+        "Khalfani Malik Khaldun, writing from prison in Indiana,",
+        "Today’s prison strikes have historical precedents"
+      ]
+    },
+    {
+      "page": 11,
+      "anchors": [
+        "stoppages, sabotage, coordinated escapes, and mass",
+        "This mass withholding of labor was able to play a",
+        "The effects of strikes, including slave or prison",
+        "the former Southern plantation owners, now modified",
+        "The roots of the prison industry can thus be traced",
+        "The system of racial oppression in the US, which can",
+        "The US prison system is one of the most rotten, diseased",
+        "population. More than one in three black men in the",
+        "In a society in which well-paid jobs, union protections,",
+        "As consciousness increases around this issue, opposition",
+        "The socialist revolution will win all the rights"
+      ]
+    },
+    {
+      "page": 12,
+      "anchors": [
+        "onald Trump has promised “fire and fury like the world",
+        "cares not a bit about “lives being lost” in Venezuela—which",
+        "For nearly two decades, Venezuela has been an example",
+        "for years. For US imperialism and the oligarchy, enough",
+        "Many liberals vociferously opposed US intervention"
+      ]
+    },
+    {
+      "page": 13,
+      "anchors": [
+        "The Venezuelan Revolution has only one reliable",
+        "Only when US workers have direct control over the",
+        "ascists and white supremacists have recently raised",
+        "Trump lives in the White House and has many gold-plated",
+        "The workers cannot depend on the Democrats or those",
+        "New from Marxist Books The aim of this book, written",
+        "To purchase, order online or send $20 (incl. Priority"
+      ]
+    },
+    {
+      "page": 14,
+      "anchors": [
+        "isconsin Governor Scott Walker recently made a",
+        "As the global crisis of capitalism continues, the",
+        "The proposed deal with Foxconn is the latest chapter",
+        "entire city of Racine uses. This water would come",
+        "AFL-CIO should have no illusions that the big business-contr",
+        "Unfortunately, the AFL-CIO frames these demands",
+        "Rather than falling into American and Wisconsin"
+      ]
+    },
+    {
+      "page": 15,
+      "anchors": [
+        "recently attended “Pride Prom” at the Andy Warhol",
+        "As the night wore on, I found it impossible to ignore",
+        "What is it about being LGBT that drives people to",
+        "high, thanks to this country’s inefficient and dysfunctional",
+        "What solutions does capitalism offer us? In 2011,",
+        "as an alternative for LGBT+ people who feel underrepresented",
+        "Compare these capitalist “solutions” to what was",
+        "The capitalist status quo offers no way out for LGBT+"
+      ]
+    },
+    {
+      "page": 16,
+      "anchors": [
+        "IMT World School Celebrates the Centenary of the",
+        "ver 300 revolutionaries from 20 different countries",
+        "Aside from educational sessions about the prelude",
+        "After comrades had settled in, greeted old friends,",
+        "He explained that the decisive shift in capitalist",
+        "British general election. Alan voiced a word of caution",
+        "The day-long discussion that followed saw contributions",
+        "Other sessions explored other crucial aspects",
+        "From small Marxist discussion groups led by G.V. Plekhanov",
+        "At the beginning of 1917, the Bolsheviks had just",
+        "The school also discussed women’s liberation and",
+        "Jorge Martin led the discussion on the national"
+      ]
+    },
+    {
+      "page": 17,
+      "anchors": [
+        "Ukraine, Caucasus, and in Central Asia and the East.",
+        "The Bolsheviks’ position on the national question",
+        "The school also took up the challenges faced by the",
+        "the White Terror, upon which Rob Lyon from Canada",
+        "Comrade Fred Weston led a discussion on the building",
+        "or ultraleftism, a disregard for theory, and revolutionary",
+        "The school ended on a note of great positivity with",
+        "In Alan Woods’s closing remarks, he joked that he declares"
+      ]
+    },
+    {
+      "page": 18,
+      "anchors": [
+        "n his new book, October: The Story of the Russian Revolution",
+        "In his cast of characters, Miéville displays a wholly",
+        "ent fascination with trains—which is also evident",
+        "This image—of relentless movement which is nevertheless"
+      ]
+    },
+    {
+      "page": 19,
+      "anchors": [
+        "Our Program of Struggle BUILD A MASS SOCIALIST PARTY",
+        "END UNEMPLOYMENT—QUALITY JOBS FOR ALL For a national",
+        "QUALITY EDUCATION FOR ALL Abolish tuition fees",
+        "FIGHT AGAINST ALL FORMS OF DISCRIMINATION Equal",
+        "FOR THE UNITY OF THE WORKING CLASS! An injury to one",
+        "NATIONALIZE THE KEY LEVERS OF THE ECONOMY: THE MAJOR",
+        "SOCIALIST INTERNATIONALISM AND WORLD REVOLUTION"
+      ]
+    },
+    {
+      "page": 20,
+      "anchors": [
+        "SOCIALIST REVOLUTION TenYears Since the Crash",
+        "ike a bad hangover, many would rather forget the 2007–08",
+        "A wall of cheap credit chases profitable investments.",
+        "Instead of putting their money into buildings, factories,",
+        "Legal restraints like Dodd-Frank were supposed",
+        "“This time it’s different!” But similar promises were",
+        "Virtually every class of US debt— sovereign, corporate,",
+        "In the final analysis, all this irrational system"
+      ]
+    }
+  ]
+}

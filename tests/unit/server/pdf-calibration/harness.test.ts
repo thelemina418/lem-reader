@@ -30,6 +30,7 @@ import {
   validateEvidence,
   writeEvidence,
   computeAgreement,
+  misorderedPages,
   type PdfCalibrationEvidence,
   type GroundTruthLabel,
 } from "./harness";
@@ -76,10 +77,13 @@ const VALID_MANIFEST: unknown = {
   ],
 };
 
-/** A hand-built VALID evidence record for VALID_MANIFEST — the D11-06 bar
- * satisfied: classifications correct (borderline + single-column admitted,
- * scanned refused pdf-scanned, multi-column refused pdf-multi-column) and
- * every admitted entry at agreement ≥ 0.90 with anchorRoundTrip true. */
+/** A hand-built VALID evidence record for VALID_MANIFEST — the bar
+ * satisfied: classifications correct (borderline, single-column and
+ * multi-column admitted, scanned refused pdf-scanned), single-column and
+ * borderline entries at agreement ≥ 0.90 with no page flagged, the
+ * multi-column entry's out-of-order pages all among its flagged pages
+ * (ADR 0016 — zero silent misorders), and anchorRoundTrip true for every
+ * admitted entry. */
 function validEvidence(): PdfCalibrationEvidence {
   return {
     schemaVersion: 1,
@@ -93,6 +97,7 @@ function validEvidence(): PdfCalibrationEvidence {
         verdict: "admitted",
         agreement: 0.95,
         anchorRoundTrip: true,
+        uncertainPages: [],
       },
       {
         file: "essay.pdf",
@@ -101,6 +106,7 @@ function validEvidence(): PdfCalibrationEvidence {
         verdict: "admitted",
         agreement: 0.92,
         anchorRoundTrip: true,
+        uncertainPages: [],
       },
       {
         file: "scan.pdf",
@@ -112,7 +118,10 @@ function validEvidence(): PdfCalibrationEvidence {
         file: "journal.pdf",
         sha256: sha256(JOURNAL_BYTES),
         expectedClass: "multi-column",
-        verdict: "refused:pdf-multi-column",
+        verdict: "admitted",
+        anchorRoundTrip: true,
+        uncertainPages: [3, 5],
+        misorderedPages: [3],
       },
     ],
   };
@@ -240,19 +249,48 @@ describe("validateEvidence", () => {
     expect(res.ok).toBe(false);
   });
 
-  it("fails when an admitted verdict contradicts an expected multi-column class", () => {
+  it("fails when a multi-column document is refused (ADR 0016 — columns are read, never refused)", () => {
     const evidence = validEvidence();
     const journal = evidence.results.find((r) => r.file === "journal.pdf")!;
-    journal.verdict = "admitted";
-    journal.agreement = 0.95;
-    journal.anchorRoundTrip = true;
+    journal.verdict = "refused:pdf-scanned";
+    delete journal.anchorRoundTrip;
+    delete journal.uncertainPages;
+    delete journal.misorderedPages;
+    const res = validateEvidence(parseManifest(VALID_MANIFEST), evidence);
+    expect(res.ok).toBe(false);
+    expect(res.ok === false && res.problems.some((p) => p.includes("journal.pdf"))).toBe(true);
+  });
+
+  it("fails on a silent misorder: a page out of sequence that the article does not flag", () => {
+    const evidence = validEvidence();
+    const journal = evidence.results.find((r) => r.file === "journal.pdf")!;
+    journal.misorderedPages = [3, 4];
+    const res = validateEvidence(parseManifest(VALID_MANIFEST), evidence);
+    expect(res.ok).toBe(false);
+    expect(
+      res.ok === false && res.problems.some((p) => p.includes("journal.pdf") && p.includes("4")),
+    ).toBe(true);
+  });
+
+  it("fails when a multi-column result carries no reading-order evidence", () => {
+    const evidence = validEvidence();
+    const journal = evidence.results.find((r) => r.file === "journal.pdf")!;
+    delete journal.misorderedPages;
     const res = validateEvidence(parseManifest(VALID_MANIFEST), evidence);
     expect(res.ok).toBe(false);
   });
 
+  it("fails when a single-column document has flagged pages (its reading must not change)", () => {
+    const evidence = validEvidence();
+    evidence.results[0]!.uncertainPages = [2];
+    const res = validateEvidence(parseManifest(VALID_MANIFEST), evidence);
+    expect(res.ok).toBe(false);
+    expect(res.ok === false && res.problems.some((p) => p.includes("report.pdf"))).toBe(true);
+  });
+
   it("fails when a refused verdict contradicts an expected single-column class", () => {
     const evidence = validEvidence();
-    evidence.results[0]!.verdict = "refused:pdf-multi-column";
+    evidence.results[0]!.verdict = "refused:pdf-scanned";
     delete evidence.results[0]!.agreement;
     const res = validateEvidence(parseManifest(VALID_MANIFEST), evidence);
     expect(res.ok).toBe(false);
@@ -269,7 +307,7 @@ describe("validateEvidence", () => {
 
   it("fails when a scanned class is refused with the WRONG reason (must be pdf-scanned)", () => {
     const evidence = validEvidence();
-    evidence.results[2]!.verdict = "refused:pdf-multi-column";
+    evidence.results[2]!.verdict = "refused:pdf-unreadable";
     const res = validateEvidence(parseManifest(VALID_MANIFEST), evidence);
     expect(res.ok).toBe(false);
     expect(res.ok === false && res.problems.some((p) => p.includes("scan.pdf"))).toBe(true);
@@ -417,5 +455,61 @@ describe("computeAgreement", () => {
     // extracted where body text is labeled — both cost agreement.
     const blocks = [para("Introduction and overview"), heading("1A footnote body")];
     expect(computeAgreement(widened, blocks)).toBe(0);
+  });
+});
+
+describe("misorderedPages (ADR 0016 — reading-order labels ↔ extracted blocks)", () => {
+  const labels = {
+    pages: [
+      { page: 1, anchors: ["A Title Over Two Columns", "The left column opens the article"] },
+      { page: 2, anchors: ["The first column of page two", "The second column of page two"] },
+    ],
+  };
+
+  it("returns no pages when every anchor follows the one before it", () => {
+    const blocks = [
+      heading("A Title Over Two Columns"),
+      para("The left column opens the article and runs on."),
+      para("The first column of page two, read down."),
+      para("The second column of page two, read after it."),
+    ];
+    expect(misorderedPages(labels, blocks)).toEqual([]);
+  });
+
+  it("names the page whose columns were read in the wrong order", () => {
+    const blocks = [
+      heading("A Title Over Two Columns"),
+      para("The left column opens the article and runs on."),
+      para("The second column of page two, read after it."),
+      para("The first column of page two, read down."),
+    ];
+    expect(misorderedPages(labels, blocks)).toEqual([2]);
+  });
+
+  it("matches across case, punctuation, hyphenation and run boundaries", () => {
+    const blocks = [
+      heading("a title over two-columns"),
+      para("The left col-umn opens — the article."),
+      para("THE FIRST COLUMN of page two"),
+      para("The second column of page two"),
+    ];
+    expect(misorderedPages(labels, blocks)).toEqual([]);
+  });
+
+  it("names a page whose anchor is missing or appears twice — its order cannot be confirmed", () => {
+    const missing = [
+      heading("A Title Over Two Columns"),
+      para("The first column of page two, read down."),
+      para("The second column of page two, read after it."),
+    ];
+    expect(misorderedPages(labels, missing)).toEqual([1]);
+    const doubled = [
+      heading("A Title Over Two Columns"),
+      para("The left column opens the article and runs on."),
+      para("The first column of page two, read down."),
+      para("The second column of page two, read after it."),
+      para("The second column of page two, again."),
+    ];
+    expect(misorderedPages(labels, doubled)).toEqual([2]);
   });
 });

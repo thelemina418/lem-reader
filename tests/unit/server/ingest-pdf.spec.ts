@@ -206,11 +206,6 @@ describe("ingest — pdf typed refusals", () => {
     expect(response).toEqual({ ok: false, reason: "pdf-scanned" });
   });
 
-  it("two-column fixture refuses with pdf-multi-column (never silently reordered)", async () => {
-    const response = await ingest({ pdf: fixtureB64("synthetic-two-column.pdf") });
-    expect(response).toEqual({ ok: false, reason: "pdf-multi-column" });
-  });
-
   it("decoded length over PDF_MAX_BYTES refuses with pdf-too-large BEFORE parsing", async () => {
     // PDF_MAX_BYTES + 1 zero bytes: not a PDF at all — if the decoded
     // re-check did NOT fire first, the parser would refuse with
@@ -451,5 +446,79 @@ describe("viteIngestMiddleware — body caps (T-11-02)", () => {
     });
     expect(nextCalled).toBe(true);
     expect(res.ended).toBe(false);
+  });
+});
+
+// Issue #120 / ADR 0016 — columns are no longer a refusal: each page's
+// reading order is rebuilt from where its text sits, and pages the rebuild
+// is unsure of are named on the article (admitted flagged, never refused).
+describe("ingest — pdf reading order rebuilt from page geometry (ADR 0016)", () => {
+  function articleOf(response: Awaited<ReturnType<typeof ingest>>) {
+    if (!response.ok || !("article" in response)) {
+      throw new Error(`expected ok:true article envelope, got ${JSON.stringify(response)}`);
+    }
+    return response.article;
+  }
+  const textOf = (block: Block): string =>
+    "content" in block && Array.isArray(block.content)
+      ? block.content.map((run) => ("text" in run ? run.text : "")).join("")
+      : "";
+
+  it("admits the two-column fixture, reading each column down before the next", async () => {
+    const article = articleOf(await ingest({ pdf: fixtureB64("synthetic-two-column.pdf") }));
+    const starts = article.blocks.map((block) => textOf(block).slice(0, 24));
+    expect(starts).toEqual([
+      "Columns divide a printed",
+      "Magazines and journals u",
+      "Screens inherited the co",
+      "A repagination engine mu",
+      "The detector compares te",
+      "Detection happens before",
+      "Refusal is honest failur",
+      "The reader keeps a predi",
+    ]);
+    // Every page was confident: no reading-order note.
+    expect(article.ingestionMeta?.readingOrderUncertainPages).toBeUndefined();
+  });
+
+  it("names the pages whose order is uncertain (text set over other text) on the article", async () => {
+    const prose = (y: number) => [
+      {
+        x: 60,
+        y,
+        font: "F1" as const,
+        size: 12,
+        text: "Plain prose that reads from the top of the page.",
+      },
+      {
+        x: 60,
+        y: y - 16,
+        font: "F1" as const,
+        size: 12,
+        text: "Its second line follows at an ordinary spacing.",
+      },
+      {
+        x: 60,
+        y: y - 32,
+        font: "F1" as const,
+        size: 12,
+        text: "And a third line closes the opening paragraph.",
+      },
+    ];
+    const pdf = serializePdf({
+      pages: [
+        buildContentStream(prose(740)),
+        buildContentStream([
+          ...prose(740),
+          // A caption set over a headline — two lines of text in one place.
+          { x: 60, y: 600, font: "F1", size: 12, text: "A headline set over a photograph" },
+          { x: 64, y: 602, font: "F1", size: 12, text: "with a caption printed on top of it" },
+        ]),
+      ],
+    });
+    const article = articleOf(
+      await ingest({ pdf: pdf.toString("base64"), filename: "overlap.pdf" }),
+    );
+    expect(article.ingestionMeta?.readingOrderUncertainPages).toEqual([2]);
   });
 });

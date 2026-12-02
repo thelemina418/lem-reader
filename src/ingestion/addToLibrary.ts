@@ -57,7 +57,12 @@ import { referencedAssetIds } from "../content/assets/referencedAssets";
 // this module derives them once at save time so the dialog never re-reads
 // the article or forks the copy. Pure functions over the model — no cycle
 // (extractionNote imports content/types only).
-import { annotationsNote, extractionNote, partialContentWarnings } from "../routes/extractionNote";
+import {
+  annotationsNote,
+  extractionNote,
+  partialContentWarnings,
+  readingOrderNote,
+} from "../routes/extractionNote";
 
 /**
  * AddToLibraryInput — one submission arm of the add dialog. The file arm
@@ -79,7 +84,7 @@ export type AddToLibraryInput =
 
 /**
  * SavedArticleResult — the saved-article outcome's display payload (issue
- * #112): title, provenance sourceUrl, and the three extraction-note
+ * #112): title, provenance sourceUrl, and the extraction-note
  * disclosures, ALL derived from the SAME row that just saved so the dialog
  * never re-reads the article or forks the copy derivations.
  */
@@ -98,6 +103,9 @@ export type SavedArticleResult = {
   warnings: string[];
   /** The degraded-anchoring disclosure, or undefined when reliable. */
   degraded?: string;
+  /** The uncertain-reading-order disclosure naming the PDF pages (ADR
+   * 0016), or undefined when every page's order was sure. */
+  readingOrder?: string;
 };
 
 /**
@@ -276,9 +284,10 @@ async function ingestArticleInput(input: AddToLibraryInput): Promise<IngestionSu
  *
  * Issue #112 — the outcome carries the saved-result display payload derived
  * from the SAME row that just saved: canonical title, provenance sourceUrl,
- * and the three extraction-note disclosures (low-confidence sentence,
- * per-part warnings, degraded anchoring) via the ONE copy derivations the
- * reader view renders. A confident save carries note/degraded undefined and
+ * and the extraction-note disclosures (low-confidence sentence, per-part
+ * warnings, degraded anchoring, uncertain PDF reading order) via the ONE copy
+ * derivations the reader view renders. A confident save carries
+ * note/degraded/readingOrder undefined and
  * warnings [] — the dialog renders silence.
  */
 async function saveArticle(
@@ -315,6 +324,7 @@ async function saveArticle(
     note: extractionNote(result.article),
     warnings: partialContentWarnings(result.article),
     degraded: annotationsNote(result.article),
+    readingOrder: readingOrderNote(result.article),
   };
 }
 

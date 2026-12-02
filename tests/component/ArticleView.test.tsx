@@ -350,6 +350,7 @@ describe("ArticleView flagged-article note region (ADR-0003)", () => {
     extractionConfidence: "high" | "low";
     extractionWarnings: string[];
     annotationsDegraded?: boolean;
+    readingOrderUncertainPages?: number[];
   }): CanonicalArticle => ({
     ...fullArticle(),
     ingestionMeta: {
@@ -416,6 +417,23 @@ describe("ArticleView flagged-article note region (ADR-0003)", () => {
     expect(await screen.findByText("Highlights may be unreliable on this article.")).not.toBeNull();
   });
 
+  it("renders the uncertain-reading-order sentence naming the pages, with the original link (ADR 0016)", async () => {
+    openArticleMock.mockResolvedValue(
+      flaggedArticle({
+        extractionConfidence: "high",
+        extractionWarnings: [],
+        readingOrderUncertainPages: [1, 20],
+      }),
+    );
+    renderWithProvider(<ArticleView {...withProps("stub-article")} />);
+    await screen.findByRole("heading", { level: 1, name: "Stub Article" });
+    const note = document.querySelector(".reading-order-note");
+    expect(note?.textContent).toBe(
+      "The reading order on pages 1 and 20 was worked out from the layout and may be out of sequence. See the original (opens in a new tab).",
+    );
+    expect(note?.querySelector("a")?.getAttribute("href")).toBe("https://example.com/posts/stub");
+  });
+
   it("renders NO note lines for a clean confident article — silence, never a placeholder", async () => {
     openArticleMock.mockResolvedValue(
       flaggedArticle({ extractionConfidence: "high", extractionWarnings: [] }),
@@ -424,6 +442,7 @@ describe("ArticleView flagged-article note region (ADR-0003)", () => {
     await screen.findByRole("heading", { level: 1, name: "Stub Article" });
     expect(screen.queryByText("Some content could not be processed.")).toBeNull();
     expect(screen.queryByText("Highlights may be unreliable on this article.")).toBeNull();
+    expect(document.querySelector(".reading-order-note")).toBeNull();
     expect(
       screen.queryByText(
         "This article may be incomplete or inaccurate — it could not be read reliably.",

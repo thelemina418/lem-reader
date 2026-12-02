@@ -729,7 +729,7 @@ describe("IngestionResponseSchema", () => {
 });
 
 describe("IngestionFailureReasonEnum (the 23 cataloged reasons)", () => {
-  it("exposes exactly the 24 reasons — the Phase 7 catalog (ADR-0003: extraction-too-low-confidence removed; never emitted) + Phase 11 PDF + Phase 12 EPUB + issue #39 YouTube + issue #121 feed members slotting in before the dedupe-refuse + catch-all tail", () => {
+  it("exposes exactly the 23 reasons — the Phase 7 catalog (ADR-0003: extraction-too-low-confidence removed; never emitted) + Phase 11 PDF + Phase 12 EPUB + issue #39 YouTube + issue #121 feed members (issue #120 removed pdf-multi-column) slotting in before the dedupe-refuse + catch-all tail", () => {
     expect(IngestionFailureReasonEnum.options).toEqual([
       "ssrf-blocked-scheme",
       "ssrf-blocked-private-ip",
@@ -743,7 +743,6 @@ describe("IngestionFailureReasonEnum (the 23 cataloged reasons)", () => {
       "pdf-unreadable",
       "pdf-encrypted",
       "pdf-scanned",
-      "pdf-multi-column",
       "pdf-too-large",
       // Phase 12 ING-05 — the four EPUB members...
       "epub-protected",
@@ -762,14 +761,15 @@ describe("IngestionFailureReasonEnum (the 23 cataloged reasons)", () => {
       "already-in-library",
       "server-error",
     ]);
-    expect(IngestionFailureReasonEnum.options).toHaveLength(24);
+    expect(IngestionFailureReasonEnum.options).toHaveLength(23);
   });
 
-  it("parses each Phase 11 PDF reason (pdf-scanned et al. — the enum accepts all five new members)", () => {
+  it("parses each Phase 11 PDF reason (pdf-scanned et al. — the enum accepts the four remaining members)", () => {
     expect(IngestionFailureReasonEnum.parse("pdf-scanned")).toBe("pdf-scanned");
     expect(IngestionFailureReasonEnum.parse("pdf-unreadable")).toBe("pdf-unreadable");
     expect(IngestionFailureReasonEnum.parse("pdf-encrypted")).toBe("pdf-encrypted");
-    expect(IngestionFailureReasonEnum.parse("pdf-multi-column")).toBe("pdf-multi-column");
+    // ADR 0016 — columns are no longer a refusal reason.
+    expect(IngestionFailureReasonEnum.safeParse("pdf-multi-column").success).toBe(false);
     expect(IngestionFailureReasonEnum.parse("pdf-too-large")).toBe("pdf-too-large");
   });
 

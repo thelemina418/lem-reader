@@ -1,0 +1,51 @@
+{
+  "source": "Drafted from poppler pdftotext (its own reading order, independent of Lem Reader's), one anchor per paragraph it found, kept only when unique in the document. Pages listed under 'adjudicated' disagreed with Lem Reader's order and were settled against the page image. Awaiting maintainer review.",
+  "adjudicated": [
+    {
+      "page": 4,
+      "note": "the references box at the foot of column 3 is read after column 3; pdftotext puts it before"
+    }
+  ],
+  "pages": [
+    {
+      "page": 1,
+      "anchors": [
+        "THE STRUGGLE AGAINST REFORMISM Editorial Board",
+        "he central thread of our lead article in this issue,",
+        "capitalism. Periodical slumps throw the whole system",
+        "The twentieth century revealed how quickly reformism",
+        "In the wake of the 2008 crisis, millions of workers"
+      ]
+    },
+    {
+      "page": 2,
+      "anchors": [
+        "Deutschland’, in the hope that they will offer a way",
+        "Why did this happen? The reason can be summed up in",
+        "the ruling class, such as its moral code, become universal",
+        "Through the scientific study of the class struggle",
+        "the bourgeois state. This is the “first letter of the",
+        "It is not enough to assert that workers must become"
+      ]
+    },
+    {
+      "page": 3,
+      "anchors": [
+        "working class and the full force of the British state,",
+        "Petrograd, April 1917 – the Bolsheviks’ slogan ‘All",
+        "What the leaders had intended as a simple vote to",
+        "One might ask, if the workers have been so radicalised"
+      ]
+    },
+    {
+      "page": 4,
+      "anchors": [
+        "Lenin and Trotsky, May 1920 “Between social reforms",
+        "telling workers to abandon the reformists, Lenin",
+        "The coming period will contain many opportunities",
+        "If we are unable to attract the most advanced workers",
+        "References online at marxist.com/ idom-50-references"
+      ]
+    }
+  ]
+}

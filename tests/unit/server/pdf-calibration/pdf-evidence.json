@@ -1,15 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-08-17T18:50:21.203Z",
+  "generatedAt": "2026-12-02T03:38:09.171Z",
   "thresholds": {
     "bandYToleranceRatio": 0.3,
-    "marginBandRatio": 0.05,
-    "wideBandRatio": 0.55,
-    "xBinEm": 0.5,
-    "gutterVoteRatio": 0.2,
-    "minGutterEm": 1,
-    "colTextShare": 0.15,
-    "columnarMajorityRatio": 0.5,
     "scannedItemFloor": 8,
     "scannedCharFloor": 40,
     "nearEmptyItemFloor": 3,
@@ -22,11 +15,27 @@
     "headingMaxWords": 10,
     "outlineYToleranceLines": 1.5,
     "furnitureRepeatPages": 3,
-    "furnitureMaxChars": 60,
+    "furniturePhraseWords": 4,
+    "furnitureMaxChars": 100,
     "scriptBandRatio": 0.75,
     "scriptFragmentGapRatio": 1,
+    "standaloneMeasureRatio": 0.85,
     "sectionTitleMaxWords": 3,
-    "scriptFragmentChars": 12
+    "scriptFragmentChars": 12,
+    "readingOrder.bandYToleranceRatio": 0.3,
+    "readingOrder.fragmentGapEm": 1,
+    "readingOrder.minGutterEm": 1,
+    "readingOrder.minSliceGapLines": 0.4,
+    "readingOrder.columnTextShare": 0.15,
+    "readingOrder.rowAlignedRatio": 0.6,
+    "readingOrder.rowBaselineTolerance": 0.5,
+    "readingOrder.rowStepLines": 1.5,
+    "readingOrder.dropCapRatio": 2.5,
+    "readingOrder.displayRatio": 1.5,
+    "readingOrder.spreadAspectRatio": 1.2,
+    "readingOrder.textFragmentChars": 12,
+    "readingOrder.interleavedRows": 3,
+    "readingOrder.overlapShare": 0.3
   },
   "results": [
     {
@@ -34,8 +43,9 @@
       "sha256": "b3e23470e0b39ea334c015adb44db6fc4b4529ee55c94a6230fb8f64bd9ce50e",
       "expectedClass": "single-column",
       "verdict": "admitted",
-      "agreement": 0.94,
-      "anchorRoundTrip": true
+      "anchorRoundTrip": true,
+      "uncertainPages": [],
+      "agreement": 0.94
     },
     {
       "file": "T.J.CHISUM HX DATA-scanned.pdf",
@@ -48,8 +58,9 @@
       "sha256": "f49d61a5de40709ba7c07502a4c3aa6430367f0c544104105157663ac567201d",
       "expectedClass": "borderline",
       "verdict": "admitted",
-      "agreement": 0.92,
-      "anchorRoundTrip": true
+      "anchorRoundTrip": true,
+      "uncertainPages": [],
+      "agreement": 0.92
     },
     {
       "file": "thelemina-resume-latex.pdf",
@@ -57,7 +68,8 @@
       "expectedClass": "single-column",
       "verdict": "admitted",
       "agreement": 0.9231,
-      "anchorRoundTrip": true
+      "anchorRoundTrip": true,
+      "carriedForwardFrom": "2026-08-17T18:50:21.203Z"
     },
     {
       "file": "wage-labour-capital-1-col.pdf",
@@ -65,13 +77,35 @@
       "expectedClass": "single-column",
       "verdict": "admitted",
       "agreement": 0.9356,
-      "anchorRoundTrip": true
+      "anchorRoundTrip": true,
+      "carriedForwardFrom": "2026-08-17T18:50:21.203Z"
     },
     {
       "file": "IDOM 50 editorial.pdf",
       "sha256": "17e84fc979c6593a9b8f993c3dfa7bb7f3e5b3a9d91ee103782467c052f5edf9",
       "expectedClass": "multi-column",
-      "verdict": "refused:pdf-multi-column"
+      "verdict": "admitted",
+      "anchorRoundTrip": true,
+      "uncertainPages": [],
+      "misorderedPages": []
+    },
+    {
+      "file": "How to build the organisation - RCI.pdf",
+      "sha256": "2d7276d17085011af8c0802b13809b6d61fd27ea2c05645bb3c08594a90b01fc",
+      "expectedClass": "multi-column",
+      "verdict": "admitted",
+      "anchorRoundTrip": true,
+      "uncertainPages": [],
+      "misorderedPages": []
+    },
+    {
+      "file": "SR2 Digital.pdf",
+      "sha256": "7ea2211709b6c4c5d911f064ff6faf878483f149de2e27bbea47ceda8d344dfe",
+      "expectedClass": "multi-column",
+      "verdict": "admitted",
+      "anchorRoundTrip": true,
+      "uncertainPages": [1],
+      "misorderedPages": []
     }
   ]
 }

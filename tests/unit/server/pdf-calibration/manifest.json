@@ -35,7 +35,19 @@
       "file": "IDOM 50 editorial.pdf",
       "sha256": "17e84fc979c6593a9b8f993c3dfa7bb7f3e5b3a9d91ee103782467c052f5edf9",
       "expectedClass": "multi-column",
-      "producer": "macOS Version 26.6 Quartz / Preview (user-supplied genuine 3-column editorial)"
+      "producer": "macOS Version 26.6 Quartz / Preview (user-supplied genuine 3-column editorial; a 4-page excerpt)"
+    },
+    {
+      "file": "How to build the organisation - RCI.pdf",
+      "sha256": "2d7276d17085011af8c0802b13809b6d61fd27ea2c05645bb3c08594a90b01fc",
+      "expectedClass": "multi-column",
+      "producer": "Adobe InDesign 19.5 / Adobe PDF Library 17.0 (A5 pamphlet, two columns)"
+    },
+    {
+      "file": "SR2 Digital.pdf",
+      "sha256": "7ea2211709b6c4c5d911f064ff6faf878483f149de2e27bbea47ceda8d344dfe",
+      "expectedClass": "multi-column",
+      "producer": "Adobe InDesign CC 2017 / Adobe PDF Library 15.0 (newspaper, two to four columns, boxes)"
     }
   ]
 }

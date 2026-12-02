@@ -228,7 +228,7 @@ export const AssetEnvelopeSchema = z.object({
 });
 export type AssetEnvelope = z.infer<typeof AssetEnvelopeSchema>;
 
-/** IngestionFailureReasonEnum — the 20 honest-failure reasons surfaced to the
+/** IngestionFailureReasonEnum — the honest-failure reasons surfaced to the
  * reader. Cataloged at 07-RESEARCH.md §Code Examples Example 1 L793-795 (the 9
  * pipeline reasons) plus `already-in-library` (D7-07 dedupe-refuse) plus
  * `extraction-unsupported` (ING-06 three-state — the "couldn't reliably read
@@ -236,9 +236,9 @@ export type AssetEnvelope = z.infer<typeof AssetEnvelopeSchema>;
  * Phase 11 PDF members (Pattern 7 of 11-RESEARCH.md) slot in after
  * `round-trip-anchor-failed`: pdf-unreadable (parser refuses — includes the
  * corrupt-fixture class), pdf-encrypted (password-protected), pdf-scanned (no
- * text layer — zero extractable items), pdf-multi-column (refuse rather than
- * silently reorder reading order), pdf-too-large (over PDF_MAX_BYTES decoded /
- * PDF_MAX_PAGES). The Phase 12 EPUB members slot in after `pdf-too-large`:
+ * text layer — zero extractable items), pdf-too-large (over PDF_MAX_BYTES
+ * decoded / PDF_MAX_PAGES). (`pdf-multi-column` was removed by ADR 0016 —
+ * columns are read in order from the page geometry, never refused.) The Phase 12 EPUB members slot in after `pdf-too-large`:
  * epub-protected (DRM — ADEPT/LCP/FairPlay/unknown-vendor detection-only
  * refusal, never decrypt), epub-unreadable (corrupt/unparseable
  * container/OPF/zip, Zip Slip, entity/proto hostility), epub-empty (zero
@@ -258,7 +258,6 @@ export const IngestionFailureReasonEnum = z.enum([
   "pdf-unreadable", // Phase 11 — parser refusal (corrupt/malformed bytes)
   "pdf-encrypted", // Phase 11 — password-protected document
   "pdf-scanned", // Phase 11 — no text layer (zero extractable text items)
-  "pdf-multi-column", // Phase 11 — refuse multi-column rather than reorder
   "pdf-too-large", // Phase 11 — decoded size/pages over cap
   "epub-protected", // Phase 12 — DRM (ADEPT/LCP/FairPlay/unknown) — detection-only refusal
   "epub-unreadable", // Phase 12 — corrupt/unparseable container/OPF/zip, Zip Slip, entity/proto hostility
