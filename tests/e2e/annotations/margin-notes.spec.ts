@@ -12,6 +12,7 @@
 //   - the setting removes them, and a narrow viewport shows nothing — with
 //     the text column (and so pagination) unchanged either way.
 import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import {
   FIXTURES,
   wipeDatabase,
@@ -109,6 +110,10 @@ test.describe("Issue #127 — margin notes", () => {
           () => document.querySelectorAll(".margin-notes [tabindex], .margin-notes button").length,
         ),
       ).toBe(0);
+      const axe = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+      expect(axe.violations.map((v) => v.id)).toEqual([]);
     });
   }
 

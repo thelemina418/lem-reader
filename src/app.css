@@ -2865,7 +2865,7 @@ mark.highlight.unresolved {
    starts just past the column edge and crosses the note's border into its
    padding (never its text). Drawn above the notes. */
 .margin-note-tick {
-  z-index: var(--z-row-actions);
+  z-index: calc(var(--z-content) + 1);
   width: var(--space-md);
   height: 0;
   border-block-start: 2px solid var(--ink-soft);
@@ -2888,9 +2888,14 @@ mark.highlight[data-margin-paired] {
   .margin-note {
     border-inline-start-color: CanvasText;
   }
+  .margin-note-tick {
+    border-color: CanvasText;
+  }
   .margin-note[data-margin-paired],
+  .margin-note-tick[data-margin-paired] {
+    border-color: Highlight;
+  }
   mark.highlight[data-margin-paired] {
-    border-inline-start-color: Highlight;
     outline-color: Highlight;
   }
 }

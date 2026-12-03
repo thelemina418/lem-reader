@@ -49,6 +49,21 @@ export function marginNoteTopFor(highlightId: string): number | null {
   return rect.height > 0 ? rect.top : null;
 }
 
+/** The first laid-out line of a highlight's marks (skipping the hidden
+ *  measurement clone), optionally within a page's vertical bounds. */
+function firstLineOnSurface(highlightId: string, page: DOMRect | null): DOMRect | null {
+  for (const mark of document.querySelectorAll<HTMLElement>(MARK_SELECTOR)) {
+    if (mark.dataset.highlightId !== highlightId) continue;
+    if (mark.closest(".article-body-measurement")) continue;
+    for (const line of mark.getClientRects()) {
+      if (line.height <= 0) continue;
+      if (page && (line.top < page.top || line.bottom > page.bottom + 1)) continue;
+      return line;
+    }
+  }
+  return null;
+}
+
 export function MarginNotes({ mode }: MarginNotesProps): React.ReactElement | null {
   const { highlights, setControlsFor, openPopoverFor, confirmDeleteFor, controlsFor } =
     useHighlightOverlay();
@@ -100,12 +115,11 @@ export function MarginNotes({ mode }: MarginNotesProps): React.ReactElement | nu
     for (const el of noteEls) {
       const id = el.dataset.highlightId ?? "";
       const tick = ticks.get(id);
-      const line = visibleMarkForId(id)?.getClientRects()[0];
-      const onPage =
-        line !== undefined &&
-        line.height > 0 &&
-        (mode === "scrolling" || (line.top >= column.top && line.bottom <= column.bottom + 1));
-      if (!onPage) {
+      // The highlight's first line on the reading surface. A highlight can
+      // span blocks (one hidden) or pages, so take the first fragment with
+      // a box — on the visible page in paginated mode.
+      const line = firstLineOnSurface(id, mode === "paginated" ? column : null);
+      if (line === null) {
         el.hidden = true;
         if (tick) tick.hidden = true;
         continue;
