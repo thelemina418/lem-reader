@@ -49,4 +49,5 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   // defaultHighlightSlots) and the explicit default-slot choice (slot 1).
   highlightSlots: defaultHighlightSlots(),
   defaultHighlightSlotId: legacySlotId(0), // #41 — the default names slot 1's identity
+  showMarginNotes: true, // #127 — notes shown in the margin when there is room
 };

@@ -42,6 +42,7 @@ import { hasNoteContent } from "../../annotations/noteText";
 import { HighlightSlotEntry } from "./HighlightSlotEntry";
 import { TagEntry } from "../TagEntry";
 import { effectiveZoom } from "./anchorPosition";
+import { marginNoteTopFor } from "./MarginNotes";
 import { AnnotationIconButton } from "./AnnotationIconButton";
 import { CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 
@@ -53,6 +54,7 @@ import { CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/ico
 function placeEditor(
   dlg: HTMLDialogElement,
   anchorRect: DOMRect | null,
+  highlightId: string,
 ): { placement: NoteEditorPlacement; viewportHeight: number } {
   const viewport = currentViewportRect();
   // Apply the current cap before measuring: both keyboard shrink and expansion
@@ -65,6 +67,8 @@ function placeEditor(
       { width: box.width, height: box.height },
       viewport,
       visibleReadingColumnRect(),
+      // Issue #127 — open in the margin note's place when one is shown.
+      marginNoteTopFor(highlightId),
     ),
     viewportHeight: viewport.height,
   };
@@ -356,7 +360,7 @@ export function NotePopover(): React.ReactElement | null {
       // off-viewport mark → the centered fallback (placement stays null).
       const markRect = visibleHighlightRect(activeId);
       anchorRectRef.current = markRect;
-      const chosen = placeEditor(dlg, markRect);
+      const chosen = placeEditor(dlg, markRect, activeId);
       setPlacement(chosen.placement.mode === "center" ? null : chosen.placement);
       setViewportHeight(chosen.viewportHeight);
       panelBottomRef.current = chosen.placement.top + dlg.getBoundingClientRect().height;
@@ -512,7 +516,7 @@ export function NotePopover(): React.ReactElement | null {
       if (!dlg || !dlg.open) return;
       const markRect = visibleHighlightRect(activeId);
       if (markRect) anchorRectRef.current = markRect;
-      const chosen = placeEditor(dlg, anchorRectRef.current);
+      const chosen = placeEditor(dlg, anchorRectRef.current, activeId);
       const next = retainBottom ? retainBottomEdge(dlg, chosen.placement) : chosen.placement;
       setViewportHeight(chosen.viewportHeight);
       panelBottomRef.current = next.top + dlg.getBoundingClientRect().height;
@@ -573,7 +577,7 @@ export function NotePopover(): React.ReactElement | null {
   useLayoutEffect(() => {
     const dlg = popoverRef.current;
     if (!activeId || !dlg?.open || isConfirm) return;
-    const chosen = placeEditor(dlg, anchorRectRef.current);
+    const chosen = placeEditor(dlg, anchorRectRef.current, activeId);
     // Structural expansion grows above the control bar. Preserve passage
     // visibility and viewport bounds when there is insufficient headroom.
     // A fresh session must measure after its status resets commit. A stale

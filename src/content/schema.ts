@@ -1092,6 +1092,14 @@ const ReaderSettingsObjectSchema = z.object({
     .string()
     .min(1)
     .default(() => legacySlotId(0)),
+  // Issue #127 — "Show notes in the margin": highlight notes shown read-only
+  // in the inline-end margin while reading (CONTEXT.md "Margin note"). An
+  // additive default (the showReadAloud mechanism — no version bump): rows
+  // and exports from before the setting existed hydrate it on. It rides the
+  // always-present preferences block like every reading preference (#119).
+  // Kept LAST so the export-era key order of older blocks is a prefix of
+  // this one (the manifest legacy-shape tolerance in ExportImportService).
+  showMarginNotes: z.boolean().default(true),
 });
 
 // Issue #86 (decision #73), extended by issue #120 — the cross-field rules:

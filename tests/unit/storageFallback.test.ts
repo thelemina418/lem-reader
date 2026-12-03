@@ -44,6 +44,7 @@ const validSettings: ReaderSettings = {
   openAfterAdd: true,
   highlightSlots: defaultHighlightSlots(),
   defaultHighlightSlotId: "slot-1",
+  showMarginNotes: true, // issue #127
   showReadAloud: true,
   speechNoticeDismissed: false, // issue #163 — the remembered add-dialog checkbox
   schemaVersion: 1,

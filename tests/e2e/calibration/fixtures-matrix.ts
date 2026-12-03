@@ -134,6 +134,7 @@ export const ACTIVE_MATRIX: readonly TypographyVariant[] = process.env.LEM_FULL_
 export const DEFAULT_CALIBRATION_SETTINGS: ReaderSettings = {
   librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
+  showMarginNotes: true, // issue #127
   highlightSlots: defaultHighlightSlots(),
   defaultHighlightSlotId: "slot-1",
   showReadAloud: true,

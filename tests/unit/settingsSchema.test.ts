@@ -647,6 +647,7 @@ describe("applyTheme writes :root tokens from validated settings", () => {
       rate: 1,
       librarySort: "recently-added",
       openAfterAdd: true,
+      showMarginNotes: true, // issue #127
       showReadAloud: true,
       speechNoticeDismissed: false, // issue #163 — the remembered add-dialog checkbox
       highlightSlots: defaultHighlightSlots(), // issue #195 — the five slots
@@ -660,5 +661,32 @@ describe("applyTheme writes :root tokens from validated settings", () => {
     expect(root.style.getPropertyValue("--letter-spacing")).toBe("0.01em");
     expect(root.style.getPropertyValue("--word-spacing")).toBe("0.05em");
     expect(root.style.getPropertyValue("--measure")).toBe("58ch");
+  });
+});
+
+// ── Issue #127 — "Show notes in the margin" (additive default, no bump) ──────
+describe("ReaderSettingsSchema hydrates showMarginNotes (issue #127)", () => {
+  it("a row saved before the setting existed hydrates it on (the default)", () => {
+    const row = validSettings() as Record<string, unknown>;
+    delete row.showMarginNotes;
+    const parsed = ReaderSettingsSchema.parse(row);
+    expect(parsed.showMarginNotes).toBe(true);
+    expect(parsed.schemaVersion).toBe(9);
+  });
+
+  it("keeps the reader's choice", () => {
+    expect(
+      ReaderSettingsSchema.parse(validSettings({ showMarginNotes: false })).showMarginNotes,
+    ).toBe(false);
+  });
+
+  it("rejects a non-boolean value", () => {
+    expect(ReaderSettingsSchema.safeParse(validSettings({ showMarginNotes: "yes" })).success).toBe(
+      false,
+    );
+  });
+
+  it("is on in DEFAULT_SETTINGS", () => {
+    expect(DEFAULT_SETTINGS.showMarginNotes).toBe(true);
   });
 });

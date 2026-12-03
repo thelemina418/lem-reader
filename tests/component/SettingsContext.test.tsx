@@ -212,6 +212,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
       rate: 1,
       readingMode: "paginated",
       openAfterAdd: true,
+      showMarginNotes: true, // issue #127
       highlightSlots: defaultHighlightSlots(),
       defaultHighlightSlotId: "slot-1",
       showReadAloud: true,
@@ -302,6 +303,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
       readingMode: "scrolling",
       librarySort: "recently-added",
       openAfterAdd: true,
+      showMarginNotes: true, // issue #127
       highlightSlots: defaultHighlightSlots(),
       defaultHighlightSlotId: "slot-1",
       showReadAloud: true,

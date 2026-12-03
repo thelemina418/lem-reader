@@ -390,6 +390,7 @@ async function preIdentityExport(defaultIndex: number): Promise<{
   );
   delete prefs.highlightSlots;
   delete prefs.defaultHighlightSlotId;
+  delete prefs.showMarginNotes; // issue #127 — postdates every v8 export
   const exportEraPrefs = {
     ...prefs,
     schemaVersion: 8,

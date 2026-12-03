@@ -4,8 +4,8 @@
 //
 //   1. GUTTER first (desktop): beside the article column, vertically near
 //      the passage — the passage stays fully readable, nothing covered.
-//      Larger gutter wins; a symmetric tie goes inline-start (left), keeping
-//      the inline end clear for the annotations drawer.
+//      Issue #127: the inline-end (right) gutter wins whenever it fits — the
+//      editor opens in the margin note's place; inline-start is the fallback.
 //   2. ABOVE / BELOW next: entirely above or below the anchor (never
 //      obscuring the passage), above preferred, edge-clamped.
 //   3. SHEET when neither vertical side fits (small viewports, screen-
@@ -63,14 +63,28 @@ describe("chooseNoteEditorPlacement — centered fallback (no visible anchor)", 
 });
 
 describe("chooseNoteEditorPlacement — gutter (desktop preferred)", () => {
-  it("places beside the column (left gutter on a symmetric layout), vertically centered on the passage", () => {
+  it("places beside the column (inline-end gutter on a symmetric layout), vertically centered on the passage", () => {
     const anchor = rect(400, 300, 300, 30);
     const p = chooseNoteEditorPlacement(anchor, EDITOR, VP, SYMMETRIC_COLUMN);
     expect(p.mode).toBe("gutter");
-    // Right edge flush with the column's left edge minus the 8px margin.
-    expect(p.left + p.width).toBeCloseTo(SYMMETRIC_COLUMN.left - 8, 5);
+    // Left edge flush with the column's right edge plus the 8px margin.
+    expect(p.left).toBeCloseTo(SYMMETRIC_COLUMN.right + 8, 5);
     // Vertical midpoint tracks the passage midpoint.
     expect(p.top + EDITOR.height / 2).toBeCloseTo(anchor.top + anchor.height / 2, 5);
+  });
+
+  it("prefers inline-end even when the inline-start band is larger, as long as inline-end fits (#127)", () => {
+    const column = rect(500, 0, 470, 720); // left band 484, right band 294
+    const p = chooseNoteEditorPlacement(rect(550, 300, 100, 30), EDITOR, VP, column);
+    expect(p.mode).toBe("gutter");
+    expect(p.left).toBeCloseTo(column.right + 8, 5);
+    expect(p.width).toBeCloseTo(294, 5);
+  });
+
+  it("opens at the margin note's top when one is given (#127 — editing happens where the note sits)", () => {
+    const p = chooseNoteEditorPlacement(rect(400, 300, 300, 30), EDITOR, VP, SYMMETRIC_COLUMN, 340);
+    expect(p.mode).toBe("gutter");
+    expect(p.top).toBe(340);
   });
 
   it("prefers the larger band when only one side fits", () => {
