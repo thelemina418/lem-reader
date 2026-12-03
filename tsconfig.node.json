@@ -10,8 +10,6 @@
   "include": [
     "vite.config.ts",
     "vitest.config.ts",
-    "vitest.workers.ts",
-    "playwright.workers.ts",
     "playwright.config.ts",
     "playwright.pr.config.ts",
     "playwright.measurements.config.ts"

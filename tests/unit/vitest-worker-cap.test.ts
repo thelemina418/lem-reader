@@ -34,7 +34,7 @@ describe("planVitestWorkers — the unit suite's load-aware cap", () => {
     expect(planVitestWorkers(12, QUIET_LOAD_THRESHOLD, 1.0)).toBe(6);
   });
 
-  test("tiny boxes never go below one worker or above cores − 1", () => {
+  test("the cores − 1 ceiling beats every floor: tiny boxes get one worker", () => {
     expect(planVitestWorkers(1, 0.1, 0.1)).toBe(1);
     expect(planVitestWorkers(2, 4.0, 4.0)).toBe(1);
     expect(planVitestWorkers(2, 9.0, 9.0)).toBe(1);

@@ -9,19 +9,6 @@ import { checkNodeRuntime, renderPreflightFailure } from "./scripts/lib/runtime.
 const runtimeFailure = renderPreflightFailure(checkNodeRuntime(process.version));
 if (runtimeFailure) throw new Error(`\n${runtimeFailure}`);
 
-// Phase 7 extends Vitest into a workspace (Vitest 4 `test.projects` form) so
-// the new `/server` pipeline code (jsdom + isomorphic-dompurify +
-// @mozilla/readability + node:dns) runs under the same Vitest runner as the
-// v1.0 unit suite, in a dedicated `server` project. Both projects share the
-// jsdom env + globals + setupFiles; they differ only in their `include` globs
-// (RESEARCH.md §Validation Architecture L996; 07-PATTERNS.md §vitest.config.ts
-// L427-444).
-//
-// jsdom is NOT authoritative for layout (STACK.md "What NOT to Use"). Layout /
-// reading-order / focus assertions still run in Playwright, not here. The
-// `/server` project uses jsdom only as the DOM substrate for the extraction +
-// sanitize unit tests (mirroring how jsdom is used in production via
-// isomorphic-dompurify).
 // Issue #135 — the shared box under load. The worker cap reads load once, at
 // config evaluation (vitest.workers.ts; thresholds shared with
 // playwright.workers.ts). An explicit `--maxWorkers` / `--pool` /
@@ -50,6 +37,20 @@ const shared = {
   testTimeout: 15_000,
 } satisfies TestProjectInlineConfiguration["test"];
 
+// Phase 7 extends Vitest into a workspace (Vitest 4 `test.projects` form) so
+// the new `/server` pipeline code (jsdom + isomorphic-dompurify +
+// @mozilla/readability + node:dns) runs under the same Vitest runner as the
+// v1.0 unit suite, in a dedicated `server` project. Both projects share the
+// `shared` block above (jsdom env + globals + setupFiles + testTimeout); they
+// differ only in their `include` globs
+// (RESEARCH.md §Validation Architecture L996; 07-PATTERNS.md §vitest.config.ts
+// L427-444).
+//
+// jsdom is NOT authoritative for layout (STACK.md "What NOT to Use"). Layout /
+// reading-order / focus assertions still run in Playwright, not here. The
+// `/server` project uses jsdom only as the DOM substrate for the extraction +
+// sanitize unit tests (mirroring how jsdom is used in production via
+// isomorphic-dompurify).
 export default defineConfig({
   plugins: [react()],
   test: {

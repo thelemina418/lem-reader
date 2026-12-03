@@ -8,7 +8,7 @@
 // `configuredMaxWorkers` once at startup, mirroring how playwright.config.ts
 // asks `planWorkers`.
 //
-// The LOAD THRESHOLDS are the Playwright planner's — imported, not copied —
+// The LOAD THRESHOLDS are the Playwright planner's — its `classifyLoad`, not a copy —
 // so "quiet", "moderate" and "loaded" name the same box state for both
 // runners and docs/agents/test-discipline.md can state one number (≈6).
 // Only the worker counts differ, because a unit file is far lighter than a
@@ -26,15 +26,14 @@
 // `--no-file-parallelism`, or the `VITEST_MAX_WORKERS` env var, makes the
 // config leave `maxWorkers` unset so Vitest resolves it exactly as before.
 
-import { MODERATE_LOAD_THRESHOLD, QUIET_LOAD_THRESHOLD } from "./playwright.workers";
+import { classifyLoad } from "./playwright.workers";
 
 /** Worker count for the unit suite given the host's cores and load averages. */
 export function planVitestWorkers(cores: number, load1min: number, load5min: number): number {
   const all = Math.max(1, cores - 1);
-  const quiet = load1min < QUIET_LOAD_THRESHOLD && load5min < QUIET_LOAD_THRESHOLD;
-  if (quiet) return all;
-  const moderate = load1min < MODERATE_LOAD_THRESHOLD && load5min < MODERATE_LOAD_THRESHOLD;
-  if (moderate) return Math.min(all, Math.max(1, Math.floor(cores / 2)));
+  const tier = classifyLoad(load1min, load5min);
+  if (tier === "quiet") return all;
+  if (tier === "moderate") return Math.min(all, Math.max(1, Math.floor(cores / 2)));
   return Math.min(all, Math.max(2, Math.floor(cores / 4)));
 }
 
