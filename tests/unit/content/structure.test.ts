@@ -896,4 +896,35 @@ describe("schema — ArticleSchema.structure", () => {
     const legacy = ArticleSchema.parse(article);
     expect(legacy.structure).toBeUndefined();
   });
+  it("keeps PDF outline chapter evidence through a stored and exported row (issue #121)", async () => {
+    const { ArticleSchema } = await import("../../../src/content/schema");
+    const outlineChapters = [
+      { blockIndex: 0, title: "One" },
+      { blockIndex: 2, title: "3" },
+    ];
+    const article = makeArticle([heading(2, "One"), paragraph("a"), paragraph("b")], {
+      ingestionMeta: {
+        source: "pdf",
+        originalHtmlHash: "sha256:x",
+        extractionConfidence: "high",
+        extractionWarnings: [],
+        outlineChapters,
+      },
+    });
+    // A bundle export is the row serialized as JSON, parsed on import.
+    const imported = ArticleSchema.parse(JSON.parse(JSON.stringify(ArticleSchema.parse(article))));
+    expect(imported.ingestionMeta?.outlineChapters).toEqual(outlineChapters);
+    expect(deriveWorkStructure(structureSourceOf(imported))).toEqual(
+      deriveWorkStructure(structureSourceOf(article)),
+    );
+    expect(() =>
+      ArticleSchema.parse({
+        ...article,
+        ingestionMeta: {
+          ...article.ingestionMeta,
+          outlineChapters: [{ blockIndex: -1, title: "x" }],
+        },
+      }),
+    ).toThrow();
+  });
 });

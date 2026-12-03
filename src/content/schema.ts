@@ -460,6 +460,14 @@ export type TranscriptMeta = z.infer<typeof TranscriptMetaSchema>;
  * text is never refused — thin/imperfect extraction admits flagged "low";
  * the only content-based web refusal left is ZERO extracted blocks (the
  * client sees that as the failure envelope reason `extraction-unsupported`). */
+/** Issue #121 — one PDF outline chapter entry: the block its destination
+ * landed on and the outline's own title text (capped at ingest). */
+export const OutlineChapterSchema = z.object({
+  blockIndex: z.number().int().min(0),
+  title: z.string().max(1000),
+});
+export type OutlineChapter = z.infer<typeof OutlineChapterSchema>;
+
 export const IngestionMetaSchema = z.object({
   source: ArticleSourceSchema,
   // D7-08 + D8-15: origin discriminator widens additively. "upload" covers
@@ -490,14 +498,7 @@ export const IngestionMetaSchema = z.object({
   // (legacy rows, corrections, repair) finds the same boundaries and ids.
   // Additive-optional (Pitfall 9): absent = no usable outline, and every
   // non-PDF source.
-  outlineChapters: z
-    .array(
-      z.object({
-        blockIndex: z.number().int().min(0),
-        title: z.string().max(1000),
-      }),
-    )
-    .optional(),
+  outlineChapters: z.array(OutlineChapterSchema).optional(),
   // Phase 12 (Plan 12-01 Task 2) — ARCHITECTURE L401-402: epub-chapter
   // articles carry their book + position within it. Additive-optional;
   // existing rows parse unchanged (absent fields — Pitfall 9 backward-compat,

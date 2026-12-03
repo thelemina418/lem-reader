@@ -71,14 +71,6 @@ export interface PdfRepairPreview {
   readerData: string;
 }
 
-function withoutOutline(
-  meta: NonNullable<CanonicalArticle["ingestionMeta"]>,
-): NonNullable<CanonicalArticle["ingestionMeta"]> {
-  const { outlineChapters: _outline, ...rest } = meta;
-  void _outline;
-  return rest;
-}
-
 const outlineOf = (article: { ingestionMeta?: CanonicalArticle["ingestionMeta"] }) =>
   JSON.stringify(article.ingestionMeta?.outlineChapters ?? []);
 
@@ -194,13 +186,12 @@ export async function previewPdfRepair(
   // repair. Block counts and text match, so its block indices are this
   // work's. A chapter change they cause is previewed like any other.
   const outlineChapters = corrected.ingestionMeta?.outlineChapters;
+  const { outlineChapters: _stale, ...savedMeta } = article.ingestionMeta ?? {};
+  void _stale;
   const ingestionMeta =
     article.ingestionMeta === undefined
       ? undefined
-      : {
-          ...withoutOutline(article.ingestionMeta),
-          ...(outlineChapters !== undefined ? { outlineChapters } : {}),
-        };
+      : { ...savedMeta, ...(outlineChapters !== undefined ? { outlineChapters } : {}) };
   const proposed = ArticleSchema.parse({
     ...article,
     blocks,

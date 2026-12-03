@@ -30,7 +30,7 @@ import {
   normalizeRunText,
   resolveQuoteSelector,
 } from "../normalizeText";
-import type { StructureDestination, WorkStructure } from "../schema";
+import type { OutlineChapter, StructureDestination, WorkStructure } from "../schema";
 import { textStamp } from "../sameText";
 import {
   deriveWorkStructure,
@@ -107,7 +107,7 @@ function findBlock(
 export function correctedOutlineChapters(
   original: CanonicalArticle,
   corrected: CanonicalArticle,
-): { blockIndex: number; title: string }[] | undefined {
+): OutlineChapter[] | undefined {
   const entries = original.ingestionMeta?.outlineChapters;
   if (entries === undefined) return undefined;
   return entries.flatMap((entry) => {

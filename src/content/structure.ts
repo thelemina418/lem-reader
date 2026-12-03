@@ -35,6 +35,7 @@ import {
   WORK_STRUCTURE_SCHEMA_VERSION,
   WorkStructureSchema,
   type CanonicalArticle,
+  type OutlineChapter,
   type StructureDestination,
   type WorkStructure,
 } from "./schema";
@@ -71,13 +72,6 @@ export type StructureSource = Pick<
   outlineChapters?: readonly OutlineChapter[];
 };
 
-/** One PDF outline chapter entry: where its destination landed, and its
- * verbatim outline title (issue #121). */
-export interface OutlineChapter {
-  blockIndex: number;
-  title: string;
-}
-
 /** The ONE way a stored article becomes derivation input: its canonical
  * fields, the provenance title, and its stored outline chapter evidence.
  * Every re-derivation goes through here so none can drop the evidence. */
@@ -91,12 +85,22 @@ export function structureSourceOf(article: CanonicalArticle): StructureSource {
 }
 
 /** Ordered publisher chapter titles captured at extraction (the source's own
- * table of contents). Ephemeral: consumed at derivation, never persisted. */
+ * table of contents, HTML sources). Ephemeral: consumed at derivation, never
+ * persisted. PDF outline evidence is positional and IS persisted
+ * (StructureSource.outlineChapters). */
 export type OutlineEvidence = readonly string[];
 
 /** One canonical heading under consideration as a boundary: its block (the
  * range identity) and its normalized text. The ONE shape both channels
  * read — the publisher matcher and the heading-derived pool never fork it. */
+/** One chapter boundary: the block that opens it, its title, and where the
+ * title came from. */
+interface Boundary {
+  blockIndex: number;
+  title: string;
+  titleSource: "publisher" | "heading";
+}
+
 interface HeadingRef {
   blockIndex: number;
   title: string;
@@ -255,12 +259,15 @@ function headingText(
 function outlineChapterBoundaries(
   blocks: CanonicalArticle["blocks"],
   entries: readonly OutlineChapter[],
-): { blockIndex: number; title: string; titleSource: "publisher" | "heading" }[] | null {
-  const boundaries: { blockIndex: number; title: string; titleSource: "publisher" | "heading" }[] =
-    [];
+): Boundary[] | null {
+  const boundaries: Boundary[] = [];
   let previous = -1;
   for (const entry of entries) {
     const { blockIndex } = entry;
+    // Deliberately dropped, never reordered: an entry outside the blocks, or
+    // one landing on or before the previous chapter's block (two articles on
+    // one page with a page-top destination). Too few left falls back to the
+    // work's own headings.
     if (!Number.isInteger(blockIndex) || blockIndex <= previous || blockIndex >= blocks.length)
       continue;
     const title = normalizeTitle(entry.title);
@@ -291,7 +298,7 @@ function chapterBoundaries(
   evidence: OutlineEvidence | undefined,
   provenanceTitle?: string,
   outlineChapters?: readonly OutlineChapter[],
-): { blockIndex: number; title: string; titleSource: "publisher" | "heading" }[] {
+): Boundary[] {
   if (outlineChapters !== undefined) {
     const fromOutline = outlineChapterBoundaries(blocks, outlineChapters);
     if (fromOutline !== null) return fromOutline;

@@ -69,6 +69,7 @@ import {
   type Block,
   type Book,
   type CanonicalArticle,
+  type OutlineChapter,
   type TranscriptMeta,
 } from "../src/content/schema";
 import {
@@ -355,10 +356,10 @@ export function consumeDuplicatedTitle(blocks: Block[], title: string): Block[] 
  * that now opens the work (the chapter starts where the title stood).
  */
 export function shiftOutlineChapters(
-  entries: readonly { blockIndex: number; title: string }[],
+  entries: readonly OutlineChapter[],
   consumed: number,
   blockCount: number,
-): { blockIndex: number; title: string }[] {
+): OutlineChapter[] {
   // A landing on the dropped title gives way to one on the block after it:
   // that entry names the chapter actually there.
   const opened = entries.some((entry) => entry.blockIndex === consumed);
@@ -826,7 +827,7 @@ export async function ingest(
     let readingOrderUncertainPages: number[] = [];
     // Issue #121 — the pdf branch's outline chapter landings (block index +
     // outline title). [] for every other path and for outline-less PDFs.
-    let pdfOutlineChapters: { blockIndex: number; title: string }[] = [];
+    let pdfOutlineChapters: OutlineChapter[] = [];
     // transcriptMeta + transcriptWarnings — the #39 youtube branch's block-
     // keyed timing metadata (ingestionMeta.transcript) and its chapter
     // edge-rule disclosures (merged into extractionWarnings). Undefined/[]

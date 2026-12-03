@@ -47,7 +47,7 @@
 // Only the `Block` / `InlineRun` types cross from src (erased by tsc), so the
 // client bundle does not grow.
 import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } from "unpdf";
-import type { Block, InlineRun } from "../src/content/schema";
+import type { Block, InlineRun, OutlineChapter } from "../src/content/schema";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
@@ -1164,7 +1164,7 @@ export interface PdfToBlocksResult {
   /** Issue #121 — the outline's chapter entries that landed on a block, in
    * outline order: the block index (into `blocks`) and the outline's title.
    * [] when the PDF has no outline or no chapter entry landed. */
-  outlineChapters: { blockIndex: number; title: string }[];
+  outlineChapters: OutlineChapter[];
 }
 
 /**
@@ -1300,6 +1300,7 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
         }
       }
       if (target.chapter && chosen !== null) {
+        // The cap is the schema's; a real outline title is far shorter.
         chapterLandings.push({ draft: chosen, title: target.title.trim().slice(0, 1000) });
       }
       // Resolve geometry against the original candidates, including already
