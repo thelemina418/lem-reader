@@ -1,4 +1,4 @@
-// src/reader/annotations/marginNotes.ts
+// src/reader/annotations/marginNoteLayout.ts
 // Issue #127 — the decision math for margin notes (CONTEXT.md "Margin
 // note"): a highlight's note shown read-only in the inline-end margin beside
 // its passage. Pure — all geometry is passed in, so the rules are unit-

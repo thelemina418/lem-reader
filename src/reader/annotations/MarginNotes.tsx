@@ -15,13 +15,13 @@
 //
 // Placement re-runs (one rAF-coalesced pass) on scroll, resize, page turns
 // and any change to the reading surface — the geometry decisions are the
-// pure rules in marginNotes.ts.
+// pure rules in marginNoteLayout.ts.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { hasNoteContent } from "../../annotations/noteText";
 import { useHighlightOverlay } from "./HighlightOverlay";
 import { visibleMarkForId } from "./highlightMarks";
 import { currentViewportRect, visibleReadingColumnRect } from "./notePlacement";
-import { marginNoteGutter, stackMarginNotes, type MarginNoteMeasure } from "./marginNotes";
+import { marginNoteGutter, stackMarginNotes, type MarginNoteMeasure } from "./marginNoteLayout";
 import { effectiveZoom } from "./anchorPosition";
 
 const MARK_SELECTOR = "mark.highlight[data-highlight-id]";

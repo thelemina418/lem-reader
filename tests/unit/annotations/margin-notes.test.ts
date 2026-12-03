@@ -1,5 +1,5 @@
 // tests/unit/annotations/margin-notes.test.ts
-// Issue #127 — margin notes' decision math (marginNotes.ts), pure and
+// Issue #127 — margin notes' decision math (marginNoteLayout.ts), pure and
 // layout-engine-free: where the inline-end margin is (or that there is no
 // room), and how notes stack in reading order without overlapping — in
 // paginated mode shrinking to a one-line preview rather than spilling off
@@ -10,7 +10,7 @@ import {
   marginNoteGutter,
   stackMarginNotes,
   type MarginNoteMeasure,
-} from "../../../src/reader/annotations/marginNotes";
+} from "../../../src/reader/annotations/marginNoteLayout";
 import { NOTE_EDITOR_PREFERRED_WIDTH } from "../../../src/reader/annotations/notePlacement";
 
 const VP = { left: 0, top: 0, width: 1280, height: 720 };
