@@ -74,11 +74,7 @@ import {
   type SelectionCommandKind,
   type SelectionCommands,
 } from "../content/corrections/moveWords";
-import {
-  CORRECTION_SHORTCUTS,
-  SELECTION_COMMAND_KEYS,
-  typeChoiceKey,
-} from "./correctionShortcuts";
+import { CORRECTION_SHORTCUTS, SELECTION_COMMAND_KEYS, typeChoiceKey } from "./correctionShortcuts";
 
 /** Header band height — the same line the reading anchors measure from. */
 const HEADER_PX = 48;
