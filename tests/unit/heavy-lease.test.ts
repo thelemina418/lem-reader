@@ -343,7 +343,7 @@ describe("heavy-test lease review regressions (PR #258)", () => {
       }
       holder.kill("SIGKILL");
     }
-  }, 10_000);
+  });
 
   it("cleans up when the command cannot be spawned", async () => {
     const file = tempLeaseFile();
@@ -580,7 +580,7 @@ describe("heavy-test lease queueing (issue #255)", () => {
     expect(code).toBe(5);
     expect(existsSync(file)).toBe(false);
     await holderDone;
-  }, 15_000);
+  });
 
   it("run --wait-seconds fails with the DISTINCT admission-timeout code (5) when the wait budget runs out", async () => {
     const file = tempLeaseFile();

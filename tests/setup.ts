@@ -1,4 +1,12 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/dom";
+
+// Issue #135 — the one place Testing Library's async wait (`findBy*`,
+// `waitFor`) is raised from its 1,000 ms default. On the shared box at load
+// 20–25, jsdom renders that settle in tens of ms on a quiet box took >1 s and
+// failed on budget alone. Waits that deliberately prove immediacy keep their
+// own, lower `{ timeout }`; ones that need longer keep a higher one.
+configure({ asyncUtilTimeout: 3_000 });
 
 // Model a supported browser for fake-speech component tests. Browser-policy
 // tests override this getter explicitly; jsdom supplies no actual audio.
