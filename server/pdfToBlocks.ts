@@ -47,7 +47,7 @@
 // Only the `Block` / `InlineRun` types cross from src (erased by tsc), so the
 // client bundle does not grow.
 import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } from "unpdf";
-import type { Block, InlineRun } from "../src/content/schema";
+import type { Block, InlineRun, OutlineChapter } from "../src/content/schema";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
@@ -579,6 +579,11 @@ export interface OutlineTarget {
    * treated as "top of page". */
   destY: number | null;
   level: 2 | 3 | 4 | 5 | 6;
+  /** Issue #121 — a chapter entry: top level, or a child of the one
+   * top-level entry when that single entry wraps the whole document (the
+   * EPUB table-of-contents rule). Deeper entries are sections, never
+   * chapters. */
+  chapter: boolean;
 }
 
 /** Flatten the outline tree, carrying depth (top level = 0). */
@@ -625,6 +630,9 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
   const outline = await pdf.getOutline();
   if (!outline || outline.length === 0) return [];
   const targets: OutlineTarget[] = [];
+  // One top-level entry wrapping everything names the document, not a
+  // chapter: its children are the chapters.
+  const chapterDepth = outline.length === 1 && (outline[0]!.items?.length ?? 0) > 0 ? 1 : 0;
   for (const { entry, depth } of flattenOutline(outline)) {
     if (entry.url || !entry.dest) continue;
     const dest = typeof entry.dest === "string" ? await pdf.getDestination(entry.dest) : entry.dest;
@@ -632,7 +640,13 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
     try {
       const pageIndex = await pdf.getPageIndex(dest[0]);
       const level = Math.max(2, Math.min(6, depth + 2)) as 2 | 3 | 4 | 5 | 6;
-      targets.push({ title: entry.title, pageIndex, destY: destTopY(dest), level });
+      targets.push({
+        title: entry.title,
+        pageIndex,
+        destY: destTopY(dest),
+        level,
+        chapter: depth === chapterDepth,
+      });
     } catch {
       // Unresolvable page ref — skip this entry honestly rather than fail
       // the whole document over one broken bookmark.
@@ -1147,6 +1161,10 @@ export interface PdfToBlocksResult {
    * out from the layout without confidence ([] when every page is sure).
    * PDF-only; the orchestrator discloses them in the limit note. */
   readingOrderUncertainPages: number[];
+  /** Issue #121 — the outline's chapter entries that landed on a block, in
+   * outline order: the block index (into `blocks`) and the outline's title.
+   * [] when the PDF has no outline or no chapter entry landed. */
+  outlineChapters: OutlineChapter[];
 }
 
 /**
@@ -1251,6 +1269,10 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     // identify the original first text block, even after another bookmark
     // has matched it; duplicates must not redirect to neighboring prose.
     const coerced = new Set<DraftBlock>();
+    // Issue #121 — where each chapter entry landed. A destination is position
+    // evidence: the chapter starts there whether or not the block is
+    // corroborated as a heading below.
+    const chapterLandings: { draft: DraftBlock; title: string }[] = [];
     for (const target of outlineTargets) {
       const candidates = drafts.filter(
         (d) => (d.kind === "paragraph" || d.kind === "heading") && d.pageIndex === target.pageIndex,
@@ -1276,6 +1298,10 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
         } else if (target.destY >= maxTopY) {
           chosen = candidates[0] ?? null; // dest at/above page content
         }
+      }
+      if (target.chapter && chosen !== null) {
+        // The cap is the schema's; a real outline title is far shorter.
+        chapterLandings.push({ draft: chosen, title: target.title.trim().slice(0, 1000) });
       }
       // Resolve geometry against the original candidates, including already
       // matched blocks. Duplicate bookmarks must not drift into later prose.
@@ -1386,8 +1412,15 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       return { kind: "paragraph", content: [{ text: draft.text ?? "", marks: [] }] };
     });
 
+    // Drafts map to blocks one to one, so a draft's index is its block's.
+    const outlineChapters = chapterLandings.map(({ draft, title }) => ({
+      blockIndex: drafts.indexOf(draft),
+      title,
+    }));
+
     return {
       blocks,
+      outlineChapters,
       footnotes: [], // PDF footnotes are body text in Phase 11 (Pattern 1)
       lang: "en", // English-only corpus per Pitfall 5 scope note
       provenancePartial:

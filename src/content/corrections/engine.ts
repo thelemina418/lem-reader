@@ -45,7 +45,7 @@ import {
 import type { BlockTarget, Correction } from "../schema";
 import type { TextQuoteSelector } from "../normalizeText";
 import { fingerprintText, registerCorrectionsFingerprint } from "../sameText";
-import { correctedStructure } from "./correctedStructure";
+import { correctedOutlineChapters, correctedStructure } from "./correctedStructure";
 import { setTypeHandler } from "./setType";
 import type { Block, CanonicalArticle, InlineRun } from "../types";
 import { moveWords, ownParagraph } from "./moveWords";
@@ -522,6 +522,13 @@ function finish(
   const repaired = original.repairStamp === undefined ? "" : `${original.repairStamp}:`;
   const fingerprint = `c${fingerprintText(repaired + JSON.stringify(blocks))}`;
   registerCorrectionsFingerprint(article, fingerprint);
+  // PDF outline chapter evidence (issue #121) indexes the original's blocks;
+  // the corrected article carries it re-mapped onto its own blocks, so any
+  // derivation over it finds the same destinations.
+  const outlineChapters = correctedOutlineChapters(original, article);
+  if (outlineChapters !== undefined && article.ingestionMeta !== undefined) {
+    article.ingestionMeta = { ...article.ingestionMeta, outlineChapters };
+  }
   // Set on the object itself (not a copy) so the fingerprint registration
   // and every per-object cache stay with the one corrected article.
   const structure = correctedStructure(original, article);

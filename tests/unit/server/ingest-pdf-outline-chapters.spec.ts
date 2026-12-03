@@ -1,0 +1,199 @@
+// Issue #121 / ADR 0016 — a magazine issue stays one article; its chapters,
+// one per magazine article, come from the PDF's outline. Proven through the
+// REAL orchestrator `ingest()` over PDFs built in code: the stored structure
+// and the stored outline evidence a later re-derivation reads.
+import { describe, expect, it } from "vitest";
+import { ingest, shiftOutlineChapters } from "../../../server/ingest";
+import type { CanonicalArticle } from "../../../src/content/schema";
+import { deriveWorkStructure, structureSourceOf } from "../../../src/content/structure";
+import {
+  buildContentStream,
+  serializePdf,
+  type OutlineEntry,
+  type TextLine,
+} from "../../fixtures/pdf/generate-synthetic-pdfs";
+
+const body = (y: number, text: string): TextLine => ({ x: 60, y, font: "F1", size: 12, text });
+const display = (y: number, text: string): TextLine => ({ x: 60, y, font: "F2", size: 18, text });
+
+/** One magazine article page: a display headline (or none), body prose, a
+ * display-size pull quote, and more prose. */
+function articlePage(headline: string | null, quote: string, words: string): string {
+  return buildContentStream([
+    ...(headline === null ? [] : [display(740, headline)]),
+    body(700, `${words} opens the article with ordinary prose for the reader.`),
+    body(684, `${words} continues on the next line of the same paragraph.`),
+    body(668, `${words} ends the opening paragraph with one more line.`),
+    display(620, quote),
+    body(580, `${words} resumes after the pull quote with more prose.`),
+    body(564, `${words} carries the article on to the foot of the page.`),
+  ]);
+}
+
+const COVER = buildContentStream([
+  body(740, "Cover lines for this issue of the quarterly magazine appear here."),
+  body(724, "Contents: the river keepers, night trains, the salt marsh."),
+  body(708, "Printed and bound in the harbour town for subscribers."),
+]);
+
+const PAGES = [
+  COVER,
+  articlePage("THE RIVER KEEPERS", "We waited all night", "The river story"),
+  articlePage("Night Trains of the North", "The line never closed", "The train story"),
+  // The third article's page opens with prose at body size, no headline.
+  articlePage(null, "Salt on every window", "The marsh story"),
+];
+
+async function ingestIssue(outlines?: OutlineEntry[]): Promise<CanonicalArticle> {
+  const bytes = serializePdf({ pages: PAGES, ...(outlines ? { outlines } : {}) });
+  const response = await ingest({ pdf: bytes.toString("base64"), filename: "quarterly.pdf" });
+  if (!response.ok || !("article" in response)) throw new Error("expected an article");
+  return response.article;
+}
+
+const chapters = (article: CanonicalArticle) =>
+  article.structure!.destinations.filter((d) => d.kind === "chapter");
+
+const TOP_LEVEL: OutlineEntry[] = [
+  { title: "River keepers", pageIndex: 1 },
+  { title: "Night trains", pageIndex: 2 },
+  { title: "The salt marsh", pageIndex: 3 },
+];
+
+describe("ingest — magazine-issue PDF chapters from the outline (issue #121)", () => {
+  it("derives exactly one chapter per top-level outline entry, named by the outline", async () => {
+    const article = await ingestIssue(TOP_LEVEL);
+    // Without the outline, display-size pull quotes would be chapters too.
+    expect(chapters(article).map((c) => [c.title, c.titleSource])).toEqual([
+      ["River keepers", "publisher"],
+      ["Night trains", "publisher"],
+      ["The salt marsh", "publisher"],
+    ]);
+    // The cover belongs to the first chapter.
+    expect(chapters(article)[0]!.startOffset).toBe(0);
+    // The printed text is unchanged: the headline keeps its own words.
+    const texts = article.blocks.map((b) =>
+      "content" in b ? b.content.map((r) => r.text).join("") : "",
+    );
+    expect(texts).toContain("THE RIVER KEEPERS");
+  });
+
+  it("starts a chapter at a destination that lands on prose, not a heading", async () => {
+    const article = await ingestIssue(TOP_LEVEL);
+    const third = chapters(article)[2]!;
+    const opening = article.blocks[third.startBlock]!;
+    expect(opening.kind).toBe("paragraph");
+    expect("content" in opening && opening.content[0]!.text).toMatch(/^The marsh story opens/);
+  });
+
+  it("uses the children of a single top-level entry that wraps the issue", async () => {
+    const article = await ingestIssue([
+      { title: "Quarterly, Spring issue", pageIndex: 0, children: TOP_LEVEL },
+    ]);
+    expect(chapters(article).map((c) => c.title)).toEqual([
+      "River keepers",
+      "Night trains",
+      "The salt marsh",
+    ]);
+  });
+
+  it("never makes chapters of nested outline entries", async () => {
+    const article = await ingestIssue([
+      {
+        ...TOP_LEVEL[0]!,
+        children: [{ title: "The pull quote", pageIndex: 1, top: 638 }],
+      },
+      TOP_LEVEL[1]!,
+      {
+        ...TOP_LEVEL[2]!,
+        children: [{ title: "Salt on every window", pageIndex: 3, top: 638 }],
+      },
+    ]);
+    expect(chapters(article).map((c) => c.title)).toEqual([
+      "River keepers",
+      "Night trains",
+      "The salt marsh",
+    ]);
+  });
+
+  it("names a chapter whose outline title has no letters with the printed headline", async () => {
+    const article = await ingestIssue([
+      { title: "3", pageIndex: 1 },
+      { title: "•", pageIndex: 2 },
+      { title: "The salt marsh", pageIndex: 3 },
+    ]);
+    expect(chapters(article).map((c) => [c.title, c.titleSource])).toEqual([
+      ["THE RIVER KEEPERS", "heading"],
+      ["Night Trains of the North", "heading"],
+      ["The salt marsh", "publisher"],
+    ]);
+  });
+
+  it("keeps the structure of a PDF with no outline exactly as before", async () => {
+    const article = await ingestIssue();
+    expect(article.ingestionMeta?.outlineChapters).toBeUndefined();
+    // Heading-derived: headlines and pull quotes alike (the pre-#121 shape).
+    expect(chapters(article).map((c) => [c.title, c.titleSource])).toEqual([
+      ["THE RIVER KEEPERS", "heading"],
+      ["We waited all night", "heading"],
+      ["Night Trains of the North", "heading"],
+      ["The line never closed", "heading"],
+      ["Salt on every window", "heading"],
+    ]);
+    expect(article.structure).toEqual(
+      deriveWorkStructure({ ...article, provenanceTitle: article.provenance.title }),
+    );
+  });
+
+  it("re-derives the same chapter ids from the saved article", async () => {
+    const article = await ingestIssue(TOP_LEVEL);
+    const saved = JSON.parse(JSON.stringify(article)) as CanonicalArticle;
+    const { structure: _snapshot, ...withoutSnapshot } = saved;
+    void _snapshot;
+    const rederived = deriveWorkStructure(structureSourceOf(withoutSnapshot as CanonicalArticle))!;
+    expect(rederived.destinations.filter((d) => d.kind === "chapter")).toEqual(chapters(article));
+  });
+});
+
+describe("shiftOutlineChapters — landings after the doubled title is consumed", () => {
+  it("moves landings back one block and keeps one on the consumed title", () => {
+    expect(
+      shiftOutlineChapters(
+        [
+          { blockIndex: 0, title: "Issue title" },
+          { blockIndex: 4, title: "Second" },
+        ],
+        1,
+        9,
+      ),
+    ).toEqual([
+      { blockIndex: 0, title: "Issue title" },
+      { blockIndex: 3, title: "Second" },
+    ]);
+  });
+
+  it("lets a landing on the block after the title name the opening chapter", () => {
+    expect(
+      shiftOutlineChapters(
+        [
+          { blockIndex: 0, title: "Issue title" },
+          { blockIndex: 1, title: "First article" },
+          { blockIndex: 4, title: "Second" },
+        ],
+        1,
+        9,
+      ),
+    ).toEqual([
+      { blockIndex: 0, title: "First article" },
+      { blockIndex: 3, title: "Second" },
+    ]);
+  });
+
+  it("changes nothing when no title was consumed", () => {
+    const entries = [
+      { blockIndex: 0, title: "A" },
+      { blockIndex: 2, title: "B" },
+    ];
+    expect(shiftOutlineChapters(entries, 0, 3)).toEqual(entries);
+  });
+});

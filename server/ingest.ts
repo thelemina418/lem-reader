@@ -69,6 +69,7 @@ import {
   type Block,
   type Book,
   type CanonicalArticle,
+  type OutlineChapter,
   type TranscriptMeta,
 } from "../src/content/schema";
 import {
@@ -346,6 +347,26 @@ export function consumeDuplicatedTitle(blocks: Block[], title: string): Block[] 
     return blocks.slice(1);
   }
   return blocks;
+}
+
+/**
+ * shiftOutlineChapters (issue #121) — keep PDF outline chapter landings on
+ * their blocks after consumeDuplicatedTitle dropped `consumed` leading
+ * blocks (0 or 1). A landing on the dropped title block moves to the block
+ * that now opens the work (the chapter starts where the title stood).
+ */
+export function shiftOutlineChapters(
+  entries: readonly OutlineChapter[],
+  consumed: number,
+  blockCount: number,
+): OutlineChapter[] {
+  // A landing on the dropped title gives way to one on the block after it:
+  // that entry names the chapter actually there.
+  const opened = entries.some((entry) => entry.blockIndex === consumed);
+  return entries
+    .filter((entry) => !(opened && entry.blockIndex < consumed))
+    .map((entry) => ({ ...entry, blockIndex: Math.max(0, entry.blockIndex - consumed) }))
+    .filter((entry) => entry.blockIndex < blockCount);
 }
 
 // ── Phase 12 (Plan 12-04): the EPUB book flow ────────────────────────────────
@@ -804,6 +825,9 @@ export async function ingest(
     // worked out from the layout without confidence ([] for every other
     // path, and for a PDF whose every page is sure).
     let readingOrderUncertainPages: number[] = [];
+    // Issue #121 — the pdf branch's outline chapter landings (block index +
+    // outline title). [] for every other path and for outline-less PDFs.
+    let pdfOutlineChapters: OutlineChapter[] = [];
     // transcriptMeta + transcriptWarnings — the #39 youtube branch's block-
     // keyed timing metadata (ingestionMeta.transcript) and its chapter
     // edge-rule disclosures (merged into extractionWarnings). Undefined/[]
@@ -983,7 +1007,9 @@ export async function ingest(
       const extracted = await pdfToBlocks(new Uint8Array(bytes));
       ({ blocks, footnotes, lang, provenancePartial, isReaderable, readingOrderUncertainPages } =
         extracted);
-      outlineEvidence = []; // PDF outline evidence rides a later slice
+      // PDF outline evidence is positional (issue #121), not title-matched.
+      outlineEvidence = [];
+      pdfOutlineChapters = extracted.outlineChapters;
       // D7-07 immutability mirror — id = pdf-<shortHash(base64 channel)>.
       id = `pdf-${shortHash(b64)}`;
       source = "pdf";
@@ -1136,6 +1162,11 @@ export async function ingest(
     // renders the title; the body never repeats it — the one-h1-per-page
     // v1.0 discipline). The url/paste/markdown chains are untouched.
     const effectiveBlocks = hasPdf ? consumeDuplicatedTitle(blocks, title) : blocks;
+    const outlineChapters = shiftOutlineChapters(
+      pdfOutlineChapters,
+      blocks.length - effectiveBlocks.length,
+      effectiveBlocks.length,
+    );
 
     // ADR-0003 — count-first disclosure whenever unsupported blocks are
     // present: the article-level note ("Some content could not be processed.
@@ -1171,7 +1202,15 @@ export async function ingest(
       // outline evidence; ArticleSchema.parse below validates it like every
       // other field, so a stored article always carries a schema-valid map.
       structure: deriveWorkStructure(
-        { id, revision: 1, lang, blocks: effectiveBlocks, footnotes, provenanceTitle: title },
+        {
+          id,
+          revision: 1,
+          lang,
+          blocks: effectiveBlocks,
+          footnotes,
+          provenanceTitle: title,
+          ...(outlineChapters.length > 0 ? { outlineChapters } : {}),
+        },
         outlineEvidence.length > 0 ? outlineEvidence : undefined,
       ),
       ingestionMeta: {
@@ -1190,6 +1229,9 @@ export async function ingest(
         // Issue #120 / ADR 0016 — admitted flagged, never refused: the
         // limit note names the pages. Absent when every page was sure.
         ...(readingOrderUncertainPages.length > 0 ? { readingOrderUncertainPages } : {}),
+        // Issue #121 — the outline's chapter landings, stored so every later
+        // re-derivation finds the same chapters. Absent without an outline.
+        ...(outlineChapters.length > 0 ? { outlineChapters } : {}),
         // Issue #39 — the youtube branch's block-keyed timing metadata.
         // Absent for every other source (Pitfall 9 additive-optional).
         ...(transcriptMeta !== undefined ? { transcript: transcriptMeta } : {}),

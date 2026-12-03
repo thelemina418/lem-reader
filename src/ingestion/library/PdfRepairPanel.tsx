@@ -131,7 +131,10 @@ export function PdfRepairPanel({
             <section aria-label="Repair preview">
               <h3>Proposed structural changes</h3>
               {preview.changes.length === 0 ? (
-                <p>No heading changes were found.</p>
+                <p>
+                  No heading changes were found.
+                  {preview.outlineChanged && " Chapters will follow the PDF's outline."}
+                </p>
               ) : (
                 <ul>
                   {preview.changes.map((change) => (
@@ -211,7 +214,7 @@ export function PdfRepairPanel({
                 className="btn btn-primary"
                 disabled={
                   busy ||
-                  preview.changes.length === 0 ||
+                  (preview.changes.length === 0 && !preview.outlineChanged) ||
                   accepted.size !== preview.consequences.length
                 }
                 onClick={() =>

@@ -78,11 +78,16 @@ export interface TextLine {
   text: string;
 }
 
-/** One bookmark: an /Outlines item with an explicit array destination. */
-interface OutlineEntry {
+/** One bookmark: an /Outlines item with an explicit array destination.
+ * Exported (#121) so tests can build nested magazine-issue outlines. */
+export interface OutlineEntry {
   title: string;
   /** Zero-based index into the fixture's page list. */
   pageIndex: number;
+  /** The destination's XYZ top (PDF user space); the page top by default. */
+  top?: number;
+  /** Nested bookmarks under this one (#121). */
+  children?: OutlineEntry[];
 }
 
 /** A complete fixture: page content streams + optional outline tree.
@@ -202,19 +207,39 @@ export function serializePdf(spec: FixtureSpec): Buffer {
   objects[fontBoldNum] = `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>`;
 
   if (spec.outlines) {
+    // Pre-order numbering: a flat outline numbers item j as before.
+    const flat: { item: OutlineEntry; parent: number }[] = [];
+    const numberOf = new Map<OutlineEntry, number>();
+    const walk = (list: OutlineEntry[], parent: number): void => {
+      for (const item of list) {
+        numberOf.set(item, outlineItemNum(flat.length));
+        flat.push({ item, parent });
+        if (item.children?.length) walk(item.children, numberOf.get(item)!);
+      }
+    };
+    walk(spec.outlines, outlineRootNum);
+    const siblingsOf = (parent: number): OutlineEntry[] =>
+      flat.filter((f) => f.parent === parent).map((f) => f.item);
     const items = spec.outlines;
     objects[outlineRootNum] =
-      `<< /Type /Outlines /First ${outlineItemNum(0)} 0 R ` +
-      `/Last ${outlineItemNum(items.length - 1)} 0 R /Count ${items.length} >>`;
-    items.forEach((item, j) => {
-      const prev = j > 0 ? ` /Prev ${outlineItemNum(j - 1)} 0 R` : "";
-      const next = j < items.length - 1 ? ` /Next ${outlineItemNum(j + 1)} 0 R` : "";
-      // Explicit array destination: [pageRef /XYZ left top zoom] at the page
-      // TOP (y = PAGE_HEIGHT, zoom 0 = "retain the reader's zoom").
-      objects[outlineItemNum(j)] =
-        `<< /Title (${escapePdfText(item.title)}) /Parent ${outlineRootNum} 0 R${prev}${next} ` +
-        `/Dest [${pageObjectNum(item.pageIndex)} 0 R /XYZ 0 ${PAGE_HEIGHT} 0] >>`;
-    });
+      `<< /Type /Outlines /First ${numberOf.get(items[0]!)} 0 R ` +
+      `/Last ${numberOf.get(items[items.length - 1]!)} 0 R /Count ${items.length} >>`;
+    for (const { item, parent } of flat) {
+      const siblings = siblingsOf(parent);
+      const j = siblings.indexOf(item);
+      const prev = j > 0 ? ` /Prev ${numberOf.get(siblings[j - 1]!)} 0 R` : "";
+      const next = j < siblings.length - 1 ? ` /Next ${numberOf.get(siblings[j + 1]!)} 0 R` : "";
+      const kids = item.children ?? [];
+      const children =
+        kids.length > 0
+          ? ` /First ${numberOf.get(kids[0]!)} 0 R /Last ${numberOf.get(kids[kids.length - 1]!)} 0 R /Count ${kids.length}`
+          : "";
+      // Explicit array destination: [pageRef /XYZ left top zoom], at the page
+      // TOP unless a top is given (zoom 0 = "retain the reader's zoom").
+      objects[numberOf.get(item)!] =
+        `<< /Title (${escapePdfText(item.title)}) /Parent ${parent} 0 R${prev}${next}${children} ` +
+        `/Dest [${pageObjectNum(item.pageIndex)} 0 R /XYZ 0 ${item.top ?? PAGE_HEIGHT} 0] >>`;
+    }
   }
 
   // Serialize body, recording each object's byte offset for the xref table.

@@ -371,4 +371,79 @@ describe("explicit PDF structural repair", () => {
     expect(await db.highlights.get(highlight.id)).toEqual(highlight);
     expect((await db.notes.get("saved-note"))!.text).toBe("Keep this note");
   });
+
+  it("shows outline chapters a repair adds and requires accepting the collection entries they move (issue #121)", async () => {
+    const { db } = await import("../../../src/persistence/db");
+    const { previewPdfRepair, applyPdfRepair, recoverPdfRepair } =
+      await import("../../../src/persistence/pdfRepairStore");
+    const meta = {
+      source: "pdf" as const,
+      originalHtmlHash: "same-source-bytes",
+      extractionConfidence: "high" as const,
+      extractionWarnings: [],
+    };
+    // Saved before #121: the pull quote is a heading-derived chapter.
+    const issue = ArticleSchema.parse({
+      ...original,
+      ingestionMeta: meta,
+      blocks: [
+        { kind: "paragraph", content: [{ text: "Cover and contents.", marks: [] }] },
+        { kind: "heading", level: 2, content: [{ text: "THE RIVER KEEPERS", marks: [] }] },
+        { kind: "paragraph", content: [{ text: "The first article.", marks: [] }] },
+        { kind: "heading", level: 2, content: [{ text: "We waited all night", marks: [] }] },
+        { kind: "paragraph", content: [{ text: "More of the first article.", marks: [] }] },
+        { kind: "paragraph", content: [{ text: "The second article opens.", marks: [] }] },
+      ],
+    });
+    const candidate = ArticleSchema.parse({
+      ...issue,
+      id: "new-intake-id",
+      ingestionMeta: {
+        ...meta,
+        outlineChapters: [
+          { blockIndex: 1, title: "River keepers" },
+          { blockIndex: 5, title: "Second article" },
+        ],
+      },
+    });
+    await db.articles.put(issue);
+    const stamp = "2026-01-01T00:00:00Z";
+    const quoteChapter = {
+      kind: "work-chapter" as const,
+      articleId: issue.id,
+      destinationId: "ch-3.b",
+    };
+    await db.collections.put({
+      schemaVersion: 1,
+      id: "reading-plan",
+      name: "My plan",
+      entries: [{ id: "quote-entry", target: quoteChapter, addedAt: stamp }],
+      createdAt: stamp,
+      updatedAt: stamp,
+    });
+    const preview = await previewPdfRepair(issue.id, candidate);
+    expect(preview.chaptersBefore).toEqual(["THE RIVER KEEPERS", "We waited all night"]);
+    expect(preview.chaptersAfter).toEqual(["River keepers", "Second article"]);
+    expect(preview.changes).toEqual([]);
+    expect(preview.outlineChanged).toBe(true);
+    expect(preview.consequences).toEqual([
+      expect.objectContaining({
+        kind: "collection-entry",
+        collectionId: "reading-plan",
+        entryId: "quote-entry",
+      }),
+    ]);
+    await expect(applyPdfRepair(preview)).rejects.toThrow(/accept/i);
+    await applyPdfRepair(preview, { acceptConsequences: true });
+    const repaired = ArticleSchema.parse(await db.articles.get(issue.id));
+    expect(repaired.ingestionMeta?.outlineChapters).toEqual(
+      candidate.ingestionMeta?.outlineChapters,
+    );
+    expect(
+      repaired.structure!.destinations.filter((d) => d.kind === "chapter").map((d) => d.id),
+    ).toEqual(["ch-0.b", "ch-5.b"]);
+    expect((await db.collections.get("reading-plan"))!.entries).toEqual([]);
+    await recoverPdfRepair(issue.id);
+    expect(ArticleSchema.parse(await db.articles.get(issue.id))).toEqual(issue);
+  });
 });

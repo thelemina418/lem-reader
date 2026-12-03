@@ -25,15 +25,17 @@
 import { resolveWorkStructure } from "../chapterTargets";
 import {
   articleGraphemeIndex,
+  blockNormalizedText,
   deriveQuoteSelector,
   normalizeRunText,
   resolveQuoteSelector,
 } from "../normalizeText";
-import type { StructureDestination, WorkStructure } from "../schema";
+import type { OutlineChapter, StructureDestination, WorkStructure } from "../schema";
 import { textStamp } from "../sameText";
 import {
   deriveWorkStructure,
   publisherEntryMatchesHeading,
+  structureSourceOf,
   validateWorkStructure,
 } from "../structure";
 import type { CanonicalArticle } from "../types";
@@ -44,9 +46,18 @@ function headingTextAt(article: CanonicalArticle, index: number): string | null 
   return normalizeRunText(block.content.map((r) => r.text).join(""));
 }
 
-/** The heading block that opens `chapter` (the first chapter's range also
- * owns the work's leading text, so its heading may sit deeper in). */
-function headingBlockOf(article: CanonicalArticle, chapter: StructureDestination): number | null {
+/** The block that opens `chapter`. Past the first chapter that is its range
+ * start. The first chapter's range also owns the work's leading text, so its
+ * opening block may sit deeper in: the PDF outline entry that names it
+ * (issue #121), else its heading by title. */
+function openingBlockOf(article: CanonicalArticle, chapter: StructureDestination): number | null {
+  if (chapter.startBlock > 0 || chapter.startGrapheme !== undefined) return chapter.startBlock;
+  for (const entry of article.ingestionMeta?.outlineChapters ?? []) {
+    if (entry.blockIndex < chapter.startBlock || entry.blockIndex >= chapter.endBlock) continue;
+    const heading = headingTextAt(article, entry.blockIndex);
+    if (normalizeRunText(entry.title) === chapter.title || heading === chapter.title)
+      return entry.blockIndex;
+  }
   for (let i = chapter.startBlock; i < chapter.endBlock; i++) {
     const text = headingTextAt(article, i);
     if (text === null) continue;
@@ -60,8 +71,9 @@ function headingBlockOf(article: CanonicalArticle, chapter: StructureDestination
   return null;
 }
 
-/** Where `original`'s heading block `index` is in `corrected` (by text). */
-function findHeading(
+/** Where `original`'s block `index` is in `corrected`, found by its text
+ * (never by index): the same whole block, unsplit, with the same text. */
+function findBlock(
   original: CanonicalArticle,
   index: number,
   corrected: CanonicalArticle,
@@ -80,7 +92,29 @@ function findHeading(
       offset + to.perBlockLengths[i]! === resolved.end,
   );
   if (at < 0) return null;
-  return headingTextAt(corrected, at) === headingTextAt(original, index) ? at : null;
+  return blockNormalizedText(corrected.blocks[at]!) === blockNormalizedText(original.blocks[index]!)
+    ? at
+    : null;
+}
+
+/**
+ * The PDF outline chapter evidence of `corrected` (issue #121): each of the
+ * original's entries moved to where its destination block is in the
+ * corrected article, found by text. An entry whose block was hidden or no
+ * longer stands whole is gone, so its chapter is a genuine chapter change.
+ * Undefined when the original carries no outline evidence.
+ */
+export function correctedOutlineChapters(
+  original: CanonicalArticle,
+  corrected: CanonicalArticle,
+): OutlineChapter[] | undefined {
+  const entries = original.ingestionMeta?.outlineChapters;
+  if (entries === undefined) return undefined;
+  return entries.flatMap((entry) => {
+    if (entry.blockIndex >= original.blocks.length) return [];
+    const at = findBlock(original, entry.blockIndex, corrected);
+    return at === null ? [] : [{ blockIndex: at, title: entry.title }];
+  });
 }
 
 /**
@@ -98,19 +132,24 @@ export function correctedStructure(
   // Original chapters still opened by their heading, keyed by its corrected block.
   const carried = new Map<number, StructureDestination>();
   for (const chapter of originalChapters) {
-    const heading = headingBlockOf(original, chapter);
-    if (heading === null) continue;
-    const at = findHeading(original, heading, corrected);
+    const opening = openingBlockOf(original, chapter);
+    if (opening === null) continue;
+    const at = findBlock(original, opening, corrected);
     if (at !== null && !carried.has(at)) carried.set(at, chapter);
   }
-  const evidence = [...carried.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([, chapter]) => chapter)
-    .filter((chapter) => chapter.titleSource === "publisher")
-    .map((chapter) => chapter.title);
+  // Outline position evidence, when present, rides the corrected article
+  // itself (the engine re-maps it); title evidence is for HTML outlines.
+  const evidence =
+    corrected.ingestionMeta?.outlineChapters !== undefined
+      ? []
+      : [...carried.entries()]
+          .sort(([a], [b]) => a - b)
+          .map(([, chapter]) => chapter)
+          .filter((chapter) => chapter.titleSource === "publisher")
+          .map((chapter) => chapter.title);
 
   const derived = deriveWorkStructure(
-    { ...corrected, provenanceTitle: corrected.provenance.title },
+    structureSourceOf(corrected),
     evidence.length >= 2 ? evidence : undefined,
   );
   if (derived === undefined) return undefined;
@@ -121,8 +160,8 @@ export function correctedStructure(
   let spare = corrected.blocks.length;
   const destinations = derived.destinations.map((d): StructureDestination => {
     if (d.kind !== "chapter") return d;
-    const heading = headingBlockOf(corrected, d);
-    const was = heading === null ? undefined : carried.get(heading);
+    const opening = openingBlockOf(corrected, d);
+    const was = opening === null ? undefined : carried.get(opening);
     let id = d.id;
     if (was !== undefined) id = was.id;
     else if (keptIds.has(id) || used.has(id)) {
