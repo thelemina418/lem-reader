@@ -1,5 +1,11 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { checkNodeRuntime, renderPreflightFailure } from "./scripts/lib/runtime.mjs";
+
+// The runtime gate for direct `npx vitest` runs, which skip the npm scripts'
+// scripts/preflight.mjs. Same contract, same message (docs/setup.md).
+const runtimeFailure = renderPreflightFailure(checkNodeRuntime(process.version));
+if (runtimeFailure) throw new Error(`\n${runtimeFailure}`);
 
 // Phase 7 extends Vitest into a workspace (Vitest 4 `test.projects` form) so
 // the new `/server` pipeline code (jsdom + isomorphic-dompurify +
