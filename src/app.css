@@ -2819,7 +2819,9 @@ mark.highlight.unresolved {
    touches the measured column (pagination stays byte-stable). Geometry is
    set inline by MarginNotes.tsx; the layer disappears entirely when the
    margin is narrower than the gutter minimum (data-room="none"). Flat — no
-   shadow (the one elevation token belongs to top-layer surfaces). */
+   shadow (the one elevation token belongs to top-layer surfaces), and no
+   rule: the tick alone ties a note to its highlight, so stacked notes never
+   merge into one line and nothing crosses. */
 .margin-notes[data-room="none"] {
   display: none;
 }
@@ -2832,7 +2834,6 @@ mark.highlight.unresolved {
   box-sizing: border-box;
   padding-block: var(--space-xs);
   padding-inline: var(--space-md) var(--space-sm);
-  border-inline-start: 2px solid var(--hairline);
   color: var(--ink-soft);
   font-family: var(--font-ui);
   font-size: 0.875rem;
@@ -2861,9 +2862,9 @@ mark.highlight.unresolved {
   -webkit-line-clamp: 1; /* the one-line preview when the page has no room */
   line-clamp: 1;
 }
-/* The tick: a short mark in the margin at the highlight's first line. It
-   starts just past the column edge and crosses the note's border into its
-   padding (never its text). Drawn above the notes. */
+/* The tick: a short leader in the margin at the highlight's first line. It
+   starts just past the column edge and ends in the note's inline-start
+   padding, a little short of its text. Drawn above the notes. */
 .margin-note-tick {
   z-index: calc(var(--z-content) + 1);
   width: var(--space-md);
@@ -2873,7 +2874,6 @@ mark.highlight.unresolved {
   pointer-events: none;
 }
 /* Pairing: hovering or focusing the note or its highlight emphasises both. */
-.margin-note[data-margin-paired],
 .margin-note-tick[data-margin-paired] {
   border-color: var(--accent);
 }
@@ -2885,13 +2885,9 @@ mark.highlight[data-margin-paired] {
   outline-offset: 1px;
 }
 @media (forced-colors: active) {
-  .margin-note {
-    border-inline-start-color: CanvasText;
-  }
   .margin-note-tick {
     border-color: CanvasText;
   }
-  .margin-note[data-margin-paired],
   .margin-note-tick[data-margin-paired] {
     border-color: Highlight;
   }
