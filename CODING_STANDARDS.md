@@ -17,6 +17,10 @@ Report each violation with its file and line, and quote the rule it breaks.
 - If the change makes an ADR's consequence only partly true, that ADR gets amended in the same PR, or the PR flags it as an ADR conflict (see `docs/agents/domain.md`).
 - When the diff adds a field or behaviour next to a comment, check that the comment still describes its own scope accurately. A comment that was true before can mislead once new code sits beside it, for example "never persisted" beside a field that is persisted.
 
+## Stored-article fields
+
+- A diff that adds or changes a field on `ArticleSchema` (including `ingestionMeta`) is checked against [`docs/stored-article-fields.md`](docs/stored-article-fields.md): every path listed there either has a test pinning the field or the PR says why the path does not apply.
+
 ## Domain vocabulary
 
 - A new domain term in code, test names or UI copy (a new kind of evidence, destination or correction, for example) either uses a term from `CONTEXT.md` or adds an entry for it in the same PR. Leaving the glossary out because a section "doesn't exist yet" is a violation: start the section.

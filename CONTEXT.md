@@ -136,6 +136,10 @@ _Avoid_: deleted block, removed content, dismissed notice (as a separate state)
 Running an existing article through ingestion again — re-fetching its address, or the reader choosing the original file again — so it gains what ingestion has since learned. Always the reader's explicit choice, previewed before it applies; never automatic. The reader's corrections are re-applied, and any that no longer fit are listed, never dropped silently.
 _Avoid_: re-import (that is library import), refresh, sync
 
+**Ingest evidence**:
+What ingestion recorded about an article's source to support later derivations — the PDF outline's chapter entries, the pages whose reading order is uncertain. Belongs to the source, not the reader: reprocessing re-derives it from the fresh ingest and never carries the saved copy over, while the reader's own choices (tags, display title, added date) are carried over.
+_Avoid_: metadata (that is what the reader sees and can override), cache (it is not re-derivable without the source)
+
 **Reading order**:
 The sequence in which a document's text is meant to be read — down each column, then on to the next column or the next full-width element, then the next page. For a laid-out document such as a PDF, ingest works it out from where the text sits on the page, never from the order the file happens to store it in; text is never presented woven across columns.
 _Avoid_: content order, stream order (that is how the file stores text), layout order
