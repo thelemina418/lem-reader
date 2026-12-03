@@ -18,6 +18,7 @@ import {
   structureLeaves,
   validateWorkStructure,
   PART_TARGET_GRAPHEMES,
+  structureSourceOf,
 } from "../../../src/content/structure";
 import { articleGraphemeIndex } from "../../../src/content/normalizeText";
 
@@ -285,6 +286,122 @@ describe("deriveWorkStructure — publisher outline evidence", () => {
     const withEvidence = deriveWorkStructure(article, ["One"]);
     const withoutEvidence = deriveWorkStructure(article);
     expect(withEvidence).toEqual(withoutEvidence);
+  });
+});
+
+describe("deriveWorkStructure — PDF outline chapters (issue #121)", () => {
+  // A magazine issue: three articles, each with display-size pull quotes
+  // (which ingest makes level-2 headings) inside it.
+  const issueBlocks = (): Block[] => [
+    paragraph("Cover lines and the contents page."),
+    heading(2, "THE RIVER KEEPERS"),
+    paragraph("First article body."),
+    heading(2, "\u201cWe waited all night.\u201d"),
+    paragraph("More of the first article."),
+    heading(2, "Night Trains of the North"),
+    paragraph("Second article body."),
+    heading(2, "\u201cThe line never closed.\u201d"),
+    paragraph("Advertisement between articles."),
+    paragraph("A third article begins without a heading."),
+    paragraph("Third article body."),
+  ];
+  const issue = (
+    outlineChapters: { blockIndex: number; title: string }[],
+    blocks = issueBlocks(),
+  ): CanonicalArticle =>
+    makeArticle(blocks, {
+      ingestionMeta: {
+        source: "pdf",
+        originalHtmlHash: "sha256:x",
+        extractionConfidence: "high",
+        extractionWarnings: [],
+        outlineChapters,
+      },
+    });
+  const chaptersOf = (article: CanonicalArticle) =>
+    deriveWorkStructure(structureSourceOf(article))!.destinations.filter(
+      (d) => d.kind === "chapter",
+    );
+
+  it("each outline entry starts a chapter named by the outline; pull quotes stay inside", () => {
+    const chapters = chaptersOf(
+      issue([
+        { blockIndex: 1, title: "The River Keepers" },
+        { blockIndex: 5, title: "Night trains" },
+        { blockIndex: 9, title: "Third article" },
+      ]),
+    );
+    expect(chapters.map((c) => [c.title, c.titleSource, c.startBlock])).toEqual([
+      ["The River Keepers", "publisher", 0],
+      ["Night trains", "publisher", 5],
+      ["Third article", "publisher", 9],
+    ]);
+    // The ad between articles stays at the end of the article before it.
+    expect(chapters[1]!.endBlock).toBe(9);
+  });
+
+  it("starts a chapter at a destination block that is not a heading", () => {
+    const chapters = chaptersOf(
+      issue([
+        { blockIndex: 1, title: "The River Keepers" },
+        { blockIndex: 9, title: "Third article" },
+      ]),
+    );
+    expect(chapters.map((c) => c.id)).toEqual(["ch-0.b", "ch-9.b"]);
+  });
+
+  it("names a chapter whose outline title has no letters with the printed heading", () => {
+    const chapters = chaptersOf(
+      issue([
+        { blockIndex: 1, title: "3" },
+        { blockIndex: 5, title: "\u2022" },
+        { blockIndex: 9, title: "12" },
+      ]),
+    );
+    expect(chapters.map((c) => [c.title, c.titleSource])).toEqual([
+      ["THE RIVER KEEPERS", "heading"],
+      ["Night Trains of the North", "heading"],
+      // No printed heading at the destination: the outline's own text stays.
+      ["12", "publisher"],
+    ]);
+  });
+
+  it("falls back to the shallowest headings when fewer than two entries land", () => {
+    const fallback = chaptersOf(issue([{ blockIndex: 5, title: "Night trains" }]));
+    const plain = deriveWorkStructure(makeArticle(issueBlocks()))!.destinations.filter(
+      (d) => d.kind === "chapter",
+    );
+    expect(fallback).toEqual(plain);
+    expect(fallback.map((c) => c.titleSource)).toEqual([
+      "heading",
+      "heading",
+      "heading",
+      "heading",
+    ]);
+  });
+
+  it("ignores entries outside the blocks or out of order", () => {
+    const chapters = chaptersOf(
+      issue([
+        { blockIndex: 1, title: "The River Keepers" },
+        { blockIndex: 99, title: "Nowhere" },
+        { blockIndex: 5, title: "Night trains" },
+        { blockIndex: 3, title: "Backwards" },
+        { blockIndex: 5, title: "Duplicate" },
+      ]),
+    );
+    expect(chapters.map((c) => c.title)).toEqual(["The River Keepers", "Night trains"]);
+  });
+
+  it("re-derives the same chapter ids from a saved article", () => {
+    const article = issue([
+      { blockIndex: 1, title: "The River Keepers" },
+      { blockIndex: 5, title: "Night trains" },
+      { blockIndex: 9, title: "Third article" },
+    ]);
+    const saved = JSON.parse(JSON.stringify(article)) as CanonicalArticle;
+    expect(chaptersOf(saved).map((c) => c.id)).toEqual(chaptersOf(article).map((c) => c.id));
+    expect(chaptersOf(saved).map((c) => c.id)).toEqual(["ch-0.b", "ch-5.b", "ch-9.b"]);
   });
 });
 

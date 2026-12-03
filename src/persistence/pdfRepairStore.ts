@@ -16,7 +16,7 @@ import {
   type CanonicalArticle,
   type LocationRecord,
 } from "../content/schema";
-import { deriveWorkStructure } from "../content/structure";
+import { deriveWorkStructure, structureSourceOf } from "../content/structure";
 import { normalizeText } from "../content/normalizeText";
 import { carryOffset } from "../content/corrections/positions";
 import { reapplyCorrections, type NotAppliedCorrection } from "../content/corrections/reapply";
@@ -59,6 +59,9 @@ export interface PdfRepairPreview {
   consequences: RepairConsequence[];
   chaptersBefore: string[];
   chaptersAfter: string[];
+  /** Issue #121 — the repair brings different PDF outline chapter evidence
+   * (a repair worth applying even with no block-kind change). */
+  outlineChanged: boolean;
   /** The reader's corrections re-applied to the repaired original (#78). */
   corrections: {
     reapplied: readonly Correction[];
@@ -68,9 +71,19 @@ export interface PdfRepairPreview {
   readerData: string;
 }
 
+function withoutOutline(
+  meta: NonNullable<CanonicalArticle["ingestionMeta"]>,
+): NonNullable<CanonicalArticle["ingestionMeta"]> {
+  const { outlineChapters: _outline, ...rest } = meta;
+  void _outline;
+  return rest;
+}
+
+const outlineOf = (article: { ingestionMeta?: CanonicalArticle["ingestionMeta"] }) =>
+  JSON.stringify(article.ingestionMeta?.outlineChapters ?? []);
+
 const structureOf = (article: CanonicalArticle) =>
-  article.structure ??
-  deriveWorkStructure({ ...article, provenanceTitle: article.provenance.title });
+  article.structure ?? deriveWorkStructure(structureSourceOf(article));
 
 async function readerDataOf(articleId: string): Promise<string> {
   return JSON.stringify({
@@ -177,16 +190,25 @@ export async function previewPdfRepair(
   });
   // The repaired original's own text identity (#78): the same revision, a
   // new stamp. Set before deriving so the structure carries it too.
+  // Issue #121 — the candidate's PDF outline chapter landings come with the
+  // repair. Block counts and text match, so its block indices are this
+  // work's. A chapter change they cause is previewed like any other.
+  const outlineChapters = corrected.ingestionMeta?.outlineChapters;
+  const ingestionMeta =
+    article.ingestionMeta === undefined
+      ? undefined
+      : {
+          ...withoutOutline(article.ingestionMeta),
+          ...(outlineChapters !== undefined ? { outlineChapters } : {}),
+        };
   const proposed = ArticleSchema.parse({
     ...article,
     blocks,
+    ingestionMeta,
     structure: undefined,
     repairStamp: repairStampOf(blocks),
   });
-  proposed.structure = deriveWorkStructure({
-    ...proposed,
-    provenanceTitle: proposed.provenance.title,
-  });
+  proposed.structure = deriveWorkStructure(structureSourceOf(proposed));
   const readerData = await readerDataOf(articleId);
   const carry = reapplyCorrections(article, proposed, await loadCorrections(articleId));
   const oldStructure = structureOf(carry.before.article);
@@ -202,6 +224,7 @@ export async function previewPdfRepair(
     consequences,
     chaptersBefore: chapterTitles(oldStructure),
     chaptersAfter: chapterTitles(newStructure),
+    outlineChanged: outlineOf(proposed) !== outlineOf(article),
     corrections: { reapplied: carry.reapplied, notApplied: carry.notApplied },
     readerData,
   };
@@ -244,11 +267,14 @@ export async function applyPdfRepair(
         );
       if (fresh.consequences.length > 0 && options.acceptConsequences !== true)
         throw new PdfRepairRefusal(ACCEPTANCE_REQUIRED);
-      if (fresh.changes.length === 0)
+      if (fresh.changes.length === 0 && !fresh.outlineChanged)
         throw new PdfRepairRefusal("No heading changes were found; nothing was changed.");
       const repaired = {
         ...row!,
         blocks: fresh.proposed.blocks,
+        ...(fresh.proposed.ingestionMeta !== undefined
+          ? { ingestionMeta: fresh.proposed.ingestionMeta }
+          : {}),
         structure: fresh.proposed.structure,
         repairStamp: fresh.proposed.repairStamp,
       };
@@ -354,6 +380,9 @@ export async function recoverPdfRepair(articleId: string): Promise<void> {
       void _repaired;
       const restored = {
         ...unstamped,
+        ...(backup.article.ingestionMeta !== undefined
+          ? { ingestionMeta: backup.article.ingestionMeta }
+          : {}),
         blocks: backup.article.blocks,
         structure: backup.article.structure,
         ...(backup.article.repairStamp !== undefined

@@ -8,8 +8,10 @@
 // measurement windows; established chapters and reading parts do not move.
 //
 // Honesty rules carried here:
-//   - Chapters come from publisher outline evidence (matched strictly, in
-//     source order) or from the work's own shallowest headings. A heading is
+//   - Chapters come from a PDF outline's positions (each chapter entry
+//     starts a chapter where its destination landed — issue #121), from
+//     publisher outline evidence (matched strictly, in source order), or
+//     from the work's own shallowest headings. A heading is
 //     not automatically an author-written chapter, and generated reading
 //     parts never claim to be one (`titleSource: "generated"`, "Part N").
 //   - Destinations tile the canonical coordinate stream exactly — leading
@@ -62,7 +64,31 @@ export type StructureSource = Pick<
    * is the article's own title artifact (Readability keeps the in-page h1,
    * promoted to h2) — it is the WORK's name, never one of its chapters. */
   provenanceTitle?: string;
+  /** Position evidence (issue #121): the PDF outline's chapter entries, each
+   * the block its destination landed on plus the outline's title. Stored on
+   * the article (ingestionMeta.outlineChapters), so it reaches every
+   * re-derivation through structureSourceOf. */
+  outlineChapters?: readonly OutlineChapter[];
 };
+
+/** One PDF outline chapter entry: where its destination landed, and its
+ * verbatim outline title (issue #121). */
+export interface OutlineChapter {
+  blockIndex: number;
+  title: string;
+}
+
+/** The ONE way a stored article becomes derivation input: its canonical
+ * fields, the provenance title, and its stored outline chapter evidence.
+ * Every re-derivation goes through here so none can drop the evidence. */
+export function structureSourceOf(article: CanonicalArticle): StructureSource {
+  const outlineChapters = article.ingestionMeta?.outlineChapters;
+  return {
+    ...article,
+    provenanceTitle: article.provenance.title,
+    ...(outlineChapters !== undefined ? { outlineChapters } : {}),
+  };
+}
 
 /** Ordered publisher chapter titles captured at extraction (the source's own
  * table of contents). Ephemeral: consumed at derivation, never persisted. */
@@ -216,8 +242,46 @@ function headingText(
 }
 
 /**
- * The chapter boundary blocks: publisher evidence matched strictly in source
- * order when it reconciles with the canonical headings, else the work's own
+ * Chapter boundaries from PDF outline position evidence (issue #121): each
+ * entry starts a chapter at the block its destination landed on, whatever
+ * that block's kind — a destination is position evidence, not a claim about
+ * headings. Entries that point outside the blocks, or that do not move
+ * strictly forward through the work, are ignored (never reordering the
+ * text). Fewer than two usable entries is no chapter division: null, and the
+ * caller falls back to heading structure. A title with no letters ("3", "•")
+ * names nothing, so the printed heading at the destination names the chapter
+ * instead when there is one.
+ */
+function outlineChapterBoundaries(
+  blocks: CanonicalArticle["blocks"],
+  entries: readonly OutlineChapter[],
+): { blockIndex: number; title: string; titleSource: "publisher" | "heading" }[] | null {
+  const boundaries: { blockIndex: number; title: string; titleSource: "publisher" | "heading" }[] =
+    [];
+  let previous = -1;
+  for (const entry of entries) {
+    const { blockIndex } = entry;
+    if (!Number.isInteger(blockIndex) || blockIndex <= previous || blockIndex >= blocks.length)
+      continue;
+    const title = normalizeTitle(entry.title);
+    const block = blocks[blockIndex]!;
+    const printed = block.kind === "heading" ? headingText(block) : "";
+    if (!/\p{L}/u.test(title) && printed.length > 0) {
+      boundaries.push({ blockIndex, title: printed, titleSource: "heading" });
+    } else if (title.length > 0) {
+      boundaries.push({ blockIndex, title, titleSource: "publisher" });
+    } else {
+      continue; // Nothing to name it by: never an invented title.
+    }
+    previous = blockIndex;
+  }
+  return boundaries.length >= 2 ? boundaries : null;
+}
+
+/**
+ * The chapter boundary blocks: PDF outline position evidence when at least
+ * two entries land (issue #121); else publisher evidence matched strictly in
+ * source order when it reconciles with the canonical headings, else the work's own
  * shallowest heading level (h2–h6 — the h1 is the provenance-rendered title
  * domain, matching the TOC's exclusion). Empty when the work has no usable
  * headings.
@@ -226,7 +290,12 @@ function chapterBoundaries(
   blocks: CanonicalArticle["blocks"],
   evidence: OutlineEvidence | undefined,
   provenanceTitle?: string,
+  outlineChapters?: readonly OutlineChapter[],
 ): { blockIndex: number; title: string; titleSource: "publisher" | "heading" }[] {
+  if (outlineChapters !== undefined) {
+    const fromOutline = outlineChapterBoundaries(blocks, outlineChapters);
+    if (fromOutline !== null) return fromOutline;
+  }
   const headings: HeadingRef[] = [];
   for (const [blockIndex, block] of blocks.entries()) {
     if (block.kind === "heading") {
@@ -482,7 +551,12 @@ export function deriveWorkStructure(
   const { blockStartOffsets, totalGraphemes } = index;
   if (totalGraphemes === 0) return undefined;
 
-  const boundaries = chapterBoundaries(article.blocks, evidence, source.provenanceTitle);
+  const boundaries = chapterBoundaries(
+    article.blocks,
+    evidence,
+    source.provenanceTitle,
+    source.outlineChapters,
+  );
   const segments: Segment[] = [];
   if (boundaries.length === 0) {
     // No chapters: the whole work subdivides into standalone parts.

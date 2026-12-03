@@ -607,6 +607,67 @@ describe("chapters of the corrected article", () => {
   });
 });
 
+describe("PDF outline chapters of the corrected article (issue #121)", () => {
+  // A magazine issue whose outline lands on a heading and on a paragraph.
+  const issue = () =>
+    makeArticle(
+      [
+        paragraph("Cover and contents."),
+        heading(2, "THE RIVER KEEPERS"),
+        paragraph("Share this article"),
+        paragraph("The first article."),
+        paragraph("A second article begins without a heading."),
+        paragraph("The second article continues."),
+      ],
+      {
+        ingestionMeta: {
+          source: "pdf",
+          originalHtmlHash: "sha256:x",
+          extractionConfidence: "high",
+          extractionWarnings: [],
+          outlineChapters: [
+            { blockIndex: 1, title: "River keepers" },
+            { blockIndex: 4, title: "Second article" },
+          ],
+        },
+      },
+    );
+  const chapters = (article: CanonicalArticle) =>
+    resolveWorkStructure(article)!.destinations.filter((d) => d.kind === "chapter");
+
+  it("keeps outline chapters' ids and titles when a paragraph is hidden", () => {
+    const article = issue();
+    expect(chapters(article).map((c) => [c.id, c.title])).toEqual([
+      ["ch-0.b", "River keepers"],
+      ["ch-4.b", "Second article"],
+    ]);
+    const result = applyCorrections(article, [hide(article, [2])]);
+    expect(chapters(result.article).map((c) => [c.id, c.title, c.titleSource])).toEqual([
+      ["ch-0.b", "River keepers", "publisher"],
+      ["ch-4.b", "Second article", "publisher"],
+    ]);
+    // The corrected article's own evidence points at its own blocks.
+    expect(result.article.ingestionMeta?.outlineChapters).toEqual([
+      { blockIndex: 1, title: "River keepers" },
+      { blockIndex: 3, title: "Second article" },
+    ]);
+    expect(chapters(result.article)[1]!.startBlock).toBe(3);
+  });
+
+  it("drops a hidden destination's chapter", () => {
+    const article = issue();
+    const result = applyCorrections(article, [hide(article, [4])]);
+    // One entry left is no outline division: the heading divides, and the
+    // unchanged first chapter keeps its id and outline name.
+    expect(chapters(result.article).map((c) => [c.id, c.title])).toEqual([
+      ["ch-0.b", "River keepers"],
+    ]);
+    expect(result.article.ingestionMeta?.outlineChapters).toEqual([
+      { blockIndex: 1, title: "River keepers" },
+    ]);
+  });
+});
+
 describe("view ↔ reading offsets", () => {
   it("agree with the corrected article's own index", () => {
     const article = makeArticle(

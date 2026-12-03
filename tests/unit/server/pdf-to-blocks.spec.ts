@@ -252,17 +252,19 @@ function tinyPdf(lines: TextLine[]): Uint8Array {
 
 // ── Task 2 — adapter contract (six-field result, locked invariant) ───────────
 describe("pdfToBlocks — six-field adapter contract (single-column fixture)", () => {
-  it("resolves with the MarkdownToBlocksResult-shaped fields plus readingOrderUncertainPages", async () => {
+  it("resolves with the MarkdownToBlocksResult-shaped fields plus readingOrderUncertainPages and outlineChapters", async () => {
     const result = await pdfToBlocks(fixtureBytes("synthetic-single-column.pdf"));
     expect(Object.keys(result).sort()).toEqual([
       "blocks",
       "footnotes",
       "isReaderable",
       "lang",
+      "outlineChapters",
       "provenancePartial",
       "readingOrderUncertainPages",
     ]);
     expect(result.readingOrderUncertainPages).toEqual([]);
+    expect(result.outlineChapters).toEqual([]); // no outline
   });
 
   it("footnotes is empty, lang is 'en', isReaderable is true, blocks ≥ 3", async () => {
@@ -615,6 +617,14 @@ describe("pdfToBlocks — outline destinations coerce target blocks (outline fix
     // clamp(depth + 2, 2, 6) with depth 0 → level 2 (bodies start at h2).
     expect(opening?.level).toBe(2);
     expect(second?.level).toBe(2);
+  });
+
+  it("reports where each top-level bookmark landed as an outline chapter (issue #121)", async () => {
+    const { blocks, outlineChapters } = await pdfToBlocks(fixtureBytes("synthetic-outline.pdf"));
+    expect(outlineChapters.map((c) => [c.title, textOf(blocks[c.blockIndex]!)])).toEqual([
+      ["Opening Notes", "Outlined Document"],
+      ["Second Section", "Second Section"],
+    ]);
   });
 
   it("the outline fixture stays a multi-block readable document", async () => {

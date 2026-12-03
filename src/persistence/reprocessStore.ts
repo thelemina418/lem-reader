@@ -64,7 +64,7 @@ import {
   forEachEmbedCard,
   type EmbedCard,
 } from "../content/embedCard";
-import { deriveWorkStructure } from "../content/structure";
+import { deriveWorkStructure, structureSourceOf } from "../content/structure";
 import { isHiddenByCorrections } from "../content/corrections/engine";
 import { carryOffset } from "../content/corrections/positions";
 import { reapplyCorrections, type NotAppliedCorrection } from "../content/corrections/reapply";
@@ -209,10 +209,7 @@ function adoptCandidate(saved: CanonicalArticle, fresh: CanonicalArticle): Canon
     },
     structure: undefined,
   });
-  proposed.structure = deriveWorkStructure({
-    ...proposed,
-    provenanceTitle: proposed.provenance.title,
-  });
+  proposed.structure = deriveWorkStructure(structureSourceOf(proposed));
   return proposed;
 }
 
@@ -316,8 +313,7 @@ function carryPosition(
 }
 
 const structureOf = (article: CanonicalArticle) =>
-  article.structure ??
-  deriveWorkStructure({ ...article, provenanceTitle: article.provenance.title });
+  article.structure ?? deriveWorkStructure(structureSourceOf(article));
 
 /**
  * previewReprocess — the core. No writes. Adopts `candidate` (a fresh ingest
@@ -701,10 +697,7 @@ export async function previewBookReprocess(
       addedAt,
       structure: undefined,
     });
-    article.structure = deriveWorkStructure({
-      ...article,
-      provenanceTitle: article.provenance.title,
-    });
+    article.structure = deriveWorkStructure(structureSourceOf(article));
     added.push({ articleId: id, title: article.provenance.title, article });
     finalChapters.push(article);
   }

@@ -483,6 +483,21 @@ export const IngestionMetaSchema = z.object({
   // may be out of sequence." Additive-optional (Pitfall 9): absent = every
   // page confident (and every non-PDF source), existing rows unchanged.
   readingOrderUncertainPages: z.array(z.number().int().min(1)).optional(),
+  // Issue #121 / ADR 0016 — the PDF outline's chapter entries (top level, or
+  // the children of a single wrapping entry), each with the block its
+  // destination landed on and the outline's own title text. Position
+  // evidence for the work structure's chapters, stored so every re-derivation
+  // (legacy rows, corrections, repair) finds the same boundaries and ids.
+  // Additive-optional (Pitfall 9): absent = no usable outline, and every
+  // non-PDF source.
+  outlineChapters: z
+    .array(
+      z.object({
+        blockIndex: z.number().int().min(0),
+        title: z.string().max(1000),
+      }),
+    )
+    .optional(),
   // Phase 12 (Plan 12-01 Task 2) — ARCHITECTURE L401-402: epub-chapter
   // articles carry their book + position within it. Additive-optional;
   // existing rows parse unchanged (absent fields — Pitfall 9 backward-compat,

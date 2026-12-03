@@ -34,7 +34,12 @@
 // where reading starts and stops WITHOUT creating a substitute article or
 // a second saved position (ADR 0011).
 import type { Book, CanonicalArticle, StructureDestination, WorkStructure } from "./schema";
-import { deriveWorkStructure, validateWorkStructure, structureLeaves } from "./structure";
+import {
+  deriveWorkStructure,
+  validateWorkStructure,
+  structureLeaves,
+  structureSourceOf,
+} from "./structure";
 import { articleGraphemeIndex } from "./normalizeText";
 import { textStamp } from "./sameText";
 
@@ -49,7 +54,7 @@ export function resolveWorkStructure(article: CanonicalArticle): WorkStructure |
     const saved = validateWorkStructure(article, article.structure);
     if (saved !== null) return saved;
   }
-  const derived = deriveWorkStructure({ ...article, provenanceTitle: article.provenance.title });
+  const derived = deriveWorkStructure(structureSourceOf(article));
   if (derived === undefined) return null;
   // The derivation input is a copy; the stamp is the article's own (a
   // corrected article's fingerprint rides the object — sameText.ts).
