@@ -31,7 +31,7 @@ Always-live conventions (details in `docs/stack.md`):
 - Dexie for IndexedDB behind a repository interface; no Dexie Cloud.
 - Playwright across Chromium/Firefox/WebKit owns layout truth; DOM emulators never do.
 
-> **Note:** GSD was removed on 2026-09-12. The former `/gsd-*` workflow commands no longer exist; legacy planning artifacts are frozen in `.planning/` (see `.planning/DEPRECATED.md`).
+Legacy planning artifacts in `.planning/` are frozen (`.planning/DEPRECATED.md`).
 
 ## Test discipline
 
