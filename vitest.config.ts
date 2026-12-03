@@ -1,5 +1,7 @@
-import { defineConfig } from "vitest/config";
+import { defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { availableParallelism, loadavg } from "node:os";
+import { configuredMaxWorkers } from "./vitest.workers";
 import { checkNodeRuntime, renderPreflightFailure } from "./scripts/lib/runtime.mjs";
 
 // The runtime gate for direct `npx vitest` runs, which skip the npm scripts'
@@ -7,11 +9,40 @@ import { checkNodeRuntime, renderPreflightFailure } from "./scripts/lib/runtime.
 const runtimeFailure = renderPreflightFailure(checkNodeRuntime(process.version));
 if (runtimeFailure) throw new Error(`\n${runtimeFailure}`);
 
+// Issue #135 — the shared box under load. The worker cap reads load once, at
+// config evaluation (vitest.workers.ts; thresholds shared with
+// playwright.workers.ts). An explicit `--maxWorkers` / `--pool` /
+// `--no-file-parallelism` / VITEST_MAX_WORKERS leaves it to Vitest. Root-level
+// `maxWorkers` governs every project (Vitest 4 resolves a project's workers
+// from the root config when the project sets none).
+const [load1min, load5min] = loadavg();
+const maxWorkers = configuredMaxWorkers({
+  cores: availableParallelism(),
+  load1min,
+  load5min,
+  argv: process.argv,
+  env: process.env,
+});
+
+// Issue #135 — the one place the per-test timeout is raised. Vitest's 5 s
+// default failed load-only (no test checks elapsed time) at load 20–25.
+// Inline projects do not inherit root `test` options without
+// `extends: true`, so both projects spread this shared block. Tests that
+// deliberately need more keep their own, higher override. Testing Library's
+// async wait is raised in the same spirit in tests/setup.ts.
+const shared = {
+  environment: "jsdom",
+  globals: true,
+  setupFiles: ["./tests/setup.ts"],
+  testTimeout: 15_000,
+} satisfies TestProjectInlineConfiguration["test"];
+
 // Phase 7 extends Vitest into a workspace (Vitest 4 `test.projects` form) so
 // the new `/server` pipeline code (jsdom + isomorphic-dompurify +
 // @mozilla/readability + node:dns) runs under the same Vitest runner as the
 // v1.0 unit suite, in a dedicated `server` project. Both projects share the
-// jsdom env + globals + setupFiles; they differ only in their `include` globs
+// `shared` block above (jsdom env + globals + setupFiles + testTimeout); they
+// differ only in their `include` globs
 // (RESEARCH.md §Validation Architecture L996; 07-PATTERNS.md §vitest.config.ts
 // L427-444).
 //
@@ -23,6 +54,7 @@ if (runtimeFailure) throw new Error(`\n${runtimeFailure}`);
 export default defineConfig({
   plugins: [react()],
   test: {
+    ...(maxWorkers === undefined ? {} : { maxWorkers }),
     projects: [
       // Project 1 — the v1.0 unit + component suite. Excludes the new
       // tests/unit/server/** specs (owned by the `server` project below) and
@@ -30,9 +62,7 @@ export default defineConfig({
       {
         test: {
           name: "unit",
-          environment: "jsdom",
-          globals: true,
-          setupFiles: ["./tests/setup.ts"],
+          ...shared,
           include: [
             "tests/unit/**/*.test.ts",
             "tests/unit/**/*.test.tsx",
@@ -57,9 +87,7 @@ export default defineConfig({
       {
         test: {
           name: "server",
-          environment: "jsdom",
-          globals: true,
-          setupFiles: ["./tests/setup.ts"],
+          ...shared,
           include: ["tests/unit/server/**/*.spec.ts", "tests/unit/server/**/*.test.ts"],
           exclude: ["tests/e2e", "node_modules"],
         },

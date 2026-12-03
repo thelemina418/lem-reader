@@ -248,7 +248,7 @@ describe("shared-lease mutual exclusion (issue #280)", () => {
     expect(holder.child.exitCode).toBe(null);
     holder.child.stdin?.end();
     await exited(holder.child);
-  }, 15_000);
+  });
 
   it("cancellation during the bounded wait releases cleanly and never disturbs the holder", async () => {
     const file = tempLeaseFile();
@@ -280,7 +280,7 @@ describe("shared-lease mutual exclusion (issue #280)", () => {
     expect(existsSync(file)).toBe(false);
     const next = await acquireLease({ file, owner: "unit/after-cancel" });
     await releaseLease({ file, owner: "unit/after-cancel", token: next.lease.token });
-  }, 15_000);
+  });
 
   it("recovers a stale owner (dead pid) into the next participant's record", async () => {
     const file = tempLeaseFile();

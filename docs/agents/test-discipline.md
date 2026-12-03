@@ -33,6 +33,14 @@ Run `uptime` first. A load average above ~6 on the 10-core reference box means c
 
 Cap test-command timeouts at 15 minutes. A run that outlives the documented budget signals contention, machine sleep, or a hang; investigate (`uptime`, `ps`) rather than wait out a larger timeout.
 
+## Unit suite on a loaded box
+
+Same threshold: **load ≈6** (`uptime`), the worker cap's "loaded" point — the box counts as loaded when either the 1- or the 5-minute average is at or above 6. On lemcentre (12 cores) that is 3 unit workers instead of Vitest's default 11.
+
+- Above it, run targeted unit files — `npm run test:unit -- --run <path>` — not the full suite.
+- A unit failure that passes on a targeted rerun is contention, not regression — but only after `uptime` confirms the box was loaded. A failure that reproduces on a quiet targeted rerun is real.
+- The full suite is _survivable_ under load (#135): `vitest.config.ts` caps workers from load average at startup (`vitest.workers.ts`, sharing `playwright.workers.ts`'s thresholds: quiet < 3 → cores − 1, moderate < 6 → cores/2, loaded → cores/4, min 2, never above cores − 1), Vitest's per-test timeout is 15 s, and Testing Library's `findBy*`/`waitFor` wait is 3 s (`tests/setup.ts`). That is a safety net, not permission: targeted runs stay the default when the box is busy. An explicit `--maxWorkers`, `--pool`, `--no-file-parallelism` or `VITEST_MAX_WORKERS` bypasses the cap.
+
 ## CI owns full-suite evidence when a PR is open
 
 The `e2e-reference` CI job runs the PR functional suite on this same box for every PR. With a PR open, check `gh run list` before launching a local full suite: if CI is mid-run, a local full run doubles the contention for both and duplicates evidence. Keep local runs targeted and let the gate gather the full-suite result.

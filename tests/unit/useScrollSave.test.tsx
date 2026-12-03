@@ -266,9 +266,7 @@ describe("useScrollSave — the landed write broadcasts ONE invalidation (issue 
 
     // The failure routes through the STATE-05 vocabulary (unknown error
     // name → the conservative "unavailable").
-    await waitFor(() => expect(onStorageError).toHaveBeenCalledWith("unavailable"), {
-      timeout: 2_000,
-    });
+    await waitFor(() => expect(onStorageError).toHaveBeenCalledWith("unavailable"));
     // Nothing landed → nothing re-derives.
     await settle(150);
     expect(broadcasts.count()).toBe(0);

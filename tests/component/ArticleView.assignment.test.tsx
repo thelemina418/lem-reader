@@ -150,13 +150,10 @@ describe("ArticleView chapter assignment (issue #244)", () => {
     await screen.findByRole("heading", { level: 1, name: "Assigned Work" });
     // The boundary landing focuses the chapter's opening heading (the
     // destination's start block — the "Following" h2).
-    await waitFor(
-      () => {
-        const focused = document.activeElement;
-        expect(focused?.getAttribute("data-block-index")).toBe("2");
-      },
-      { timeout: 3000 },
-    );
+    await waitFor(() => {
+      const focused = document.activeElement;
+      expect(focused?.getAttribute("data-block-index")).toBe("2");
+    });
   });
 
   it("a saved position INSIDE the assigned chapter restores without a focus steal", async () => {

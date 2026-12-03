@@ -67,6 +67,20 @@ export const MODERATE_LOAD_THRESHOLD = 6;
 /** The moderate operating point — between the loaded cap and the quiet ceiling. */
 export const MODERATE_WORKERS = 4;
 
+/**
+ * Which operating point the box is in, from the 1- and 5-minute load
+ * averages alone. Shared with the unit suite's cap (vitest.workers.ts,
+ * issue #135) so "quiet / moderate / loaded" mean one box state for both
+ * runners — retuning a threshold here retunes both.
+ */
+export type LoadTier = "quiet" | "moderate" | "loaded";
+
+export function classifyLoad(load1min: number, load5min: number): LoadTier {
+  if (load1min < QUIET_LOAD_THRESHOLD && load5min < QUIET_LOAD_THRESHOLD) return "quiet";
+  if (load1min < MODERATE_LOAD_THRESHOLD && load5min < MODERATE_LOAD_THRESHOLD) return "moderate";
+  return "loaded";
+}
+
 /** Raised tiers need at least this much memory available at startup. */
 export const MIN_AVAILABLE_MEMORY_PCT = 40;
 
@@ -85,10 +99,9 @@ export function planWorkers(
   const memoryKnown = availableMemoryPct !== undefined && Number.isFinite(availableMemoryPct);
   const memoryTight = memoryKnown && availableMemoryPct < MIN_AVAILABLE_MEMORY_PCT;
   if (memoryTight) return loaded;
-  const quiet = load1min < QUIET_LOAD_THRESHOLD && load5min < QUIET_LOAD_THRESHOLD;
-  if (quiet) return Math.min(MAX_QUIET_WORKERS, halfCores);
-  const moderate = load1min < MODERATE_LOAD_THRESHOLD && load5min < MODERATE_LOAD_THRESHOLD;
-  if (moderate && memoryKnown) return Math.min(MODERATE_WORKERS, halfCores);
+  const tier = classifyLoad(load1min, load5min);
+  if (tier === "quiet") return Math.min(MAX_QUIET_WORKERS, halfCores);
+  if (tier === "moderate" && memoryKnown) return Math.min(MODERATE_WORKERS, halfCores);
   return loaded;
 }
 
