@@ -179,6 +179,51 @@ test.describe("Change a block's type (#74)", () => {
     expect(await contentsEntries(page)).toContain("Open water");
   });
 
+  test("type keys inside the T menu set the type directly (#126)", async ({ page }) => {
+    await seedStoreRows(page, "articles", [HARBOUR]);
+    await openView(page, HARBOUR.id, "The Harbour at Dawn");
+    // The shortcuts list shows the new row.
+    const row = view(page)
+      .locator(".correction-shortcut")
+      .filter({ hasText: "set the type directly" });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator("kbd")).toHaveText(["T", "P", "1–6", "Q", "C", "K"]);
+
+    // The menu shows each choice's key, without changing the choice's name.
+    await frameFor(page, "far shore").focus();
+    await page.keyboard.press("t");
+    const keys = await typeMenu(page).locator(".correction-type-choice kbd").allTextContents();
+    expect(keys).toEqual(["P", "1", "2", "3", "4", "5", "6", "Q", "C", "K"]);
+    await expect(
+      typeMenu(page).getByRole("button", { name: "Heading 2", exact: true }),
+    ).toHaveAttribute("aria-keyshortcuts", "2");
+    await page.keyboard.press("Escape");
+
+    // T on a code block, then C: the reason is announced, nothing changes,
+    // the menu stays open, and C doesn't leave the view.
+    await frameFor(page, "def tide(hour):").focus();
+    await page.keyboard.press("t");
+    await expect(typeMenu(page)).toBeVisible();
+    await page.keyboard.press("c");
+    await expect(status(page, "Only a paragraph can become a caption.")).toHaveCount(1);
+    await expect(typeMenu(page)).toBeVisible();
+    await expect(view(page)).toBeVisible();
+    await expect(frameFor(page, "def tide(hour):")).toHaveAttribute("aria-label", "Code block");
+    await page.keyboard.press("Escape");
+    await expect(typeMenu(page)).toHaveCount(0);
+
+    // T then 2: the paragraph becomes Heading 2 (through the consequences
+    // dialog — it adds a chapter).
+    await frameFor(page, "Open water").focus();
+    await page.keyboard.press("t");
+    await page.keyboard.press("2");
+    await expect(typeMenu(page)).toHaveCount(0);
+    await expect(dialog(page)).toHaveAccessibleName("Change this block to Heading 2?");
+    await dialog(page).getByRole("button", { name: "Change to Heading 2" }).click();
+    await expect(status(page, "Paragraph is now Heading 2.")).toHaveCount(1);
+    await expect(frameFor(page, "Open water")).toHaveAttribute("aria-label", "Heading 2");
+  });
+
   test("a stray paragraph becomes the figure's caption in paged and scrolling reading", async ({
     page,
   }) => {
