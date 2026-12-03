@@ -17,7 +17,7 @@ the reprocess and repair loaders, and bundle validation. A field that is
 missing from the schema therefore vanishes the first time anything reads the
 row. Declare it there first.
 
-Make the field additive-optional ("Pitfall 9"). When it is absent, the row
+Make the field additive-optional (`.optional()`, never a new required key). When it is absent, the row
 must mean exactly what it meant before the field existed, so legacy rows and
 other sources parse unchanged. Tests should assert that the key is **absent**
 on rows that never had it, not merely `undefined`
@@ -41,7 +41,7 @@ These paths read `ingestionMeta` but do not rewrite it. Check them when your
 field is something the reader sees or something the library groups by:
 
 - **Library snapshot and grouping** (`src/ingestion/library/librarySnapshot.ts`,
-  `libraryFilter.ts`, `booksStore.ts`, `portability/conflicts.ts`): they key
+  `libraryFilter.ts`, `src/persistence/booksStore.ts`, `src/portability/conflicts.ts`): they key
   on `ingestionMeta.bookId`. A field that changes grouping needs tests in
   `tests/unit/library/library-snapshot.test.ts`.
 - **Effective metadata** (`src/ingestion/library/effectiveMetadata.ts`): it
@@ -60,3 +60,9 @@ Not every existing `ingestionMeta` field has an export/import or reprocess
 round-trip test yet (for example `readingOrderUncertainPages` and
 `annotationsDegraded`). Backfilling them is separate work. When a field you
 touch has a gap, close it with the templates above.
+
+The export/import tests import into a fresh library with every conflict choice
+set to skip. What a field does when an incoming article collides with a local
+one (the `article-revision` and `article-content-divergence` choices in
+`src/portability/conflicts.ts`) is not pinned per field. The field travels
+with whichever row the reader keeps.

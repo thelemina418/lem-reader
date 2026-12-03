@@ -11,7 +11,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
 import { Dexie } from "dexie";
-import { ArticleSchema, type CanonicalArticle } from "../../../src/content/schema";
+import {
+  ArticleSchema,
+  type CanonicalArticle,
+  type OutlineChapter,
+} from "../../../src/content/schema";
 import type { IngestionSuccess } from "../../../src/ingestion/IngestionClient";
 
 Dexie.dependencies.indexedDB = fakeIndexedDB;
@@ -60,7 +64,7 @@ const saved = ArticleSchema.parse({
   addedAt: "2026-11-01T00:00:00Z",
 });
 
-function freshIngest(outlineChapters: typeof FRESH | undefined): IngestionSuccess {
+function freshIngest(outlineChapters: OutlineChapter[] | undefined): IngestionSuccess {
   const { outlineChapters: _saved, ...meta } = saved.ingestionMeta!;
   void _saved;
   const article: CanonicalArticle = ArticleSchema.parse({
