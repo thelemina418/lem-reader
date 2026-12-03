@@ -31,6 +31,7 @@ import type { ReaderSettings } from "../../../src/content/schema";
 const NON_DEFAULT: ReaderSettings = {
   librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
+  showMarginNotes: true, // issue #127
   highlightSlots: defaultHighlightSlots(),
   defaultHighlightSlotId: "slot-1",
   showReadAloud: true,

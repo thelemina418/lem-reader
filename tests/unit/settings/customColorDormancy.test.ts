@@ -165,6 +165,7 @@ describe("ReaderSettingsSchema — the dormancy shape (issue #222)", () => {
       { id: "slot-5", name: "Pink", color: "pink", customColorActive: false, tags: [] },
     ];
     row.defaultHighlightSlotId = "slot-3";
+    row.showMarginNotes = true; // issue #127 — the last schema key
     const parsed = ReaderSettingsSchema.parse(JSON.parse(JSON.stringify(row)));
     // Byte-stable: the Dexie/mirror/bundle re-write of a parsed v9 row
     // cannot churn a single byte.
@@ -189,6 +190,7 @@ describe("ReaderSettingsSchema — the dormancy shape (issue #222)", () => {
       { id: "slot-5", name: "Pink", color: "pink", customColorActive: false, tags: [] },
     ];
     row.defaultHighlightSlotId = "slot-3";
+    row.showMarginNotes = true; // issue #127 — the last schema key
     const parsed = ReaderSettingsSchema.parse(JSON.parse(JSON.stringify(row)));
     expect(JSON.stringify(parsed)).toBe(JSON.stringify(row));
   });

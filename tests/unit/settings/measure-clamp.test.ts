@@ -86,6 +86,8 @@ const CLAMPED_RECORD_PARSED = {
   // Zod read boundary (a v2-era record predates them).
   highlightSlots: defaultHighlightSlots(),
   defaultHighlightSlotId: "slot-1",
+  // Issue #127 — the margin-notes toggle hydrates on by default.
+  showMarginNotes: true,
 } as const;
 
 beforeEach(() => {
@@ -264,7 +266,7 @@ async function legacyBundle(manifestPreferencesOverride?: Manifest["blocks"]) {
   const manifest = await computeManifest(parsed);
   // The v2.1-era (pre-#18) exporter's parse could emit NEITHER the clamped
   // measure NOR the post-#163 openAfterAdd default NOR the issue #195 slot
-  // fields — strip the hydrated fields so the claimed hash reflects the TRUE
+  // fields NOR the issue #127 margin-notes toggle — strip the hydrated fields so the claimed hash reflects the TRUE
   // export-era shape (the schema key order minus the later fields;
   // JSON.stringify speaks insertion order).
   const {
@@ -273,6 +275,7 @@ async function legacyBundle(manifestPreferencesOverride?: Manifest["blocks"]) {
     speechNoticeDismissed: _speechNoticeAbsent,
     highlightSlots: _slotsAbsent,
     defaultHighlightSlotId: _defaultSlotAbsent,
+    showMarginNotes: _marginNotesAbsent,
     ...exportEraPrefs
   } = parsed.preferences;
   const legacyManifest: Manifest = {

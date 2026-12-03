@@ -224,6 +224,7 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
       speechNoticeDismissed: false,
       highlightSlots: defaultHighlightSlots(),
       defaultHighlightSlotId: "slot-1",
+      showMarginNotes: true, // issue #127 — hydrated default
     });
 
     // SC#4 data minimization — a recursive key walk over the whole parsed

@@ -164,6 +164,7 @@ import { SelectionToolbar } from "../reader/annotations/SelectionToolbar";
 // Shared annotation panel for passage and drawer entry.
 import { HighlightControls } from "../reader/annotations/HighlightControls";
 import { AnnotationsDrawer } from "../reader/annotations/AnnotationsDrawer";
+import { MarginNotes } from "../reader/annotations/MarginNotes";
 // Issue #175 — the proportional drawer delete (issue #174 rules at the
 // drawer's Delete button) reads note presence + resolves the post-delete
 // focus target through the ONE shared helpers.
@@ -4413,6 +4414,13 @@ export function ArticleView({
               {/* One annotation panel owns controls, note, tags, and confirmation.
               Native modal focus protects writing and reader shortcuts. */}
               <HighlightControls />
+              {/* Issue #127 — margin notes: never in the Correction view
+                  (this branch), and hidden while the annotations drawer is
+                  open. Position:fixed, outside the <article> — the measured
+                  column is never touched. */}
+              {settings.showMarginNotes && !drawerOpen && (
+                <MarginNotes mode={isPaginated ? "paginated" : "scrolling"} />
+              )}
             </>
           )}
           {/* Plan 13-10 (G5 — the AnnotationsDrawer ownership pattern): the

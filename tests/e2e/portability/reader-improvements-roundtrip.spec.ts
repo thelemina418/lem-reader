@@ -216,6 +216,7 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
       ...SEEDED_PREFS,
       highlightSlots: defaultHighlightSlots(),
       defaultHighlightSlotId: "slot-1",
+      showMarginNotes: true, // issue #127 — hydrated default
     });
     const articles = bundle.articles as Array<{
       id: string;

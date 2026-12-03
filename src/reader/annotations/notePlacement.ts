@@ -7,9 +7,10 @@
 //   1. GUTTER — desktop-first: sit BESIDE the passage in the empty margin
 //      next to the article column, vertically near the passage. The passage
 //      stays fully readable; no article text is covered at all. Requires the
-//      column rect and a gutter at least MIN width wide; the larger gutter
-//      wins (tie → inline-start/left, keeping the inline end clear for the
-//      annotations drawer).
+//      column rect and a gutter at least MIN width wide. Issue #127: the
+//      inline-end (right) gutter wins whenever it fits — it is where margin
+//      notes sit, so the editor opens in the margin note's place (at the
+//      note's top when the caller passes one); inline-start is the fallback.
 //   2. ABOVE / BELOW — when no gutter fits: place the editor entirely above
 //      or entirely below the anchor rect (never obscuring the passage),
 //      above first (the §25 flip contract's preference order), clamped into
@@ -93,6 +94,10 @@ export function chooseNoteEditorPlacement(
   editorSize: EditorSize,
   viewportRect: ViewportRect,
   columnRect: DOMRect | null,
+  /** Issue #127 — the margin note's top, when the highlight shows one: a
+   *  gutter editor opens there (in the note's place) instead of centering on
+   *  the passage. */
+  preferredTop?: number | null,
 ): NoteEditorPlacement {
   const edge = NOTE_EDITOR_EDGE_GUTTER;
   const vpRight = viewportRect.left + viewportRect.width;
@@ -135,15 +140,13 @@ export function chooseNoteEditorPlacement(
   const leftFits = leftBand >= NOTE_EDITOR_MIN_GUTTER_WIDTH;
   const rightFits = rightBand >= NOTE_EDITOR_MIN_GUTTER_WIDTH;
   if (leftFits || rightFits) {
-    // Larger band wins; a tie (the common symmetric layout) goes to the
-    // inline-start/left gutter, keeping the inline end clear for the
-    // annotations drawer.
-    const useLeft = leftBand >= rightBand;
+    // Issue #127 — inline-end whenever it fits (the margin notes' side).
+    const useLeft = !rightFits;
     const width = gutterWidth(useLeft ? leftBand : rightBand);
     const left = useLeft ? columnRect.left - edge - width : columnRect.right + edge;
     const height = Math.min(editorSize.height, Math.max(viewportRect.height - 2 * edge, 0));
     const top = clamp(
-      anchor.top + anchor.height / 2 - height / 2,
+      preferredTop ?? anchor.top + anchor.height / 2 - height / 2,
       viewportRect.top + edge,
       vpBottom - edge - height,
     );

@@ -751,6 +751,7 @@ describe("validateBundle — pre-openAfterAdd export compatibility", () => {
         // export-era hash; the imported ROW carries the hydrated slots).
         highlightSlots: defaultHighlightSlots(),
         defaultHighlightSlotId: "slot-1",
+        showMarginNotes: true, // issue #127
       });
   });
 
@@ -801,4 +802,37 @@ describe("validateBundle — pre-openAfterAdd export compatibility", () => {
       });
     },
   );
+});
+
+// Issue #127 — exports written before "Show notes in the margin" existed carry
+// the full v9 shape without showMarginNotes; they import with the default
+// (on), and edits to the block are still detected.
+describe("validateBundle — pre-showMarginNotes export compatibility (issue #127)", () => {
+  async function preMarginNotesExport() {
+    const { bundle, manifest } = await validRawBundle();
+    const preferences: Record<string, unknown> = {
+      ...ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 9, librarySort: "title" }),
+    };
+    delete preferences.showMarginNotes;
+    bundle.preferences = preferences;
+    manifest.blocks.preferences = await sha256Hex(bundleJsonOf(preferences));
+    return { bundle, manifest, preferences };
+  }
+
+  it.each([false, true])("imports with the setting on; tampered: %s", async (tamper) => {
+    const { bundle, manifest, preferences } = await preMarginNotesExport();
+    if (tamper) bundle.preferences = { ...preferences, librarySort: "recently-opened" };
+    const { validateBundle } = await loadService();
+    const result = await validateBundle(
+      zipFileOf({
+        "bundle.json": bundleJsonOf(bundle),
+        "manifest.json": bundleJsonOf(manifest),
+      }),
+    );
+    expect(result.ok).toBe(!tamper);
+    if (result.ok) {
+      expect(result.bundle.preferences.showMarginNotes).toBe(true);
+      expect(result.bundle.preferences.librarySort).toBe("title");
+    }
+  });
 });

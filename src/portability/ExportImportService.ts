@@ -459,6 +459,10 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   const legacySpeechPrefsAbsent =
     isRecord(rawPrefs) &&
     (rawPrefs.showReadAloud === undefined || rawPrefs.speechNoticeDismissed === undefined);
+  // Issue #127 — "Show notes in the margin" was added without a version
+  // bump (the speech-prefs mechanism): an export from before it existed
+  // lacks the key. Parsing hydrates it, so the export-era hash omits it.
+  const legacyMarginNotesAbsent = isRecord(rawPrefs) && rawPrefs.showMarginNotes === undefined;
   // Issue #41 — a pre-v9 preferences block carries id-less slots and the
   // default as a position index. It migrates pre-parse (generated
   // identities, the default mapped from its index — an index naming no slot
@@ -572,7 +576,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       legacyOpenAfterAddAbsent ||
       legacySlotFieldsAbsent ||
       legacySlotIdentityApplied ||
-      legacySpeechPrefsAbsent) &&
+      legacySpeechPrefsAbsent ||
+      legacyMarginNotesAbsent) &&
     claimedBlocks.preferences !== recomputed.blocks.preferences
   ) {
     const p = parsed.data.preferences;
@@ -628,6 +633,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
               ? {}
               : { defaultHighlightSlotId: p.defaultHighlightSlotId }),
           }),
+      ...(legacyMarginNotesAbsent ? {} : { showMarginNotes: p.showMarginNotes }),
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

@@ -977,6 +977,22 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               the debounced write-through), so a remount per open is free. */}
           <details className="settings-group">
             <summary>Highlights</summary>
+            {/* Issue #127 — margin notes (CONTEXT.md "Margin note"). */}
+            <fieldset className="settings-section">
+              <legend>Notes</legend>
+              <label className="settings-row">
+                <input
+                  type="checkbox"
+                  checked={settings.showMarginNotes}
+                  onChange={(e) => update({ showMarginNotes: e.currentTarget.checked })}
+                  aria-describedby="show-margin-notes-help"
+                />
+                <span>Show notes in the margin</span>
+              </label>
+              <p id="show-margin-notes-help" className="settings-help">
+                Shows each highlight's note beside its passage when the screen is wide enough.
+              </p>
+            </fieldset>
             {open && <HighlightSlotSettings />}
           </details>
           <details className="settings-group">
