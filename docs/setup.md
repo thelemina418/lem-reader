@@ -45,6 +45,11 @@ container/provisioning steps live in ["Container lane"](#container-lane-three-en
   `/usr/bin/node`, as in agent sessions), `mise exec -- npm …` still runs npm,
   npx and the vitest workers under Node 26: 164 jsdom `localStorage`
   failures. Check with `mise exec -- bash -c 'node -v'`.
+- Claude Code sessions get the pin automatically: the SessionStart hook in
+  `.claude/settings.json` (`.claude/hooks/node-pin-path.sh`) puts it first
+  on `PATH` for every Bash command. Direct `npx vitest` runs skip the npm
+  scripts' preflight, so `vitest.config.ts` runs the same runtime check and
+  refuses to start under the wrong Node.
 - Bumping the pin: edit `.mise.toml`, run `mise install`, re-run `npm run doctor`.
 
 ## Verifying a session: the doctor
