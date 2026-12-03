@@ -998,14 +998,32 @@ a:hover {
   border-radius: var(--radius-sm);
   padding: var(--space-md);
 }
-.disclosure > summary {
+/* Issue #124 — the card holds the <details> and, beside its summary, the
+   quiet Hide control: a notice can be hidden without expanding it. */
+.disclosure[data-unsupported-notice] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding-block: var(--space-xs);
+}
+.disclosure-details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* The summary row is as tall as the Hide target, its text centred on it. */
+.disclosure-details > summary {
+  box-sizing: border-box;
+  min-height: var(--touch);
+  padding-block: calc((var(--touch) - 1lh) / 2);
+}
+.disclosure-hide {
+  flex: none;
+}
+.disclosure > summary,
+.disclosure-details > summary {
   cursor: pointer;
   color: var(--accent);
   font-weight: 600;
-}
-/* Issue #124 — "Hide this notice", quiet, under the description. */
-.disclosure-actions {
-  margin: var(--space-sm) 0 0;
 }
 
 /* ── Embed card (spec #81, ADR 0015) ─────────────────────────────────────
@@ -1111,8 +1129,7 @@ a:hover {
   border: 0;
   background: transparent;
 }
-.transcript-notice .transcript-notice-status,
-.transcript-notice .hidden-notice-status {
+.transcript-notice .transcript-notice-status {
   flex: 1 1 16rem;
   margin: 0;
   padding: 0;
@@ -1122,8 +1139,7 @@ a:hover {
   font-size: 14px;
   line-height: 1.5;
 }
-.transcript-notice .transcript-notice-status p,
-.transcript-notice .hidden-notice-status p {
+.transcript-notice .transcript-notice-status p {
   margin: 0;
   color: var(--ink);
 }

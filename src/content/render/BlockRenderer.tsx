@@ -460,14 +460,19 @@ export function BlockView({
       // DOC-06: inline <details> at canonical position (UI-SPEC §Interaction 3).
       // Native <details> is keyboard-accessible + screen-reader-compatible by
       // default. Summary microcopy is verbatim from UI-SPEC §Copywriting.
+      // The block root is the notice card (data-unsupported-notice, the
+      // measurer's "unsupported" kind) so "Hide" (#124) can sit beside the
+      // collapsed summary — outside <summary>, where controls don't belong.
       return (
-        <details {...elementProps} className="disclosure">
-          <summary>Some content from the original article isn't supported yet.</summary>
-          <ul>
-            <li>{block.plainDescription}</li>
-          </ul>
+        <div {...elementProps} className="disclosure" data-unsupported-notice="">
+          <details className="disclosure-details">
+            <summary>Some content from the original article isn't supported yet.</summary>
+            <ul>
+              <li>{block.plainDescription}</li>
+            </ul>
+          </details>
           <HideNoticeAction block={block} inert={inert} />
-        </details>
+        </div>
       );
     case "embed-card":
       return (
@@ -482,21 +487,24 @@ export function BlockView({
 }
 
 /**
- * Issue #124 — "Hide this notice": hides this one unsupported block from
- * reading (a hide correction, undoable from the status region). Inside the
- * notice's own disclosure, so a collapsed notice lays out exactly as
- * before. Absent outside reading (no provider), in the Correction view
- * (inert — X hides blocks there), and when the hide isn't available.
+ * Issue #124 — "Hide": hides this one unsupported block from reading (a hide
+ * correction; it comes back from the Correction view). Beside the summary,
+ * so the reader can hide a notice without expanding it. Absent outside
+ * reading (no provider), in the Correction view (inert — X hides blocks
+ * there), and when the hide isn't available.
  */
 function HideNoticeAction({ block, inert }: { block: Block; inert: boolean }) {
   const actions = useContext(UnsupportedNoticeActionsContext);
   if (inert || !actions || !actions.canHide(block)) return null;
   return (
-    <p className="disclosure-actions">
-      <button type="button" className="btn btn-quiet" onClick={() => actions.hide(block)}>
-        Hide this notice
-      </button>
-    </p>
+    <button
+      type="button"
+      className="btn btn-quiet disclosure-hide"
+      aria-label="Hide this notice"
+      onClick={() => actions.hide(block)}
+    >
+      Hide
+    </button>
   );
 }
 

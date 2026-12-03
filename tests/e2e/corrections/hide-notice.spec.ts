@@ -1,11 +1,11 @@
 // tests/e2e/corrections/hide-notice.spec.ts
 // Issue #124 — hide an unsupported-content notice from reading, without the
-// Correction view. "Hide this notice" inside the notice makes that block a
-// hidden block (an ordinary hide correction): gone from reading in both
-// modes, dimmed in the Correction view, listed among the corrections, and
-// undoable from the status region ("Notice hidden." + Undo) until the
-// reader makes another correction or leaves. The header's partial-content
-// note keeps listing the part. Prose never offers the control.
+// Correction view. "Hide" beside the notice's summary — no need to expand
+// it — makes that block a hidden block (an ordinary hide correction): gone
+// from reading in both modes, dimmed in the Correction view, listed among
+// the corrections. No inline Undo: the announcement points to the
+// Correction view, where it comes back. The header's partial-content note
+// keeps listing the part. Prose never offers the control.
 import { test, expect, type Page } from "@playwright/test";
 import { modeToggle, switchMode } from "../annotations/_fixtures";
 import {
@@ -57,51 +57,54 @@ const openReader = (page: Page) => openArticle(page, ARTICLE, "ferry leaves at d
 /** The notice holding `description` on the page the reader sees (never
  * the hidden measurement copy, never the Correction view). */
 const notice = (page: Page, description: string) =>
-  page.locator(".page-fragment, .article-body").locator("details.disclosure:visible").filter({
-    hasText: description,
-  });
+  page
+    .locator(".page-fragment, .article-body")
+    .locator("[data-unsupported-notice]:visible")
+    .filter({ hasText: description });
 
-/** Open the notice with the keyboard and press its Hide this notice. */
+/** Press the collapsed notice's Hide with the keyboard — never expanding it. */
 async function hideNotice(page: Page, description: string): Promise<void> {
-  const details = notice(page, description);
-  await details.locator("summary").focus();
-  await page.keyboard.press("Enter");
-  const button = details.getByRole("button", { name: "Hide this notice" });
+  const card = notice(page, description);
+  await expect(card.locator("details")).not.toHaveAttribute("open", /.*/);
+  const button = card.getByRole("button", { name: "Hide this notice" });
+  await expect(button).toHaveText("Hide");
   await button.focus();
   await page.keyboard.press("Enter");
 }
 
+const HIDDEN = /^Notice hidden\. You can bring it back from the Correction view\.$/;
+
 test.describe("Hide an unsupported notice from reading (#124)", () => {
-  test("paged: the notice leaves reading, stays listed in the header, and Undo brings it back", async ({
+  test("paged: hidden without expanding it, still listed in the header, no Undo card, focus on what follows", async ({
     page,
   }) => {
     await openReader(page);
     await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
     await expect(notice(page, VIDEO)).toHaveCount(1);
-    // Prose offers no hide control.
-    await expect(readingText(page).getByRole("button", { name: /hide/i })).toHaveCount(0);
+    // Prose offers no hide control: every Hide on the page belongs to a notice.
+    const hides = readingText(page).getByRole("button", { name: /hide/i });
+    await expect(hides).toHaveCount(2);
+    for (const button of await hides.all()) {
+      expect(await button.evaluate((el) => el.closest("[data-unsupported-notice]") !== null)).toBe(
+        true,
+      );
+    }
 
     await hideNotice(page, VIDEO);
-    await expect(status(page, /^Notice hidden\./)).toHaveCount(1);
+    await expect(status(page, HIDDEN)).toHaveCount(1);
     await expect(notice(page, VIDEO)).toHaveCount(0);
     await expect(readingText(page)).toContainText("Gulls follow it out");
     // The header's partial-content note still discloses it.
     await expect(page.locator(".partial-content-note")).toContainText(WARNING);
-
-    // Undo from the status region restores it.
-    const undo = page.getByRole("button", { name: "Undo", exact: true });
-    await expect(undo).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(notice(page, VIDEO)).toHaveCount(1);
-    await expect(status(page, /^Notice hidden\./)).toHaveCount(0);
-    await expect(undo).toHaveCount(0);
-    // Focus never falls to the page: it rests on the report.
-    await expect(page.getByText("Notice restored.")).toBeFocused();
+    // No Undo card: undo lives in the Correction view.
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
+    // Focus never falls to the page: it lands on the passage that followed.
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent ?? ""))
+      .toContain("Gulls follow it out");
   });
 
-  test("paged: the reader stays on the same page and passage across a hide and its Undo", async ({
-    page,
-  }) => {
+  test("paged: the reader stays on the same page and passage across a hide", async ({ page }) => {
     const long = {
       ...ARTICLE,
       id: "harbour-notices-long",
@@ -126,17 +129,13 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
     const firstLine = (await pageRegion.locator("p").first().textContent())!.slice(0, 14);
 
     await hideNotice(page, VIDEO);
-    await expect(status(page, /^Notice hidden\./)).toHaveCount(1);
-    await expect(pageRegion).toHaveAttribute("aria-label", where!);
-    await expect(pageRegion.locator("p").first()).toContainText(firstLine);
-
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect(notice(page, VIDEO)).toHaveCount(1);
+    await expect(status(page, HIDDEN)).toHaveCount(1);
+    await expect(notice(page, VIDEO)).toHaveCount(0);
     await expect(pageRegion).toHaveAttribute("aria-label", where!);
     await expect(pageRegion.locator("p").first()).toContainText(firstLine);
   });
 
-  test("scrolling: hidden from reading, dimmed in the Correction view, in the corrections list; Undo goes once another correction is made", async ({
+  test("scrolling: hidden from reading, dimmed in the Correction view, in the corrections list; one at a time", async ({
     page,
   }) => {
     await openReader(page);
@@ -144,7 +143,7 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
     await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
 
     await hideNotice(page, VIDEO);
-    await expect(status(page, /^Notice hidden\./)).toHaveCount(1);
+    await expect(status(page, HIDDEN)).toHaveCount(1);
     await expect(notice(page, VIDEO)).toHaveCount(0);
     await expect(notice(page, MAP)).toHaveCount(1);
 
@@ -166,12 +165,9 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
     await page.keyboard.press("c");
     await expect(view(page)).toBeHidden();
 
-    // A second hide replaces the first's Undo: one at a time.
+    // The other notice hides on its own.
     await hideNotice(page, MAP);
-    await expect(status(page, /^Notice hidden\./)).toHaveCount(1);
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect(notice(page, MAP)).toHaveCount(1);
-    await expect(notice(page, VIDEO)).toHaveCount(0);
+    await expect(notice(page, MAP)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
   });
 });
