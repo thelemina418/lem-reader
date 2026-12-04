@@ -37,7 +37,7 @@
 //   h1..h6 → "heading", p → "paragraph", blockquote → "blockquote",
 //   li (parent ul) → "bulleted-list", li (parent ol) → "numbered-list",
 //   figure → "figure", pre → "code-block", sup → "footnote-reference",
-//   details → "unsupported".
+//   div[data-unsupported-notice] (and bare details) → "unsupported".
 
 import type { BlockMeasurement } from "./types";
 import { AbortError } from "./fontGate";
@@ -55,6 +55,9 @@ function kindForElement(el: HTMLElement): string {
   if (el.hasAttribute("data-footnote-index")) return "footnote-body";
   // Spec #81 — an embed card renders as <div role="group" data-embed-card>.
   if (el.hasAttribute("data-embed-card")) return "embed-card";
+  // Issue #124 — an unsupported notice renders as <div data-unsupported-notice>
+  // holding its <details> and the Hide control.
+  if (el.hasAttribute("data-unsupported-notice")) return "unsupported";
   const tag = el.tagName.toLowerCase();
   switch (tag) {
     case "h1":

@@ -998,14 +998,32 @@ a:hover {
   border-radius: var(--radius-sm);
   padding: var(--space-md);
 }
-.disclosure > summary {
+/* Issue #124 — the card holds the <details> and, beside its summary, the
+   quiet Hide control: a notice can be hidden without expanding it. */
+.disclosure[data-unsupported-notice] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding-block: var(--space-xs);
+}
+.disclosure-details {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* The summary row is as tall as the Hide target, its text centred on it. */
+.disclosure-details > summary {
+  box-sizing: border-box;
+  min-height: var(--touch);
+  padding-block: calc((var(--touch) - 1lh) / 2);
+}
+.disclosure-hide {
+  flex: none;
+}
+.disclosure > summary,
+.disclosure-details > summary {
   cursor: pointer;
   color: var(--accent);
   font-weight: 600;
-}
-/* Issue #124 — "Hide this notice", quiet, under the description. */
-.disclosure-actions {
-  margin: var(--space-sm) 0 0;
 }
 
 /* ── Embed card (spec #81, ADR 0015) ─────────────────────────────────────
@@ -1111,8 +1129,7 @@ a:hover {
   border: 0;
   background: transparent;
 }
-.transcript-notice .transcript-notice-status,
-.transcript-notice .hidden-notice-status {
+.transcript-notice .transcript-notice-status {
   flex: 1 1 16rem;
   margin: 0;
   padding: 0;
@@ -1122,8 +1139,7 @@ a:hover {
   font-size: 14px;
   line-height: 1.5;
 }
-.transcript-notice .transcript-notice-status p,
-.transcript-notice .hidden-notice-status p {
+.transcript-notice .transcript-notice-status p {
   margin: 0;
   color: var(--ink);
 }
@@ -2819,7 +2835,9 @@ mark.highlight.unresolved {
    touches the measured column (pagination stays byte-stable). Geometry is
    set inline by MarginNotes.tsx; the layer disappears entirely when the
    margin is narrower than the gutter minimum (data-room="none"). Flat — no
-   shadow (the one elevation token belongs to top-layer surfaces). */
+   shadow (the one elevation token belongs to top-layer surfaces), and no
+   rule: the tick alone ties a note to its highlight, so stacked notes never
+   merge into one line and nothing crosses. */
 .margin-notes[data-room="none"] {
   display: none;
 }
@@ -2832,7 +2850,6 @@ mark.highlight.unresolved {
   box-sizing: border-box;
   padding-block: var(--space-xs);
   padding-inline: var(--space-md) var(--space-sm);
-  border-inline-start: 2px solid var(--hairline);
   color: var(--ink-soft);
   font-family: var(--font-ui);
   font-size: 0.875rem;
@@ -2861,9 +2878,9 @@ mark.highlight.unresolved {
   -webkit-line-clamp: 1; /* the one-line preview when the page has no room */
   line-clamp: 1;
 }
-/* The tick: a short mark in the margin at the highlight's first line. It
-   starts just past the column edge and crosses the note's border into its
-   padding (never its text). Drawn above the notes. */
+/* The tick: a short leader in the margin at the highlight's first line. It
+   starts just past the column edge and ends in the note's inline-start
+   padding, a little short of its text. Drawn above the notes. */
 .margin-note-tick {
   z-index: calc(var(--z-content) + 1);
   width: var(--space-md);
@@ -2873,7 +2890,6 @@ mark.highlight.unresolved {
   pointer-events: none;
 }
 /* Pairing: hovering or focusing the note or its highlight emphasises both. */
-.margin-note[data-margin-paired],
 .margin-note-tick[data-margin-paired] {
   border-color: var(--accent);
 }
@@ -2885,13 +2901,9 @@ mark.highlight[data-margin-paired] {
   outline-offset: 1px;
 }
 @media (forced-colors: active) {
-  .margin-note {
-    border-inline-start-color: CanvasText;
-  }
   .margin-note-tick {
     border-color: CanvasText;
   }
-  .margin-note[data-margin-paired],
   .margin-note-tick[data-margin-paired] {
     border-color: Highlight;
   }

@@ -270,7 +270,7 @@ describe("BlockView — per-kind native element (DOC-02)", () => {
 describe("Hide this notice (#124)", () => {
   const notice = unsupported("An embedded video near the third section");
 
-  it("offers a Hide this notice button inside the notice while reading, and hides that block", async () => {
+  it("offers Hide beside the collapsed notice while reading, and hides that block", async () => {
     const hide = vi.fn();
     render(
       <UnsupportedNoticeActionsContext.Provider value={{ canHide: () => true, hide }}>
@@ -278,8 +278,11 @@ describe("Hide this notice (#124)", () => {
       </UnsupportedNoticeActionsContext.Provider>,
     );
     const group = screen.getByRole("group");
-    await userEvent.click(within(group).getByText(/isn't supported yet/));
-    const button = within(group).getByRole("button", { name: "Hide this notice" });
+    // Never expanded: the control sits outside the <details>, not in <summary>.
+    expect(group).not.toHaveAttribute("open");
+    const button = screen.getByRole("button", { name: "Hide this notice" });
+    expect(button).toHaveTextContent("Hide");
+    expect(group.contains(button)).toBe(false);
     button.focus();
     await userEvent.keyboard("{Enter}");
     expect(hide).toHaveBeenCalledWith(notice);

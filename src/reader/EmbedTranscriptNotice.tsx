@@ -5,7 +5,7 @@
 // notice at the foot of the reader, so neither the scroll position nor the
 // current page moves while it reports progress, success (with an open
 // link), "Already in your library" (with an open link), or a calm failure.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanonicalArticle } from "../content/schema";
 import type { EmbedCard } from "../content/embedCard";
 import type { EmbedCardActions } from "../content/render/EmbedCardActionsContext";
@@ -92,12 +92,9 @@ export function useEmbedTranscriptAction(
 export function EmbedTranscriptNotice({
   notice,
   onDismiss,
-  children,
 }: {
   notice: EmbedTranscriptNoticeState | null;
   onDismiss: () => void;
-  /** Other reader notices stacked in the same fixed column (#124). */
-  children?: ReactNode;
 }) {
   return (
     <div className="transcript-notice">
@@ -113,7 +110,6 @@ export function EmbedTranscriptNotice({
           </button>
         ) : null}
       </div>
-      {children}
     </div>
   );
 }

@@ -245,7 +245,7 @@ import { formatIsoDate } from "../ingestion/library/formatDate";
 import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 import { textStamp } from "../content/sameText";
 import { ReadingActionsProvider } from "../content/render/ReadingActionsProvider";
-import { HiddenNoticeStatus, useNoticeHide } from "../reader/HiddenNoticeStatus";
+import { useNoticeHide } from "../reader/useNoticeHide";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
 
 /** The D4-10 mode-toggle handler signature (App threads a ref of this shape). */
@@ -1834,9 +1834,8 @@ export function ArticleView({
   const { announce: setCorrectionAnnouncement, setLanding: setCorrectionLanding } =
     correctionCommands;
   const correctionChanges = correctionCommands.changes;
-  // Issue #124 — "Hide this notice" while reading, and its Undo.
+  // Issue #124 — "Hide" on an unsupported notice while reading.
   const noticeHide = useNoticeHide({
-    articleId: originalArticle?.id ?? null,
     result: correctionsResult,
     corrections,
     run: correctionChanges.run,
@@ -3756,15 +3755,10 @@ export function ArticleView({
             region (it carries an Open link), appended after the established
             regions so their DOM order holds. Fixed, outside the reading
             flow: reporting never moves the reader's place. */}
-        <EmbedTranscriptNotice notice={embedTranscript.notice} onDismiss={embedTranscript.dismiss}>
-          {/* Issue #124 — "Notice hidden." with Undo: the second visible
-              card in the same fixed stack, so the two never overlap. Held
-              back while the Correction view is up (undo lives there). */}
-          <HiddenNoticeStatus
-            state={correctionEntry === null ? noticeHide.state : null}
-            onUndo={noticeHide.undo}
-          />
-        </EmbedTranscriptNotice>
+        <EmbedTranscriptNotice
+          notice={embedTranscript.notice}
+          onDismiss={embedTranscript.dismiss}
+        />
         {/* The consequences dialog for every correction change — from the
             Correction view, and (issue #124) from "Hide this notice" while
             reading. A modal: where it sits in the tree doesn't matter. */}
@@ -3901,7 +3895,7 @@ export function ArticleView({
               <AssetProvider article={article}>
                 <ReadingActionsProvider
                   embedCard={embedTranscript.actions}
-                  unsupportedNotice={noticeHide.actions}
+                  unsupportedNotice={noticeHide}
                 >
                   {/* Issue #220 — heldSlotTint drives the armed hold's live selection
             paint: the `held-slot-armed` root class switches on the ::selection

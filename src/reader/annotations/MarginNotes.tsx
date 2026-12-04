@@ -155,9 +155,12 @@ export function MarginNotes({ mode }: MarginNotesProps): React.ReactElement | nu
       el.style.top = `${slot.top / zoom}px`;
       if (tick) {
         tick.hidden = slot.hidden;
-        // From just past the column edge across the note's border, so it
-        // stays visible beside a note stacked below its line.
-        tick.style.left = `${(column.right + 2) / zoom}px`;
+        // A leader from just past the column edge into the note's
+        // inline-start padding (it ends short of the text: the tick is
+        // --space-md wide, the padding --space-md, so starting 4px before
+        // the gutter leaves a 4px gap). Marks the line even when the note
+        // is stacked below it.
+        tick.style.left = `${(gutter.left - 4) / zoom}px`;
         tick.style.top = `${mid / zoom}px`;
       }
     });

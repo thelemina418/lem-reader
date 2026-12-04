@@ -100,6 +100,16 @@ test.describe("Issue #127 — margin notes", () => {
       );
       expect(Math.abs(note.y - mark.y), "lined up with the highlight's top").toBeLessThan(3);
       await expect(page.locator(".margin-note-tick:visible")).toHaveCount(1);
+      // The tick is a leader: it starts past the column and ends short of
+      // the note's text, and the note draws no rule for it to cross.
+      const tick = (await page.locator(".margin-note-tick:visible").boundingBox())!;
+      const text = (await notes(page).locator(".margin-note-text").boundingBox())!;
+      expect(tick.x, "tick starts past the column").toBeGreaterThanOrEqual(col.x + col.width);
+      expect(tick.x + tick.width, "tick ends before the note's text").toBeLessThanOrEqual(text.x);
+      expect(
+        await notes(page).evaluate((el) => getComputedStyle(el).borderInlineStartWidth),
+        "no vertical rule on the note",
+      ).toBe("0px");
 
       // Visual only: hidden from assistive tech, not inside the reading
       // content (read-aloud), and never a tab stop.
