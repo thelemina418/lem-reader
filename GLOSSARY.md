@@ -35,7 +35,7 @@ _Avoid_: schedule, assignment calendar
 ## Channels
 
 **Channel**:
-A named, always-on place where readers use Lem Reader, each holding its own separate local library, settings, and annotations. Moving between channels never carries a library along; export and import do.
+A named, always-on place where readers use Lem Reader, each holding its own separate local library, settings, and annotations. Moving between channels never carries a library along, and each channel syncs to its own library; export and import are the only bridge.
 _Avoid_: environment (for the reader-facing place), instance, site
 
 **Production**:
@@ -53,3 +53,33 @@ _Avoid_: old site, mirror (it is the same Production, not a copy)
 **Release**:
 A published, versioned decision that a specific build already proven on Next becomes Production.
 _Avoid_: deploy (for the act of going live), tag (for the decision itself)
+
+## Accounts and sync
+
+**Library**:
+Everything a reader has kept in Lem Reader: their readings as saved (with corrections), images, annotations, reading positions, collections, and highlight slots. What sync, export, and import carry.
+_Avoid_: readings (for the whole library), account data, vault
+
+**Local-only**:
+Using Lem Reader with no account: the library lives on one device and moves only by export and import. Complete, free, and permanent — never a trial or a lesser mode.
+_Avoid_: free tier, offline mode, guest
+
+**Thelemina account**:
+A reader's one sign-in across Thelemina products. It identifies the reader; it holds no product's library, and having one never changes what Lem Reader does on the device.
+_Avoid_: Lem Reader account, profile, user (for the reader-facing identity)
+
+**Sync**:
+Keeping a reader's library the same on every device they sign in on, through the hosted service, while each device keeps a full working copy that reads and saves offline. Device settings stay behind.
+_Avoid_: backup, cloud save, upload, reprocessing (re-running ingest is a different act)
+
+**Device setting**:
+A preference that belongs to the device rather than the library — how text looks and sounds here — and stays put when the library syncs.
+_Avoid_: local setting, display preference (when meaning the synced kind)
+
+**Sync plan**:
+The paid Lem Reader plan that turns on sync for a Thelemina account, starting with a trial. Other Thelemina products have their own plans. When it ends, the library stays on every device as local-only.
+_Avoid_: subscription (that is following a feed), premium, pro
+
+**Parallel edit**:
+The same note changed on two devices before they synced. Both versions are kept and shown until the reader chooses one; neither is silently discarded.
+_Avoid_: conflict, merge conflict, overwrite
