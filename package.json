@@ -1,7 +1,7 @@
 {
   "name": "lem-reader",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "type": "module",
   "description": "A calm, accessible, local-first reader for web articles and documents.",
   "engines": {
