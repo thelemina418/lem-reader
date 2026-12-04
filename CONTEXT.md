@@ -1,6 +1,6 @@
 # Lem Reader
 
-A calm, booklike reader for web articles and documents: long-form content is normalized once at ingest, then presented as responsive pages or a clean scrolling view — local-first, no accounts.
+A calm, booklike reader for web articles and documents: long-form content is normalized once at ingest, then presented as responsive pages or a clean scrolling view — local-first, with an optional account that syncs the library across devices.
 
 ## Language
 
