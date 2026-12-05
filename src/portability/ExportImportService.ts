@@ -39,6 +39,8 @@ import {
 } from "../persistence/starterArticleStore";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { bundledFixtures } from "../fixtures";
+import { stampedFrom } from "../content/sameText";
+import type { CanonicalArticle } from "../content/schema";
 import { dexieLibrarySource } from "../ingestion/LibrarySource";
 import { db } from "../persistence/db";
 import type { AssetRecordRow, LocationRecordRow } from "../persistence/db";
@@ -210,6 +212,17 @@ export async function buildBundle(): Promise<ExportBuild> {
   // ids join the referenced set too — a fixture-anchored collection entry
   // keeps its fixture marked as referenced exactly like a fixture-backed
   // highlight does.
+  // Issue #144 — this device knows which copy its own rows were saved
+  // against: a row still without a text identity (saved before identities
+  // existed) leaves stamped from this device's copy at its revision, so
+  // the receiving device never has to trust a per-device revision number.
+  const copyById = new Map<string, CanonicalArticle>([
+    ...bundledFixtures.map((f) => [f.id, f] as const),
+    ...articles.map((a) => [a.id, a] as const),
+  ]);
+  const stampedLocations = locations.map((l) => stampedFrom(l, copyById.get(l.articleId)));
+  const stampedHighlights = highlights.map((h) => stampedFrom(h, copyById.get(h.articleId)));
+
   const highlightById = new Map(highlights.map((h) => [h.id, h]));
   const referenced = new Set<string>();
   for (const h of highlights) referenced.add(h.articleId);
@@ -247,8 +260,8 @@ export async function buildBundle(): Promise<ExportBuild> {
     exportedAt: new Date().toISOString(),
     appVersion: resolveAppVersion(),
     articles,
-    locations,
-    highlights,
+    locations: stampedLocations,
+    highlights: stampedHighlights,
     notes,
     // Issue #211 — ALWAYS present on v8 writes (empty array on a note-free
     // library) — the field's presence is the v8 write contract (the

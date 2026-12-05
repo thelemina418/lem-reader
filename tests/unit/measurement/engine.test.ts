@@ -17,6 +17,7 @@
 // (which does NOT implement Range.getClientRects — the real measurement path
 // is proven by tests/e2e/measurement/* in real browsers; Pitfall 2).
 
+import { textStamp } from "../../../src/content/sameText";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type {
   BlockMeasurement,
@@ -163,7 +164,7 @@ describe("MeasurementEngine — scoped source identity", () => {
     expect(committed).toHaveLength(1);
     expect(committed[0]!.scope).toEqual({
       articleId: article.id,
-      revision: article.revision,
+      ...textStamp(article),
       startBlock: 40,
       endBlock: 42,
     });

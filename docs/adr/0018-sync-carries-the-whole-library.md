@@ -26,7 +26,7 @@ Sync could have carried only annotations and positions and re-fetched each artic
 - **Sign-in and sign-out:** a device that already holds a library merges it into the account with a preview, reusing import's conflict machinery. Signing out leaves the library on the device as local-only, unless the reader explicitly removes it.
 - **Channels:** each channel syncs to its own library under the account ([ADR 0013](0013-release-channels-promote-tested-build.md)). A device on an older schema pauses sync until it is refreshed, rather than overwriting fields it does not understand.
 - **Prerequisites in the data model:**
-  - Article content needs a text identity that holds across devices, not a per-device revision counter.
+  - Article content needs a text identity that holds across devices, not a per-device revision counter. _Met by #144: stored positions, highlights and structure snapshots carry the **text identity** of the original they were saved against, a fingerprint of its text. Rows saved before then carry none and are still compared by revision, since they were saved on that device. Export stamps a device's own rows, and import refuses a position it cannot verify._
   - Deletions need tombstones.
   - Highlights need a modification time.
   - The single preferences record must split into device settings and library preferences.

@@ -13,18 +13,19 @@
 // needs attention instead (orphaned), until an exact match returns.
 //
 // Everything else keeps the D5-02 tri-state unchanged: a highlight on the
-// same text as saved (every uncorrected article), and one carried from an
-// older revision whose words may really have changed (Reprocessing).
+// same text as saved (every uncorrected article), one carried from an older
+// revision whose words may really have changed (Reprocessing), and one saved
+// on another device's different copy at the same revision number (#144).
 
 import { resolveQuoteSelectorExact } from "./resolution";
 // The reader's established import site (component tests stub it there).
 import { resolveQuoteSelector, type TextPositionSelector } from "../content/normalizeText";
 import type { CanonicalArticle, HighlightRecord } from "../content/schema";
-import { isSameText, textStamp } from "../content/sameText";
+import { isSameOriginal, isSameText, textStamp } from "../content/sameText";
 
 export type StoredHighlightAnchor = Pick<
   HighlightRecord,
-  "quote" | "position" | "revision" | "fingerprint"
+  "quote" | "position" | "revision" | "fingerprint" | "text"
 >;
 
 /** Resolve a stored highlight on `shown` (the article as read). */
@@ -39,5 +40,12 @@ export function resolveStoredHighlight(
 /** Same words as when saved, but another substrate: only an exact match
  * may show it (for callers that resolve over memoized clusters). */
 export function wordsUnchanged(shown: CanonicalArticle, record: StoredHighlightAnchor): boolean {
-  return record.revision === shown.revision && !isSameText(record, textStamp(shown));
+  // #144: the revision is per-device — the same number on another device's
+  // different copy is not the same words (its text identity tells them apart).
+  const stamp = textStamp(shown);
+  return (
+    record.revision === shown.revision &&
+    isSameOriginal(record, stamp) &&
+    !isSameText(record, stamp)
+  );
 }

@@ -67,7 +67,13 @@ import type {
   SubscriptionRecord,
 } from "../content/schema";
 import type { AssetExportMeta, ExportBundle } from "./bundle";
-import { isSameText } from "../content/sameText";
+import {
+  isSameOriginal,
+  isSameRevision,
+  isSameText,
+  stampedFrom,
+  textStamp,
+} from "../content/sameText";
 
 // ── Phase 20 (Plan 20-05) — validated import assets + the no-broken-refs
 //    gate (IMG-04). Assets ride their article's D9-14 resolution; there is
@@ -392,6 +398,13 @@ export interface ImportPreviewData {
    * never silently dropped and a valid local collection is never replaced
    * by invalid data — the whole collection is refused and said so. */
   unresolvedCollections: number;
+  /** Issue #144 — incoming reading positions the import will refuse: saved
+   * against a different copy of the article than the one this device shows
+   * at the same revision number (another device's ingest — the revision is
+   * a per-device counter), or one the bundle can't say. A position is a
+   * bare offset with no quote to re-match, so it would land in the wrong
+   * place; it is never written, and the preview says so. */
+  unverifiedLocations: number;
   /** Issue #248 — incoming collections whose id exists locally with
    * DIFFERENT content. #249 gives the reader the explicit per-collection
    * choice (keep local / use imported / keep both); the count says how
@@ -541,6 +554,62 @@ export interface ResolvedImportPlan {
  * (D-06) — array keys are awkward as Map keys; this keeps one canonical form. */
 function locationKey(l: Pick<LocationRecord, "articleId" | "revision">): string {
   return `${l.articleId}\u0000${l.revision}`;
+}
+
+// ── Issue #144 — the text a bundle row's coordinates were saved against ──
+// `revision` is a per-device counter: the exporting device's copy of an
+// address can share this device's revision number with different words
+// (ADR 0018). A row arriving without its own text identity (exported before
+// identities existed) takes the identity of the bundle's copy of its article
+// when that copy is at the row's revision — the copy it was saved against
+// on that device. When the bundle carries the article only at ANOTHER
+// revision, what the row was saved against is unknowable (`null`). With no
+// copy in the bundle at all the row stays as it is (`undefined`): a
+// legacy row compared as before.
+type RowText = string | null | undefined;
+
+function bundleTextOf(
+  row: { readonly articleId: string; readonly revision: number; readonly text?: string },
+  bundleCopyById: ReadonlyMap<string, CanonicalArticle>,
+): RowText {
+  if (row.text !== undefined) return row.text;
+  const copy = bundleCopyById.get(row.articleId);
+  if (copy === undefined) return undefined;
+  return copy.revision === row.revision ? textStamp(copy).text : null;
+}
+
+/** The row carrying the text identity it was saved against, when known. */
+function withText<T extends { readonly text?: string }>(row: T, text: RowText): T {
+  return typeof text === "string" && row.text === undefined ? { ...row, text } : row;
+}
+
+/**
+ * Issue #144 — may an incoming reading position be written? A position is a
+ * bare offset (no quote to re-match). One whose text the bundle can't say
+ * (`null`) is refused whatever revision it sits at: this device could reach
+ * that revision number later (Reprocessing) and would trust it there. One
+ * this device would trust at its key now — the shown copy sits at the row's
+ * revision — is written only when it was saved against the same original
+ * words. Refused rows are skipped and the preview says so.
+ */
+function isLocationVerifiable(
+  row: LocationRecord,
+  text: RowText,
+  shown: CanonicalArticle | undefined,
+): boolean {
+  if (text === null) return false;
+  if (shown === undefined || shown.revision !== row.revision) return true;
+  return isSameOriginal(withText(row, text), shown);
+}
+
+/** The bundle's copy of each article. An over-determined bundle carrying
+ * one id twice resolves to its FIRST row, the same first-wins rule the plan
+ * applies to repeated rows; the later duplicate is not a copy any row was
+ * saved against on a well-formed export, so nothing the reader made is lost. */
+function bundleCopies(bundle: ExportBundle): Map<string, CanonicalArticle> {
+  const byId = new Map<string, CanonicalArticle>();
+  for (const a of bundle.articles) if (!byId.has(a.id)) byId.set(a.id, a);
+  return byId;
 }
 
 /** The settings-store key of the composite reader-prefs record (D2
@@ -757,7 +826,7 @@ export async function detectImportPreview(
     const local = localArticleById.get(a.id);
     if (!local) {
       added.articles++;
-    } else if (!isSameText(a, local)) {
+    } else if (!isSameRevision(a, local)) {
       revisionConflicts.push(a.id);
     } else if (a.provenance.originalHtmlHash !== local.provenance.originalHtmlHash) {
       divergenceConflicts.push(a.id);
@@ -814,8 +883,20 @@ export async function detectImportPreview(
     (n) => !resolvableInPreview.has(n.articleId),
   ).length;
 
+  // Issue #144 — verified against the copy this device shows under the
+  // skip default: the local row when one exists, else the bundle's (the
+  // determinism window covers a reader choice that changes the winner).
+  const bundleCopyById = bundleCopies(bundle);
+  const fixtureById = new Map(bundledFixtures.map((f) => [f.id, f] as const));
+  let unverifiedLocations = 0;
   for (const l of bundle.locations) {
-    if (localLocationByKey.has(locationKey(l))) {
+    const shown =
+      localArticleById.get(l.articleId) ??
+      (dangling.has(l.articleId) ? undefined : bundleCopyById.get(l.articleId)) ??
+      fixtureById.get(l.articleId);
+    if (!isLocationVerifiable(l, bundleTextOf(l, bundleCopyById), shown)) {
+      unverifiedLocations++;
+    } else if (localLocationByKey.has(locationKey(l))) {
       locationConflicts.push(`${l.articleId}@${l.revision}`);
     } else {
       added.locations++;
@@ -989,6 +1070,7 @@ export async function detectImportPreview(
     danglingAssetArticles: dangling.size,
     detachedArticleNotes,
     unresolvedCollections,
+    unverifiedLocations,
     conflictingCollections,
     collectionConflicts,
     corrections: { incoming: ride.incoming, notApplied: ride.notApplied, setAside: ride.setAside },
@@ -1317,7 +1399,7 @@ export async function resolveImportPlan(
     const local = localArticleById.get(a.id);
     if (!local) {
       plan.articlesToWrite.push(a); // new — always written (overrides ride)
-    } else if (!isSameText(a, local)) {
+    } else if (!isSameRevision(a, local)) {
       // D-06 monotonic: only a STRICTLY higher incoming revision may replace
       // the local row (an explicit reader choice under Overwrite-all). The
       // LOCAL-wins path (equal-or-lower) stays untouched — no write, the
@@ -1354,7 +1436,12 @@ export async function resolveImportPlan(
   }
 
   // ── Highlights: keep-both mints ids FIRST so notes can follow (Pitfall 7) ──
-  for (const h of bundle.highlights) {
+  // Issue #144 — each rides stamped with the text it was saved against, so
+  // a highlight from another device's different copy is re-matched as a
+  // cross-revision one, never taken for "the same words".
+  const bundleCopyById = bundleCopies(bundle);
+  for (const incoming of bundle.highlights) {
+    const h = withText(incoming, bundleTextOf(incoming, bundleCopyById));
     if (!localHighlightIds.has(h.id)) {
       plan.highlightsToWrite.push(h); // new — always written
     } else if (overrides["highlight-id"] === "keep-both") {
@@ -1442,7 +1529,22 @@ export async function resolveImportPlan(
   }
 
   // ── Locations: last-write-wins by savedAt under overwrite ──
-  for (const l of bundle.locations) {
+  // Issue #144 — each position is verified against the copy this device
+  // will show after the import (the plan's written article, else the
+  // local row, else the fixture), and rides stamped with the text it was
+  // saved against.
+  const shownAfterImport = new Map<string, CanonicalArticle>([
+    ...bundledFixtures.map((f) => [f.id, f] as const),
+    ...localArticleById,
+    ...plan.articlesToWrite.map((a) => [a.id, a] as const),
+  ]);
+  for (const incoming of bundle.locations) {
+    const text = bundleTextOf(incoming, bundleCopyById);
+    if (!isLocationVerifiable(incoming, text, shownAfterImport.get(incoming.articleId))) {
+      plan.skipped.locations++; // saved against another text — the preview warned
+      continue;
+    }
+    const l = withText(incoming, text);
     const local = localLocationByKey.get(locationKey(l));
     if (!local) {
       plan.locationsToWrite.push(l); // new — always written
@@ -1453,6 +1555,23 @@ export async function resolveImportPlan(
       plan.locationsToWrite.push(l);
     } else {
       plan.skipped.locations++; // skip | keep-both(as skip) | older incoming
+    }
+  }
+
+  // Issue #144 — an incoming copy that REPLACES this device's copy keeps the
+  // same id and may keep the same revision number. This device's own
+  // positions saved before text identities existed would then be trusted
+  // against the new words, so they are re-put stamped with the copy they
+  // were saved on (a puts-only write; one the import already overwrites
+  // with an incoming row is left to that row).
+  const plannedLocationKeys = new Set(plan.locationsToWrite.map(locationKey));
+  for (const written of plan.articlesToWrite) {
+    const replaced = localArticleById.get(written.id);
+    if (replaced === undefined || isSameText(written, replaced)) continue;
+    for (const row of localLocations) {
+      if (row.articleId !== written.id || plannedLocationKeys.has(locationKey(row))) continue;
+      const stamped = stampedFrom(row, replaced);
+      if (stamped !== row) plan.locationsToWrite.push(stamped);
     }
   }
 

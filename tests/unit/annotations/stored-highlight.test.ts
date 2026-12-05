@@ -37,10 +37,8 @@ function highlightOn(article: CanonicalArticle, exact: string): StoredHighlightA
   const text = normalizeText(article);
   const start = [...text.slice(0, text.indexOf(exact))].length;
   const position = { start, end: start + [...exact].length };
-  const { revision, fingerprint } = textStamp(article);
   return {
-    revision,
-    ...(fingerprint !== undefined ? { fingerprint } : {}),
+    ...textStamp(article),
     position,
     quote: deriveQuoteSelector(article, position),
   };
@@ -86,5 +84,23 @@ describe("resolveStoredHighlight", () => {
     // Unchanged D5-02 behaviour on an uncorrected article (no stamp involved).
     expect(resolveStoredHighlight(edited, old)).not.toBe("ambiguous");
     expect(typeof resolveStoredHighlight(edited, old)).toBe("object");
+  });
+
+  // Issue #144 — another device's copy of the same address at the same
+  // per-device revision is a different text, not "the same words".
+  it("keeps the loose fallback for a highlight from another device's different copy", () => {
+    const theirs = highlightOn(original, "dawn before the fog");
+    const mine = ArticleSchema.parse({
+      ...original,
+      blocks: [
+        original.blocks[0],
+        {
+          kind: "paragraph",
+          content: [{ text: TEXT.replace("before the fog", "ahead of the fog") }],
+        },
+      ],
+    });
+    expect(mine.revision).toBe(theirs.revision);
+    expect(typeof resolveStoredHighlight(mine, theirs)).toBe("object");
   });
 });

@@ -136,6 +136,10 @@ _Avoid_: deleted block, removed content, dismissed notice (as a separate state)
 Running an existing article through ingestion again — re-fetching its address, or the reader choosing the original file again — so it gains what ingestion has since learned. Always the reader's explicit choice, previewed before it applies; never automatic. The reader's corrections are re-applied, and any that no longer fit are listed, never dropped silently.
 _Avoid_: re-import (that is library import), refresh, sync
 
+**Text identity**:
+What tells one copy of an article's words from another, the same on every device. Stored highlights and reading positions remember the text identity they were saved against and are trusted at their exact place only on that same text; on any other copy a highlight is found again by its quoted words, and a position that cannot be found that way is not restored. An article's revision number counts reprocessings on one device only, so two devices can show different words under the same number.
+_Avoid_: revision (a per-device count), hash (that is the source file's bytes), version
+
 **Ingest evidence**:
 What ingestion recorded about an article's source to support later derivations — the PDF outline's chapter entries, the pages whose reading order is uncertain. Belongs to the source, not the reader: reprocessing re-derives it from the fresh ingest and never carries the saved copy over, while the reader's own choices (tags, display title, added date) are carried over.
 _Avoid_: metadata (that is what the reader sees and can override), cache (it is not re-derivable without the source)

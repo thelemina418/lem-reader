@@ -1,3 +1,4 @@
+import { textStamp } from "../../../src/content/sameText";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
 import { Dexie } from "dexie";
@@ -362,12 +363,16 @@ describe("explicit PDF structural repair", () => {
     expect(await db.location.get([original.id, 1])).toEqual({
       ...location,
       fingerprint: repaired.repairStamp,
+      text: textStamp(repaired).text,
     });
     expect(await db.highlights.get(highlight.id)).toEqual(highlight);
     expect((await db.notes.get("saved-note"))!.text).toBe("Keep this note");
     await recoverPdfRepair(original.id);
     expect(ArticleSchema.parse(await db.articles.get(original.id))).toEqual(original);
-    expect(await db.location.get([original.id, 1])).toEqual(location);
+    expect(await db.location.get([original.id, 1])).toEqual({
+      ...location,
+      text: textStamp(original).text,
+    });
     expect(await db.highlights.get(highlight.id)).toEqual(highlight);
     expect((await db.notes.get("saved-note"))!.text).toBe("Keep this note");
   });

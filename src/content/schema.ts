@@ -333,6 +333,11 @@ export type StructureDestination = z.infer<typeof StructureDestinationSchema>;
  * reading positions, highlights). */
 export const TextFingerprintSchema = z.string().min(1).optional();
 
+/** Issue #144 — the text identity of the original a record's coordinates
+ * refer to (src/content/sameText.ts): holds across devices, unlike the
+ * per-device revision. Absent on rows saved before identities existed. */
+export const TextIdentitySchema = z.string().min(1).optional();
+
 export const WorkStructureSchema = z.object({
   schemaVersion: z.literal(WORK_STRUCTURE_SCHEMA_VERSION), // STATE-04 migration hook
   /** Derivation algorithm stamp. An ESTABLISHED snapshot is frozen — readers
@@ -344,6 +349,7 @@ export const WorkStructureSchema = z.object({
    * content. */
   revision: z.number().int().min(1),
   fingerprint: TextFingerprintSchema,
+  text: TextIdentitySchema,
   /** Ordered destinations tiling [0, totalGraphemes) exactly — no gaps, no
    * overlaps, source order. */
   destinations: z.array(StructureDestinationSchema).min(1),
@@ -1177,6 +1183,7 @@ export const LocationRecordSchema = z.object({
   graphemeOffset: z.number().int().min(0), // D-05 offset into normalizeText
   savedAt: z.string().datetime(), // ISO-8601 — used for last-write-wins tiebreak
   fingerprint: TextFingerprintSchema,
+  text: TextIdentitySchema,
 });
 export type LocationRecord = z.infer<typeof LocationRecordSchema>;
 
@@ -1216,6 +1223,7 @@ export const HighlightRecordSchema = z.object({
   articleId: z.string().regex(/^[a-z0-9-]+$/), // reuse LocationRecord regex (D-06)
   revision: z.number().int().min(1), // revision AT CREATION TIME (orphan detection)
   fingerprint: TextFingerprintSchema,
+  text: TextIdentitySchema,
   position: TextPositionSelectorSchema, // D5-03: grapheme range (primary anchor)
   quote: TextQuoteSelectorSchema, // D5-03: prefix/exact/suffix (recovery substrate)
   createdAt: z.string().datetime(), // ISO-8601

@@ -2951,7 +2951,7 @@ export function ArticleView({
     // it (the landing is created inside the async .then — after this effect
     // function has returned — so the holder pattern bridges the two).
     let cancelOpeningLanding: (() => void) | null = null;
-    loadLocation(article.id, textStamp(article).revision)
+    loadLocation(article.id, textStamp(article))
       .then((stored) => {
         // Spec #68 / #71 — a stored position is trusted directly only when
         // it was saved against the text as it reads now; one saved against

@@ -88,7 +88,8 @@ describe("pass-through — an article with no corrections", () => {
     expect(result.article).toBe(article);
     expect(result.outcomes).toEqual([]);
     expect(result.fingerprint).toBeUndefined();
-    expect(textStamp(result.article)).toEqual({ revision: 1 });
+    // No fingerprint: the original's stamp is its revision + text identity.
+    expect(textStamp(result.article)).toEqual({ revision: 1, text: expect.stringMatching(/^t/) });
   });
 
   it("is the original when no correction applies", () => {
@@ -131,7 +132,12 @@ describe("hide", () => {
     const article = chrome();
     const result = applyCorrections(article, [hide(article, [2])]);
     expect(result.fingerprint).toMatch(/^c/);
-    expect(textStamp(result.article)).toEqual({ revision: 1, fingerprint: result.fingerprint });
+    // Corrections change blocks, never words: the original's text identity.
+    expect(textStamp(result.article)).toEqual({
+      revision: 1,
+      fingerprint: result.fingerprint,
+      text: textStamp(article).text,
+    });
     expect(isSameText(textStamp(article), result.article)).toBe(false);
     expect(isSameText(textStamp(result.article), result.article)).toBe(true);
   });

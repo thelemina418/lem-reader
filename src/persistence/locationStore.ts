@@ -30,7 +30,7 @@ import { classifyStorageError } from "./errors";
 import { getCompletion, recordCompletion } from "./completionsStore";
 import { articleCompletionFinished } from "../content/completion";
 import { endPinOffset, fromLegacyEndPin, inNotesOffset } from "../reader/readingPosition";
-import { textStamp } from "../content/sameText";
+import { isSameOriginal, textStamp, type TextStamp } from "../content/sameText";
 
 /**
  * Discriminated result of loading a reading location from Dexie.
@@ -67,16 +67,20 @@ export type LocationLoadResult =
  * - invalid record     → returns `{ ok: false, reason: "corrupt" }` (T-02-08)
  * - Dexie throws       → classify via errors.ts → "unavailable" | "unupgradeable"
  *
- * Note: the caller (ArticleView) is responsible for cross-checking the
- * returned record's `revision` against the live article's `revision` before
- * trusting the offset. The Dexie compound key already encodes revision, so a
- * normal load by (articleId, revision) only ever returns the matching record —
- * mismatched revisions simply return null (first-load for that revision).
+ * `shown` is the text stamp of the article being shown (`textStamp`). The Dexie compound key already encodes revision, so a
+ * load only ever returns the record at that revision; mismatched revisions
+ * simply return null (first-load for that revision). Issue #144: the
+ * revision is a per-device counter, so a row saved against a DIFFERENT
+ * original at the same number (another device's copy) is no saved
+ * position here either — its offset would land in the wrong place. The
+ * substrate fingerprint is the caller's to reconcile (corrections carry a
+ * position by quote: storedOffsetInShown).
  */
 export async function loadLocation(
   articleId: string,
-  revision: number,
+  shown: TextStamp,
 ): Promise<LocationLoadResult> {
+  const revision = shown.revision;
   try {
     // Compound primary key: Dexie expects the array [articleId, revision].
     const raw = await db.location.get([articleId, revision]);
@@ -89,6 +93,7 @@ export async function loadLocation(
     // The row carries LocationRecord fields. Validate the canonical shape.
     const parsed = LocationRecordSchema.safeParse(raw);
     if (parsed.success) {
+      if (!isSameOriginal(parsed.data, shown)) return { ok: true, location: null };
       return { ok: true, location: parsed.data };
     }
     // Persisted record failed Zod validation. STATE-04 contract: never

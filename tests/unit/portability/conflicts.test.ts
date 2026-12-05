@@ -1671,3 +1671,167 @@ describe("addedAt across the import plan (issue #114 — the date survives expor
     expect(plan.articlesToWrite[0]?.addedAt).toBe("2026-02-20T00:00:00.000Z");
   });
 });
+
+// ── Issue #144 — the same-text stamp across devices ─────────────────────────
+// `revision` is a per-device counter: another device's copy of the same
+// address can be revision 1 with different words. A reading position stores
+// a bare offset (no quote to re-match), so one saved against a copy that is
+// NOT the text this device will show must never land under the local key.
+
+/** Another device's ingest of the same address, after the site changed. */
+function theirCopy(overrides: Partial<ArticleInput> = {}): CanonicalArticle {
+  return sampleArticle({
+    id: "art-local",
+    revision: 1,
+    provenance: {
+      sourceUrl: "https://example.com/article",
+      title: "Sample Article",
+      author: "An Author",
+      retrievedAt: "2026-08-12T00:00:00.000Z",
+      originalHtmlHash: "sha256:" + "e".repeat(64),
+    },
+    blocks: [
+      {
+        kind: "paragraph",
+        content: [{ text: "An edited opening the site added after Monday.", marks: [] }],
+      },
+      {
+        kind: "paragraph",
+        content: [{ text: "Alpha beta gamma delta epsilon zeta eta.", marks: [] }],
+      },
+    ],
+    ...overrides,
+  });
+}
+
+describe("issue #144 — positions saved against another device's different copy", () => {
+  beforeEach(async () => {
+    await wipeDatabase();
+  });
+
+  it("skipping the divergent article also refuses its reading position", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const { db } = await loadDb();
+    await db.articles.put(sampleArticle({ id: "art-local", revision: 1 }));
+
+    const bundle = sampleBundle({
+      articles: [theirCopy()],
+      locations: [sampleLocation({ articleId: "art-local", revision: 1, graphemeOffset: 30 })],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.conflicts.map((c) => c.kind)).toEqual(["article-content-divergence"]);
+    expect(preview.added.locations).toBe(0);
+    expect(preview.unverifiedLocations).toBe(1);
+
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.articlesToWrite).toEqual([]);
+    expect(plan.locationsToWrite).toEqual([]);
+    expect(plan.skipped.locations).toBe(1);
+  });
+
+  it("taking the incoming copy brings its position, stamped with that copy's text", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const { textStamp } = await import("../../../src/content/sameText");
+    const { db } = await loadDb();
+    await db.articles.put(sampleArticle({ id: "art-local", revision: 1 }));
+
+    const position = sampleLocation({ articleId: "art-local", revision: 1, graphemeOffset: 30 });
+    const bundle = sampleBundle({ articles: [theirCopy()], locations: [position] });
+    const preview = await detectImportPreview(bundle);
+    const plan = await resolveImportPlan(
+      bundle,
+      preview,
+      { ...ALL_SKIP, "article-content-divergence": "overwrite" },
+      false,
+    );
+    expect(plan.articlesToWrite.map((a) => a.id)).toEqual(["art-local"]);
+    expect(plan.locationsToWrite).toEqual([{ ...position, text: textStamp(theirCopy()).text }]);
+    expect(plan.skipped.locations).toBe(0);
+  });
+
+  it("a position on the same words at the same revision imports as before", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const { db } = await loadDb();
+    await db.articles.put(sampleArticle({ id: "art-local", revision: 1 }));
+
+    const bundle = sampleBundle({
+      articles: [sampleArticle({ id: "art-local", revision: 1 })],
+      locations: [sampleLocation({ articleId: "art-local", revision: 1 })],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.added.locations).toBe(1);
+    expect(preview.unverifiedLocations).toBe(0);
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.locationsToWrite).toHaveLength(1);
+  });
+
+  it("refuses a position from a revision the bundle no longer holds, where this device sits", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const { db } = await loadDb();
+    await db.articles.put(sampleArticle({ id: "art-local", revision: 1 }));
+
+    // Their device reprocessed to revision 2; the position is from their
+    // revision 1, whose words the bundle can't show.
+    const bundle = sampleBundle({
+      articles: [theirCopy({ revision: 2 })],
+      locations: [sampleLocation({ articleId: "art-local", revision: 1 })],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.unverifiedLocations).toBe(1);
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.locationsToWrite).toEqual([]);
+    expect(plan.skipped.locations).toBe(1);
+  });
+
+  it("an incoming highlight rides stamped with the copy it was made on", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const { textStamp } = await import("../../../src/content/sameText");
+    const { db } = await loadDb();
+    await db.articles.put(sampleArticle({ id: "art-local", revision: 1 }));
+
+    const highlight = sampleHighlight({ id: "hl-theirs", articleId: "art-local" });
+    const bundle = sampleBundle({ articles: [theirCopy()], highlights: [highlight] });
+    const preview = await detectImportPreview(bundle);
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.highlightsToWrite).toEqual([{ ...highlight, text: textStamp(theirCopy()).text }]);
+  });
+
+  it("refuses a position whose text the bundle can't say, even at a revision this device doesn't show", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const { db } = await loadDb();
+    await db.articles.put(sampleArticle({ id: "art-local", revision: 1 }));
+
+    // From their revision 3, while the bundle carries their revision 2: if
+    // this device later reprocesses to 3, the row must not be trusted there.
+    const bundle = sampleBundle({
+      articles: [theirCopy({ revision: 2 })],
+      locations: [sampleLocation({ articleId: "art-local", revision: 3 })],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.unverifiedLocations).toBe(1);
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.locationsToWrite).toEqual([]);
+    expect(plan.skipped.locations).toBe(1);
+  });
+
+  it("taking the incoming copy stamps this device's own older positions with the copy they were saved on", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const { textStamp } = await import("../../../src/content/sameText");
+    const { db } = await loadDb();
+    const mine = sampleArticle({ id: "art-local", revision: 1 });
+    await db.articles.put(mine);
+    // Saved on this device before text identities existed.
+    const legacy = sampleLocation({ articleId: "art-local", revision: 1, graphemeOffset: 12 });
+    await db.location.put(legacy);
+
+    const bundle = sampleBundle({ articles: [theirCopy()] });
+    const preview = await detectImportPreview(bundle);
+    const plan = await resolveImportPlan(
+      bundle,
+      preview,
+      { ...ALL_SKIP, "article-content-divergence": "overwrite" },
+      false,
+    );
+    expect(plan.locationsToWrite).toEqual([{ ...legacy, text: textStamp(mine).text }]);
+  });
+});

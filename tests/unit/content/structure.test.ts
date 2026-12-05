@@ -928,3 +928,22 @@ describe("schema — ArticleSchema.structure", () => {
     ).toThrow();
   });
 });
+
+// Issue #144 — a frozen snapshot names the text it tiles. Another device's
+// copy at the same revision number with the same lengths would otherwise
+// validate (the tiling checks only lengths and block mapping).
+describe("work-structure snapshots across copies", () => {
+  it("refuses a snapshot derived from another copy at the same revision", () => {
+    const theirs = makeArticle([heading(2, "Origins"), paragraph("a".repeat(100))]);
+    const mine = makeArticle([heading(2, "Endings"), paragraph("b".repeat(100))]);
+    const snapshot = deriveWorkStructure(theirs)!;
+    expect(validateWorkStructure(theirs, snapshot)).not.toBeNull();
+    expect(validateWorkStructure(mine, snapshot)).toBeNull();
+  });
+
+  it("keeps a snapshot frozen before identities existed valid on this device", () => {
+    const article = makeArticle([heading(2, "Origins"), paragraph("a".repeat(100))]);
+    const { text: _text, ...legacy } = deriveWorkStructure(article)!;
+    expect(validateWorkStructure(article, legacy)).not.toBeNull();
+  });
+});

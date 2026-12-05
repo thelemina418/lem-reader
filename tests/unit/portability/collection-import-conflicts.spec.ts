@@ -944,7 +944,10 @@ describe("collection import conflicts (issue #249)", () => {
     expect(preview.conflictingCollections).toBe(1);
     expect(preview.conflicts.map((c) => c.kind)).toContain("article-revision");
     expect(preview.conflicts.map((c) => c.kind)).toContain("highlight-id");
-    expect(preview.conflicts.map((c) => c.kind)).toContain("location");
+    // The position is from their revision 1, which the bundle no longer
+    // holds, under this device's revision-1 key: refused and said so
+    // (issue #144), never a conflict to choose on.
+    expect(preview.unverifiedLocations).toBe(1);
     const plan = await resolveImportPlan(validated.bundle, preview, ALL_SKIP, false, {
       metadataTakeIncoming: new Set(),
       collectionUseImported: new Set([incoming.id]),

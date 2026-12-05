@@ -458,3 +458,26 @@ describe("buildBundle (09-04 Task 1)", () => {
     expect(await computeManifest(secondBundle)).toEqual(await computeManifest(firstBundle));
   });
 });
+
+// Issue #144 — a device knows which copy its own rows were saved against;
+// an export says so, so the receiving device never has to guess from a
+// per-device revision number.
+describe("buildBundle — rows carry the text they were saved against", () => {
+  beforeEach(async () => {
+    await wipeDatabase();
+  });
+
+  it("stamps legacy positions and highlights with this device's copy at their revision", async () => {
+    const { textStamp } = await import("../../../src/content/sameText");
+    const { fixture } = await seedExportSurface(false);
+    const entries = await buildEntries();
+    const bundle = JSON.parse(new TextDecoder().decode(entries["bundle.json"]!)) as {
+      articles: CanonicalArticle[];
+      locations: LocationRecord[];
+      highlights: HighlightRecord[];
+    };
+    const mine = bundle.articles.find((a) => a.id === "art-with-source")!;
+    expect(bundle.locations[0]!.text).toBe(textStamp(ArticleSchema.parse(mine)).text);
+    expect(bundle.highlights[0]!.text).toBe(textStamp(fixture).text);
+  });
+});

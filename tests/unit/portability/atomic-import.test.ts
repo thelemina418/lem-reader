@@ -39,6 +39,7 @@ import type {
   ReaderSettings,
 } from "../../../src/content/schema";
 import { ExportBundleSchema } from "../../../src/portability/bundle";
+import { textStamp } from "../../../src/content/sameText";
 import type { ExportBundle } from "../../../src/portability/bundle";
 import type { Overrides } from "../../../src/portability/conflicts";
 import type { z } from "zod";
@@ -282,7 +283,8 @@ describe("applyImport — happy path (09-04 Task 3)", () => {
       ],
       locations: [
         sampleLocation({ articleId: "art-new", revision: 1 }), // new
-        // location conflict, strictly newer savedAt → LWW under overwrite.
+        // Newer savedAt, but from their revision 1, which the bundle no longer
+        // holds: refused as unverifiable (issue #144), so LWW never applies.
         sampleLocation({
           articleId: "art-local",
           revision: 1,
@@ -325,9 +327,12 @@ describe("applyImport — happy path (09-04 Task 3)", () => {
     expect((await db.notes.get("note-follows"))?.highlightId).toBe(minted);
     expect(await db.notes.get("note-new")).toBeDefined();
 
-    // Locations: compound-key rows landed; art-local's is the newer one.
+    // Locations: compound-key rows landed. art-local's incoming row is from
+    // their revision 1, but the bundle carries only their revision 2, so its
+    // text can't be verified (issue #144): refused, the local row stays.
     expect(await db.location.get(["art-new", 1])).toBeDefined();
-    expect((await db.location.get(["art-local", 1]))?.savedAt).toBe("2026-08-15T12:00:00.000Z");
+    expect((await db.location.get(["art-local", 1]))?.savedAt).toBe("2026-08-15T00:00:00.000Z");
+    expect(plan.skipped.locations).toBe(1);
 
     // Preferences: db.settings gained the reader-prefs row with the bundle
     // preferences (applyPreferences true).
@@ -515,8 +520,12 @@ describe("applyImport — books + chapters (12-07)", () => {
     }
 
     // The chapter highlight re-resolves confident against the imported
-    // chapter (the same passage the sample builder pins).
-    expect(await db.highlights.get("hl-chapter-1")).toEqual(highlight);
+    // chapter (the same passage the sample builder pins), stamped with the
+    // text identity of the chapter it was made on (issue #144).
+    expect(await db.highlights.get("hl-chapter-1")).toEqual({
+      ...highlight,
+      text: textStamp(chapter1).text,
+    });
   });
 
   it("an injected mid-transaction failure rolls back books AND chapters — no partial book persists", async () => {

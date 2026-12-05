@@ -81,6 +81,7 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
     conflictingCollections: 0, // issue #248/#249 — no kept-local conflicts in this base preview
     collectionConflicts: [], // issue #249 — no per-collection choice rows in this base preview
     detachedArticleNotes: 0, // issue #211 — no detached-note skips in this base preview
+    unverifiedLocations: 0, // issue #144 — every position matches its text
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68 — none in this base preview
   };
 }
@@ -177,6 +178,26 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
     expect(
       screen.queryByText(/will be skipped because (its|their) images aren't included/),
     ).toBeNull();
+  });
+
+  // ── Issue #144: positions saved against another copy of the article are
+  // refused, and said so — never a silent drop.
+  it("says how many reading positions won't import because they belong to another copy", () => {
+    renderDialog({ preview: { ...samplePreview(false), unverifiedLocations: 1 } });
+    expect(
+      screen.getByText(
+        "1 reading position will be skipped because it was saved on a different copy of its article.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("uses the plural for several refused reading positions", () => {
+    renderDialog({ preview: { ...samplePreview(false), unverifiedLocations: 2 } });
+    expect(
+      screen.getByText(
+        "2 reading positions will be skipped because they were saved on a different copy of their articles.",
+      ),
+    ).toBeTruthy();
   });
 
   // ── Issue #248: the collection boundary-gate warnings — the honest
@@ -411,6 +432,7 @@ function sampleMetadataPreview(): ImportPreviewData {
     conflictingCollections: 0, // issue #248
     collectionConflicts: [], // issue #249
     detachedArticleNotes: 0, // issue #211 — no detached-note skips in this preview
+    unverifiedLocations: 0,
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68
   };
 }

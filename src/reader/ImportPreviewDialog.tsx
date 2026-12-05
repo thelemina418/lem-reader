@@ -450,6 +450,7 @@ export function ImportPreviewDialog({
               preview.fixtureBackedHighlights > 0 ||
               preview.danglingAssetArticles > 0 ||
               preview.detachedArticleNotes > 0 ||
+              preview.unverifiedLocations > 0 ||
               preview.unresolvedCollections > 0 ||
               preview.conflictingCollections > 0 ||
               preview.corrections.notApplied > 0 ||
@@ -476,6 +477,17 @@ export function ImportPreviewDialog({
                     {preview.detachedArticleNotes === 1
                       ? "1 article note will be skipped because its article isn't available."
                       : `${preview.detachedArticleNotes} article notes will be skipped because their articles aren't available.`}
+                  </li>
+                )}
+                {preview.unverifiedLocations > 0 && (
+                  <li>
+                    {/* Issue #144: a position is a bare offset into one copy
+                     * of the text; saved on another device's different copy
+                     * at the same revision number, it would land in the
+                     * wrong place, so it is refused — and said so. */}
+                    {preview.unverifiedLocations === 1
+                      ? "1 reading position will be skipped because it was saved on a different copy of its article."
+                      : `${preview.unverifiedLocations} reading positions will be skipped because they were saved on a different copy of their articles.`}
                   </li>
                 )}
                 {preview.unresolvedCollections > 0 && (

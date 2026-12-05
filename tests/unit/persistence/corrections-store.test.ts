@@ -211,7 +211,7 @@ describe("applying a correction", () => {
     })!;
     const preview = await previewCorrectionsChange(saved.id, [hide, unhide]);
     // Back to the original substrate: no corrections fingerprint at all.
-    expect(textStamp(preview.proposed)).toEqual({ revision: 2 });
+    expect(textStamp(preview.proposed)).toEqual({ revision: 2, text: textStamp(saved).text });
     expect(normalizeText(preview.proposed)).toBe(normalizeText(saved));
     await applyCorrectionsChange(preview);
     const row = await db.highlights.get("h-gulls");
