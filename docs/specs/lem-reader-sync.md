@@ -13,7 +13,7 @@ Let readers carry their **library** to every device they use, through an optiona
 ## 1. Delivery order
 
 1. **Professional free launch (#145).** Local-only, no backend:
-   - name decision and clearance
+   - rename to **Keepbook** in everything readers see ([ADR 0020](../adr/0020-product-name-keepbook-internal-names-unchanged.md))
    - ingest abuse protection
    - legal and support pages, accessibility statement
    - installable web app with a share target
@@ -101,10 +101,9 @@ Let readers carry their **library** to every device they use, through an optiona
 ## 7. Web addresses
 
 - The app stays at `reader.thelemina.dev` permanently. Libraries are tied to their web address, so moving the app would strand local-only libraries again.
-- The landing page lives at `thelemina.dev/reader` and never replaces the app's root page.
+- The landing page lives at `thelemina.dev/keepbook`, with `thelemina.dev/reader` redirecting there, and never replaces the app's root page.
 
 ## Open
 
-- **Product name.** The owner is open to a rename. Decide it early in stage 1.
 - **Sync engine:** Dexie Cloud or a custom protocol (#146). The hosting provider follows from that choice.
-- **Legal entity** before paid Sync.
+- **Legal entity** before paid Sync, then a US trademark application for Keepbook (Classes 9 and 42).
