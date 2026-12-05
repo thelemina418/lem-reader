@@ -23,9 +23,7 @@ type Manifest = {
   icons: ManifestIcon[];
 };
 
-const manifest = JSON.parse(
-  readFileSync(publicFile("/manifest.webmanifest"), "utf-8"),
-) as Manifest;
+const manifest = JSON.parse(readFileSync(publicFile("/manifest.webmanifest"), "utf-8")) as Manifest;
 
 /** The literal value of a custom property in app.css's :root block. */
 function rootToken(name: string): string {

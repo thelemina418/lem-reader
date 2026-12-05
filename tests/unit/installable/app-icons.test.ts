@@ -34,7 +34,9 @@ describe("app icon layouts", () => {
     for (const icon of APP_ICONS.filter((i) => i.purpose !== "any")) {
       const svg = iconSvg(icon, brandSvg);
       expect(svg, icon.file).toMatch(
-        new RegExp(`<rect width="${icon.width ?? icon.size}" height="${icon.height ?? icon.size}" fill=`),
+        new RegExp(
+          `<rect width="${icon.width ?? icon.size}" height="${icon.height ?? icon.size}" fill=`,
+        ),
       );
     }
   });
