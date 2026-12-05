@@ -10,7 +10,9 @@ Please allow time for investigation and a coordinated fix before disclosing the 
 
 ## Supported versions
 
-Keepbook is currently an active prototype rather than a versioned hosted service. Security fixes are applied to the latest code on the default branch; older commits and forks are not maintained.
+Keepbook is a hosted web app. Only the current Production deployment at [reader.thelemina.dev](https://reader.thelemina.dev/) is supported, and security fixes ship there through a new release. The Next channel at [next.reader.thelemina.dev](https://next.reader.thelemina.dev/) gets fixes first, on every push to the default branch.
+
+Earlier releases, older commits, self-hosted copies, and forks are not maintained. If you run your own deployment, update it to the latest release to pick up security fixes.
 
 ## Security model
 

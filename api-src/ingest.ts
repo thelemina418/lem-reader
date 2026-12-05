@@ -70,6 +70,7 @@
 // Vercel BotID classifies as bots. Limits and the human setup steps:
 // docs/ingest-limits.md.
 import { checkBotId } from "botid/server";
+import { reportIngestFailure } from "../server/errorReporting";
 import { handleIngestBody } from "../server/ingestAdapter";
 import { createRateLimiter, guardIngestRequest, type BotVerdict } from "../server/ingestGuard";
 import type { IngestionResponse } from "../src/ingestion/types";
@@ -110,7 +111,12 @@ export default {
         status: 400,
       });
     }
-    const { status, body: responseBody } = await handleIngestBody(body, { signal: request.signal });
+    // Issue #164 — server-error failures are logged as an allowlisted
+    // report (server/errorReporting.ts), never with the request or message.
+    const { status, body: responseBody } = await handleIngestBody(body, {
+      signal: request.signal,
+      onServerError: reportIngestFailure,
+    });
     return Response.json(responseBody, { status });
   },
 };
