@@ -48,6 +48,7 @@ import type {
 } from "../../../src/content/schema";
 import { graphemeClusters, normalizeText } from "../../../src/content/normalizeText";
 import { libraryFixtures } from "../../../src/fixtures";
+import { textIdOf } from "../../../src/content/sameText";
 import { ExportBundleSchema } from "../../../src/portability/bundle";
 import type { ExportBundle } from "../../../src/portability/bundle";
 import type { Overrides, PerKindOverride } from "../../../src/portability/conflicts";
@@ -160,6 +161,13 @@ function sampleNote(overrides: Partial<NoteInput> = {}): NoteRecord {
 }
 
 type LocationInput = z.input<typeof LocationRecordSchema>;
+
+/** #144 — the textId a position saved against the seeded art-local carries
+ * (every position saved since #144 has one; a legacy position whose article
+ * isn't in the bundle is refused at import). */
+function localTextId(): string {
+  return textIdOf(sampleArticle({ id: "art-local", revision: 1 }))!;
+}
 
 function sampleLocation(overrides: Partial<LocationInput> = {}): LocationRecord {
   return LocationRecordSchema.parse({
@@ -354,7 +362,7 @@ describe("detectImportPreview — conflict kinds (09-03 Task 1)", () => {
 
     const preview = await detectImportPreview(
       sampleBundle({
-        locations: [sampleLocation({ articleId: "art-local", revision: 1 })],
+        locations: [sampleLocation({ articleId: "art-local", revision: 1, textId: localTextId() })],
       }),
     );
 
@@ -919,6 +927,7 @@ describe("resolveImportPlan — override matrix (09-03 Task 2)", () => {
       revision: 1,
       graphemeOffset: 9,
       savedAt: "2026-08-15T12:00:00.000Z",
+      textId: localTextId(),
     });
     const bundle = sampleBundle({ locations: [newer] });
     const preview = await detectImportPreview(bundle);
@@ -945,6 +954,7 @@ describe("resolveImportPlan — override matrix (09-03 Task 2)", () => {
       revision: 1,
       graphemeOffset: 9,
       savedAt: "2026-08-14T00:00:00.000Z",
+      textId: localTextId(),
     });
     const bundle = sampleBundle({ locations: [older] });
     const preview = await detectImportPreview(bundle);
@@ -1044,6 +1054,7 @@ describe("resolveImportPlan — override matrix (09-03 Task 2)", () => {
           articleId: "art-local",
           revision: 1,
           savedAt: "2026-08-15T12:00:00.000Z",
+          textId: localTextId(),
         }),
       ],
     });
@@ -1754,5 +1765,106 @@ describe("#144 — the same revision number over a different ingest", () => {
     );
     expect(plan.articlesToWrite.map((a) => a.id)).toEqual(["art-local"]);
     expect(plan.locationsToWrite).toEqual([incoming]);
+  });
+});
+
+// ── #144 follow-up: a legacy position whose text the bundle can't name ──────
+//
+// Import stamps a legacy record with the textId of the article it travelled
+// with (stampLegacyTextIds), but only when that article is at the record's
+// revision. A legacy position at another revision has no text in the bundle
+// to identify, and a position has no quote to re-match, so it is refused and
+// the preview says so — never written to be trusted by revision alone.
+describe("#144 follow-up — legacy positions the bundle can't identify", () => {
+  beforeEach(async () => {
+    await wipeDatabase();
+  });
+
+  /** A legacy (no textId) position at revision 1, riding a bundle whose
+   * article is at revision 2 — its text is nowhere in the bundle. */
+  function strandedBundle(): ExportBundle {
+    return sampleBundle({
+      articles: [sampleArticle({ id: "art-theirs", revision: 2 })],
+      locations: [sampleLocation({ articleId: "art-theirs", revision: 1 })],
+    });
+  }
+
+  it("refuses it in the plan and counts it in the preview", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const bundle = strandedBundle();
+    const preview = await detectImportPreview(bundle);
+    expect(preview.unverifiedLocations).toBe(1);
+    expect(preview.added.locations).toBe(0);
+    expect(preview.conflicts.find((c) => c.kind === "location")).toBeUndefined();
+    const plan = await resolveImportPlan(
+      bundle,
+      preview,
+      { ...ALL_SKIP, location: "overwrite" },
+      false,
+    );
+    expect(plan.locationsToWrite).toEqual([]);
+    expect(plan.skipped.locations).toBe(1);
+  });
+
+  it("refuses it even when it would collide with a local position", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    await seedLocalConflictSurface();
+    const bundle = sampleBundle({
+      articles: [sampleArticle({ id: "art-local", revision: 2 })],
+      locations: [
+        sampleLocation({
+          articleId: "art-local",
+          revision: 1,
+          savedAt: "2026-12-01T00:00:00.000Z",
+        }),
+      ],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.unverifiedLocations).toBe(1);
+    expect(preview.conflicts.find((c) => c.kind === "location")).toBeUndefined();
+    const plan = await resolveImportPlan(
+      bundle,
+      preview,
+      { ...ALL_SKIP, location: "overwrite" },
+      false,
+    );
+    expect(plan.locationsToWrite).toEqual([]);
+  });
+
+  it("still imports a legacy position riding its article at the same revision", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const bundle = sampleBundle({
+      articles: [sampleArticle({ id: "art-theirs", revision: 1 })],
+      locations: [sampleLocation({ articleId: "art-theirs", revision: 1 })],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.unverifiedLocations).toBe(0);
+    expect(preview.added.locations).toBe(1);
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.locationsToWrite).toHaveLength(1);
+  });
+
+  it("still imports a legacy position on a bundled fixture at its revision", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const fixture = libraryFixtures[0]!;
+    const bundle = sampleBundle({
+      locations: [sampleLocation({ articleId: fixture.id, revision: fixture.revision })],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.unverifiedLocations).toBe(0);
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.locationsToWrite).toHaveLength(1);
+  });
+
+  it("still imports a position that carries its own textId", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    const bundle = sampleBundle({
+      articles: [sampleArticle({ id: "art-theirs", revision: 2 })],
+      locations: [sampleLocation({ articleId: "art-theirs", revision: 1, textId: "t1-abc" })],
+    });
+    const preview = await detectImportPreview(bundle);
+    expect(preview.unverifiedLocations).toBe(0);
+    const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    expect(plan.locationsToWrite).toHaveLength(1);
   });
 });

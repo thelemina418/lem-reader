@@ -81,6 +81,7 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
     conflictingCollections: 0, // issue #248/#249 — no kept-local conflicts in this base preview
     collectionConflicts: [], // issue #249 — no per-collection choice rows in this base preview
     detachedArticleNotes: 0, // issue #211 — no detached-note skips in this base preview
+    unverifiedLocations: 0, // issue #144 — no unidentified positions in this base preview
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68 — none in this base preview
   };
 }
@@ -177,6 +178,26 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
     expect(
       screen.queryByText(/will be skipped because (its|their) images aren't included/),
     ).toBeNull();
+  });
+
+  // ── Issue #144: positions the bundle can't name the text of are refused,
+  // and the preview says so up front (singular + plural).
+  it("warns that one reading position will be skipped", () => {
+    renderDialog({ preview: { ...samplePreview(false), unverifiedLocations: 1 } });
+    expect(
+      screen.getByText(
+        "1 reading position will be skipped because the bundle doesn't include the version of the article it was saved on.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("warns how many reading positions will be skipped", () => {
+    renderDialog({ preview: { ...samplePreview(false), unverifiedLocations: 4 } });
+    expect(
+      screen.getByText(
+        "4 reading positions will be skipped because the bundle doesn't include the versions of the articles they were saved on.",
+      ),
+    ).toBeTruthy();
   });
 
   // ── Issue #248: the collection boundary-gate warnings — the honest
@@ -411,6 +432,7 @@ function sampleMetadataPreview(): ImportPreviewData {
     conflictingCollections: 0, // issue #248
     collectionConflicts: [], // issue #249
     detachedArticleNotes: 0, // issue #211 — no detached-note skips in this preview
+    unverifiedLocations: 0, // issue #144
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68
   };
 }

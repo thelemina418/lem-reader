@@ -38,6 +38,7 @@ import type {
   NoteRecord,
   ReaderSettings,
 } from "../../../src/content/schema";
+import { textIdOf } from "../../../src/content/sameText";
 import { ExportBundleSchema } from "../../../src/portability/bundle";
 import type { ExportBundle } from "../../../src/portability/bundle";
 import type { Overrides } from "../../../src/portability/conflicts";
@@ -288,6 +289,9 @@ describe("applyImport — happy path (09-04 Task 3)", () => {
           revision: 1,
           graphemeOffset: 9,
           savedAt: "2026-08-15T12:00:00.000Z",
+          // #144 — saved on the local revision-1 text; a legacy position at
+          // a revision the bundle doesn't carry is refused.
+          textId: textIdOf(sampleArticle({ id: "art-local", revision: 1 })),
         }),
       ],
       preferences: prefs,

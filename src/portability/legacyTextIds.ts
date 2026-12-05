@@ -14,7 +14,9 @@
 // re-match by quote, and a position opens at the top.
 //
 // Records at another revision, or whose article is not in the bundle, are
-// left as they are: their text isn't in the bundle to identify.
+// left as they are: their text isn't in the bundle to identify. A highlight
+// still re-matches by quote; a position can't, so the import plan refuses
+// it and the preview counts it (`isUnidentifiedLocation` in conflicts.ts).
 
 import { textIdOf } from "../content/sameText";
 import type { ExportBundle } from "./bundle";
