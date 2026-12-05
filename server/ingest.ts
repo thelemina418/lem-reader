@@ -666,6 +666,11 @@ export interface IngestOptions {
    * e.g. the HTTP request aborted. Remaining cards and figures fall back;
    * the ingest itself still completes. */
   signal?: AbortSignal;
+  /** Issue #164 — told about each failure the reader sees as
+   * "server-error" (a pipeline bug, not an honest refusal), so the wrapper
+   * can report it (server/errorReporting.ts). Called with the thrown value;
+   * the wrapper decides what of it may be recorded. */
+  onServerError?: (error: unknown) => void;
 }
 
 /**
@@ -1287,10 +1292,13 @@ export async function ingest(
     // IngestionResponse. IngestionError carries the typed reason verbatim;
     // any other throw (ZodError, etc.) is wrapped as "server-error" — the
     // reader sees the honest server-error surface; the specifics are logged
-    // server-side (07-06 adapter owns logging).
-    if (e instanceof IngestionError) {
+    // server-side: `onServerError` hands the throw to the wrapper, which
+    // reports only an allowlisted summary of it (#164). A deliberate
+    // IngestionError("server-error") is a failure too and is reported.
+    if (e instanceof IngestionError && e.reason !== "server-error") {
       return { ok: false, reason: e.reason };
     }
+    options.onServerError?.(e);
     return { ok: false, reason: "server-error" };
   }
 }
