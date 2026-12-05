@@ -94,6 +94,29 @@ export function mapReasonToCopy(
   }
 }
 
+/** Issue #159 — the Add dialog's offline sentence. The installed app opens
+ * offline (service worker), but ingest always needs the network. */
+export const OFFLINE_ADD_COPY =
+  "You're offline. Adding an article needs a connection; your library and saved articles still open.";
+
+/**
+ * addRefusalCopy — the Add dialog's refusal phrase (issue #159). A request
+ * that never reached the server while the browser reports no network
+ * ("fetch-failed", or the "server-error" catch-all a raw fetch rejection
+ * becomes) says the reader is offline. Every other reason — and every
+ * reason while online — keeps its mapReasonToCopy phrase.
+ */
+export function addRefusalCopy(
+  reason: IngestionFailureReason,
+  online: boolean,
+  retryAfterSeconds?: number,
+): string {
+  if (!online && (reason === "server-error" || reason === "fetch-failed")) {
+    return OFFLINE_ADD_COPY;
+  }
+  return mapReasonToCopy(reason, retryAfterSeconds);
+}
+
 /**
  * retryWait — a rate-limit wait as a reader says it (issue #157): up to a
  * minute is "a minute", then whole minutes rounded up, then whole hours. No

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { currentChannel, resolveAppCommit, resolveAppVersion } from "./channel/channel";
 import { installErrorReporting, postErrorReport } from "./monitoring/clientReporting";
+import { registerServiceWorker } from "./serviceWorker/register";
 import "./app.css";
 
 // Issue #45 — Next is marked wherever it is shown, browser tabs and
@@ -33,3 +34,6 @@ createRoot(root).render(
     <App />
   </StrictMode>,
 );
+
+// Issue #159 — offline launch for the installed app (production only).
+registerServiceWorker();

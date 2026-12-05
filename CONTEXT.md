@@ -32,6 +32,10 @@ _Avoid_: highlight note (when no passage is attached), article tag
 A label attached to an individual highlight or article note, independent of the article's tags.
 _Avoid_: article tag (when the label belongs to an annotation)
 
+**Offline launch**:
+The installed app opening with no network: the library and saved articles are already on the device, and the service worker supplies the app itself and its fonts. Adding an article still needs the network and says so. A new version takes over at the next launch, never during an open session (ADR 0022).
+_Avoid_: offline mode (there is no mode to switch), sync
+
 **Starter article**:
 Getting Started with Keepbook, the optional introductory article supplied with a new library.
 _Avoid_: permanent fixture, mandatory tutorial
