@@ -1,0 +1,175 @@
+// server/ingestGuard.ts
+// Issue #157 — the abuse guard in front of POST /api/ingest. Every ingest can
+// spend ~30 s of server time, and local-only readers add articles without an
+// account, so the endpoint is protected by three checks that never put a
+// login wall or a visible challenge in front of a reader:
+//
+//   1. ORIGIN — the request must come from the app's own page: an `Origin`
+//      header whose host is the host the request was sent to, and (when the
+//      browser sends it) `Sec-Fetch-Site: same-origin`. A script with no
+//      Origin, or another site's page, is refused.
+//   2. RATE LIMIT — per client (the platform-reported client IP), a sliding
+//      window: INGEST_RATE_LIMITS below, documented in docs/ingest-limits.md.
+//   3. BOT CHECK — an injected verdict (Vercel BotID on the deployed
+//      function, see api-src/ingest.ts). If the check itself errors the
+//      request is let through: a misconfigured check must not lock every
+//      reader out, and the origin and rate-limit guards still hold.
+//
+// Refusals are typed IngestionResponse envelopes (`request-unverified` or
+// `rate-limited` + retryAfterSeconds) so the add-article flow shows calm copy
+// that says when to try again — never a generic server error.
+//
+// The limiter is in memory, per function instance. It bounds a client that
+// lands on one instance (Fluid Compute reuses instances across requests); the
+// platform-wide limit is a Vercel WAF rule a person configures — see
+// docs/ingest-limits.md.
+import type { IngestionResponse } from "../src/ingestion/types";
+
+/** One sliding-window rule: at most `limit` requests per `windowMs`. */
+export interface RateRule {
+  limit: number;
+  windowMs: number;
+}
+
+/**
+ * INGEST_RATE_LIMITS — per client. 30 a minute leaves room for a burst of
+ * adds plus opening Discover (which refreshes every subscribed feed through
+ * this endpoint); 300 an hour is far beyond a reading habit but stops a
+ * steady drip of scripted requests. Keep docs/ingest-limits.md in step.
+ */
+export const INGEST_RATE_LIMITS: readonly RateRule[] = [
+  { limit: 30, windowMs: 60_000 },
+  { limit: 300, windowMs: 60 * 60_000 },
+];
+
+/** How many clients the in-memory limiter tracks before evicting the oldest. */
+const MAX_TRACKED_CLIENTS = 10_000;
+
+export type RateDecision = { ok: true } | { ok: false; retryAfterSeconds: number };
+
+export interface RateLimiter {
+  /** Record one request for `key` at `now`, or refuse it if a rule is full. */
+  take(key: string, now: number): RateDecision;
+}
+
+export function createRateLimiter(rules: readonly RateRule[] = INGEST_RATE_LIMITS): RateLimiter {
+  const longestWindow = Math.max(...rules.map((r) => r.windowMs));
+  // key → ascending request timestamps within the longest window.
+  const seen = new Map<string, number[]>();
+
+  return {
+    take(key, now) {
+      const stamps = (seen.get(key) ?? []).filter((t) => t > now - longestWindow);
+      let retryAfterMs = 0;
+      for (const rule of rules) {
+        const inWindow = stamps.filter((t) => t > now - rule.windowMs);
+        if (inWindow.length >= rule.limit) {
+          // The slot frees when the oldest request that fills the rule ages out.
+          const freesAt = inWindow[inWindow.length - rule.limit]! + rule.windowMs;
+          retryAfterMs = Math.max(retryAfterMs, freesAt - now);
+        }
+      }
+      if (retryAfterMs > 0) {
+        seen.set(key, stamps);
+        return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)) };
+      }
+      stamps.push(now);
+      seen.delete(key); // re-insert so Map order tracks recency
+      seen.set(key, stamps);
+      if (seen.size > MAX_TRACKED_CLIENTS) {
+        const oldest = seen.keys().next().value;
+        if (oldest !== undefined) seen.delete(oldest);
+      }
+      return { ok: true };
+    },
+  };
+}
+
+export interface BotVerdict {
+  isBot: boolean;
+}
+
+export interface IngestGuardDeps {
+  limiter: RateLimiter;
+  now: () => number;
+  /** The bot verdict for this request; may throw (then the request passes). */
+  botCheck: (request: Request) => Promise<BotVerdict>;
+}
+
+export interface IngestRefusal {
+  status: number;
+  headers: Record<string, string>;
+  body: IngestionResponse;
+}
+
+function hostOf(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** Is this the app's own page calling its own endpoint? */
+export function isSameOrigin(request: Request): boolean {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite !== null && fetchSite !== "same-origin") return false;
+  const originHost = hostOf(request.headers.get("origin"));
+  if (originHost === null) return false;
+  const requestHosts = [
+    request.headers.get("x-forwarded-host"),
+    request.headers.get("host"),
+    hostOf(request.url),
+  ]
+    .filter((h): h is string => typeof h === "string" && h.length > 0)
+    .map((h) => h.trim().toLowerCase());
+  return requestHosts.includes(originHost);
+}
+
+/**
+ * The client a request counts against. On Vercel `x-real-ip` and
+ * `x-forwarded-for` are set by the platform (client values are overwritten).
+ */
+export function clientKey(request: Request): string {
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return forwarded || "unknown-client";
+}
+
+const unverified: IngestRefusal = {
+  status: 403,
+  headers: {},
+  body: { ok: false, reason: "request-unverified" },
+};
+
+/**
+ * guardIngestRequest — null when the request may proceed to ingest, or the
+ * typed refusal to send. Cheapest check first; a cross-site request never
+ * spends the client's allowance or a bot-check call.
+ */
+export async function guardIngestRequest(
+  request: Request,
+  deps: IngestGuardDeps,
+): Promise<IngestRefusal | null> {
+  if (!isSameOrigin(request)) return unverified;
+
+  const decision = deps.limiter.take(clientKey(request), deps.now());
+  if (!decision.ok) {
+    return {
+      status: 429,
+      headers: { "retry-after": String(decision.retryAfterSeconds) },
+      body: { ok: false, reason: "rate-limited", retryAfterSeconds: decision.retryAfterSeconds },
+    };
+  }
+
+  let verdict: BotVerdict;
+  try {
+    verdict = await deps.botCheck(request);
+  } catch (e) {
+    console.error("[ingest] bot check unavailable; request allowed", e);
+    return null;
+  }
+  return verdict.isBot ? unverified : null;
+}

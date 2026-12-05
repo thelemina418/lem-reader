@@ -93,6 +93,8 @@ Keepbook is served on two channels ([ADR 0013](docs/adr/0013-release-channels-pr
 
 Production moves only on a published release, which promotes the exact build Next already ran. Each channel and domain keeps its own local library; move between them with export and import. How to cut a release, roll back, and the emergency path: [`ops/release/README.md`](ops/release/README.md).
 
+Adding an article goes through `/api/ingest`, which refuses requests from other sites, rate-limits each client (30 requests a minute, 300 an hour), and can run an invisible bot check. No account is needed. Limits and the setup steps for a person: [`docs/ingest-limits.md`](docs/ingest-limits.md).
+
 Vercel applies a request-body ceiling before application code runs. Binary PDF or EPUB uploads above roughly 3.4 MB decoded may reach the platform's 4.5 MB request limit after base64/JSON encoding and return the app's calm server-error state. Supporting larger uploads requires a direct blob-upload path rather than raising Keepbook's own ingestion limit.
 
 ## Project map

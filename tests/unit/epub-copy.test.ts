@@ -30,13 +30,14 @@ describe("mapReasonToCopy EPUB entries (12-03 Task 2)", () => {
     }
   });
 
-  it("returns a non-empty calm phrase ending in a period for EVERY cataloged reason (exhaustive, 23)", () => {
-    // 23 since issue #120: the 24-reason catalog of issue #121 (the 20-reason
+  it("returns a non-empty calm phrase ending in a period for EVERY cataloged reason (exhaustive, 25)", () => {
+    // 25 since issue #157 (the rate-limited + request-unverified abuse-guard
+    // refusals, pinned in tests/unit/ingest-guard-copy.test.ts). 23 since issue #120: the 24-reason catalog of issue #121 (the 20-reason
     // Phase 7 base minus the never-emitted extraction-too-low-confidence,
     // plus the four YouTube transcript refusals — each pinned byte-for-byte
     // in tests/unit/youtube-copy.test.ts — and the feed-unreadable member)
     // minus pdf-multi-column (ADR 0016 — columns are read, never refused).
-    expect(IngestionFailureReasonEnum.options.length).toBe(23);
+    expect(IngestionFailureReasonEnum.options.length).toBe(25);
     for (const reason of IngestionFailureReasonEnum.options) {
       const copy = mapReasonToCopy(reason);
       expect(copy.length).toBeGreaterThan(0);

@@ -499,7 +499,7 @@ export function AddDialog({
   function applyOutcome(outcome: AddToLibraryOutcome | CollectionImportOutcome) {
     if (outcome.outcome === "refused") {
       setStatus("error");
-      setMessage(mapReasonToCopy(outcome.reason));
+      setMessage(mapReasonToCopy(outcome.reason, outcome.retryAfterSeconds));
       return;
     }
     // Issue #15 — the collection-destination outcomes. Already in this

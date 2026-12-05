@@ -30,6 +30,7 @@ import { readFileSync } from "node:fs";
 import { createRequire as nodeCreateRequire, isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveBotCheck } from "./lib/bot-check.mjs";
 import { resolveCommitSha } from "./lib/commit-sha.mjs";
 
 const require = nodeCreateRequire(import.meta.url);
@@ -176,6 +177,9 @@ await build({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(resolveCommitSha()),
+    // Issue #157 — the BotID switch, decided once per build (the client
+    // bundle reads the same decision in vite.config.ts).
+    __BOT_CHECK__: JSON.stringify(resolveBotCheck()),
   },
   plugins: [jsdomDefaultStylesheetPlugin, cssTreeJsonInlinePlugin, jsdomSyncXhrWorkerPlugin],
   logLevel: "info",

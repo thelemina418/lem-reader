@@ -282,6 +282,38 @@ describe("IngestionClient (07-06 Task 1)", () => {
     expect(IngestionError).toBeDefined();
   });
 
+  // Issue #157 — the abuse guard's rate-limit refusal carries how long to
+  // wait, so the add-article flow can say when to try again.
+  it("carries retryAfterSeconds on a 429 rate-limited refusal", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, reason: "rate-limited", retryAfterSeconds: 42 }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "42" },
+      }),
+    );
+
+    const { ingestUrl } = await loadClient();
+    await expect(ingestUrl("https://example.com/article")).rejects.toMatchObject({
+      name: "IngestionError",
+      reason: "rate-limited",
+      retryAfterSeconds: 42,
+    });
+  });
+
+  it("ignores a malformed retryAfterSeconds rather than showing a wrong time", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, reason: "rate-limited", retryAfterSeconds: -5 }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const { ingestUrl } = await loadClient();
+    const error = await ingestUrl("https://example.com/article").catch((e: unknown) => e);
+    expect(error).toMatchObject({ reason: "rate-limited" });
+    expect((error as { retryAfterSeconds?: number }).retryAfterSeconds).toBeUndefined();
+  });
+
   // Phase 11 Plan 04 Task 1 — the PDF upload arm (ING-04). ingestPdf posts
   // the widened {pdf, filename} envelope through the SAME shared ingest
   // pipeline: typed refusal throw + ArticleSchema re-validation below the
@@ -780,6 +812,41 @@ describe("AddDialog .epub picker arm (12-03 Task 2)", () => {
     await screen.findByText("This book is too large to add.");
     expect(arrayBufferSpy).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Issue #157 — an over-limit add shows the calm copy with the server's
+  // wait, in the dialog's status region, and keeps the typed address.
+  it("a rate-limited add says when to try again and keeps the address", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, reason: "rate-limited", retryAfterSeconds: 150 }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "150" },
+      }),
+    );
+    const { AddDialog } = await import("../../src/ingestion/AddDialog");
+    const { SettingsProvider } = await import("../../src/settings/SettingsContext");
+    const { render } = await import("@testing-library/react");
+    const { createElement } = await import("react");
+    render(
+      createElement(
+        SettingsProvider,
+        null,
+        createElement(AddDialog, {
+          open: true,
+          onCancel: () => {},
+          onSaved: () => {},
+          onQuietSave: () => {},
+          tagStats: [],
+        }),
+      ),
+    );
+    const input = screen.getByLabelText("Add by URL") as HTMLInputElement;
+    await user.type(input, "https://example.com/article");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    await screen.findByText("You've added a lot in a short time. Try again in 3 minutes.");
+    expect(input.value).toBe("https://example.com/article");
   });
 
   it("saves a book through hasBook-then-saveBook and surfaces the D12-11 skip disclosure", async () => {

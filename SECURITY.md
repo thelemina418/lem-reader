@@ -16,6 +16,6 @@ Earlier releases, older commits, self-hosted copies, and forks are not maintaine
 
 ## Security model
 
-The canonical document model is the rendering boundary. Ingestion validates and sanitizes content before it reaches React, and the application does not use `dangerouslySetInnerHTML`. URL ingestion also rejects private and special-use network targets and applies redirect and size limits.
+The canonical document model is the rendering boundary. Ingestion validates and sanitizes content before it reaches React, and the application does not use `dangerouslySetInnerHTML`. URL ingestion also rejects private and special-use network targets and applies redirect and size limits. The ingestion endpoint refuses cross-site requests, rate-limits each client, and can check for bots ([`docs/ingest-limits.md`](docs/ingest-limits.md)).
 
 These controls reduce risk but do not make arbitrary documents trustworthy. Avoid importing sensitive material into an untrusted deployment, and review a deployment's hosting and retention policies before use.

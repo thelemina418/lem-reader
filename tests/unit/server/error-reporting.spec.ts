@@ -60,6 +60,9 @@ const validReport = {
   frames: [{ file: "index-abc.js", line: 3, column: 9 }],
 };
 
+// Issue #157 — /api/ingest refuses requests without the app's own Origin.
+const APP_ORIGIN = { origin: "https://reader.thelemina.dev" };
+
 function post(path: string, body: string, headers: Record<string, string> = {}): Request {
   return new Request(`https://reader.thelemina.dev${path}`, {
     method: "POST",
@@ -153,7 +156,7 @@ describe("/api/ingest failure reports", () => {
       return { ok: false, reason: "server-error" };
     });
 
-    const res = await ingestHandler.fetch(post("/api/ingest", body));
+    const res = await ingestHandler.fetch(post("/api/ingest", body, APP_ORIGIN));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ ok: false, reason: "server-error" });
 
@@ -173,7 +176,7 @@ describe("/api/ingest failure reports", () => {
   it("reports a throw that escapes the pipeline and answers server-error", async () => {
     ingestMock.mockRejectedValue(contentError());
 
-    const res = await ingestHandler.fetch(post("/api/ingest", body));
+    const res = await ingestHandler.fetch(post("/api/ingest", body, APP_ORIGIN));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ ok: false, reason: "server-error" });
     expect(loggedReports()).toHaveLength(1);
@@ -182,7 +185,7 @@ describe("/api/ingest failure reports", () => {
 
   it("does not report an honest refusal (the reader's input, not a failure)", async () => {
     ingestMock.mockResolvedValue({ ok: false, reason: "ssrf-blocked-metadata" });
-    await ingestHandler.fetch(post("/api/ingest", body));
+    await ingestHandler.fetch(post("/api/ingest", body, APP_ORIGIN));
     expect(logged).toEqual([]);
   });
 });

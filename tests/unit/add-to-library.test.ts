@@ -31,10 +31,12 @@ vi.mock("../../src/ingestion/IngestionClient", () => ({
   browserPreferredLanguages: vi.fn(),
   IngestionError: class IngestionError extends Error {
     readonly reason: string;
-    constructor(reason: string, message?: string) {
+    readonly retryAfterSeconds: number | undefined;
+    constructor(reason: string, message?: string, options: { retryAfterSeconds?: number } = {}) {
       super(message ?? reason);
       this.name = "IngestionError";
       this.reason = reason;
+      this.retryAfterSeconds = options.retryAfterSeconds;
     }
   },
 }));
@@ -669,6 +671,16 @@ describe("addToLibrary — refusal mapping (never throws for policy)", () => {
     const outcome = await addToLibrary({ kind: "url", url: "http://169.254.169.254/" });
 
     expect(outcome).toEqual({ outcome: "refused", reason: "ssrf-blocked-metadata" });
+  });
+
+  // Issue #157 — the rate-limit wait reaches the dialog so it can say when.
+  it("a rate-limited refusal carries the server's retry wait", async () => {
+    ingestUrlMock.mockRejectedValue(
+      new IngestionError("rate-limited", undefined, { retryAfterSeconds: 90 }),
+    );
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/a" });
+
+    expect(outcome).toEqual({ outcome: "refused", reason: "rate-limited", retryAfterSeconds: 90 });
   });
 
   it("an epub refusal passes its typed reason through", async () => {
