@@ -15,7 +15,7 @@
   "bugs": {
     "url": "https://github.com/thelemina418/lem-reader/issues"
   },
-  "homepage": "https://lem-reader.vercel.app/",
+  "homepage": "https://reader.thelemina.dev/",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/preflight.mjs && npm run build:api && tsc && vite build",
