@@ -20,6 +20,7 @@
 // TOCTOU per T-7-04, acceptable, closed by a future Workers deploy).
 import type { ServerResponse } from "node:http";
 import type { ViteDevServer, Connect } from "vite";
+import { reportIngestFailure } from "../server/errorReporting";
 import { handleIngestBody } from "../server/ingestAdapter";
 import { MAX_INGEST_BODY_BYTES } from "../server/limits";
 import type { IngestionResponse } from "../src/ingestion/types";
@@ -179,6 +180,8 @@ export function viteIngestMiddleware(): (server: ViteDevServer) => void {
       res.on("close", onClose);
       const { status, body: responseBody } = await handleIngestBody(body, {
         signal: aborted.signal,
+        // Issue #164 — the same allowlisted failure report as production.
+        onServerError: reportIngestFailure,
       }).finally(() => res.off("close", onClose));
       res.statusCode = status;
       res.setHeader("Content-Type", "application/json");

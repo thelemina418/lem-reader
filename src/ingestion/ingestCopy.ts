@@ -27,7 +27,10 @@ import type { IngestionFailureReason } from "./types";
  * tests/unit/epub-copy.test.ts (Phase 12 Plan 03) pins the four EPUB
  * entries byte-for-byte at this same live exported surface.
  */
-export function mapReasonToCopy(reason: IngestionFailureReason): string {
+export function mapReasonToCopy(
+  reason: IngestionFailureReason,
+  retryAfterSeconds?: number,
+): string {
   switch (reason) {
     case "ssrf-blocked-scheme":
     case "ssrf-blocked-private-ip":
@@ -77,6 +80,12 @@ export function mapReasonToCopy(reason: IngestionFailureReason): string {
     // per-surface voice — no second reason enum).
     case "feed-unreadable":
       return "This feed couldn't be read — it may be malformed or not a feed.";
+    // Issue #157 — the /api/ingest abuse guard. Pinned byte-for-byte by
+    // tests/unit/ingest-guard-copy.test.ts; each says when to try again.
+    case "rate-limited":
+      return `You've added a lot in a short time. Try again in ${retryWait(retryAfterSeconds)}.`;
+    case "request-unverified":
+      return "Keepbook couldn't confirm this request came from the app. Reload Keepbook, then try again.";
     case "already-in-library":
       return "Already in your library.";
     case "server-error":
@@ -85,16 +94,60 @@ export function mapReasonToCopy(reason: IngestionFailureReason): string {
   }
 }
 
+/** Issue #159 — the Add dialog's offline sentence. The installed app opens
+ * offline (service worker), but ingest always needs the network. */
+export const OFFLINE_ADD_COPY =
+  "You're offline. Adding an article needs a connection; your library and saved articles still open.";
+
+/**
+ * addRefusalCopy — the Add dialog's refusal phrase (issue #159). A request
+ * that never reached the server while the browser reports no network
+ * ("fetch-failed", or the "server-error" catch-all a raw fetch rejection
+ * becomes) says the reader is offline. Every other reason — and every
+ * reason while online — keeps its mapReasonToCopy phrase.
+ */
+export function addRefusalCopy(
+  reason: IngestionFailureReason,
+  online: boolean,
+  retryAfterSeconds?: number,
+): string {
+  if (!online && (reason === "server-error" || reason === "fetch-failed")) {
+    return OFFLINE_ADD_COPY;
+  }
+  return mapReasonToCopy(reason, retryAfterSeconds);
+}
+
+/**
+ * retryWait — a rate-limit wait as a reader says it (issue #157): up to a
+ * minute is "a minute", then whole minutes rounded up, then whole hours. No
+ * wait from the server reads as "a few minutes".
+ */
+function retryWait(seconds: number | undefined): string {
+  if (seconds === undefined) return "a few minutes";
+  if (seconds <= 60) return "a minute";
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = Math.ceil(minutes / 60);
+  return hours === 1 ? "an hour" : `${hours} hours`;
+}
+
 /**
  * mapFeedReasonToCopy — the Discover surface's feed-aware copy mapping
  * (issue #121). Delegates EVERY cataloged reason to mapReasonToCopy except
- * the four whose shipped phrases assume an article page ("page", "article"):
+ * the ones whose shipped phrases assume an article page or an add:
  * a feed candidate refused for content-type, size, or reachability gets the
  * same calm voice pointed at the feed. Everything else (SSRF blocks,
  * already-in-library, server-error) is already feed-neutral.
  */
-export function mapFeedReasonToCopy(reason: IngestionFailureReason): string {
+export function mapFeedReasonToCopy(
+  reason: IngestionFailureReason,
+  retryAfterSeconds?: number,
+): string {
   switch (reason) {
+    // Review P2 — feed lookups have their own allowance (they never spend
+    // the reader's adds), so the copy is about feeds; it still says when.
+    case "rate-limited":
+      return `Feeds have been checked a lot in a short time. Try again in ${retryWait(retryAfterSeconds)}.`;
     case "unsupported-content-type":
       return "This address isn't an RSS or Atom feed.";
     case "response-too-large":

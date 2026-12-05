@@ -34,6 +34,7 @@
 // the highlights export is one loadLibrarySnapshot() call at action time —
 // always the truth at the moment of export), and a landed import calls the
 // ONE invalidateLibrarySnapshot() so mounted surfaces re-derive.
+import { ABOUT_PAGES } from "../routes/about/aboutPages";
 import { SPEECH_BROWSER_NOTICE } from "../readaloud/webSpeech";
 import { counted, importOutcomeMessage } from "./importOutcomeMessage";
 import { RestoreStarterButton } from "./RestoreStarterButton";
@@ -63,6 +64,7 @@ import type { ImportPreviewData, Overrides, ValidatedImportAsset } from "../port
 import type { ExportBundle } from "../portability/bundle";
 import type { HighlightEntry, HighlightSection } from "../portability/markdown";
 import { downloadBlob } from "../portability/download";
+import { recordLibraryExport } from "../ingestion/library/backupReminderPolicy";
 // Issue #98 (decision #96) — the ONE polite status-region primitive (the
 // "Your data" cluster announces through it) + the shared spinner arc for
 // the unified in-flight register.
@@ -472,8 +474,11 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       // The bundle reads preferences from the stored row — land any edit
       // still inside the settings debounce first so it rides the export.
       await flushPendingSave();
-      const { bytes, articleCount } = await buildBundle();
+      const { bytes, articleCount, backupItemCount } = await buildBundle();
       downloadBlob([bytes], BUNDLE_FILENAME, "application/zip");
+      // Issue #156 — a finished whole-library export resets the back-up
+      // reminder, measured with the same item count it compares against.
+      recordLibraryExport(backupItemCount);
       // Terminal-granularity summary (RESEARCH A6).
       setDataMessage(
         `Exported ${counted(articleCount, "article", "articles")} to ${BUNDLE_FILENAME}.`,
@@ -1070,6 +1075,24 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
           <p className="settings-version">
             {versionLine(currentChannel(), resolveAppVersion(), resolveAppCommit())}
           </p>
+          {/* Issue #161 — the about pages (privacy, terms, support; the
+            accessibility statement, issue #163, joins the same table). The
+            panel is reachable from every destination, which makes it the
+            stable home for these links. A followed link closes the panel
+            through the × button's own onClose path, so the page it opens is
+            not left behind the modal dialog; the hash navigation itself is
+            the link's default action. */}
+          <nav className="settings-about" aria-label="About Keepbook">
+            <ul>
+              {ABOUT_PAGES.map((page) => (
+                <li key={page.slug}>
+                  <a href={page.href} onClick={onClose}>
+                    {page.linkLabel}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
         </div>
       </dialog>
 

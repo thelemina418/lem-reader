@@ -33,7 +33,7 @@ import type { Collection, CollectionEntryTarget } from "../../content/schema";
  */
 export type CollectionImportOutcome =
   /** The library refused — nothing was saved, nothing was added. */
-  | { outcome: "refused"; reason: IngestionFailureReason }
+  | { outcome: "refused"; reason: IngestionFailureReason; retryAfterSeconds?: number }
   /** The reading (new or existing) is now the collection's last entry.
    * `notes` are the visible-limit disclosures of a NEW save (empty for a
    * confident save and for an existing reading). */
@@ -107,7 +107,13 @@ export async function importIntoCollection(
     target = { kind: "book", bookId: libraryOutcome.existingBookId };
     saved = false;
   } else {
-    return { outcome: "refused", reason: libraryOutcome.reason };
+    return libraryOutcome.retryAfterSeconds === undefined
+      ? { outcome: "refused", reason: libraryOutcome.reason }
+      : {
+          outcome: "refused",
+          reason: libraryOutcome.reason,
+          retryAfterSeconds: libraryOutcome.retryAfterSeconds,
+        };
   }
 
   try {

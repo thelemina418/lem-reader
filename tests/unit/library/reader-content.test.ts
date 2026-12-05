@@ -7,7 +7,7 @@ import { libraryFixtures } from "../../../src/fixtures";
 import type { Book, HighlightRecord, NoteRecord } from "../../../src/content/schema";
 import type { ArticleNote } from "../../../src/persistence/articleNotesStore";
 import { EMPTY_LIBRARY_SNAPSHOT } from "../../../src/ingestion/library/librarySnapshot";
-import { holdsReaderContent } from "../../../src/ingestion/library/readerContent";
+import { backupItemCount, holdsReaderContent } from "../../../src/ingestion/library/readerContent";
 import { STARTER_ARTICLE_ID } from "../../../src/persistence/starterArticleStore";
 
 const starter = libraryFixtures.find((a) => a.id === STARTER_ARTICLE_ID)!;
@@ -49,5 +49,30 @@ describe("holdsReaderContent", () => {
 
   it("is true when a collection exists", () => {
     expect(holdsReaderContent({ ...starterOnly, collectionCount: 1 })).toBe(true);
+  });
+});
+
+// Issue #156 — the back-up reminder's growth signal: how many things an
+// export would carry that the reader made.
+describe("backupItemCount", () => {
+  it("is zero for the untouched starter article alone", () => {
+    expect(backupItemCount(starterOnly)).toBe(0);
+    expect(backupItemCount(EMPTY_LIBRARY_SNAPSHOT)).toBe(0);
+  });
+
+  it("counts added articles, highlights, highlight notes and article notes", () => {
+    const added = { ...starter, id: "reader-added" };
+    const highlight = { id: "h1", articleId: STARTER_ARTICLE_ID } as HighlightRecord;
+    const note = { id: "n1", highlightId: "h1" } as NoteRecord;
+    const articleNote = { id: "an1", articleId: "reader-added" } as unknown as ArticleNote;
+    expect(
+      backupItemCount({
+        ...starterOnly,
+        articles: [starter, added],
+        highlights: [highlight],
+        notes: [note],
+        articleNotes: [articleNote],
+      }),
+    ).toBe(4);
   });
 });

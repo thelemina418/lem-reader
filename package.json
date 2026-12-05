@@ -15,7 +15,7 @@
   "bugs": {
     "url": "https://github.com/thelemina418/lem-reader/issues"
   },
-  "homepage": "https://lem-reader.vercel.app/",
+  "homepage": "https://reader.thelemina.dev/",
   "scripts": {
     "dev": "vite",
     "build": "node scripts/preflight.mjs && npm run build:api && tsc && vite build",
@@ -43,11 +43,13 @@
     "typecheck": "tsc",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "icons": "node scripts/generate-app-icons.mjs # issue #158: rasterise public/icons from public/brand/lem.svg (needs rsvg-convert)",
     "deploy:vercel": "node scripts/deploy-vercel.mjs"
   },
   "dependencies": {
     "@chenglou/pretext": "0.0.8",
     "@mozilla/readability": "0.6.0",
+    "botid": "1.5.13",
     "dexie": "4.4.4",
     "fast-xml-parser": "5.10.1",
     "fflate": "0.8.3",

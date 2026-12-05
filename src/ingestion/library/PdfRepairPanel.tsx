@@ -58,7 +58,7 @@ export function PdfRepairPanel({
         cause instanceof PdfRepairRefusal
           ? cause.message
           : cause instanceof IngestionError
-            ? mapReasonToCopy(cause.reason)
+            ? mapReasonToCopy(cause.reason, cause.retryAfterSeconds)
             : "Repair could not be completed. Nothing was changed; close and try again.",
       );
     } finally {

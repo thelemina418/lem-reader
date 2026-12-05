@@ -533,7 +533,7 @@ describe("safeFetchCore image profile (20-01 Task 2 — Pitfall 4)", () => {
     // today's single-header shape — the document fetch profile is unchanged
     // by the 260908-ef5 image-header work (D20-12 byte-stability).
     expect(init.headers).toEqual({
-      "User-Agent": "LemReader/2.0 (+https://lem-reader.app)",
+      "User-Agent": "LemReader/2.0 (+https://reader.thelemina.dev/#/terms)",
     });
   });
 });

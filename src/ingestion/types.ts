@@ -246,6 +246,12 @@ export type AssetEnvelope = z.infer<typeof AssetEnvelopeSchema>;
  * EPUB_MAX_BYTES / EPUB_MAX_CHAPTERS). `already-in-library` and
  * `server-error` stay LAST. The client maps each to a calm DOC-06 phrase in
  * the `.status` live region (D7-04). */
+/** The ceiling on a refusal's `retryAfterSeconds` (issue #157): one day. */
+export const MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
+
+/** A refusal's wait before retrying, in whole seconds (issue #157). */
+export const RetryAfterSecondsSchema = z.number().int().min(1).max(MAX_RETRY_AFTER_SECONDS);
+
 export const IngestionFailureReasonEnum = z.enum([
   "ssrf-blocked-scheme", // Pitfall 3 measure 1 — non-http(s) scheme
   "ssrf-blocked-private-ip", // Pitfall 3 — private/loopback/link-local/CGNAT
@@ -277,6 +283,13 @@ export const IngestionFailureReasonEnum = z.enum([
   // cataloged `unsupported-content-type` (the Discover surface maps it to
   // feed-specific copy — one catalog, per-surface voice).
   "feed-unreadable",
+  // Issue #157 — the /api/ingest abuse guard. `rate-limited`: this client
+  // sent more requests than the documented per-client limit allows (the
+  // refusal carries `retryAfterSeconds`). `request-unverified`: the request
+  // did not come from the app's own page, or the invisible bot check
+  // classified it as scripted. Neither is a login wall.
+  "rate-limited",
+  "request-unverified",
   "already-in-library", // D7-07 — save-once-read-forever dedupe-refuse
   "server-error", // catch-all for unexpected exceptions (5xx)
 ]);
@@ -349,6 +362,11 @@ export const IngestionResponseSchema = z.union([
   z.object({
     ok: z.literal(false),
     reason: IngestionFailureReasonEnum,
+    // Issue #157 — how long until the client may try again, sent with a
+    // `rate-limited` refusal so the reader is told when, not just "later".
+    // Bounded to a day. A malformed value degrades to absent (the copy then
+    // says "a few minutes") rather than failing the whole envelope.
+    retryAfterSeconds: RetryAfterSecondsSchema.optional().catch(undefined),
   }),
 ]);
 export type IngestionResponse = z.infer<typeof IngestionResponseSchema>;

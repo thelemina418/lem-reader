@@ -6,6 +6,43 @@
     <title>Keepbook</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!--
+      Issue #158 — installable app and shared-link card. The description is
+      the manifest's, word for word (pinned by
+      tests/unit/installable/document-head.test.ts). The theme colour is the
+      header band (--board). Social crawlers do not resolve relative image
+      URLs, so the card points at Production. Icons and the card image are
+      generated from public/brand/lem.svg by `npm run icons`.
+    -->
+    <meta
+      name="description"
+      content="A calm, booklike reader for web articles and documents. Your library stays in your browser."
+    />
+    <meta name="theme-color" content="#1d3128" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Keepbook" />
+    <meta property="og:title" content="Keepbook" />
+    <meta
+      property="og:description"
+      content="A calm, booklike reader for web articles and documents. Your library stays in your browser."
+    />
+    <meta property="og:url" content="https://reader.thelemina.dev/" />
+    <meta property="og:image" content="https://reader.thelemina.dev/icons/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="The Keepbook mark: an open book on warm paper, a unicursal hexagram over its spine."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Keepbook" />
+    <meta
+      name="twitter:description"
+      content="A calm, booklike reader for web articles and documents. Your library stays in your browser."
+    />
+    <meta name="twitter:image" content="https://reader.thelemina.dev/icons/og-image.png" />
+    <!--
       Reading-voice faces (src/app.css @font-face). The browser otherwise
       requests them only when article text first renders, and pagination
       waits on document.fonts.ready, so the first article open paid the

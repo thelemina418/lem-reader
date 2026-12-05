@@ -4,6 +4,8 @@ import react from "@vitejs/plugin-react";
 import { viteIngestMiddleware } from "./dev-server/ingest-middleware";
 import { lemE2eIdentityPlugin } from "./dev-server/e2e-identity.mjs";
 import { resolveCommitSha } from "./scripts/lib/commit-sha.mjs";
+import { resolveBotCheck } from "./scripts/lib/bot-check.mjs";
+import { keepbookServiceWorker } from "./scripts/lib/sw-plugin";
 
 // Phase 9 (D9-04 / 09-RESEARCH A3) — the export bundle's diagnostic-only
 // appVersion field. The version is read from package.json AT CONFIG LOAD
@@ -58,6 +60,8 @@ export default defineConfig({
       name: "lem-ingest-dev-middleware",
       configureServer: viteIngestMiddleware(),
     } as PluginOption,
+    // Issue #159 — /sw.js for offline launch (production builds only).
+    keepbookServiceWorker(),
   ],
   define: {
     // Phase 9 (D9-04 / A3): diagnostic-only appVersion — single-sourced from
@@ -66,5 +70,8 @@ export default defineConfig({
     // Issue #45: the short commit SHA for the Next channel's version line —
     // LEM_COMMIT_SHA (deploy.yml), then git, then "dev"; never fails the build.
     __APP_COMMIT__: JSON.stringify(resolveCommitSha()),
+    // Issue #157: the BotID switch for /api/ingest, decided once per build —
+    // scripts/build-api.mjs reads the same decision for the function bundle.
+    __BOT_CHECK__: JSON.stringify(resolveBotCheck()),
   },
 });

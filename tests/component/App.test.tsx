@@ -56,7 +56,17 @@ vi.mock("../../src/ingestion/library/tagsStore", async (importOriginal) => {
   return seamsResolvedEmpty(importOriginal, "loadAllTags", []);
 });
 
+// Issue #155 (review P6) — the persistent-storage request follows the first
+// save, never app start (Firefox prompts on persist()). Observed at its
+// module seam; the request's own outcomes are pinned in
+// tests/unit/persistence/persistent-storage.test.ts.
+vi.mock("../../src/persistence/persistentStorage", () => ({
+  requestPersistentStorageOnce: vi.fn(async () => "unsupported"),
+  readPersistentStorage: vi.fn(async () => false),
+}));
+
 import { App, parseHash } from "../../src/App";
+import { requestPersistentStorageOnce } from "../../src/persistence/persistentStorage";
 import { listArticles, openArticle } from "../../src/content/repository";
 import type { CanonicalArticle } from "../../src/content/types";
 
@@ -366,5 +376,14 @@ describe("App — the library load error speaks the library-worded copy", () => 
         "Your library could not be loaded. Reload the page to try again; if it still fails, check that this browser can use local storage.",
       ),
     ).not.toBeNull();
+  });
+});
+
+describe("App — persistent storage (issue #155)", () => {
+  it("does not ask the browser to keep the library when the app starts", async () => {
+    listArticlesMock.mockResolvedValue([]);
+    render(<App />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(vi.mocked(requestPersistentStorageOnce)).not.toHaveBeenCalled();
   });
 });

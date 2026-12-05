@@ -53,6 +53,7 @@ import type { IngestionFailureReason } from "./types";
 import type { Block, CanonicalArticle } from "../content/types";
 import { referencedAssetIds } from "../content/assets/referencedAssets";
 import { isAddressOf, preQueryHashId } from "../content/articleIdentity";
+import { requestPersistentStorageOnce } from "../persistence/persistentStorage";
 // Issue #112 — the saved-result screen's "ingestion limits" copy is the ONE
 // extraction-note derivation set (the same sentences ArticleView renders):
 // this module derives them once at save time so the dialog never re-reads
@@ -167,6 +168,9 @@ export type AddToLibraryOutcome =
        * existingArticleId: it lets a collection import reference the
        * existing book; it never re-saves or overwrites. */
       existingBookId?: string;
+      /** Issue #157 — a `rate-limited` refusal's wait before retrying, in
+       * seconds, so the copy can say when to try again. */
+      retryAfterSeconds?: number;
     };
 
 /**
@@ -233,15 +237,19 @@ export async function addToLibrary(
   tags: readonly string[] = [],
 ): Promise<AddToLibraryOutcome> {
   try {
-    if (input.kind === "file" && /\.epub$/i.test(input.file.name)) {
-      return await addEpubBook(input.file, tags);
-    }
-    return await saveArticle(await ingestArticleInput(input), tags);
+    const outcome =
+      input.kind === "file" && /\.epub$/i.test(input.file.name)
+        ? await addEpubBook(input.file, tags)
+        : await saveArticle(await ingestArticleInput(input), tags);
+    // Issue #155 (review P6) — once something is saved, ask the browser to
+    // keep the library. Firefox prompts here, in context, not at app start.
+    if (outcome.outcome !== "refused") void requestPersistentStorageOnce();
+    return outcome;
   } catch (e) {
-    return {
-      outcome: "refused",
-      reason: e instanceof IngestionError ? e.reason : "server-error",
-    };
+    if (!(e instanceof IngestionError)) return { outcome: "refused", reason: "server-error" };
+    return e.retryAfterSeconds === undefined
+      ? { outcome: "refused", reason: e.reason }
+      : { outcome: "refused", reason: e.reason, retryAfterSeconds: e.retryAfterSeconds };
   }
 }
 

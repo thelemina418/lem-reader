@@ -598,7 +598,7 @@ describe("fetchImageAsset (network path — the ONLY asset egress)", () => {
     await fetchImageAsset("https://cdn.example.com/pic.png");
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(init.headers).toMatchObject({
-      "User-Agent": "LemReader/2.0 (+https://lem-reader.app)",
+      "User-Agent": "LemReader/2.0 (+https://reader.thelemina.dev/#/terms)",
       Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
     });
     expect(Object.keys(init.headers as Record<string, string>)).not.toContain("Referer");
@@ -613,7 +613,7 @@ describe("fetchImageAsset (network path — the ONLY asset egress)", () => {
     expect(init.headers).toMatchObject({
       Referer: "https://news.example.com",
       Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-      "User-Agent": "LemReader/2.0 (+https://lem-reader.app)",
+      "User-Agent": "LemReader/2.0 (+https://reader.thelemina.dev/#/terms)",
     });
   });
 
