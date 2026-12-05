@@ -1,6 +1,7 @@
 // src/ingestion/library/readerContent.ts
 // Issue #46 — the Legacy-domain notice's content rule, a pure fold over the
-// ONE library snapshot (no separate load).
+// ONE library snapshot (no separate load); issue #156 adds the back-up
+// reminder's item count over the same snapshot.
 import { STARTER_ARTICLE_ID } from "../../persistence/starterArticleStore";
 import type { LibrarySnapshot } from "./librarySnapshot";
 
@@ -22,5 +23,26 @@ export function holdsReaderContent(
     snapshot.highlights.length > 0 ||
     snapshot.notes.length > 0 ||
     snapshot.articleNotes.length > 0
+  );
+}
+
+/**
+ * Issue #156 — the back-up reminder's growth signal: how many things an
+ * export would carry that the reader made (articles other than the starter,
+ * highlights, highlight notes and article notes). Books count through their
+ * chapter articles; collections are not counted (an empty grouping is not
+ * worth a reminder on its own).
+ */
+export function backupItemCount(
+  snapshot: Pick<LibrarySnapshot, "articles" | "highlights" | "notes" | "articleNotes">,
+): number {
+  const addedArticles = snapshot.articles.filter(
+    (article) => article.id !== STARTER_ARTICLE_ID,
+  ).length;
+  return (
+    addedArticles +
+    snapshot.highlights.length +
+    snapshot.notes.length +
+    snapshot.articleNotes.length
   );
 }

@@ -64,6 +64,7 @@ import type { ImportPreviewData, Overrides, ValidatedImportAsset } from "../port
 import type { ExportBundle } from "../portability/bundle";
 import type { HighlightEntry, HighlightSection } from "../portability/markdown";
 import { downloadBlob } from "../portability/download";
+import { recordLibraryExport } from "../ingestion/library/backupReminderPolicy";
 // Issue #98 (decision #96) — the ONE polite status-region primitive (the
 // "Your data" cluster announces through it) + the shared spinner arc for
 // the unified in-flight register.
@@ -473,8 +474,11 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       // The bundle reads preferences from the stored row — land any edit
       // still inside the settings debounce first so it rides the export.
       await flushPendingSave();
-      const { bytes, articleCount } = await buildBundle();
+      const { bytes, articleCount, backupItemCount } = await buildBundle();
       downloadBlob([bytes], BUNDLE_FILENAME, "application/zip");
+      // Issue #156 — a finished whole-library export resets the back-up
+      // reminder, measured with the same item count it compares against.
+      recordLibraryExport(backupItemCount);
       // Terminal-granularity summary (RESEARCH A6).
       setDataMessage(
         `Exported ${counted(articleCount, "article", "articles")} to ${BUNDLE_FILENAME}.`,

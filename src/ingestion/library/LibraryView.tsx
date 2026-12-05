@@ -87,9 +87,15 @@ import { completionTargetKey } from "../../content/completion";
 import { invalidateLibrarySnapshot } from "./librarySnapshot";
 import { useLibrarySnapshot } from "./useLibrarySnapshot";
 import { onLegacyDomain } from "../../channel/channel";
-import { holdsReaderContent } from "./readerContent";
+import { backupItemCount, holdsReaderContent } from "./readerContent";
 import { LegacyDomainNotice } from "./LegacyDomainNotice";
 import { dismissLegacyNotice, isLegacyNoticeDismissed } from "./legacyNoticeDismissal";
+import { BackupReminder } from "./BackupReminder";
+import { isBackupReminderDue, snoozeBackupReminder } from "./backupReminderPolicy";
+import {
+  requestPersistentStorageOnce,
+  type PersistOutcome,
+} from "../../persistence/persistentStorage";
 // Issue #245 — the affected-collections disclosure feed: the delete-time
 // reference query + the complete book-deletion shape, asked BEFORE either
 // destructive dialog opens so the reader consents to a named consequence.
@@ -175,7 +181,8 @@ interface LibraryViewProps {
    * leaves the Library destination or reopens the dialog. */
   savedNotice: string | null;
   /** Issue #46 — opens Settings with focus on "Export library bundle" (the
-   * Legacy-domain notice's action; never starts an export itself). */
+   * Legacy-domain notice's and the #156 back-up reminder's action; never
+   * starts an export itself). */
   onOpenExport: () => void;
 }
 
@@ -304,6 +311,31 @@ export function LibraryView({
     !legacyNoticeDismissed &&
     onLegacyDomain() &&
     holdsReaderContent(snapshot);
+  // Issue #156 — the back-up reminder: due by the origin-only reminder
+  // record (growth since the last export, or time) × this visit's "Not now".
+  // It waits for #155's persist outcome (the startup request, shared) so its
+  // wording is settled before the polite region announces it, and stands
+  // aside while the Legacy-domain notice — itself an export prompt — shows.
+  const [persistOutcome, setPersistOutcome] = useState<PersistOutcome | null>(null);
+  useEffect(() => {
+    let live = true;
+    void requestPersistentStorageOnce().then((outcome) => {
+      if (live) setPersistOutcome(outcome);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const [backupSnoozed, setBackupSnoozed] = useState(false);
+  const backupReminderDue = useMemo(
+    () =>
+      status === "ready" &&
+      persistOutcome !== null &&
+      !backupSnoozed &&
+      !showLegacyNotice &&
+      isBackupReminderDue(backupItemCount(snapshot)),
+    [status, persistOutcome, backupSnoozed, showLegacyNotice, snapshot],
+  );
   // Issue #115 — the persisted library sort. The context hydrates from the
   // localStorage mirror on first paint and Dexie on mount; librarySort's
   // schema default ("recently-added") keeps pre-#115 rows byte-behaved.
@@ -797,6 +829,19 @@ export function LibraryView({
           }}
         />
       )}
+      {/* Issue #156 — the back-up reminder, in the same Library-only slot.
+          Its polite region is always mounted (empty until due). "Not now"
+          snoozes it and moves focus to the h1, as the Legacy notice does. */}
+      <BackupReminder
+        due={backupReminderDue}
+        persisted={persistOutcome === "granted"}
+        onExport={onOpenExport}
+        onDismiss={() => {
+          snoozeBackupReminder();
+          setBackupSnoozed(true);
+          h1Ref.current?.focus();
+        }}
+      />
       {/* (2) Issue #67 — the ONE toolbar band: the view switcher, search,
           and tag filter grouped in a single bordered container directly
           under the header. The switcher still governs the list (D14-22:

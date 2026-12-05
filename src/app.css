@@ -8438,3 +8438,38 @@ dialog.reprocess-book {
     padding-inline-start: var(--space-xs);
   }
 }
+
+/* Issue #156 — the back-up reminder. Its StatusRegion is always mounted
+   (the #98 law) inside a wrapper, so it never matches main#main > .status
+   (the load-status region's rules); idle it paints nothing (the
+   tag-surface :empty treatment). No transition or animation: it simply
+   appears, so reduced motion has nothing to reduce. */
+.backup-reminder {
+  max-width: 1100px;
+  margin-inline: auto;
+}
+.backup-reminder .status {
+  margin-block: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+}
+.backup-reminder .status:empty {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  margin-block: 0;
+}
+.backup-reminder h2 {
+  margin-block: 0 var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.backup-reminder p {
+  margin-block: 0 var(--space-md);
+}
+.backup-reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
