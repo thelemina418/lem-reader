@@ -34,7 +34,7 @@
 // precedent: the geometry group reads .app-header measurements via
 // page.evaluate (header-geometry.spec.ts evaluate-geometry style — layout
 // truth is not role-queryable), and the collapse-safety Tab walk matches the
-// active element by its rendered text "Lem Reader" (the brand's accessible
+// active element by its rendered text "Keepbook" (the brand's accessible
 // name IS its text — D15-10) plus its href, never a class hook.
 import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase, FIXTURES } from "../annotations/_fixtures";
@@ -52,11 +52,11 @@ function shellHighlightsLink(page: Page) {
 
 /**
  * The brand link. exact:true pins the accessible name to the FULL string
- * "Lem Reader" (D15-10 — no aria-label, no "home" suffix); resolving at all
+ * "Keepbook" (D15-10 — no aria-label, no "home" suffix); resolving at all
  * in strict mode IS the exact-name assertion.
  */
 function brandLink(page: Page) {
-  return page.getByRole("link", { name: "Lem Reader", exact: true });
+  return page.getByRole("link", { name: "Keepbook", exact: true });
 }
 
 /** The 320×640 narrow-phone cell (POLISH-07 / the D13-13 reference family). */
@@ -75,7 +75,7 @@ function tabOrderFollowsDom(): boolean {
 
 /**
  * Press Tab up to maxPresses times until the active element is the brand
- * link — matched by href "#/" AND rendered text "Lem Reader" (the Library
+ * link — matched by href "#/" AND rendered text "Keepbook" (the Library
  * link shares the href but not the name). Returns true when the walk landed.
  */
 async function tabWalkToBrand(page: Page, maxPresses: number): Promise<boolean> {
@@ -87,7 +87,7 @@ async function tabWalkToBrand(page: Page, maxPresses: number): Promise<boolean> 
       return (
         el instanceof HTMLAnchorElement &&
         el.getAttribute("href") === "#/" &&
-        el.textContent?.trim() === "Lem Reader"
+        el.textContent?.trim() === "Keepbook"
       );
     });
     if (matched) return true;
@@ -195,10 +195,8 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
   // (3) Brand home — NAV-02/D15-05: the brand link's href is the FIXED
   // literal #/ (never view-tracking), so activation from the reader lands
   // the All view. Resolving the exact:true locator IS the D15-10 exact-name
-  // assertion ("Lem Reader", no "home" suffix).
-  test("(3) brand link 'Lem Reader' returns to the #/ All view from the reader", async ({
-    page,
-  }) => {
+  // assertion ("Keepbook", no "home" suffix).
+  test("(3) brand link 'Keepbook' returns to the #/ All view from the reader", async ({ page }) => {
     await page.goto(`${BASE}/#/article/${FIXTURES[0]}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
@@ -328,7 +326,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
       // second — a short bounded walk must land on it as activeElement.
       expect(
         await tabWalkToBrand(page, 8),
-        "Tab from the document start must reach the collapsed 'Lem Reader' link",
+        "Tab from the document start must reach the collapsed 'Keepbook' link",
       ).toBe(true);
     } else {
       // webkit sequential-nav divergence (the back-nav (d) 09-06 precedent):

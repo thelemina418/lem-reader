@@ -551,7 +551,7 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     const downloadPromise = pageA.waitForEvent("download", { timeout: 20_000 });
     await panelA.getByRole("button", { name: "Export library bundle" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("lem-reader-bundle-v1.zip");
+    expect(download.suggestedFilename()).toBe("keepbook-bundle-v1.zip");
     const bundlePath = await download.path();
     expect(bundlePath, "download must be persisted to disk").toBeTruthy();
 

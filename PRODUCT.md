@@ -6,11 +6,11 @@ product
 
 ## Users
 
-Readers of saved long-form web articles, especially people who benefit from reduced distraction, stable spatial orientation, predictable navigation, and adaptable presentation. They use Lem Reader for focused reading across desktop and mobile contexts.
+Readers of saved long-form web articles, especially people who benefit from reduced distraction, stable spatial orientation, predictable navigation, and adaptable presentation. They use Keepbook for focused reading across desktop and mobile contexts.
 
 ## Product Purpose
 
-Lem Reader presents normalized articles in calm paginated and scrolling views while preserving rich semantic structure, reading location, highlights, and notes. Success means readers can move through long-form content with reliable orientation and without layout churn or mode lock-in.
+Keepbook presents normalized articles in calm paginated and scrolling views while preserving rich semantic structure, reading location, highlights, and notes. Success means readers can move through long-form content with reliable orientation and without layout churn or mode lock-in.
 
 ## Brand Personality
 

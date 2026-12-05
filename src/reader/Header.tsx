@@ -228,14 +228,14 @@ export function Header({
           D15-05: the wordmark is the brand link. href is the FIXED literal
           "#/" (never view-tracking) — activation lands the All view, the
           same target as the cold fallback and BackToLibrary's fallback.
-          Accessible name is the text "Lem Reader" — NO aria-label, no
+          Accessible name is the text "Keepbook" — NO aria-label, no
           "home" suffix (D15-10). The brand NEVER carries aria-current
           (D15-09); its semantic role is app-home, distinct from the Library
           destination link even though the href matches.
         */}
         <a className="app-wordmark" href="#/">
           <span className="app-logo" aria-hidden="true" />
-          <span className="visually-hidden">Lem Reader</span>
+          <span className="visually-hidden">Keepbook</span>
         </a>
         {/*
           Plan 15-02 (D15-02/D15-08, revised by decision #68): the

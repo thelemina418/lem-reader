@@ -1084,7 +1084,7 @@ export function LibraryView({
       {status !== "loading" && (
         <aside className="project-feedback" aria-label="Project feedback">
           <p>
-            Help shape Lem Reader.{" "}
+            Help shape Keepbook.{" "}
             <a
               href="https://github.com/thelemina418/lem-reader/issues/new?template=feature-request.yml&title=%5BFeedback%5D%3A%20"
               target="_blank"

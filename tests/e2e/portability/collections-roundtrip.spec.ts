@@ -265,7 +265,7 @@ test.describe("Collections round trip (issue #248)", () => {
       const downloadPromise = pageA.waitForEvent("download", { timeout: 20_000 });
       await panelA.getByRole("button", { name: "Export library bundle" }).click();
       const download = await downloadPromise;
-      expect(download.suggestedFilename()).toBe("lem-reader-bundle-v1.zip");
+      expect(download.suggestedFilename()).toBe("keepbook-bundle-v1.zip");
       const bundlePath = await download.path();
 
       // ── Node side: the envelope carries the collection blocks ───────────

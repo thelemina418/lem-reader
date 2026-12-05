@@ -1,4 +1,4 @@
-# Lem Reader
+# Keepbook
 
 Language for organizing readings and dividing long works. Existing reader and annotation vocabulary lives in [CONTEXT.md](./CONTEXT.md).
 
@@ -35,7 +35,7 @@ _Avoid_: schedule, assignment calendar
 ## Channels
 
 **Channel**:
-A named, always-on place where readers use Lem Reader, each holding its own separate local library, settings, and annotations. Moving between channels never carries a library along, and each channel syncs to its own library; export and import are the only bridge.
+A named, always-on place where readers use Keepbook, each holding its own separate local library, settings, and annotations. Moving between channels never carries a library along, and each channel syncs to its own library; export and import are the only bridge.
 _Avoid_: environment (for the reader-facing place), instance, site
 
 **Production**:
@@ -44,7 +44,7 @@ _Avoid_: live, stable, prod site (when meaning a particular address)
 
 **Next**:
 The pre-release channel showing the latest merged work before it is released, marked as Next wherever it is shown so its library is never mistaken for the Production one.
-_Avoid_: preview (a per-change deploy, which Lem Reader does not have), nightly (Next is not scheduled), beta, staging
+_Avoid_: preview (a per-change deploy, which Keepbook does not have), nightly (Next is not scheduled), beta, staging
 
 **Legacy domain**:
 The original Production address, kept serving Production so existing readers' libraries stay reachable, and nudging them once to carry their library to the primary address by export and import.
@@ -57,16 +57,16 @@ _Avoid_: deploy (for the act of going live), tag (for the decision itself)
 ## Accounts and sync
 
 **Library**:
-Everything a reader has kept in Lem Reader: their readings as saved (with corrections), images, annotations, reading positions, collections, and highlight slots. What sync, export, and import carry.
+Everything a reader has kept in Keepbook: their readings as saved (with corrections), images, annotations, reading positions, collections, and highlight slots. What sync, export, and import carry.
 _Avoid_: readings (for the whole library), account data, vault
 
 **Local-only**:
-Using Lem Reader with no account: the library lives on one device and moves only by export and import. Complete, free, and permanent — never a trial or a lesser mode.
+Using Keepbook with no account: the library lives on one device and moves only by export and import. Complete, free, and permanent — never a trial or a lesser mode.
 _Avoid_: free tier, offline mode, guest
 
 **Thelemina account**:
-A reader's one sign-in across Thelemina products. It identifies the reader; it holds no product's library, and having one never changes what Lem Reader does on the device.
-_Avoid_: Lem Reader account, profile, user (for the reader-facing identity)
+A reader's one sign-in across Thelemina products. It identifies the reader; it holds no product's library, and having one never changes what Keepbook does on the device.
+_Avoid_: Keepbook account, profile, user (for the reader-facing identity)
 
 **Sync**:
 Keeping a reader's library the same on every device they sign in on, through the hosted service, while each device keeps a full working copy that reads and saves offline. Device settings stay behind.
@@ -77,7 +77,7 @@ A preference that belongs to the device rather than the library — how text loo
 _Avoid_: local setting, display preference (when meaning the synced kind)
 
 **Sync plan**:
-The paid Lem Reader plan that turns on sync for a Thelemina account, starting with a trial. Other Thelemina products have their own plans. When it ends, the library stays on every device as local-only.
+The paid Keepbook plan that turns on sync for a Thelemina account, starting with a trial. Other Thelemina products have their own plans. When it ends, the library stays on every device as local-only.
 _Avoid_: subscription (that is following a feed), premium, pro
 
 **Parallel edit**:

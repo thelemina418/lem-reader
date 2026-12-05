@@ -126,7 +126,7 @@ async function seedAndOpenReview(page: Page, rows: typeof CORPUS_ROWS): Promise<
   await page.goto(`${BASE}/#/`);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-  await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+  await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
   await page.goto(`${BASE}/#/annotations`);
   await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();

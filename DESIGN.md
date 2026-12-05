@@ -1,5 +1,5 @@
 ---
-name: Lem Reader
+name: Keepbook
 description: A calm, booklike reader styled as library wayfinding — signage owns the chrome so the page can recede.
 colors:
   gallery-paper: "#f7f7f5"
@@ -75,13 +75,13 @@ components:
     height: "48px"
 ---
 
-# Design System: Lem Reader
+# Design System: Keepbook
 
 ## Overview
 
 **Creative North Star: "The Reading Room Wayfinder"**
 
-Lem Reader is the library's wayfinding made software: enamel signage that names where you are and never moves. The system's one inversion is its identity — chrome steps **forward** graphically (a deep enamel band, white spaced caps, brass rules) so the article panel can be the brightest, quietest surface on screen. Uniform-whisper chrome is the refused default: when every element recedes equally, nothing orients the reader.
+Keepbook is the library's wayfinding made software: enamel signage that names where you are and never moves. The system's one inversion is its identity — chrome steps **forward** graphically (a deep enamel band, white spaced caps, brass rules) so the article panel can be the brightest, quietest surface on screen. Uniform-whisper chrome is the refused default: when every element recedes equally, nothing orients the reader.
 
 The reading voice is deliberately separate from the signage voice. Literata — a face designed for long-form ebook reading — carries hours of prose on cool paper; PT Sans — a public-wayfinding humanist sans — labels the chrome in spaced caps. The two never swap jobs.
 

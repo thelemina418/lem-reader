@@ -5,7 +5,7 @@
 // pending web font. Phase 3 built + unit-tested the gate; this spec proves it
 // end-to-end across chromium/firefox/webkit.
 //
-// CRITICAL — Lem Reader loads ZERO web fonts (06-RESEARCH.md finding 2,
+// CRITICAL — Keepbook loads ZERO web fonts (06-RESEARCH.md finding 2,
 // VERIFIED: src/settings/tokens.ts FONT_STACKS are all OS-installed cascades;
 // src/app.css + index.html have no @font-face). Therefore the harness MUST
 // inject a web font FIRST so document.fonts.ready becomes genuinely pending.

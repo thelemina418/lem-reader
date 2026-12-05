@@ -51,7 +51,7 @@ export function ReprocessPanel({
       {upload ? (
         <>
           <p>
-            Process this article again with current ingestion. Lem Reader does not keep original
+            Process this article again with current ingestion. Keepbook does not keep original
             files, so choose the file you added; it is checked against the fingerprint saved then.
             Previewing does not change this article.
           </p>

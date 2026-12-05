@@ -690,7 +690,7 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
 // real browser; plain test() blocks inherit the 3-engine matrix. toBeFocused
 // auto-retries (absorbing engine focus-settle timing); toHaveTitle/toHaveURL
 // are the verified Playwright assertions (14-RESEARCH §Code Examples).
-const LIBRARY_TITLE = "Saved articles — Lem Reader";
+const LIBRARY_TITLE = "Saved articles — Keepbook";
 
 test.describe("NAV-04 — focus/title/history matrix", () => {
   test("cold load on #/finished: view restored, title set, h1 NOT focused (D14-03/D14-17)", async ({
@@ -741,7 +741,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     const articleH1 = page.getByRole("heading", { level: 1, name: fixtureTitle });
     await expect(articleH1).toBeVisible({ timeout: 10_000 });
     await expect(articleH1).toBeFocused();
-    await expect(page).toHaveTitle(`${fixtureTitle} — Lem Reader`);
+    await expect(page).toHaveTitle(`${fixtureTitle} — Keepbook`);
 
     // Back → the library remounts warm → D15-11..14: the departure capture
     // (view all, the departure scroll, the launched row id) restores — the
@@ -934,10 +934,10 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     });
     await expect(errorH1).toBeVisible({ timeout: 10_000 });
     await expect(errorH1).toBeFocused();
-    await expect(page).toHaveTitle("Couldn't open this article — Lem Reader");
+    await expect(page).toHaveTitle("Couldn't open this article — Keepbook");
   });
 
-  test("EPUB chapter title: opening a seeded chapter titles the tab Chapter — Book — Lem Reader (D14-07)", async ({
+  test("EPUB chapter title: opening a seeded chapter titles the tab Chapter — Book — Keepbook (D14-07)", async ({
     page,
   }) => {
     await seedCorpus(page);
@@ -957,7 +957,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     // D14-07 — the combined content portion (chapter — book) + the suffix;
     // both titles are short, so no 64-char truncation applies.
     await expect(page).toHaveTitle(
-      `${DONE_C0.provenance.title} — ${BOOK_ALL_DONE.title} — Lem Reader`,
+      `${DONE_C0.provenance.title} — ${BOOK_ALL_DONE.title} — Keepbook`,
     );
   });
 
@@ -981,7 +981,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     });
     await expect(reviewH1).toBeVisible({ timeout: 10_000 });
     await expect(reviewH1).toBeFocused();
-    await expect(page).toHaveTitle("Annotations — Lem Reader");
+    await expect(page).toHaveTitle("Annotations — Keepbook");
   });
 });
 

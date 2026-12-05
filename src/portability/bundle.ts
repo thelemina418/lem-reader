@@ -308,4 +308,4 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 export const BUNDLE_WRITER_VERSION = 13 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
-export const BUNDLE_FILENAME = "lem-reader-bundle-v1.zip";
+export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";

@@ -340,7 +340,7 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
   // Library readiness gate before seeding (the RECV-01.i discipline): the
   // composite list must have actually loaded its rows — the first bundled
   // fixture's title is the deterministic sentinel.
-  await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+  await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
 
   if (destination === "library") {
     const article = makeArticle({

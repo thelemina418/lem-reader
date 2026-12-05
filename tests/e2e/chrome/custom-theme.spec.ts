@@ -84,7 +84,7 @@ async function activateSlot(page: Page, name: "Custom light" | "Custom dark"): P
 async function seedLegacyCustomRow(page: Page): Promise<void> {
   await page.reload();
   await expect(
-    page.getByRole("link", { name: "Getting started with Lem Reader", exact: true }),
+    page.getByRole("link", { name: "Getting started with Keepbook", exact: true }),
   ).toBeVisible({ timeout: 30_000 });
   await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {

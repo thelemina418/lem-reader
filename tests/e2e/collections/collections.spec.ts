@@ -167,7 +167,7 @@ async function boot(page: Page): Promise<void> {
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Getting started with Lem Reader", exact: true }),
+    page.getByRole("link", { name: "Getting started with Keepbook", exact: true }),
   ).toBeVisible();
 }
 

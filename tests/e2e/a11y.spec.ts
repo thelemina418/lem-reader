@@ -227,8 +227,8 @@ test("a11y #242: the Collections destinations are axe-clean (list states + empty
     seriousViolations(dialogResults),
     JSON.stringify(seriousViolations(dialogResults), null, 2),
   ).toEqual([]);
-  await page.fill("#add-reading-search", "Getting started with Lem Reader");
-  await dialog.getByRole("button", { name: "Add Getting started with Lem Reader" }).click();
+  await page.fill("#add-reading-search", "Getting started with Keepbook");
+  await dialog.getByRole("button", { name: "Add Getting started with Keepbook" }).click();
   await expect(dialog.getByText("Added", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Readings in order" })).toBeVisible();
@@ -560,7 +560,7 @@ test("review panel #/annotations: zero serious/critical WCAG 2.2 AA violations (
   await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
   // A fixture row renders only once the repository read completed — the
   // deterministic "Dexie is open + schema declared" signal.
-  await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+  await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   const article = makeArticle({
     id: "a11y-review-corpus",
     title: "A Field Guide to Harbor Bells",
@@ -653,7 +653,7 @@ test("a11y #115/#125: the library under a non-default sort is axe-clean (mixed c
   await page.goto(`${BASE}/#/`);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-  await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+  await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
 
   const corpus = ["mizzen", "augarde", "kestrel"].map((seed, i) =>
     makeArticle({

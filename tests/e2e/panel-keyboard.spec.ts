@@ -139,7 +139,7 @@ test.describe("Review panel keyboard reachability (RECV-01.i)", () => {
     await page.goto(`${BASE}/#/`);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-    await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+    await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "kb-review-corpus",
       title: TITLE,
@@ -281,7 +281,7 @@ test.describe("Destination keyboard arm (ACPT-08 — D21-14)", () => {
     await page.goto(`${BASE}/#/`);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-    await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+    await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "kb-dest-review",
       title: TITLE,

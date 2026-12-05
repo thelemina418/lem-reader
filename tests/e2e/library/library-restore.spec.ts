@@ -398,7 +398,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
 
     // Return path 3: the brand link — its constant target is #/ (All),
     // so the landing view MISMATCHES the Unread capture.
-    await page.getByRole("link", { name: "Lem Reader" }).click();
+    await page.getByRole("link", { name: "Keepbook" }).click();
     await expect(page).toHaveURL(/#\/$/);
     const libraryH1 = page.getByRole("heading", {
       level: 1,
