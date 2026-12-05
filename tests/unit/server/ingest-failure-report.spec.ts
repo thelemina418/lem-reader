@@ -8,10 +8,7 @@ describe("ingest failure hand-off (#164)", () => {
   it("a throw from the pipeline's input check reaches onServerError and answers server-error", async () => {
     const onServerError = vi.fn();
     // Two variants at once: ingest()'s Stage-0 programming-error guard throws.
-    const result = await handleIngestBody(
-      { html: "<p>x</p>", markdown: "# x" },
-      { onServerError },
-    );
+    const result = await handleIngestBody({ html: "<p>x</p>", markdown: "# x" }, { onServerError });
     expect(result).toEqual({ status: 400, body: { ok: false, reason: "server-error" } });
     expect(onServerError).toHaveBeenCalledTimes(1);
   });

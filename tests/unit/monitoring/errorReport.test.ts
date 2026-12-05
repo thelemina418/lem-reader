@@ -14,7 +14,15 @@ const ARTICLE_URL = "https://secret.example.org/private-essay?token=abc123";
 const TITLE = "My Secret Article Title";
 const TEXT = "the quiet opening paragraph of the article";
 const NOTE = "a private note on a highlight";
-const SENTINELS = [ARTICLE_URL, "secret.example.org", "private-essay", "token=abc123", TITLE, TEXT, NOTE];
+const SENTINELS = [
+  ARTICLE_URL,
+  "secret.example.org",
+  "private-essay",
+  "token=abc123",
+  TITLE,
+  TEXT,
+  NOTE,
+];
 
 function expectNoContent(value: unknown) {
   const json = JSON.stringify(value);
@@ -184,9 +192,18 @@ describe("ErrorReportSchema", () => {
 
   it.each([
     ["an extra field", { ...valid, message: TEXT }],
-    ["an extra frame field", { ...valid, frames: [{ file: "index-abc.js", line: 1, column: 2, url: ARTICLE_URL }] }],
-    ["a frame file that is a URL", { ...valid, frames: [{ file: ARTICLE_URL, line: 1, column: 2 }] }],
-    ["a frame file with a query", { ...valid, frames: [{ file: "index.js?t=x", line: 1, column: 2 }] }],
+    [
+      "an extra frame field",
+      { ...valid, frames: [{ file: "index-abc.js", line: 1, column: 2, url: ARTICLE_URL }] },
+    ],
+    [
+      "a frame file that is a URL",
+      { ...valid, frames: [{ file: ARTICLE_URL, line: 1, column: 2 }] },
+    ],
+    [
+      "a frame file with a query",
+      { ...valid, frames: [{ file: "index.js?t=x", line: 1, column: 2 }] },
+    ],
     ["free text as the kind", { ...valid, kind: TITLE }],
     ["free text as the version", { ...valid, version: TITLE }],
   ])("refuses %s", (_label, report) => {

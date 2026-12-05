@@ -78,7 +78,10 @@ describe("POST /api/report", () => {
 
   it("refuses a report with a field off the allowlist and logs nothing", async () => {
     const res = await reportHandler.fetch(
-      post("/api/report", JSON.stringify({ ...validReport, message: TEXT, url: ARTICLE_URL, title: TITLE })),
+      post(
+        "/api/report",
+        JSON.stringify({ ...validReport, message: TEXT, url: ARTICLE_URL, title: TITLE }),
+      ),
     );
     expect(res.status).toBe(400);
     expect(logged).toEqual([]);
@@ -86,7 +89,10 @@ describe("POST /api/report", () => {
 
   it("refuses a frame that names an article URL and logs nothing", async () => {
     const res = await reportHandler.fetch(
-      post("/api/report", JSON.stringify({ ...validReport, frames: [{ file: ARTICLE_URL, line: 1, column: 1 }] })),
+      post(
+        "/api/report",
+        JSON.stringify({ ...validReport, frames: [{ file: ARTICLE_URL, line: 1, column: 1 }] }),
+      ),
     );
     expect(res.status).toBe(400);
     expect(logged).toEqual([]);
@@ -100,7 +106,10 @@ describe("POST /api/report", () => {
 
   it("refuses an oversized body", async () => {
     const res = await reportHandler.fetch(
-      post("/api/report", JSON.stringify({ ...validReport, pad: "x".repeat(MAX_REPORT_BODY_BYTES) })),
+      post(
+        "/api/report",
+        JSON.stringify({ ...validReport, pad: "x".repeat(MAX_REPORT_BODY_BYTES) }),
+      ),
     );
     expect(res.status).toBe(413);
     expect(logged).toEqual([]);
@@ -114,7 +123,10 @@ describe("POST /api/report", () => {
 
   it("refuses a report claiming to come from the ingest server", async () => {
     const res = await reportHandler.fetch(
-      post("/api/report", JSON.stringify({ ...validReport, source: "ingest", trigger: "ingest-failure" })),
+      post(
+        "/api/report",
+        JSON.stringify({ ...validReport, source: "ingest", trigger: "ingest-failure" }),
+      ),
     );
     expect(res.status).toBe(400);
     expect(logged).toEqual([]);
