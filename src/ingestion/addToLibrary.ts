@@ -167,6 +167,9 @@ export type AddToLibraryOutcome =
        * existingArticleId: it lets a collection import reference the
        * existing book; it never re-saves or overwrites. */
       existingBookId?: string;
+      /** Issue #157 — a `rate-limited` refusal's wait before retrying, in
+       * seconds, so the copy can say when to try again. */
+      retryAfterSeconds?: number;
     };
 
 /**
@@ -238,10 +241,10 @@ export async function addToLibrary(
     }
     return await saveArticle(await ingestArticleInput(input), tags);
   } catch (e) {
-    return {
-      outcome: "refused",
-      reason: e instanceof IngestionError ? e.reason : "server-error",
-    };
+    if (!(e instanceof IngestionError)) return { outcome: "refused", reason: "server-error" };
+    return e.retryAfterSeconds === undefined
+      ? { outcome: "refused", reason: e.reason }
+      : { outcome: "refused", reason: e.reason, retryAfterSeconds: e.retryAfterSeconds };
   }
 }
 

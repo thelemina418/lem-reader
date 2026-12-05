@@ -36,7 +36,7 @@ export function useReprocessRun(noun: "article" | "book", onBusy?: (busy: boolea
         cause instanceof ReprocessRefusal
           ? cause.message
           : cause instanceof IngestionError
-            ? `${mapReasonToCopy(cause.reason)} Your ${noun} is unchanged.`
+            ? `${mapReasonToCopy(cause.reason, cause.retryAfterSeconds)} Your ${noun} is unchanged.`
             : `Reprocessing could not be completed. Your ${noun} is unchanged; close and try again.`,
       );
     } finally {

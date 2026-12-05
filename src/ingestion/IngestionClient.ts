@@ -33,6 +33,7 @@ import {
   FeedPreviewSchema,
   IngestionResponseSchema,
   MAX_PREFERRED_LANGUAGES,
+  RetryAfterSecondsSchema,
 } from "./types";
 import type {
   AssetEnvelope,
@@ -41,6 +42,7 @@ import type {
   IngestionResponse,
 } from "./types";
 import { base64ToBytes } from "./ingestCopy";
+import { botCheckClient } from "./botCheckClient";
 
 /**
  * IngestionError — the client-side mirror of server/errors.ts. Carries the
@@ -50,12 +52,34 @@ import { base64ToBytes } from "./ingestCopy";
  */
 export class IngestionError extends Error {
   readonly reason: IngestionFailureReason;
+  /** Issue #157 — how long to wait before retrying (a `rate-limited` refusal). */
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(reason: IngestionFailureReason, message?: string) {
+  constructor(
+    reason: IngestionFailureReason,
+    message?: string,
+    options: { retryAfterSeconds?: number } = {},
+  ) {
     super(message ?? reason);
     this.name = "IngestionError";
     this.reason = reason;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
+}
+
+/**
+ * refusalError — the IngestionError for an ok:false envelope, carrying the
+ * server's retry wait when it is a valid one (issue #157). A malformed wait is
+ * dropped, never shown: the copy then falls back to "a few minutes".
+ */
+function refusalError(refusal: {
+  reason: IngestionFailureReason;
+  retryAfterSeconds?: unknown;
+}): IngestionError {
+  const wait = RetryAfterSecondsSchema.safeParse(refusal.retryAfterSeconds);
+  return new IngestionError(refusal.reason, undefined, {
+    retryAfterSeconds: wait.success ? wait.data : undefined,
+  });
 }
 
 /**
@@ -256,6 +280,8 @@ export async function ingestEpub(
   epubBase64: string,
   filename?: string,
 ): Promise<EpubIngestionSuccess> {
+  // Issue #157 — attach the invisible bot check before the request.
+  await botCheckClient.ready();
   const res = await fetch("/api/ingest?format=epub", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -279,7 +305,7 @@ export async function ingestEpub(
 
   // Typed refusal: ok:false carries the cataloged reason.
   if (!parsed.ok) {
-    throw new IngestionError(parsed.reason);
+    throw refusalError(parsed);
   }
 
   // HTTP non-2xx with an ok:true body is a contract violation — refuse
@@ -363,6 +389,8 @@ export async function ingestPastedTranscript(
 export async function discoverFeed(feedUrl: string): Promise<FeedPreview> {
   let res: Response;
   try {
+    // Issue #157 — attach the invisible bot check before the request.
+    await botCheckClient.ready();
     res = await fetch("/api/ingest", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -391,7 +419,7 @@ export async function discoverFeed(feedUrl: string): Promise<FeedPreview> {
 
   // Typed refusal: ok:false carries the cataloged reason.
   if (!parsed.ok) {
-    throw new IngestionError(parsed.reason);
+    throw refusalError(parsed);
   }
 
   // HTTP non-2xx with an ok:true body is a contract violation — refuse
@@ -433,6 +461,8 @@ async function ingest(
     | { pdf: string; filename?: string }
     | { transcript: { text: string; title: string; url?: string } },
 ): Promise<IngestionSuccess> {
+  // Issue #157 — attach the invisible bot check before the request.
+  await botCheckClient.ready();
   const res = await fetch("/api/ingest", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -451,7 +481,7 @@ async function ingest(
 
   // Typed refusal: ok:false carries the cataloged reason.
   if (!json.ok) {
-    throw new IngestionError(json.reason);
+    throw refusalError(json);
   }
 
   // HTTP non-2xx with an ok:true body is a contract violation — refuse
