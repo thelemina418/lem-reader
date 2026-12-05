@@ -7,33 +7,27 @@
 //   - strip fragment (#...)
 //   - strip known tracking query params (utm_*/fbclid/gclid/ref/mc_cid/mc_eid)
 //   - sort remaining query params alphabetically (?b=2&a=1 == ?a=1&b=2)
+//   (the cleaning rules live in src/content/articleIdentity.ts, shared with
+//   the client's dedupe-refuse)
 //   - hash fallback (`u-<shorthash>`) when the humanish slug exceeds 80 chars
 //     or violates the ArticleSchema.id `/^[a-z0-9-]+$/` regex
 //
-// Collision handling (D7-07): two distinct URLs slugify identically ONLY if
-// they normalize to the same canonical URL (= re-ingest, refused with
-// "already in your library"). If two genuinely distinct URLs produce the same
-// humanish slug, the hash fallback disambiguates because the normalized URLs
-// differ. The slug is ASCII-clean by construction, satisfying ArticleSchema.id.
+// Collision handling (D7-07, issue #143): two URLs share an id ONLY if they
+// clean to the same canonical URL (= re-ingest, refused with "already in your
+// library"). The humanish slug is built from host + path alone, so an address
+// whose cleaned URL keeps a query gets `<humanish>-q-<12 hex>` — a SHA-256
+// prefix of the cleaned URL — and /post?id=1, /post?id=2 and /post stay
+// distinct. Query-less addresses keep the id they always had. Rows minted
+// before #143 for query addresses carry the bare humanish id; addToLibrary
+// recognises them on re-add (preQueryHashId) instead of migrating ids.
+//
+// Known residual: the humanish slug folds `.`/`_`/`/` to `-` and lowercases
+// the path, so e.g. /a.b and /a-b still share an id. Changing that would
+// re-key every existing row, so it is outside #143's scope.
 //
 // This module is platform-agnostic /server code (D7-05 adapter boundary).
 import { createHash } from "node:crypto";
-
-/** Known tracking / marketing params stripped before slugification so the slug
- * stays stable across marketing variants (FEATURES.md Anti-Feature: "URL-
- * normalize before de-dup"). 07-RESEARCH.md §Slug Algorithm L507-508. */
-const TRACKING_PARAMS = [
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "utm_term",
-  "utm_content",
-  "fbclid",
-  "gclid",
-  "ref",
-  "mc_cid",
-  "mc_eid",
-];
+import { cleanArticleUrl } from "../src/content/articleIdentity";
 
 /** Maximum humanish-slug length. URLs whose humanish slug exceeds this fall
  * back to the hash form (RESEARCH.md L511). */
@@ -49,42 +43,13 @@ const SLUG_REGEX = /^[a-z0-9-]+$/;
  * no I/O except the deterministic node:crypto SHA-256 fallback.
  */
 export function slugifyUrl(canonicalUrl: string): string {
-  const parsed = new URL(canonicalUrl);
-
-  // 1. Lowercase hostname (URL already lowercases the scheme; hostname may
-  //    carry uppercase in some legacy URLs). IDN punycode is automatic —
-  //    URL.hostname yields "xn--..." for non-ASCII hosts.
-  parsed.hostname = parsed.hostname.toLowerCase();
-
-  // 2. Strip default ports. URL treats :80/:443 as default for http/https but
-  //    may retain them in toString(); explicitly clear.
-  if (
-    (parsed.protocol === "http:" && parsed.port === "80") ||
-    (parsed.protocol === "https:" && parsed.port === "443")
-  ) {
-    parsed.port = "";
-  }
-
-  // 3. Strip fragment.
-  parsed.hash = "";
-
-  // 4. Strip tracking query params.
-  for (const key of TRACKING_PARAMS) {
-    parsed.searchParams.delete(key);
-  }
-
-  // 5. Sort remaining query params alphabetically (URLSearchParams preserves
-  //    insertion order; rebuild sorted so ?b=2&a=1 and ?a=1&b=2 slugify identically).
-  const sortedParams = Array.from(parsed.searchParams.entries()).sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
-  parsed.search = "";
-  for (const [k, v] of sortedParams) {
-    parsed.searchParams.append(k, v);
-  }
+  // 1-5. Lowercase host, strip default port / fragment / tracking params,
+  //      sort the remaining params (src/content/articleIdentity.ts).
+  const parsed = cleanArticleUrl(canonicalUrl);
 
   // 6. Build the canonical cleaned URL string.
   const cleanedUrl = parsed.toString();
+  const shorthash = createHash("sha256").update(cleanedUrl).digest("hex").slice(0, 12);
 
   // 7. Build a humanish slug: hostname (dots → hyphens) + path (slashes/dots/
   //    underscores → hyphens), lowercased, collapsed hyphens.
@@ -95,13 +60,16 @@ export function slugifyUrl(canonicalUrl: string): string {
     .replace(/-+/g, "-"); // collapse runs
   const humanish = (pathPart ? `${hostPart}-${pathPart}` : hostPart).toLowerCase();
 
-  // 8. If the humanish slug satisfies the id regex AND fits the length cap, ship it.
+  // 8. If the humanish slug satisfies the id regex AND fits the length cap,
+  //    ship it — with the query hash when meaningful params remain (issue
+  //    #143: the humanish slug never sees the query). The cap applies to the
+  //    humanish part only, so the pre-#143 id stays recoverable by stripping
+  //    the suffix (preQueryHashId).
   if (SLUG_REGEX.test(humanish) && humanish.length <= MAX_SLUG_LENGTH) {
-    return humanish;
+    return parsed.search ? `${humanish}-q-${shorthash}` : humanish;
   }
 
-  // 9. Hash fallback — `u-<12-char sha256 prefix>`. Disambiguates distinct
-  //    URLs that produce the same humanish slug or violate the regex/length.
-  const shorthash = createHash("sha256").update(cleanedUrl).digest("hex").slice(0, 12);
+  // 9. Hash fallback — `u-<12-char sha256 prefix>` of the cleaned URL (query
+  //    included) when the humanish slug violates the regex/length.
   return `u-${shorthash}`;
 }

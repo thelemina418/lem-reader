@@ -43,6 +43,7 @@ vi.mock("../../src/ingestion/IngestionClient", () => ({
 vi.mock("../../src/ingestion/LibrarySource", () => ({
   dexieLibrarySource: {
     has: vi.fn(),
+    open: vi.fn(),
     save: vi.fn(),
     saveIfAbsent: vi.fn(),
   },
@@ -99,6 +100,8 @@ beforeEach(() => {
   saveBookMock.mockReset();
   // Default: not in the library (article + book arms); saves resolve.
   hasMock.mockResolvedValue(false);
+  vi.mocked(dexieLibrarySource.open).mockReset();
+  vi.mocked(dexieLibrarySource.open).mockResolvedValue(null);
   saveMock.mockResolvedValue(undefined);
   vi.mocked(dexieLibrarySource.saveIfAbsent).mockImplementation(async (...args) => {
     await saveMock(...args);
@@ -437,6 +440,81 @@ describe("addToLibrary — article path (url/paste/file)", () => {
       existingArticleId: "md-id",
     });
     expect(saveMock).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #143 — query addresses now mint `<humanish>-q-<hash>` ids. Rows
+// saved before #143 hold the bare humanish id; re-adding the SAME address
+// must still refuse against them, while a DIFFERENT query address that the
+// old scheme collided onto that id must now save as its own article.
+describe("addToLibrary — pre-#143 query ids (issue #143)", () => {
+  const NEW_ID = "example-com-post-q-0123456789ab";
+  const OLD_ID = "example-com-post";
+
+  function queryArticle(sourceUrl: string): IngestionSuccess {
+    const success = articleSuccess(NEW_ID);
+    success.article.provenance.sourceUrl = sourceUrl;
+    return success;
+  }
+
+  function legacyRow(sourceUrl: string, sourceAliases?: string[]): CanonicalArticle {
+    const row = sampleArticle(OLD_ID);
+    row.provenance.sourceUrl = sourceUrl;
+    if (sourceAliases) row.provenance.sourceAliases = sourceAliases;
+    return row;
+  }
+
+  it("refuses a re-add of the same address saved under the old id", async () => {
+    ingestUrlMock.mockResolvedValue(queryArticle("https://example.com/post?id=1"));
+    vi.mocked(dexieLibrarySource.open).mockImplementation(async (id) =>
+      id === OLD_ID ? legacyRow("https://example.com/post?utm_source=feed&id=1") : null,
+    );
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=1" });
+
+    expect(outcome).toEqual({
+      outcome: "refused",
+      reason: "already-in-library",
+      existingArticleId: OLD_ID,
+    });
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("matches the old row through its remembered source aliases", async () => {
+    ingestUrlMock.mockResolvedValue(queryArticle("https://example.com/post?id=1"));
+    vi.mocked(dexieLibrarySource.open).mockImplementation(async (id) =>
+      id === OLD_ID
+        ? legacyRow("https://example.com/elsewhere", ["https://example.com/post?id=1"])
+        : null,
+    );
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=1" });
+
+    expect(outcome).toMatchObject({ outcome: "refused", existingArticleId: OLD_ID });
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("saves a different query address that collided onto the old id", async () => {
+    ingestUrlMock.mockResolvedValue(queryArticle("https://example.com/post?id=2"));
+    vi.mocked(dexieLibrarySource.open).mockImplementation(async (id) =>
+      id === OLD_ID ? legacyRow("https://example.com/post?id=1") : null,
+    );
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=2" });
+
+    expect(outcome).toMatchObject({ outcome: "saved-article", articleId: NEW_ID });
+    expect(saveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a query address when the old id belongs to the query-less page", async () => {
+    ingestUrlMock.mockResolvedValue(queryArticle("https://example.com/post?id=1"));
+    vi.mocked(dexieLibrarySource.open).mockImplementation(async (id) =>
+      id === OLD_ID ? legacyRow("https://example.com/post") : null,
+    );
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=1" });
+
+    expect(outcome).toMatchObject({ outcome: "saved-article", articleId: NEW_ID });
   });
 });
 
