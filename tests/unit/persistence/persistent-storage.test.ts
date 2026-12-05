@@ -2,7 +2,10 @@
 // storage pressure. Granted, denied, unsupported and a failing API are all
 // silent: the request reports an outcome and never throws.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requestPersistentStorage } from "../../../src/persistence/persistentStorage";
+import {
+  readPersistentStorage,
+  requestPersistentStorage,
+} from "../../../src/persistence/persistentStorage";
 
 function fakeStorage({ persisted = false, grant = false, reject = false } = {}) {
   return {
@@ -60,6 +63,64 @@ describe("requestPersistentStorageOnce", () => {
       requestPersistentStorageOnce(),
     ]);
     expect(outcomes).toEqual(["granted", "granted"]);
+    expect(storage.persist).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Review P6 — the back-up reminder (#156) only READS whether storage is
+// persistent; it must never be the thing that triggers the browser prompt.
+describe("readPersistentStorage", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("reports whether storage is persistent without ever asking", async () => {
+    const yes = fakeStorage({ persisted: true });
+    const no = fakeStorage({ persisted: false });
+    await expect(readPersistentStorage(yes)).resolves.toBe(true);
+    await expect(readPersistentStorage(no)).resolves.toBe(false);
+    expect(yes.persist).not.toHaveBeenCalled();
+    expect(no.persist).not.toHaveBeenCalled();
+  });
+
+  it("is false when the API is missing or throws", async () => {
+    await expect(readPersistentStorage(undefined)).resolves.toBe(false);
+    await expect(readPersistentStorage({})).resolves.toBe(false);
+    await expect(
+      readPersistentStorage({
+        persisted: async () => {
+          throw new Error("SecurityError");
+        },
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("waits for a request already in flight, so it reads the settled answer", async () => {
+    let granted = false;
+    let resolvePersist: (value: boolean) => void = () => {};
+    const storage = {
+      persisted: vi.fn(async () => granted),
+      persist: vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolvePersist = (value) => {
+              granted = value;
+              resolve(value);
+            };
+          }),
+      ),
+    };
+    vi.stubGlobal("navigator", { storage });
+    vi.resetModules();
+    const module = await import("../../../src/persistence/persistentStorage");
+    const request = module.requestPersistentStorageOnce();
+    const read = module.readPersistentStorage();
+    await Promise.resolve();
+    await Promise.resolve();
+    resolvePersist(true);
+    await request;
+    await expect(read).resolves.toBe(true);
     expect(storage.persist).toHaveBeenCalledTimes(1);
   });
 });

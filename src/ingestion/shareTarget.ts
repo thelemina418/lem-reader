@@ -24,8 +24,33 @@ export type SharedLink =
 const SHARE_KEYS = Object.values(SHARE_PARAMS);
 
 // Punctuation that ends a sentence around a link in shared text
-// ("Read this: https://example.com/a." or "(https://example.com/a)").
-const TRAILING_PUNCTUATION = /[.,;:!?)\]}'"]+$/;
+// ("Read this: https://example.com/a."). Closing brackets are handled apart.
+const TRAILING_PUNCTUATION = /[.,;:!?'"]$/;
+
+const BRACKET_PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+
+function count(text: string, char: string): number {
+  return text.split(char).length - 1;
+}
+
+/**
+ * The link without the punctuation around it. A closing bracket is stripped
+ * only when it is unbalanced within the link, so "(https://example.com/a)"
+ * loses its ")" but "https://en.wikipedia.org/wiki/Foo_(bar)" keeps it.
+ */
+function trimTrailing(link: string): string {
+  let trimmed = link;
+  for (;;) {
+    const last = trimmed.slice(-1);
+    const open = BRACKET_PAIRS[last];
+    if (open !== undefined) {
+      if (count(trimmed, last) <= count(trimmed, open)) return trimmed;
+    } else if (!TRAILING_PUNCTUATION.test(last)) {
+      return trimmed;
+    }
+    trimmed = trimmed.slice(0, -1);
+  }
+}
 
 /** The value as an http(s) URL, or null. */
 function webUrl(candidate: string): string | null {
@@ -42,7 +67,7 @@ function firstLinkIn(text: string): string | null {
   for (const token of text.split(/\s+/)) {
     const start = token.search(/https?:\/\//i);
     if (start === -1) continue;
-    const found = webUrl(token.slice(start).replace(TRAILING_PUNCTUATION, ""));
+    const found = webUrl(trimTrailing(token.slice(start)));
     if (found !== null) return found;
   }
   return null;

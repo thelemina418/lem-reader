@@ -43,6 +43,7 @@ import { dexieLibrarySource } from "../ingestion/LibrarySource";
 import { db } from "../persistence/db";
 import type { AssetRecordRow, LocationRecordRow } from "../persistence/db";
 import { listBooks } from "../persistence/booksStore";
+import { requestPersistentStorageOnce } from "../persistence/persistentStorage";
 import { loadAllHighlights } from "../persistence/highlightsStore";
 import { loadAllNotes } from "../persistence/notesStore";
 import { loadAllArticleNotes } from "../persistence/articleNotesStore";
@@ -960,4 +961,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
       applyPuts,
     );
   }
+  // Issue #155 (review P6) — an imported library is a save: once the
+  // transaction has committed, ask the browser to keep it.
+  void requestPersistentStorageOnce();
 }

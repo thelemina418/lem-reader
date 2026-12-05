@@ -72,7 +72,7 @@ import { subscribeToFeed } from "../../discover/subscribe";
 import type { SubscribeOutcome } from "../../discover/subscribe";
 // Issue #123 — the ONE refresh-and-persist policy (fetch → merge → save,
 // calm failure otherwise) and the ONE deterministic timeline policy.
-import { refreshSubscription } from "../../discover/refresh";
+import { refreshSubscriptions } from "../../discover/refresh";
 import { buildTimeline, filterTimeline, feedItemKey } from "../../discover/timeline";
 // Issue #124 — the ONE save-one-feed-item policy (the + press ingests the
 // LINKED PAGE through the guarded pipeline) and the pre-press "In
@@ -105,6 +105,12 @@ function hostOf(feedUrl: string): string {
   }
 }
 
+/** Why a feed's last refresh failed, and how long the server said to wait. */
+interface RefreshFailure {
+  reason: IngestionFailureReason;
+  retryAfterSeconds: number | undefined;
+}
+
 /** The last-successful-update stamp a row can honestly show: the last
  * SUCCESSFUL fetch, falling back to the subscribe-time fetch (issue #123
  * — a failed refresh never advances the stamp). */
@@ -126,7 +132,7 @@ function applyOutcome(outcome: SubscribeOutcome, announce: (message: string) => 
       announce("Enter a valid web address.");
       break;
     case "refused":
-      announce(mapFeedReasonToCopy(outcome.reason));
+      announce(mapFeedReasonToCopy(outcome.reason, outcome.retryAfterSeconds));
       break;
   }
 }
@@ -239,7 +245,7 @@ export function DiscoverView({ hasAppHistory }: { hasAppHistory: boolean }) {
   // Per-feed refresh failures — the STALE STATE. A feed absent from this
   // map refreshed cleanly; a feed present in it keeps its cached previews
   // and its last-successful-update stamp on screen with a Retry control.
-  const [refreshErrors, setRefreshErrors] = useState<Record<string, IngestionFailureReason>>({});
+  const [refreshErrors, setRefreshErrors] = useState<Record<string, RefreshFailure>>({});
   const [refreshing, setRefreshing] = useState(false);
   // The overlap guard: state alone races across renders (two clicks in one
   // tick), so the in-flight check is a ref — the BusyButton pattern's
@@ -267,18 +273,21 @@ export function DiscoverView({ hasAppHistory }: { hasAppHistory: boolean }) {
       );
     }
     try {
-      const outcomes = await Promise.all(
-        targets.map((subscription) => refreshSubscription(subscription)),
-      );
+      // A few at a time, stopping once the server says to slow down
+      // (refreshSubscriptions — review P2).
+      const outcomes = await refreshSubscriptions(targets);
       const refreshedById = new Map<string, SubscriptionRecord>();
-      const failures = new Map<string, IngestionFailureReason>();
+      const failures = new Map<string, RefreshFailure>();
       outcomes.forEach((outcome, i) => {
         const target = targets[i];
         if (target === undefined) return;
         if (outcome.outcome === "refreshed") {
           refreshedById.set(target.id, outcome.subscription);
         } else if (outcome.outcome === "failed") {
-          failures.set(target.id, outcome.reason);
+          failures.set(target.id, {
+            reason: outcome.reason,
+            retryAfterSeconds: outcome.retryAfterSeconds,
+          });
         }
       });
       // Refreshed rows swap in from the outcomes (already persisted by the
@@ -420,8 +429,8 @@ export function DiscoverView({ hasAppHistory }: { hasAppHistory: boolean }) {
     filterId === "" ? null : filterId,
   );
   const failedEntries = subscriptions.flatMap((subscription) => {
-    const reason = refreshErrors[subscription.id];
-    return reason === undefined ? [] : [{ subscription, reason }];
+    const failure = refreshErrors[subscription.id];
+    return failure === undefined ? [] : [{ subscription, failure }];
   });
 
   return (
@@ -530,15 +539,15 @@ export function DiscoverView({ hasAppHistory }: { hasAppHistory: boolean }) {
                 the honest last-successful-update time, and Retry (which
                 re-fetches the failed feeds only). Cached previews stay
                 visible in the timeline beneath. */}
-            {failedEntries.map(({ subscription, reason }) => (
+            {failedEntries.map(({ subscription, failure }) => (
               <div
                 key={subscription.id}
                 className="discover-refresh-notice"
                 data-feed-id={subscription.id}
               >
                 <p>
-                  {mapFeedReasonToCopy(reason)} Showing saved items from{" "}
-                  {formatIsoDate(lastGoodUpdateOf(subscription))}.
+                  {mapFeedReasonToCopy(failure.reason, failure.retryAfterSeconds)} Showing saved
+                  items from {formatIsoDate(lastGoodUpdateOf(subscription))}.
                 </p>
                 <button
                   type="button"

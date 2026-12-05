@@ -10,6 +10,7 @@ const buildBundle = vi.fn();
 vi.mock("../../src/portability/ExportImportService", () => ({ buildBundle }));
 vi.mock("../../src/portability/download", () => ({ downloadBlob: vi.fn() }));
 
+import { downloadBlob } from "../../src/portability/download";
 import { SettingsProvider } from "../../src/settings/SettingsContext";
 import { SettingsPanel } from "../../src/reader/SettingsPanel";
 import {
@@ -21,6 +22,7 @@ beforeEach(() => {
   localStorage.clear();
   resetBackupReminderSessionForTests();
   buildBundle.mockReset();
+  vi.mocked(downloadBlob).mockReset();
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
     this.open = true;
   });
@@ -57,6 +59,25 @@ describe("export resets the back-up reminder", () => {
     fireEvent.click(screen.getByRole("button", { name: /Export library bundle/ }));
     await screen.findByText(/Exported 12 articles/);
     expect(isBackupReminderDue(12)).toBe(false);
+  });
+
+  // Review P7 — the reset waits until the file has been handed to the
+  // browser. An <a download> gives no later completion signal, so a
+  // download that fails to start is the last failure the app can see.
+  it("a download that fails to start leaves the reminder due", async () => {
+    seedWeekOldLibrary();
+    buildBundle.mockResolvedValue({
+      bytes: new Uint8Array(1),
+      articleCount: 12,
+      backupItemCount: 12,
+    });
+    vi.mocked(downloadBlob).mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /Export library bundle/ }));
+    await waitFor(() => expect(screen.getByText(/Export didn't complete/)).toBeTruthy());
+    expect(isBackupReminderDue(12)).toBe(true);
   });
 
   it("a failed export leaves the reminder due", async () => {

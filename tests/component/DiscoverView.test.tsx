@@ -299,6 +299,21 @@ describe("DiscoverView — refresh moments (issue #123)", () => {
     expect(discoverFeed).toHaveBeenCalledTimes(1);
   });
 
+  // Review P2 — a rate-limited refresh says when to try again.
+  it("a rate-limited refresh says when to try again in the stale notice", async () => {
+    vi.mocked(listSubscriptions).mockResolvedValue({ ok: true, subscriptions: [SUB_A] });
+    vi.mocked(discoverFeed).mockRejectedValue(
+      new IngestionError("rate-limited", undefined, { retryAfterSeconds: 300 }),
+    );
+    render(<DiscoverView hasAppHistory={false} />);
+
+    expect(
+      await screen.findByText(
+        /Feeds have been checked a lot in a short time\. Try again in 5 minutes\. Showing saved items from /,
+      ),
+    ).toBeVisible();
+  });
+
   it("Retry re-fetches only the failed feed and the notice clears on success", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     vi.mocked(listSubscriptions).mockResolvedValue({

@@ -64,6 +64,29 @@ describe("readSharedLink", () => {
     ).toEqual({ kind: "url", url: "https://example.com/b?x=1" });
   });
 
+  it("keeps a closing bracket that is part of the link (balanced in the URL)", () => {
+    expect(
+      readSharedLink(q({ "share-text": "See https://en.wikipedia.org/wiki/Foo_(bar)" })),
+    ).toEqual({ kind: "url", url: "https://en.wikipedia.org/wiki/Foo_(bar)" });
+    expect(
+      readSharedLink(q({ "share-text": "See https://en.wikipedia.org/wiki/Foo_(bar)." })),
+    ).toEqual({ kind: "url", url: "https://en.wikipedia.org/wiki/Foo_(bar)" });
+  });
+
+  it("strips a closing bracket that wraps the link (unbalanced in the URL)", () => {
+    expect(readSharedLink(q({ "share-text": "(https://example.com/a)" }))).toEqual({
+      kind: "url",
+      url: "https://example.com/a",
+    });
+    expect(
+      readSharedLink(q({ "share-text": "(see https://en.wikipedia.org/wiki/Foo_(bar))." })),
+    ).toEqual({ kind: "url", url: "https://en.wikipedia.org/wiki/Foo_(bar)" });
+    expect(readSharedLink(q({ "share-text": "[https://example.com/x[1]]" }))).toEqual({
+      kind: "url",
+      url: "https://example.com/x[1]",
+    });
+  });
+
   it("prefers the url field over text and title", () => {
     expect(
       readSharedLink(

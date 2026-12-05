@@ -44,6 +44,18 @@ describe("AboutPage (#161)", () => {
     sectionNamed(/error reports/i);
   });
 
+  // Review P5 — the policy's claims match the code: where each thing is
+  // stored, what keys the rate limit, and that the bot check is conditional.
+  it("the privacy policy says what local storage holds, that the rate limit uses the IP address, and that the bot check may run", () => {
+    render(<AboutPage page="privacy" hasAppHistory={false} />);
+    const device = sectionNamed(/on your device/i);
+    expect(within(device).getByText(/local storage/)).not.toBeNull();
+    expect(within(device).getByText(/back-up reminder/)).not.toBeNull();
+    const server = sectionNamed(/when you add an article/i);
+    expect(within(server).getByText(/identified by IP address/)).not.toBeNull();
+    expect(within(server).getByText(/may also check for automated abuse/)).not.toBeNull();
+  });
+
   it("the terms address stored copies of articles and give a takedown contact", () => {
     render(<AboutPage page="terms" hasAppHistory={false} />);
     const copies = sectionNamed(/saved copies/i);

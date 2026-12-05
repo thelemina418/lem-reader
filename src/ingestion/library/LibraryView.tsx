@@ -92,10 +92,7 @@ import { LegacyDomainNotice } from "./LegacyDomainNotice";
 import { dismissLegacyNotice, isLegacyNoticeDismissed } from "./legacyNoticeDismissal";
 import { BackupReminder } from "./BackupReminder";
 import { isBackupReminderDue, snoozeBackupReminder } from "./backupReminderPolicy";
-import {
-  requestPersistentStorageOnce,
-  type PersistOutcome,
-} from "../../persistence/persistentStorage";
+import { readPersistentStorage } from "../../persistence/persistentStorage";
 // Issue #245 — the affected-collections disclosure feed: the delete-time
 // reference query + the complete book-deletion shape, asked BEFORE either
 // destructive dialog opens so the reader consents to a named consequence.
@@ -313,28 +310,31 @@ export function LibraryView({
     holdsReaderContent(snapshot);
   // Issue #156 — the back-up reminder: due by the origin-only reminder
   // record (growth since the last export, or time) × this visit's "Not now".
-  // It waits for #155's persist outcome (the startup request, shared) so its
-  // wording is settled before the polite region announces it, and stands
-  // aside while the Legacy-domain notice — itself an export prompt — shows.
-  const [persistOutcome, setPersistOutcome] = useState<PersistOutcome | null>(null);
+  // It waits for #155's persisted state so its wording is settled before the
+  // polite region announces it, and stands aside while the Legacy-domain
+  // notice — itself an export prompt — shows. It only READS the state
+  // (review P6): the request itself follows a save and never comes from
+  // here. Re-read when the library changes, since a save may have just
+  // been granted persistence.
+  const [persisted, setPersisted] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
-    void requestPersistentStorageOnce().then((outcome) => {
-      if (live) setPersistOutcome(outcome);
+    void readPersistentStorage().then((value) => {
+      if (live) setPersisted(value);
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [snapshot]);
   const [backupSnoozed, setBackupSnoozed] = useState(false);
   const backupReminderDue = useMemo(
     () =>
       status === "ready" &&
-      persistOutcome !== null &&
+      persisted !== null &&
       !backupSnoozed &&
       !showLegacyNotice &&
       isBackupReminderDue(backupItemCount(snapshot)),
-    [status, persistOutcome, backupSnoozed, showLegacyNotice, snapshot],
+    [status, persisted, backupSnoozed, showLegacyNotice, snapshot],
   );
   // Issue #115 — the persisted library sort. The context hydrates from the
   // localStorage mirror on first paint and Dexie on mount; librarySort's
@@ -834,7 +834,7 @@ export function LibraryView({
           snoozes it and moves focus to the h1, as the Legacy notice does. */}
       <BackupReminder
         due={backupReminderDue}
-        persisted={persistOutcome === "granted"}
+        persisted={persisted === true}
         onExport={onOpenExport}
         onDismiss={() => {
           snoozeBackupReminder();

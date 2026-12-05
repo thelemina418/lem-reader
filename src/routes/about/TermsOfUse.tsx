@@ -80,14 +80,14 @@ export function TermsOfUse() {
           We read every notice and reply. Saved copies live only on readers&rsquo; own devices, so
           we cannot reach into a reader&rsquo;s library to remove one, and we hold no copies to take
           down. Requests our server makes to fetch a page identify themselves with a user agent that
-          begins <code>LemReader/</code>, so site owners can recognize them.
+          begins <code>LemReader/</code> and links to these terms, so site owners can recognize
+          them.
         </p>
         {/* TODO(maintainer): decide what Keepbook does for a site that asks
             not to be fetched. No per-site block list exists in the ingest
             server today, so this draft promises none; add the promise here
-            only once the server can keep it. Also note the user agent still
-            names the legacy domain (server/safeFetch.ts) and set a response
-            time if you want to commit to one. If Keepbook will register a
+            only once the server can keep it. Set a response time if you
+            want to commit to one. If Keepbook will register a
             DMCA agent, add the registered agent's details here. */}
       </section>
 

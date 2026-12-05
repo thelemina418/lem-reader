@@ -9,7 +9,9 @@
 //      browser sends it) `Sec-Fetch-Site: same-origin`. A script with no
 //      Origin, or another site's page, is refused.
 //   2. RATE LIMIT — per client (the platform-reported client IP), a sliding
-//      window: INGEST_RATE_LIMITS below, documented in docs/ingest-limits.md.
+//      window: INGEST_RATE_LIMITS below, and a separate FEED_RATE_LIMITS
+//      allowance for Discover's feed lookups, documented in
+//      docs/ingest-limits.md.
 //   3. BOT CHECK — an injected verdict (Vercel BotID on the deployed
 //      function, see api-src/ingest.ts). If the check itself errors the
 //      request is let through: a misconfigured check must not lock every
@@ -32,15 +34,56 @@ export interface RateRule {
 }
 
 /**
- * INGEST_RATE_LIMITS — per client. 30 a minute leaves room for a burst of
- * adds plus opening Discover (which refreshes every subscribed feed through
- * this endpoint); 300 an hour is far beyond a reading habit but stops a
- * steady drip of scripted requests. Keep docs/ingest-limits.md in step.
+ * INGEST_RATE_LIMITS — per client, for everything except feed lookups (see
+ * FEED_RATE_LIMITS). 30 a minute leaves room for a burst of adds; 300 an
+ * hour is far beyond a reading habit but stops a steady drip of scripted
+ * requests. Keep docs/ingest-limits.md in step.
  */
 export const INGEST_RATE_LIMITS: readonly RateRule[] = [
   { limit: 30, windowMs: 60_000 },
   { limit: 300, windowMs: 60 * 60_000 },
 ];
+
+/**
+ * FEED_RATE_LIMITS — per client, for feed lookups only (Discover's
+ * subscribe and refresh, sent with `x-ingest-kind: feed`). Opening Discover
+ * refreshes every subscription, so feed lookups get their own allowance and
+ * never spend the reader's adds. A feed lookup is one bounded fetch and
+ * parse (no extraction), so the allowance is larger. 120 a minute covers
+ * opening Discover with 120 subscriptions; 1200 an hour stops a scripted
+ * drip. Keep docs/ingest-limits.md in step.
+ */
+export const FEED_RATE_LIMITS: readonly RateRule[] = [
+  { limit: 120, windowMs: 60_000 },
+  { limit: 1200, windowMs: 60 * 60_000 },
+];
+
+/** Which allowance a request counts against. */
+export type IngestBucket = "add" | "feed";
+
+/** The bucket a request names; anything but `x-ingest-kind: feed` is an add. */
+export function ingestBucketOf(request: Request): IngestBucket {
+  return request.headers.get("x-ingest-kind")?.trim().toLowerCase() === "feed" ? "feed" : "add";
+}
+
+/**
+ * bodyFitsBucket — checked once the body is parsed. A request that spent the
+ * feed allowance must be a feed lookup and nothing else, so the header cannot
+ * buy extra article adds. An add may carry any body (the schema decides).
+ */
+export function bodyFitsBucket(bucket: IngestBucket, body: unknown): boolean {
+  if (bucket === "add") return true;
+  if (typeof body !== "object" || body === null) return false;
+  const keys = Object.keys(body);
+  return keys.length === 1 && keys[0] === "feedUrl";
+}
+
+/** One limiter per bucket. */
+export type IngestLimiters = Record<IngestBucket, RateLimiter>;
+
+export function createIngestLimiters(): IngestLimiters {
+  return { add: createRateLimiter(INGEST_RATE_LIMITS), feed: createRateLimiter(FEED_RATE_LIMITS) };
+}
 
 /** How many clients the in-memory limiter tracks before evicting the oldest. */
 const MAX_TRACKED_CLIENTS = 10_000;
@@ -90,7 +133,7 @@ export interface BotVerdict {
 }
 
 export interface IngestGuardDeps {
-  limiter: RateLimiter;
+  limiters: IngestLimiters;
   now: () => number;
   /** The bot verdict for this request; may throw (then the request passes). */
   botCheck: (request: Request) => Promise<BotVerdict>;
@@ -135,6 +178,10 @@ export function clientKey(request: Request): string {
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  // Honest drop: with no client IP every such request shares ONE bucket, so
+  // they can refuse each other. Vercel always sets x-real-ip on the deployed
+  // function, so this only happens off-platform; one shared bucket fails
+  // closed there instead of handing each IP-less request a fresh allowance.
   return forwarded || "unknown-client";
 }
 
@@ -155,7 +202,8 @@ export async function guardIngestRequest(
 ): Promise<IngestRefusal | null> {
   if (!isSameOrigin(request)) return unverified;
 
-  const decision = deps.limiter.take(clientKey(request), deps.now());
+  const limiter = deps.limiters[ingestBucketOf(request)];
+  const decision = limiter.take(clientKey(request), deps.now());
   if (!decision.ok) {
     return {
       status: 429,

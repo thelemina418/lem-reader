@@ -4,9 +4,12 @@
 // typed IngestionResponse the add-article flow can turn into calm copy.
 import { describe, expect, it } from "vitest";
 import {
+  FEED_RATE_LIMITS,
   INGEST_RATE_LIMITS,
-  createRateLimiter,
+  bodyFitsBucket,
+  createIngestLimiters,
   guardIngestRequest,
+  ingestBucketOf,
   type BotVerdict,
 } from "../../../server/ingestGuard";
 
@@ -29,7 +32,7 @@ function request(headers: Record<string, string> = {}, url = `${APP}/api/ingest`
 const human = async (): Promise<BotVerdict> => ({ isBot: false });
 
 function deps(overrides: Partial<Parameters<typeof guardIngestRequest>[1]> = {}) {
-  return { limiter: createRateLimiter(), now: () => 0, botCheck: human, ...overrides };
+  return { limiters: createIngestLimiters(), now: () => 0, botCheck: human, ...overrides };
 }
 
 describe("guardIngestRequest — origin", () => {
@@ -67,7 +70,7 @@ describe("guardIngestRequest — origin", () => {
 });
 
 describe("guardIngestRequest — per-client rate limit", () => {
-  it("documents a burst limit roomy enough for a few adds and a Discover refresh", () => {
+  it("documents a burst limit roomy enough for a few adds", () => {
     expect(INGEST_RATE_LIMITS).toEqual([
       { limit: 30, windowMs: 60_000 },
       { limit: 300, windowMs: 60 * 60_000 },
@@ -115,6 +118,51 @@ describe("guardIngestRequest — per-client rate limit", () => {
       await guardIngestRequest(request({ origin: "https://evil.example" }), d);
     }
     expect(await guardIngestRequest(request(), d)).toBeNull();
+  });
+});
+
+describe("guardIngestRequest — feed requests have their own allowance (Discover)", () => {
+  const feed = (headers: Record<string, string> = {}) =>
+    request({ "x-ingest-kind": "feed", ...headers });
+
+  it("documents a feed allowance roomy enough to refresh many subscriptions", () => {
+    expect(FEED_RATE_LIMITS).toEqual([
+      { limit: 120, windowMs: 60_000 },
+      { limit: 1200, windowMs: 60 * 60_000 },
+    ]);
+  });
+
+  it("reads the bucket from the x-ingest-kind header", () => {
+    expect(ingestBucketOf(request())).toBe("add");
+    expect(ingestBucketOf(feed())).toBe("feed");
+    expect(ingestBucketOf(request({ "x-ingest-kind": "something-else" }))).toBe("add");
+  });
+
+  it("never spends the reader's add allowance on feed refreshes", async () => {
+    const d = deps();
+    for (let i = 0; i < 100; i++) {
+      expect(await guardIngestRequest(feed(), d)).toBeNull();
+    }
+    expect(await guardIngestRequest(request(), d)).toBeNull();
+  });
+
+  it("refuses feed requests past the feed limit, with the wait", async () => {
+    const d = deps();
+    for (let i = 0; i < 120; i++) await guardIngestRequest(feed(), d);
+    const refusal = await guardIngestRequest(feed(), { ...d, now: () => 20_000 });
+    expect(refusal?.status).toBe(429);
+    expect(refusal?.body).toEqual({ ok: false, reason: "rate-limited", retryAfterSeconds: 40 });
+  });
+
+  it("only lets feed lookups use the feed allowance", () => {
+    expect(bodyFitsBucket("feed", { feedUrl: "https://example.com/feed.xml" })).toBe(true);
+    expect(bodyFitsBucket("feed", { url: "https://example.com/a" })).toBe(false);
+    expect(bodyFitsBucket("feed", { feedUrl: "https://e.com/f", url: "https://e.com/a" })).toBe(
+      false,
+    );
+    expect(bodyFitsBucket("feed", null)).toBe(false);
+    expect(bodyFitsBucket("add", { url: "https://example.com/a" })).toBe(true);
+    expect(bodyFitsBucket("add", { feedUrl: "https://example.com/feed.xml" })).toBe(true);
   });
 });
 
