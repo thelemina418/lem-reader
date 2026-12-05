@@ -284,7 +284,7 @@ export async function safeFetchCore(
     credentials: "omit",
     referrerPolicy: "no-referrer",
     headers: {
-      "User-Agent": "LemReader/2.0 (+https://lem-reader.app)",
+      "User-Agent": "LemReader/2.0 (+https://reader.thelemina.dev/#/terms)",
       ...(profile.headers ?? {}),
     },
   };

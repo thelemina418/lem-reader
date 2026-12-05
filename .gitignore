@@ -68,3 +68,28 @@ corpus/epub/*
 .verification-tmp/
 .env*
 *.tsbuildinfo
+
+# `tsc -b` emit. Typecheck with `npm run typecheck`; `tsc -b` writes .js and
+# .d.ts beside every .ts source. These rules hide that emit only: the
+# hand-written .mjs/.d.mts helpers and src/vite-env.d.ts stay tracked.
+/vite*.js
+/vitest*.js
+/playwright*.js
+/*.d.ts
+/src/**/*.js
+/src/**/*.d.ts
+!/src/vite-env.d.ts
+/server/**/*.js
+/server/**/*.d.ts
+/tests/**/*.js
+/tests/**/*.d.ts
+/dev-server/**/*.js
+/dev-server/**/*.d.ts
+/api-src/**/*.js
+/api-src/**/*.d.ts
+/functions/**/*.js
+/functions/**/*.d.ts
+/scripts/normalize-source.js
+/scripts/normalize-source.d.ts
+/scripts/lib/*.js
+/scripts/lib/*.d.ts

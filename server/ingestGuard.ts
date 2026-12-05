@@ -135,6 +135,10 @@ export function clientKey(request: Request): string {
   const realIp = request.headers.get("x-real-ip")?.trim();
   if (realIp) return realIp;
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  // Honest drop: with no client IP every such request shares ONE bucket, so
+  // they can refuse each other. Vercel always sets x-real-ip on the deployed
+  // function, so this only happens off-platform; one shared bucket fails
+  // closed there instead of handing each IP-less request a fresh allowance.
   return forwarded || "unknown-client";
 }
 
