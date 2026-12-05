@@ -15,8 +15,10 @@ export default defineConfig({
     ...(project.name === "chromium"
       ? {}
       : {
+          // Keep the project's own ignores (the desktop projects drop the
+          // phone-lane specs, issue #165); fall back to the shared list.
           testIgnore: [
-            ...(functional.testIgnore as string[]),
+            ...((project.testIgnore ?? functional.testIgnore) as string[]),
             ...Object.keys(chromiumOnlySpecs).map((path) => `**/${path}`),
           ],
         }),

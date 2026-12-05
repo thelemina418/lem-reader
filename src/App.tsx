@@ -57,10 +57,16 @@ const CollectionDetailView = lazy(() =>
     default: m.CollectionDetailView,
   })),
 );
+// Issue #161 — the about pages (privacy, terms, support), lazy like every
+// other route view.
+const AboutPage = lazy(() =>
+  import("./routes/about/AboutPage").then((m) => ({ default: m.AboutPage })),
+);
 const AddDialog = lazy(() =>
   import("./ingestion/AddDialog").then((m) => ({ default: m.AddDialog })),
 );
 import { SkipLink } from "./a11y/SkipLink";
+import { aboutPageForHash, type AboutPageSlug } from "./routes/about/aboutPages";
 import { Header } from "./reader/Header";
 // Issue #101 follow-up: the panel STAYS statically mounted (settings is a
 // core control surface — the perf harness's warm trigger drives its size
@@ -128,7 +134,10 @@ type View =
   // Dexie get, never markup, never property access; the T-10-02a
   // discipline).
   | { name: "collections" }
-  | { name: "collection"; id: string };
+  | { name: "collection"; id: string }
+  // Issue #161 — the about pages (privacy, terms, support): closed-literal
+  // routes owned by the ONE ABOUT_PAGES table.
+  | { name: "about"; page: AboutPageSlug };
 
 function parseHash(): View {
   // Grammar order matters (10-RESEARCH Pattern 1): the /h/ suffix form
@@ -226,6 +235,12 @@ function parseHash(): View {
   // allowlist (no value is ever interpolated — the T-15-01 discipline).
   if (window.location.hash === "#/discover") {
     return { name: "discover" };
+  }
+  // Issue #161 — the about pages, matched === against the ABOUT_PAGES
+  // table's literals; anything else falls through to the list fallback.
+  const aboutPage = aboutPageForHash(window.location.hash);
+  if (aboutPage !== null) {
+    return { name: "about", page: aboutPage };
   }
   // Issue #242 — the Collections destinations (the T-15-01 closed-literal
   // discipline; the detail grammar FIRST — the longer match wins, the
@@ -588,7 +603,9 @@ function AppInner() {
           ? "discover"
           : view.name === "collections" || view.name === "collection"
             ? "collections"
-            : "reader";
+            : view.name === "about"
+              ? "about"
+              : "reader";
 
   // Issue #82 (decision #68) — the shell Read destination. AppInner
   // consumes the ONE LibrarySnapshot (the same read model every surface
@@ -713,6 +730,8 @@ function AppInner() {
           <DiscoverView hasAppHistory={hasAppHistory} />
         ) : view.name === "collections" ? (
           <CollectionsView hasAppHistory={hasAppHistory} />
+        ) : view.name === "about" ? (
+          <AboutPage page={view.page} hasAppHistory={hasAppHistory} />
         ) : view.name === "collection" ? (
           <CollectionDetailView
             collectionId={view.id}

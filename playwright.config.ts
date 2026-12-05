@@ -30,6 +30,17 @@ if (process.env.CI) {
   );
 }
 
+// Issue #165 — the phone/touch lane. Specs under tests/e2e/mobile/ run ONLY
+// under the `mobile-chromium` project (a Pixel 7: isMobile + hasTouch, the
+// Chromium engine), and the desktop projects ignore them. The lane is scoped
+// to those targeted specs, so it adds a handful of cases to the PR gate
+// instead of a fourth full-suite pass; scripts/check-e2e-coverage.mjs fails
+// if that scope widens. It rides the existing e2e-reference job — no new
+// runner or routing (docs/specs/lemcentre-ci-migration.md).
+const PHONE_SPECS = "**/mobile/**";
+const SHARED_IGNORES = ["**/calibration/**", "**/perf/**", "**/guest-diagnostics-fixture.spec.ts"];
+const DESKTOP_IGNORES = [...SHARED_IGNORES, PHONE_SPECS];
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
@@ -37,7 +48,7 @@ export default defineConfig({
   // fixture is a deliberately-failing spec that runs ONLY through
   // playwright.diagnostics.config.ts (the browser-guest-diagnostics lane),
   // never in a PR gate.
-  testIgnore: ["**/calibration/**", "**/perf/**", "**/guest-diagnostics-fixture.spec.ts"],
+  testIgnore: SHARED_IGNORES,
   // 13-10 honest-gate repair (the 09-07 starvation class, converged): the
   // default worker count (cores/2 = 5 on the 10-core reference machine)
   // oversubscribes the CPU under ordinary multi-user load (observed load
@@ -77,9 +88,10 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: { trace: "on-first-retry" },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "chromium", testIgnore: DESKTOP_IGNORES, use: { ...devices["Desktop Chrome"] } },
     {
       name: "firefox",
+      testIgnore: DESKTOP_IGNORES,
       use: {
         ...devices["Desktop Firefox"],
         ...(process.platform === "darwin"
@@ -91,7 +103,8 @@ export default defineConfig({
           : {}),
       },
     },
-    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+    { name: "webkit", testIgnore: DESKTOP_IGNORES, use: { ...devices["Desktop Safari"] } },
+    { name: "mobile-chromium", testMatch: PHONE_SPECS, use: { ...devices["Pixel 7"] } },
   ],
   // Phase 7 (07-06 HYBRID CONTINGENCY + 07-07 Rule 3 blocker fix): the
   // webServer is now a SINGLE entry — the Vite dev server on :5173. The

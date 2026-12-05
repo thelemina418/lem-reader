@@ -1,7 +1,7 @@
-// scripts/build-api.mjs — esbuild driver for the Vercel /api/ingest function.
+// scripts/build-api.mjs — esbuild driver for the Vercel /api functions.
 //
-// Bundles api-src/ingest.ts → api/ingest.js (gitignored) as ONE self-contained
-// ESM file. Debug session vercel-ingest-500 (2026-08-21, fix 2):
+// Bundles api-src/ingest.ts → api/ingest.js and api-src/report.ts →
+// api/report.js (gitignored), each ONE self-contained ESM file. Debug session vercel-ingest-500 (2026-08-21, fix 2):
 //   - fix 1 (--packages=external) crashed in prod with ERR_REQUIRE_ESM:
 //     @vercel/nft's traced node_modules subset let CJS html-encoding-sniffer
 //     require() the ESM-only @exodus/bytes/encoding-lite.js subpath. Bundling
@@ -30,8 +30,13 @@ import { readFileSync } from "node:fs";
 import { createRequire as nodeCreateRequire, isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveCommitSha } from "./lib/commit-sha.mjs";
 
 const require = nodeCreateRequire(import.meta.url);
+
+// Issue #164 — error reports from the functions carry the build version,
+// single-sourced the same way vite.config.ts does for the app.
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
 
 const computedStylePath = require.resolve("jsdom/lib/jsdom/living/css/helpers/computed-style.js");
 const stylesheetPath = path.resolve(
@@ -152,8 +157,13 @@ function assertSelfContained(outfile) {
   }
 }
 
+// Each entry bundles to its own self-contained api/<name>.js (no code
+// splitting): ingest.js serves /api/ingest, report.js serves /api/report
+// (issue #164, the first-party error-report endpoint).
+const FUNCTIONS = ["ingest", "report"];
+
 await build({
-  entryPoints: ["api-src/ingest.ts"],
+  entryPoints: Object.fromEntries(FUNCTIONS.map((name) => [name, `api-src/${name}.ts`])),
   bundle: true,
   platform: "node",
   format: "esm",
@@ -162,10 +172,16 @@ await build({
   banner: {
     js: "import { createRequire as __nodeRequireFactory } from 'module'; const require = __nodeRequireFactory(import.meta.url);",
   },
-  outfile: "api/ingest.js",
+  outdir: "api",
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_COMMIT__: JSON.stringify(resolveCommitSha()),
+  },
   plugins: [jsdomDefaultStylesheetPlugin, cssTreeJsonInlinePlugin, jsdomSyncXhrWorkerPlugin],
   logLevel: "info",
 });
 
-assertSelfContained(fileURLToPath(new URL("../api/ingest.js", import.meta.url)));
+for (const name of FUNCTIONS) {
+  assertSelfContained(fileURLToPath(new URL(`../api/${name}.js`, import.meta.url)));
+}
 console.log("build-api: self-containment assertions passed");
