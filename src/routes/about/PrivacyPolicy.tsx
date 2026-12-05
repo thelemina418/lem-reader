@@ -4,10 +4,15 @@
 //
 // Every claim here describes what the code does today; keep it that way
 // when the code changes (AGENTS.md "Honesty"). The sources:
-//   - The library lives in IndexedDB ("lem-reader", src/persistence/db.ts)
-//     plus two localStorage keys (lem-settings-mirror-v1,
-//     lem-legacy-notice-dismissed). No cookies, no accounts, no analytics
-//     in the app.
+//   - The library and the reading settings live in IndexedDB ("lem-reader",
+//     src/persistence/db.ts). localStorage holds a copy of the settings for
+//     first paint (lem-settings-mirror-v1, src/settings/settingsMirror.ts),
+//     the back-up reminder record (lem-backup-reminder,
+//     src/ingestion/library/backupReminderPolicy.ts), the legacy-notice
+//     dismissal (lem-legacy-notice-dismissed) and a debug flag
+//     (lem.paginationTrail). No cookies, no accounts, no analytics in the
+//     app. Persistent storage is requested after the first save
+//     (src/persistence/persistentStorage.ts).
 //   - Adding an article posts the request to /api/ingest
 //     (src/ingestion/IngestionClient.ts → api-src/ingest.ts →
 //     server/ingest.ts). The server is stateless: it fetches the page and
@@ -18,7 +23,11 @@
 //   - Read-aloud uses the browser's Web Speech voices
 //     (src/readaloud/webSpeech.ts).
 //   - Error reports: docs/error-reports.md (issue #164), quoted in the
-//     "Error reports" section. Abuse protection: issue #157.
+//     "Error reports" section.
+//   - Abuse protection (issue #157, docs/ingest-limits.md): the rate limit
+//     is keyed on the platform-reported IP (server/ingestGuard.ts
+//     clientKey), held only in the function instance's memory. The BotID
+//     check runs only in builds with KEEPBOOK_BOT_CHECK=1 (ADR 0023).
 import { MailLink } from "./MailLink";
 import { LEGAL_LAST_UPDATED, PRIVACY_EMAIL } from "./contacts";
 
@@ -49,11 +58,18 @@ export function PrivacyPolicy() {
           <li>your reading settings.</li>
         </ul>
         <p>
-          We cannot see any of it, and it is never sent to us. Keepbook asks your browser to keep
-          this storage rather than clear it when space runs low, but clearing your browser&rsquo;s
-          site data for Keepbook deletes it. Moving it to another device works only through a
-          library bundle you export yourself, from <strong>Reading settings → Your data</strong>.
-          The bundle is a file saved on your device, and we never receive it.
+          Keepbook also keeps a few small records in your browser&rsquo;s local storage: a copy of
+          your reading settings, so pages open in your chosen look straight away; when you last
+          exported your library and when you dismissed the back-up reminder, so it knows when to
+          remind you; and whether you dismissed a notice about older saved articles.
+        </p>
+        <p>
+          We cannot see any of it, and it is never sent to us. After you first add something,
+          Keepbook asks your browser to keep this storage rather than clear it when space runs low,
+          but clearing your browser&rsquo;s site data for Keepbook deletes it. Moving it to another
+          device works only through a library bundle you export yourself, from{" "}
+          <strong>Reading settings → Your data</strong>. The bundle is a file saved on your device,
+          and we never receive it.
         </p>
       </section>
 
@@ -90,14 +106,22 @@ export function PrivacyPolicy() {
             app (the code loads neither). */}
         <p>
           To keep the ingest server available for everyone, it checks that requests come from the
-          Keepbook app, limits how many requests each visitor can make in a short time, and checks
-          for automated abuse. These checks do not add a challenge step for readers.
+          Keepbook app and limits how many requests each visitor can make in a short time. A visitor
+          is identified by IP address. The server counts each address&rsquo;s recent requests in its
+          memory only, and never writes them to a database or to its logs.
         </p>
-        {/* TODO(maintainer): issue #157 (ingest abuse protection) is being
-            built in parallel. Once it lands, state what identifies a
-            "visitor" for the rate limit (for example the IP address), how
-            long that is kept, and which provider runs the bot check and
-            what it collects. */}
+        <p>
+          The server may also check for automated abuse with Vercel BotID. When this check is on,
+          the first time you add something your browser loads Vercel&rsquo;s check script through
+          Keepbook&rsquo;s own address. The script gathers signals about your browser that tell a
+          person from an automated script, and sends them to Vercel with your add requests. It stays
+          loaded until you reload the page. None of these checks adds a challenge step for readers.
+        </p>
+        {/* TODO(maintainer): the in-memory rate-limit counts last as long as
+            the server instance does (minutes to hours); state that if you
+            want a firmer number. Confirm from Vercel's BotID documentation
+            what it collects and how long Vercel keeps it, and add that
+            here. */}
       </section>
 
       <section aria-labelledby="privacy-errors">
