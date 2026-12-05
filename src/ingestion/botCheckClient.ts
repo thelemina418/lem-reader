@@ -45,6 +45,9 @@ export function createBotCheckClient(options: {
   };
 }
 
+// Read here, not from a module shared with api-src/ingest.ts: Vite drops the
+// BotID chunk only when this condition folds to a literal in this file (a
+// shared flag module kept the chunk in the off build).
 declare const __BOT_CHECK__: boolean | undefined;
 
 const BOT_CHECK = typeof __BOT_CHECK__ !== "undefined" && __BOT_CHECK__;

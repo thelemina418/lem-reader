@@ -228,6 +228,75 @@ export async function ingestPdf(pdfBase64: string, filename?: string): Promise<I
 }
 
 /**
+ * postIngest — the ONE way the client calls /api/ingest. Issue #157: the
+ * invisible bot check is attached first (botCheckClient), and a feed lookup
+ * names its own server allowance (`x-ingest-kind: feed`) so Discover never
+ * spends the reader's article adds.
+ */
+async function postIngest(
+  path: string,
+  body: unknown,
+  kind: "add" | "feed" = "add",
+): Promise<Response> {
+  await botCheckClient.ready();
+  return fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(kind === "feed" ? { "x-ingest-kind": "feed" } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * retryAfterHeader — a `Retry-After` header as seconds (delta-seconds or an
+ * HTTP date), or undefined when it is missing or not a wait we can show.
+ */
+function retryAfterHeader(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  const trimmed = value.trim();
+  const seconds = /^\d+$/.test(trimmed)
+    ? Number(trimmed)
+    : Math.ceil((Date.parse(trimmed) - Date.now()) / 1000);
+  const wait = RetryAfterSecondsSchema.safeParse(seconds);
+  return wait.success ? wait.data : undefined;
+}
+
+/**
+ * readIngestResponse — the response body as an IngestionResponse. A 429
+ * that is not our own rate-limited envelope (the Vercel firewall's rule
+ * answers with its own body) is still a rate limit: it reads the wait from
+ * `Retry-After`. Any other non-JSON body (e.g. an HTML 502 page from a
+ * misconfigured proxy) is the catch-all server-error.
+ */
+async function readIngestResponse(res: Response): Promise<IngestionResponse> {
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    json = undefined;
+  }
+  if (res.status === 429) {
+    const ours =
+      typeof json === "object" &&
+      json !== null &&
+      (json as { ok?: unknown }).ok === false &&
+      (json as { reason?: unknown }).reason === "rate-limited";
+    if (!ours) {
+      const retryAfterSeconds = retryAfterHeader(res.headers.get("retry-after"));
+      throw new IngestionError(
+        "rate-limited",
+        undefined,
+        retryAfterSeconds === undefined ? {} : { retryAfterSeconds },
+      );
+    }
+  }
+  if (json === undefined) throw new IngestionError("server-error");
+  return json as IngestionResponse;
+}
+
+/**
  * EpubIngestionSuccess — the book-shaped success returned by ingestEpub
  * (Phase 12 ING-05). `book` is BookSchema-validated (through the envelope
  * parse below); `articles` are the admitted chapter articles (min 1 — the
@@ -280,23 +349,8 @@ export async function ingestEpub(
   epubBase64: string,
   filename?: string,
 ): Promise<EpubIngestionSuccess> {
-  // Issue #157 — attach the invisible bot check before the request.
-  await botCheckClient.ready();
-  const res = await fetch("/api/ingest?format=epub", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ epub: epubBase64, filename }),
-  });
-
-  // Parse the response body as IngestionResponse. A non-JSON body (e.g. an
-  // HTML 502 page from a misconfigured proxy) throws here; surface it as
-  // the catch-all server-error.
-  let json: IngestionResponse;
-  try {
-    json = (await res.json()) as IngestionResponse;
-  } catch {
-    throw new IngestionError("server-error");
-  }
+  const res = await postIngest("/api/ingest?format=epub", { epub: epubBase64, filename });
+  const json = await readIngestResponse(res);
 
   // T-12-10 layer 1: the envelope parse. Unlike the single-article
   // pipeline (which narrows by key), the book call parses the FULL widened
@@ -389,13 +443,7 @@ export async function ingestPastedTranscript(
 export async function discoverFeed(feedUrl: string): Promise<FeedPreview> {
   let res: Response;
   try {
-    // Issue #157 — attach the invisible bot check before the request.
-    await botCheckClient.ready();
-    res = await fetch("/api/ingest", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ feedUrl }),
-    });
+    res = await postIngest("/api/ingest", { feedUrl }, "feed");
   } catch {
     // A raw network failure (offline, DNS, abort) is the cataloged
     // "fetch-failed" — the honest "Couldn't reach this feed." copy, not
@@ -403,15 +451,7 @@ export async function discoverFeed(feedUrl: string): Promise<FeedPreview> {
     throw new IngestionError("fetch-failed");
   }
 
-  // Parse the response body as IngestionResponse. A non-JSON body (e.g. an
-  // HTML 502 page from a misconfigured proxy) throws here; surface it as
-  // the catch-all server-error.
-  let json: IngestionResponse;
-  try {
-    json = (await res.json()) as IngestionResponse;
-  } catch {
-    throw new IngestionError("server-error");
-  }
+  const json = await readIngestResponse(res);
 
   // The full envelope parse (the ingestEpub pattern) — validates the feed
   // ok-variant, or the refusal, against the committed contract.
@@ -461,23 +501,8 @@ async function ingest(
     | { pdf: string; filename?: string }
     | { transcript: { text: string; title: string; url?: string } },
 ): Promise<IngestionSuccess> {
-  // Issue #157 — attach the invisible bot check before the request.
-  await botCheckClient.ready();
-  const res = await fetch("/api/ingest", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  // Parse the response body as IngestionResponse. A non-JSON body (e.g. an
-  // HTML 502 page from a misconfigured proxy) throws here; surface it as
-  // the catch-all server-error.
-  let json: IngestionResponse;
-  try {
-    json = (await res.json()) as IngestionResponse;
-  } catch {
-    throw new IngestionError("server-error");
-  }
+  const res = await postIngest("/api/ingest", body);
+  const json = await readIngestResponse(res);
 
   // Typed refusal: ok:false carries the cataloged reason.
   if (!json.ok) {

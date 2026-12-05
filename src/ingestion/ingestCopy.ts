@@ -134,13 +134,20 @@ function retryWait(seconds: number | undefined): string {
 /**
  * mapFeedReasonToCopy — the Discover surface's feed-aware copy mapping
  * (issue #121). Delegates EVERY cataloged reason to mapReasonToCopy except
- * the four whose shipped phrases assume an article page ("page", "article"):
+ * the ones whose shipped phrases assume an article page or an add:
  * a feed candidate refused for content-type, size, or reachability gets the
  * same calm voice pointed at the feed. Everything else (SSRF blocks,
  * already-in-library, server-error) is already feed-neutral.
  */
-export function mapFeedReasonToCopy(reason: IngestionFailureReason): string {
+export function mapFeedReasonToCopy(
+  reason: IngestionFailureReason,
+  retryAfterSeconds?: number,
+): string {
   switch (reason) {
+    // Review P2 — feed lookups have their own allowance (they never spend
+    // the reader's adds), so the copy is about feeds; it still says when.
+    case "rate-limited":
+      return `Feeds have been checked a lot in a short time. Try again in ${retryWait(retryAfterSeconds)}.`;
     case "unsupported-content-type":
       return "This address isn't an RSS or Atom feed.";
     case "response-too-large":

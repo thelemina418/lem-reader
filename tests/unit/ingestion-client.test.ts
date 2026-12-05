@@ -314,6 +314,87 @@ describe("IngestionClient (07-06 Task 1)", () => {
     expect((error as { retryAfterSeconds?: number }).retryAfterSeconds).toBeUndefined();
   });
 
+  // Review P3 — the Vercel firewall's rate-limit rule answers 429 with its
+  // own body, not our envelope. Any 429 is still a rate limit.
+  it("treats a non-JSON 429 as rate-limited, reading Retry-After seconds", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("<html>Too Many Requests</html>", {
+        status: 429,
+        headers: { "Content-Type": "text/html", "Retry-After": "90" },
+      }),
+    );
+
+    const { ingestUrl } = await loadClient();
+    await expect(ingestUrl("https://example.com/article")).rejects.toMatchObject({
+      name: "IngestionError",
+      reason: "rate-limited",
+      retryAfterSeconds: 90,
+    });
+  });
+
+  it("reads a Retry-After date on a foreign 429", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T12:00:00Z"));
+    try {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(JSON.stringify({ error: { code: "rate_limited" } }), {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "Sat, 05 Dec 2026 12:02:00 GMT",
+          },
+        }),
+      );
+      const { ingestUrl } = await loadClient();
+      await expect(ingestUrl("https://example.com/article")).rejects.toMatchObject({
+        reason: "rate-limited",
+        retryAfterSeconds: 120,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a foreign 429 with no usable Retry-After is rate-limited with no wait", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("", { status: 429, headers: { "Retry-After": "soon" } }),
+    );
+
+    const { discoverFeed } = await loadClient();
+    const error = await discoverFeed("https://example.com/feed.xml").catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: "IngestionError", reason: "rate-limited" });
+    expect((error as { retryAfterSeconds?: number }).retryAfterSeconds).toBeUndefined();
+  });
+
+  it("a non-JSON error that is not a 429 stays the calm server-error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("<html>Bad gateway</html>", { status: 502 }),
+    );
+
+    const { ingestUrl } = await loadClient();
+    await expect(ingestUrl("https://example.com/article")).rejects.toMatchObject({
+      reason: "server-error",
+    });
+  });
+
+  // Review P2 — feed lookups name their own allowance so Discover never
+  // spends the reader's adds; article adds do not.
+  it("discoverFeed marks its request as a feed lookup; ingestUrl does not", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 500 }));
+
+    const { discoverFeed, ingestUrl } = await loadClient();
+    await discoverFeed("https://example.com/feed.xml").catch(() => undefined);
+    await ingestUrl("https://example.com/a").catch(() => undefined);
+
+    const [feedUrl, feedInit] = fetchMock.mock.calls[0] as [unknown, RequestInit];
+    const [, addInit] = fetchMock.mock.calls[1] as [unknown, RequestInit];
+    expect(feedUrl).toBe("/api/ingest");
+    expect(new Headers(feedInit.headers).get("x-ingest-kind")).toBe("feed");
+    expect(new Headers(addInit.headers).get("x-ingest-kind")).toBeNull();
+  });
+
   // Phase 11 Plan 04 Task 1 — the PDF upload arm (ING-04). ingestPdf posts
   // the widened {pdf, filename} envelope through the SAME shared ingest
   // pipeline: typed refusal throw + ArticleSchema re-validation below the

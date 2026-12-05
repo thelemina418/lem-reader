@@ -72,7 +72,13 @@
 import { checkBotId } from "botid/server";
 import { reportIngestFailure } from "../server/errorReporting";
 import { handleIngestBody } from "../server/ingestAdapter";
-import { createRateLimiter, guardIngestRequest, type BotVerdict } from "../server/ingestGuard";
+import {
+  bodyFitsBucket,
+  createIngestLimiters,
+  guardIngestRequest,
+  ingestBucketOf,
+  type BotVerdict,
+} from "../server/ingestGuard";
 import type { IngestionResponse } from "../src/ingestion/types";
 
 /**
@@ -83,8 +89,8 @@ import type { IngestionResponse } from "../src/ingestion/types";
 declare const __BOT_CHECK__: boolean | undefined;
 const botCheckEnabled = typeof __BOT_CHECK__ !== "undefined" && __BOT_CHECK__;
 
-/** One limiter per function instance (Fluid Compute reuses instances). */
-const limiter = createRateLimiter();
+/** One limiter per bucket per function instance (Fluid Compute reuses instances). */
+const limiters = createIngestLimiters();
 
 async function botCheck(): Promise<BotVerdict> {
   if (!botCheckEnabled) return { isBot: false };
@@ -95,7 +101,7 @@ async function botCheck(): Promise<BotVerdict> {
 export default {
   fetch: async (request: Request): Promise<Response> => {
     const refusal = await guardIngestRequest(request, {
-      limiter,
+      limiters,
       now: Date.now,
       botCheck,
     });
@@ -110,6 +116,14 @@ export default {
       return Response.json({ ok: false, reason: "server-error" } satisfies IngestionResponse, {
         status: 400,
       });
+    }
+    // A request that spent the feed allowance must be a feed lookup, so the
+    // header cannot buy extra article adds (server/ingestGuard.ts).
+    if (!bodyFitsBucket(ingestBucketOf(request), body)) {
+      return Response.json(
+        { ok: false, reason: "request-unverified" } satisfies IngestionResponse,
+        { status: 403 },
+      );
     }
     // Issue #164 — server-error failures are logged as an allowlisted
     // report (server/errorReporting.ts), never with the request or message.
