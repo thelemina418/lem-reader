@@ -409,6 +409,12 @@ export interface ImportPreviewData {
    * applied), and for how many articles they are set aside because this
    * device's copy wins and already has its own corrections. */
   corrections: CorrectionsRide;
+  /** Issue #144 — incoming reading positions the import will REFUSE
+   * because nothing in the bundle names the text they were saved against
+   * (see `isUnidentifiedLocation`). The count behind the preview warning:
+   * a position has no quote to re-match, so it is never written to be
+   * trusted by revision alone. Neither added nor a location conflict. */
+  unverifiedLocations: number;
 }
 
 /** What an import does with the bundle's corrections (spec #68 / #77). */
@@ -541,6 +547,27 @@ export interface ResolvedImportPlan {
  * (D-06) — array keys are awkward as Map keys; this keeps one canonical form. */
 function locationKey(l: Pick<LocationRecord, "articleId" | "revision">): string {
   return `${l.articleId}\u0000${l.revision}`;
+}
+
+const fixtureById = new Map(bundledFixtures.map((f) => [f.id, f]));
+
+/**
+ * Issue #144 — is this incoming position one whose text the bundle can't
+ * name? Import stamps a legacy record with the textId of the article it
+ * travelled with (stampLegacyTextIds), but only at that article's
+ * revision; a legacy position at any other revision still has none. The
+ * revision is a per-device counter, so trusting it by revision alone could
+ * restore its offset into another ingest's words. A bundled fixture's text
+ * is the same on every device, so a position on one at its revision is
+ * identified by the fixture itself.
+ */
+function isUnidentifiedLocation(
+  l: LocationRecord,
+  bundleArticleById: ReadonlyMap<string, CanonicalArticle>,
+): boolean {
+  if (l.textId !== undefined) return false;
+  const known = bundleArticleById.get(l.articleId) ?? fixtureById.get(l.articleId);
+  return known === undefined || known.revision !== l.revision;
 }
 
 /** The settings-store key of the composite reader-prefs record (D2
@@ -817,8 +844,12 @@ export async function detectImportPreview(
     (n) => !resolvableInPreview.has(n.articleId),
   ).length;
 
+  const bundleArticleById = new Map(bundle.articles.map((a) => [a.id, a]));
+  let unverifiedLocations = 0;
   for (const l of bundle.locations) {
-    if (localLocationByKey.has(locationKey(l))) {
+    if (isUnidentifiedLocation(l, bundleArticleById)) {
+      unverifiedLocations++; // refused — the warning owns it
+    } else if (localLocationByKey.has(locationKey(l))) {
       locationConflicts.push(`${l.articleId}@${l.revision}`);
     } else {
       added.locations++;
@@ -995,6 +1026,7 @@ export async function detectImportPreview(
     conflictingCollections,
     collectionConflicts,
     corrections: { incoming: ride.incoming, notApplied: ride.notApplied, setAside: ride.setAside },
+    unverifiedLocations,
   };
 }
 
@@ -1454,10 +1486,13 @@ export async function resolveImportPlan(
   // words, and a position has no quote to re-match.
   const keptArticleById = new Map(localArticleById);
   for (const a of plan.articlesToWrite) keptArticleById.set(a.id, a);
+  const bundleArticleById = new Map(bundle.articles.map((a) => [a.id, a]));
   for (const l of bundle.locations) {
     const local = localLocationByKey.get(locationKey(l));
     const kept = keptArticleById.get(l.articleId);
-    if (!local) {
+    if (isUnidentifiedLocation(l, bundleArticleById)) {
+      plan.skipped.locations++; // no text in the bundle to identify — the preview warned
+    } else if (!local) {
       plan.locationsToWrite.push(l); // new — always written
     } else if (kept !== undefined && !isSameOriginal(l, kept)) {
       plan.skipped.locations++; // another ingest's text — the local position stays

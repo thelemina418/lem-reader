@@ -450,6 +450,7 @@ export function ImportPreviewDialog({
               preview.fixtureBackedHighlights > 0 ||
               preview.danglingAssetArticles > 0 ||
               preview.detachedArticleNotes > 0 ||
+              preview.unverifiedLocations > 0 ||
               preview.unresolvedCollections > 0 ||
               preview.conflictingCollections > 0 ||
               preview.corrections.notApplied > 0 ||
@@ -476,6 +477,17 @@ export function ImportPreviewDialog({
                     {preview.detachedArticleNotes === 1
                       ? "1 article note will be skipped because its article isn't available."
                       : `${preview.detachedArticleNotes} article notes will be skipped because their articles aren't available.`}
+                  </li>
+                )}
+                {preview.unverifiedLocations > 0 && (
+                  <li>
+                    {/* Issue #144: a position whose text the bundle can't
+                     * name (a legacy record at a revision the bundle doesn't
+                     * carry) is refused, because offsets can't be re-matched
+                     * like a quote. The count says so up front. */}
+                    {preview.unverifiedLocations === 1
+                      ? "1 reading position will be skipped because the bundle doesn't include the version of the article it was saved on."
+                      : `${preview.unverifiedLocations} reading positions will be skipped because the bundle doesn't include the versions of the articles they were saved on.`}
                   </li>
                 )}
                 {preview.unresolvedCollections > 0 && (

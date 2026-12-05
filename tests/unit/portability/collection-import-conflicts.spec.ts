@@ -30,6 +30,7 @@ import { zipSync } from "fflate";
 import { ArticleSchema, CollectionSchema } from "../../../src/content/schema";
 import type { CanonicalArticle, Collection } from "../../../src/content/schema";
 import { deriveWorkStructure } from "../../../src/content/structure";
+import { textIdOf } from "../../../src/content/sameText";
 import type { ImportItemChoices, Overrides } from "../../../src/portability/conflicts";
 import { computeManifest } from "../../../src/portability/manifest";
 import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
@@ -902,6 +903,9 @@ describe("collection import conflicts (issue #249)", () => {
           revision: 1, // the SAME [articleId+revision] key as the local row
           graphemeOffset: 5,
           savedAt: "2026-09-05T00:00:00.000Z",
+          // #144 — saved on the same text as the local row; a legacy
+          // position at a revision the bundle doesn't carry is refused.
+          textId: textIdOf(side),
         },
       ],
       highlights: [
