@@ -74,10 +74,16 @@ function okArticle(): IngestionResponse {
  * through as-is so the wrapper's request.json() try/catch is the code path
  * under test.
  */
-function postRequest(body: string): Request {
+function postRequest(body: string, headers: Record<string, string> = {}): Request {
   return new Request("https://lem-reader.example.com/api/ingest", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    // Issue #157 — the app's own page sends its Origin; the guard refuses
+    // anything else before the body is read.
+    headers: {
+      "content-type": "application/json",
+      origin: "https://lem-reader.example.com",
+      ...headers,
+    },
     body,
   });
 }
@@ -142,5 +148,39 @@ describe("api/ingest.ts Vercel Node function wrapper (260821-k6z Task 1)", () =>
     );
 
     expect(res.headers.get("content-type")).toContain("application/json");
+  });
+
+  // Issue #157 — the abuse guard runs before the body is read or ingest is
+  // called (guard behavior in detail: ingest-guard.spec.ts).
+  it("refuses a cross-site request with 403 request-unverified; ingest NOT called", async () => {
+    const res = await handler.fetch(
+      postRequest(JSON.stringify({ url: "https://example.com/article" }), {
+        origin: "https://elsewhere.example",
+        "x-real-ip": "192.0.2.10",
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ ok: false, reason: "request-unverified" });
+    expect(ingestMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a client over the rate limit with 429, Retry-After and retryAfterSeconds", async () => {
+    ingestMock.mockResolvedValue(okArticle());
+    const body = JSON.stringify({ url: "https://example.com/article" });
+    for (let i = 0; i < 30; i++) {
+      const ok = await handler.fetch(postRequest(body, { "x-real-ip": "192.0.2.20" }));
+      expect(ok.status).toBe(200);
+    }
+    const res = await handler.fetch(postRequest(body, { "x-real-ip": "192.0.2.20" }));
+    expect(res.status).toBe(429);
+    const retryAfter = Number(res.headers.get("retry-after"));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+    expect(await res.json()).toEqual({
+      ok: false,
+      reason: "rate-limited",
+      retryAfterSeconds: retryAfter,
+    });
+    expect(ingestMock).toHaveBeenCalledTimes(30);
   });
 });

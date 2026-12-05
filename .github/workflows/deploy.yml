@@ -51,6 +51,11 @@ jobs:
     env:
       # Built into the app as the channel identity's commit (#45).
       LEM_COMMIT_SHA: ${{ github.sha }}
+      # Issue #157: "1" turns on the BotID bot check for /api/ingest in BOTH
+      # the client and function bundles (scripts/lib/bot-check.mjs). A person
+      # sets this repository variable once BotID is verified on Next; unset
+      # leaves it off. Steps: docs/ingest-limits.md.
+      KEEPBOOK_BOT_CHECK: ${{ vars.KEEPBOOK_BOT_CHECK }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
