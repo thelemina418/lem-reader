@@ -21,7 +21,7 @@
 // module imports. Dexie creating hooks FIRE INSIDE the transaction and a
 // throw rolls it back — the hook is deregistered in afterEach (hooks
 // persist across tests; cross-test bleed would poison sibling specs).
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ArticleSchema,
   BookSchema,
@@ -45,6 +45,11 @@ import type { Overrides } from "../../../src/portability/conflicts";
 import type { z } from "zod";
 import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
 import { Dexie } from "dexie";
+
+// Review P6 (#155) — a successful import is a save: it asks the browser to
+// keep the library (after the transaction commits, never on rollback).
+const requestPersistentStorageOnce = vi.hoisted(() => vi.fn(async () => "granted" as const));
+vi.mock("../../../src/persistence/persistentStorage", () => ({ requestPersistentStorageOnce }));
 
 // Dexie 4 captures `indexedDB` + `IDBKeyRange` on `Dexie.dependencies` at
 // dexie-module-load time. Install BOTH onto `Dexie.dependencies` (the
@@ -450,7 +455,9 @@ describe("applyImport — atomicity / rollback (09-04 Task 3)", () => {
     injectedCreatingHook = creatingHook;
     db.notes.hook("creating", creatingHook);
 
+    requestPersistentStorageOnce.mockClear();
     await expect(applyImport(plan)).rejects.toThrow("injected mid-transaction failure");
+    expect(requestPersistentStorageOnce).not.toHaveBeenCalled();
 
     // FULL rollback: every store equals its pre-apply counts.
     const after = await countAllStores();
@@ -584,7 +591,9 @@ describe("applyImport — books + chapters (12-07)", () => {
     const preview = await detectImportPreview(bundle);
     expect(preview.incoming.books).toBe(0);
     const plan = await resolveImportPlan(bundle, preview, ALL_SKIP, false);
+    requestPersistentStorageOnce.mockClear();
     await applyImport(plan);
+    expect(requestPersistentStorageOnce).toHaveBeenCalledTimes(1);
 
     // The article + highlight landed…
     expect(await db.articles.get("art-v1-new")).toBeDefined();
