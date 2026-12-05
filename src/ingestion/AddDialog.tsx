@@ -96,7 +96,7 @@ import { EPUB_MAX_BYTES, MAX_PASTED_TRANSCRIPT_CHARS, PDF_MAX_BYTES } from "./ty
 // dialog consumes the same export the retired control did (no fork — the
 // byte-pinned DOC-06 catalog is load-bearing surface). Issue #163 — the
 // D12-11 skip sentence (skippedChaptersCopy) rides the same copy home.
-import { mapReasonToCopy, skippedChaptersCopy } from "./ingestCopy";
+import { addRefusalCopy, mapReasonToCopy, skippedChaptersCopy } from "./ingestCopy";
 // Issue #4 — the ingest-and-persist policy service; ONE call per
 // submission arm.
 import { addToLibrary } from "./addToLibrary";
@@ -450,7 +450,8 @@ export function AddDialog({
   /**
    * applyOutcome — render ONE service outcome (issue #4). Every refusal
    * routes to a calm DOC-06 phrase via mapReasonToCopy (the dedupe-refuse
-   * arrives as reason "already-in-library" — D16-09/D7-07) and PRESERVES
+   * arrives as reason "already-in-library" — D16-09/D7-07; offline, a
+   * request that never reached ingest says so — addRefusalCopy, #159) and PRESERVES
    * the input (no navigation, the form keeps every typed value — the
    * retry stays one click away).
    *
@@ -473,7 +474,8 @@ export function AddDialog({
   function applyOutcome(outcome: AddToLibraryOutcome | CollectionImportOutcome) {
     if (outcome.outcome === "refused") {
       setStatus("error");
-      setMessage(mapReasonToCopy(outcome.reason));
+      // Issue #159 — offline, a request that never reached ingest says so.
+      setMessage(addRefusalCopy(outcome.reason, navigator.onLine));
       return;
     }
     // Issue #15 — the collection-destination outcomes. Already in this
