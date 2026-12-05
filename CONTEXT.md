@@ -4,6 +4,10 @@ A calm, booklike reader for web articles and documents: long-form content is nor
 
 ## Language
 
+**About page**:
+A static page about Keepbook itself rather than the reader's library: the privacy policy (#/privacy), the terms of use (#/terms) and support (#/support), with the accessibility statement to join them. Reached from the About list at the foot of Reading settings, which every destination can open; it has no shell-nav link.
+_Avoid_: legal page (support and the accessibility statement are not legal text), info page
+
 **Article address**:
 The cleaned form of the URL a URL article was saved from: lowercase host, no default port, fragment or tracking parameters, and the remaining query parameters sorted. Two saves with the same article address are the same article; distinct article addresses never share an id (ADR 0021).
 _Avoid_: canonical URL (the page's own declared link), source URL
