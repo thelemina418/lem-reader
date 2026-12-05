@@ -155,6 +155,7 @@ describe("applying a correction", () => {
         graphemeOffset: [...corrected.slice(0, corrected.indexOf("Gulls follow"))].length,
         savedAt: "2026-11-01T00:00:00.000Z",
         fingerprint: expect.stringMatching(/^c/),
+        textId: textIdOf(saved), // #144 — the original's, under its corrections
       },
     ]);
   });
