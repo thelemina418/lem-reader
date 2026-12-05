@@ -247,8 +247,7 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
   // Spec #81 / issue #83 — the article schema gains the embed-card kind an
   // older build would reject, so writers emit 13 and older builds give their
   // calm "made by a newer version" refusal instead of a parse failure.
-  it("writes v13 and parses a v13 bundle whose article holds an embed card", () => {
-    expect(BUNDLE_WRITER_VERSION).toBe(13);
+  it("parses a v13 bundle whose article holds an embed card", () => {
     const card = {
       kind: "embed-card",
       embedKind: "video",
@@ -268,7 +267,7 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
     if (result.success) expect(result.data.articles[0]!.blocks.at(-1)).toEqual(card);
   });
 
-  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 14", () => {
+  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 15", () => {
     const bad = ExportBundleSchema.safeParse({
       ...sampleBundle(),
       schemaVersion: 12,
@@ -276,12 +275,34 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
       corrections: [{ ...correctionsRecord(), corrections: [{ kind: "rewrite" }] }],
     });
     expect(bad.success).toBe(false);
-    const v14 = ExportBundleSchema.safeParse({
+    const v15 = ExportBundleSchema.safeParse({
       ...sampleBundle(),
-      schemaVersion: 14,
+      schemaVersion: 15,
       starterRemoved: true,
     });
-    expect(v14.success).toBe(false);
+    expect(v15.success).toBe(false);
+  });
+
+  // Issue #144 — records gain an optional textId an older build would strip
+  // at parse (breaking its manifest recompute), so writers emit 14 and older
+  // builds refuse calmly as "made by a newer version".
+  it("writes v14 and keeps a record's textId through the parse", () => {
+    expect(BUNDLE_WRITER_VERSION).toBe(14);
+    const bundle = sampleBundle();
+    const result = ExportBundleSchema.safeParse({
+      ...bundle,
+      schemaVersion: 14,
+      starterRemoved: true,
+      corrections: [],
+      locations: bundle.locations.map((l) => ({ ...l, textId: "t1-abc" })),
+      highlights: bundle.highlights.map((h) => ({ ...h, textId: "t1-abc" })),
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      for (const record of [...result.data.locations, ...result.data.highlights]) {
+        expect(record.textId).toBe("t1-abc");
+      }
+    }
   });
 
   // ── Phase 17 (17-04 Task 1): v3 — overrides ride ArticleSchema ──────────

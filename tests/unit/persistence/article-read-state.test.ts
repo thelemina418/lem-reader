@@ -122,3 +122,16 @@ describe("explicit article reading state", () => {
     }
   });
 });
+
+// Issue #144 — a saved position keeps the original's text identity, so on
+// another device (via export or, later, sync) it is never trusted against a
+// different ingest of the same address.
+describe("saved positions carry the text identity", () => {
+  it("keeps textId on the stored row", async () => {
+    const { textIdOf } = await import("../../../src/content/sameText");
+    const target = article();
+    await setArticleReadState(target, true);
+    const result = await loadLocation(target.id, target.revision);
+    expect(result.ok && result.location?.textId).toBe(textIdOf(target));
+  });
+});

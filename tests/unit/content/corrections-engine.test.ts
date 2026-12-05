@@ -26,7 +26,7 @@ import {
   mainTextLength,
   normalizeText,
 } from "../../../src/content/normalizeText";
-import { isSameText, textStamp } from "../../../src/content/sameText";
+import { isSameText, textIdOf, textStamp } from "../../../src/content/sameText";
 import { resolveWorkStructure } from "../../../src/content/chapterTargets";
 import { deriveWorkStructure } from "../../../src/content/structure";
 
@@ -88,7 +88,7 @@ describe("pass-through — an article with no corrections", () => {
     expect(result.article).toBe(article);
     expect(result.outcomes).toEqual([]);
     expect(result.fingerprint).toBeUndefined();
-    expect(textStamp(result.article)).toEqual({ revision: 1 });
+    expect(textStamp(result.article)).toEqual({ revision: 1, textId: textIdOf(article) });
   });
 
   it("is the original when no correction applies", () => {
@@ -131,7 +131,13 @@ describe("hide", () => {
     const article = chrome();
     const result = applyCorrections(article, [hide(article, [2])]);
     expect(result.fingerprint).toMatch(/^c/);
-    expect(textStamp(result.article)).toEqual({ revision: 1, fingerprint: result.fingerprint });
+    // #144 — over the same original: the corrected article carries its
+    // original's textId; the fingerprint names the corrections.
+    expect(textStamp(result.article)).toEqual({
+      revision: 1,
+      fingerprint: result.fingerprint,
+      textId: textIdOf(article),
+    });
     expect(isSameText(textStamp(article), result.article)).toBe(false);
     expect(isSameText(textStamp(result.article), result.article)).toBe(true);
   });

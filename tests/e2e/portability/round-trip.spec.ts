@@ -70,6 +70,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { textIdOf } from "../../../src/content/sameText";
 
 /** SC#1: the md-style article's per-article source URL, asserted VERBATIM in
  * the exported bundle.json (markdown ingestion carries source URLs; paste
@@ -388,15 +389,19 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
 
     // A mid-article reading position on chapter 2 — the traveled location
     // the book-level Continue-Reading entry resumes (D12-02/D12-07).
+    // Both rows carry the textId the app stamps today (#144); a legacy row
+    // would be stamped on import, so B's re-export would differ by design.
+    const textId = textIdOf(chapter2);
     const chapter2Location = {
       schemaVersion: 1,
       articleId: chapter2Id,
       revision: 1,
       graphemeOffset: 12,
       savedAt: "2026-08-16T00:00:00.000Z",
+      textId,
     };
     await seedRows(pageA, {
-      highlights: [highlightRow(chapter2Id, anchorChapter2, "hl-rt-chapter")],
+      highlights: [{ ...highlightRow(chapter2Id, anchorChapter2, "hl-rt-chapter"), textId }],
       locations: [chapter2Location],
     });
 

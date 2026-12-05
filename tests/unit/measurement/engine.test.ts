@@ -27,6 +27,7 @@ import type { CanonicalArticle } from "../../../src/content/types";
 import { defaultHighlightSlots } from "../../../src/content/schema";
 import type { ReaderSettings } from "../../../src/content/schema";
 import type { RuntimeDriftGuard } from "../../../src/measurement/driftGuard";
+import { textIdOf } from "../../../src/content/sameText";
 
 // ── Module mocks ───────────────────────────────────────────────────────────
 // Mock the textMeasurer adapter so dispatch tests can stage Pretext
@@ -164,6 +165,7 @@ describe("MeasurementEngine — scoped source identity", () => {
     expect(committed[0]!.scope).toEqual({
       articleId: article.id,
       revision: article.revision,
+      textId: textIdOf(article),
       startBlock: 40,
       endBlock: 42,
     });

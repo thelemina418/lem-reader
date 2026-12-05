@@ -64,6 +64,7 @@ import type { ExportBundle, AssetExportMeta } from "./bundle";
 import { computeManifest, emptyBlockHash, sha256Hex } from "./manifest";
 import type { Manifest } from "./manifest";
 import { isSafeEntryName } from "./zipSlip";
+import { stampLegacyTextIds } from "./legacyTextIds";
 import type { ResolvedImportPlan, ValidatedImportAsset } from "./conflicts";
 import { loadAllAssets } from "../persistence/assetsStore";
 
@@ -397,7 +398,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (12 — corrections-capable); v13+ refuses.
+  //    BUNDLE_WRITER_VERSION (14 — text-identity-capable, #144); v15+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -696,7 +697,10 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     });
   }
 
-  return { ok: true, bundle: parsed.data, manifest: recomputed, assets };
+  // 7. Issue #144 — legacy records (saved before the textId stamp) take the
+  //    text identity of the article they travelled with, AFTER the manifest
+  //    check (the manifest covers the bundle as exported).
+  return { ok: true, bundle: stampLegacyTextIds(parsed.data), manifest: recomputed, assets };
 }
 
 // ── Import apply side (PORT-02, atomic) ──────────────────────────────────────
@@ -845,6 +849,9 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
         // Spec #68 / #77 — the substrate stamp rides with the offset (a
         // position saved on a corrected article stays trusted there).
         ...(location.fingerprint !== undefined ? { fingerprint: location.fingerprint } : {}),
+        // #144 — and the text identity it names (stamped at validation for
+        // a legacy row that travelled with its article).
+        ...(location.textId !== undefined ? { textId: location.textId } : {}),
       };
       await db.location.put(row);
     }

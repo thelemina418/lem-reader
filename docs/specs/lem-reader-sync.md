@@ -76,7 +76,7 @@ Let readers carry their **library** to every device they use, through an optiona
 
 ### Data-model prerequisites (from the code as of v2.2.0)
 
-- Article content needs a text identity that holds across devices (#144). Today the stamp is a per-device revision counter.
+- ~~Article content needs a text identity that holds across devices (#144).~~ Done: the text stamp carries a `textId`, a fingerprint of the original's normalized text, alongside the per-device revision. Records saved before it are trusted on revision alone on their own device. Import stamps them with the article they travelled with (`src/content/sameText.ts`).
 - Article IDs for addresses that differ only in their query string collide (#143).
 - Deletes are hard deletes, so tombstones are needed.
 - Highlights have only `createdAt`, so they need a modification time.
