@@ -34,6 +34,9 @@ import { invalidateLibrarySnapshot } from "./ingestion/library/librarySnapshotBu
 // Type-only (erased — no fetch): the tag-stats shape for the memo below.
 import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
+// Issue #160 — the share-target landing reader (a few hundred bytes, no
+// dependencies), read once on mount.
+import { readSharedLink, sharedLinkCleanUrl, SHARE_NO_URL_NOTICE } from "./ingestion/shareTarget";
 
 const LibraryView = lazy(() =>
   import("./ingestion/library/LibraryView").then((m) => ({ default: m.LibraryView })),
@@ -57,10 +60,16 @@ const CollectionDetailView = lazy(() =>
     default: m.CollectionDetailView,
   })),
 );
+// Issue #161 — the about pages (privacy, terms, support), lazy like every
+// other route view.
+const AboutPage = lazy(() =>
+  import("./routes/about/AboutPage").then((m) => ({ default: m.AboutPage })),
+);
 const AddDialog = lazy(() =>
   import("./ingestion/AddDialog").then((m) => ({ default: m.AddDialog })),
 );
 import { SkipLink } from "./a11y/SkipLink";
+import { aboutPageForHash, type AboutPageSlug } from "./routes/about/aboutPages";
 import { Header } from "./reader/Header";
 // Issue #101 follow-up: the panel STAYS statically mounted (settings is a
 // core control surface — the perf harness's warm trigger drives its size
@@ -128,7 +137,10 @@ type View =
   // Dexie get, never markup, never property access; the T-10-02a
   // discipline).
   | { name: "collections" }
-  | { name: "collection"; id: string };
+  | { name: "collection"; id: string }
+  // Issue #161 — the about pages (privacy, terms, support): closed-literal
+  // routes owned by the ONE ABOUT_PAGES table.
+  | { name: "about"; page: AboutPageSlug };
 
 function parseHash(): View {
   // Grammar order matters (10-RESEARCH Pattern 1): the /h/ suffix form
@@ -226,6 +238,12 @@ function parseHash(): View {
   // allowlist (no value is ever interpolated — the T-15-01 discipline).
   if (window.location.hash === "#/discover") {
     return { name: "discover" };
+  }
+  // Issue #161 — the about pages, matched === against the ABOUT_PAGES
+  // table's literals; anything else falls through to the list fallback.
+  const aboutPage = aboutPageForHash(window.location.hash);
+  if (aboutPage !== null) {
+    return { name: "about", page: aboutPage };
   }
   // Issue #242 — the Collections destinations (the T-15-01 closed-literal
   // discipline; the detail grammar FIRST — the longer match wins, the
@@ -431,10 +449,14 @@ function AppInner() {
   // collection page's "Import into collection"; null for the ordinary
   // library add from either Add trigger). The SAME dialog serves both.
   const [addDestination, setAddDestination] = useState<CollectionImportDestination | null>(null);
+  // Issue #160 — the link a share-target landing fills into the Add
+  // dialog's URL field (null for every ordinary open).
+  const [addSharedUrl, setAddSharedUrl] = useState<string | null>(null);
   const openAddSession = useCallback((destination: CollectionImportDestination | null) => {
     setAddDialogReady(true);
     setAddSavedNotice(null);
     setAddDestination(destination);
+    setAddSharedUrl(null);
     setAddOpen(true);
   }, []);
   const openAdd = useCallback(() => openAddSession(null), [openAddSession]);
@@ -453,6 +475,30 @@ function AppInner() {
     },
     [view],
   );
+
+  // Issue #160 — the Web Share Target landing (a GET to "/" carrying
+  // share-* parameters). The parameters leave the address bar first, so a
+  // reload or a bookmark never shares again. A usable link opens the
+  // ordinary Add dialog with the link filled in and focus on Add: the
+  // reader confirms, and the add runs through the same ingest guards and
+  // refusal copy as a pasted link. Not auto-submitted, because any page can
+  // link to this address and must not be able to add to a library unasked.
+  // A share with no usable link lands on a calm library notice.
+  useEffect(() => {
+    const shared = readSharedLink(window.location.search);
+    if (shared.kind === "none") return;
+    const { pathname, search, hash } = window.location;
+    history.replaceState(history.state, "", sharedLinkCleanUrl(pathname, search, hash));
+    if (shared.kind === "no-url") {
+      setAddSavedNotice(SHARE_NO_URL_NOTICE);
+      return;
+    }
+    setAddDialogReady(true);
+    setAddSavedNotice(null);
+    setAddDestination(null);
+    setAddSharedUrl(shared.url);
+    setAddOpen(true);
+  }, []);
 
   useEffect(() => {
     // Plan 15-03 (D15-11..14 / Pitfall 3) — the app owns scroll on Back.
@@ -588,7 +634,9 @@ function AppInner() {
           ? "discover"
           : view.name === "collections" || view.name === "collection"
             ? "collections"
-            : "reader";
+            : view.name === "about"
+              ? "about"
+              : "reader";
 
   // Issue #82 (decision #68) — the shell Read destination. AppInner
   // consumes the ONE LibrarySnapshot (the same read model every surface
@@ -685,6 +733,7 @@ function AppInner() {
             onQuietSave={handleQuietSave}
             tagStats={addTagStats}
             destination={addDestination}
+            sharedUrl={addSharedUrl}
           />
         </Suspense>
       ) : null}
@@ -713,6 +762,8 @@ function AppInner() {
           <DiscoverView hasAppHistory={hasAppHistory} />
         ) : view.name === "collections" ? (
           <CollectionsView hasAppHistory={hasAppHistory} />
+        ) : view.name === "about" ? (
+          <AboutPage page={view.page} hasAppHistory={hasAppHistory} />
         ) : view.name === "collection" ? (
           <CollectionDetailView
             collectionId={view.id}

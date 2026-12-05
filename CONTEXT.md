@@ -4,6 +4,10 @@ A calm, booklike reader for web articles and documents: long-form content is nor
 
 ## Language
 
+**About page**:
+A static page about Keepbook itself rather than the reader's library: the privacy policy (#/privacy), the terms of use (#/terms) and support (#/support), with the accessibility statement to join them. Reached from the About list at the foot of Reading settings, which every destination can open; it has no shell-nav link.
+_Avoid_: legal page (support and the accessibility statement are not legal text), info page
+
 **Article address**:
 The cleaned form of the URL a URL article was saved from: lowercase host, no default port, fragment or tracking parameters, and the remaining query parameters sorted. Two saves with the same article address are the same article; distinct article addresses never share an id (ADR 0021).
 _Avoid_: canonical URL (the page's own declared link), source URL
@@ -64,6 +68,10 @@ _Avoid_: no results (when filters are the cause), empty state
 The deliberate choice to render nothing at zero for incidental chrome (rail, stats line, tag filter, nav destinations). Silence is the empty state; no backfill copy.
 _Avoid_: hidden state, missing empty state
 
+**Share landing**:
+Opening Keepbook from another app's share sheet (the Web Share Target, a GET to the app root carrying `share-title`, `share-text` and `share-url`). A share carrying an http(s) link opens Add to Library with that link filled in and focus on Add; the reader confirms, so a share is never added unasked, and the add then follows the same ingest guards and refusals as a pasted link. A share with no usable link lands on the library with a calm notice, never an error.
+_Avoid_: share route, share handler
+
 **Refusal**:
 Ingest declining content it was offered — only when there is nothing reliable to show (no extractable text), the content cannot be reached, or safety forbids it — with a calm reason and the reader's input preserved. A no, not a failure. Readable text with rough edges is never refused; it is admitted flagged.
 _Avoid_: error (for ingest declines), rejection
@@ -75,6 +83,10 @@ _Avoid_: partial success, best-effort, degraded (as reader-facing words), warnin
 **Error**:
 An operation that failed — loading, saving, importing. Named honestly as a failure of the reader, with a next step, never blamed on the content or the reader.
 _Avoid_: refusal (for operation failures)
+
+**Error report**:
+The record of a failure sent for the maintainers to see: an uncaught error in the app, or an ingest request that ended in a server error. Built only from an allowlist of fields — build version, where the failure came from, the kind of error and positions in the app's own code — so it never holds an article's URL, title, text, highlights or notes (docs/error-reports.md). A refusal is never an error report.
+_Avoid_: crash log, telemetry, analytics (error reports are none of these)
 
 **Status region**:
 The one polite, atomic live-region card that carries loading, error, and announcement copy on a surface. One per surface seam; it pre-exists so announcements are heard.

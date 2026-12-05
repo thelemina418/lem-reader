@@ -187,6 +187,12 @@ export type AddDialogProps = {
    * after adding" choice is absent.
    */
   destination?: CollectionImportDestination | null;
+  /**
+   * Issue #160 — a Web Share Target landing: the shared link fills the
+   * URL field on open and focus starts on Add, so one confirmation adds
+   * it through the ordinary URL arm. Null for every ordinary open.
+   */
+  sharedUrl?: string | null;
 };
 
 /**
@@ -207,12 +213,16 @@ export function AddDialog({
   onQuietSave,
   tagStats,
   destination = null,
+  sharedUrl = null,
 }: AddDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   // Capture the previously-focused element (the Add button) on open so
   // the close handler can restore focus (Pitfall 1 — same discipline as
   // BookRemoveConfirm / SettingsPanel).
   const triggerRef = useRef<HTMLElement | null>(null);
+  // Issue #160 — set when a share landing opens the dialog; cleared once
+  // focus has moved to Add.
+  const shareFocusPendingRef = useRef(false);
   // Issue #163 — the remembered "Open after adding" preference. Read from
   // the app-root settings (hydrated from the localStorage mirror on first
   // paint and Dexie on mount — so the checkbox carries its last state even
@@ -364,6 +374,7 @@ export function AddDialog({
       // D16-08: fresh session state on every open (the remembered
       // openAfterAdd preference is untouched — issue #163).
       resetSession();
+      if (sharedUrl !== null) setUrlValue(sharedUrl);
       // Cross-engine focus management (Pitfall 1 + WebKit quirk — the
       // 02-01 lesson): Chromium auto-focuses the first focusable control
       // on showModal, WebKit leaves focus on <body>. Explicitly focus
@@ -376,10 +387,25 @@ export function AddDialog({
         ) ??
         dlg;
       initial.focus();
+      // Issue #160 — a share landing moves on to Add (see the effect below).
+      shareFocusPendingRef.current = sharedUrl !== null;
     } else if (!open && dlg.open) {
       dlg.close();
     }
-  }, [open, resetSession]);
+  }, [open, resetSession, sharedUrl]);
+
+  // Issue #160 — on a share landing the link is already filled in, so
+  // confirming it is the reader's next step: focus moves to Add once the
+  // filled URL has committed and enabled it (a disabled button cannot take
+  // focus). No dependency list: it must run on the render after the open
+  // effect's state updates, whatever they changed.
+  useEffect(() => {
+    if (!shareFocusPendingRef.current) return;
+    const submit = dialogRef.current?.querySelector<HTMLButtonElement>(".add-dialog-submit");
+    if (!submit || submit.disabled) return;
+    shareFocusPendingRef.current = false;
+    submit.focus();
+  });
 
   // Register the `close` + `cancel` listeners (with cleanup) — the
   // BookRemoveConfirm L92-111 clone with the D16-10 in-flight gate.

@@ -34,6 +34,7 @@
 // the highlights export is one loadLibrarySnapshot() call at action time —
 // always the truth at the moment of export), and a landed import calls the
 // ONE invalidateLibrarySnapshot() so mounted surfaces re-derive.
+import { ABOUT_PAGES } from "../routes/about/aboutPages";
 import { SPEECH_BROWSER_NOTICE } from "../readaloud/webSpeech";
 import { counted, importOutcomeMessage } from "./importOutcomeMessage";
 import { RestoreStarterButton } from "./RestoreStarterButton";
@@ -1070,6 +1071,24 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
           <p className="settings-version">
             {versionLine(currentChannel(), resolveAppVersion(), resolveAppCommit())}
           </p>
+          {/* Issue #161 — the about pages (privacy, terms, support; the
+            accessibility statement, issue #163, joins the same table). The
+            panel is reachable from every destination, which makes it the
+            stable home for these links. A followed link closes the panel
+            through the × button's own onClose path, so the page it opens is
+            not left behind the modal dialog; the hash navigation itself is
+            the link's default action. */}
+          <nav className="settings-about" aria-label="About Keepbook">
+            <ul>
+              {ABOUT_PAGES.map((page) => (
+                <li key={page.slug}>
+                  <a href={page.href} onClick={onClose}>
+                    {page.linkLabel}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
         </div>
       </dialog>
 
