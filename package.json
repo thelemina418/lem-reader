@@ -43,6 +43,7 @@
     "typecheck": "tsc",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "icons": "node scripts/generate-app-icons.mjs # issue #158: rasterise public/icons from public/brand/lem.svg (needs rsvg-convert)",
     "deploy:vercel": "node scripts/deploy-vercel.mjs"
   },
   "dependencies": {
