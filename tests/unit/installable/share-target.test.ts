@@ -32,6 +32,8 @@ describe("manifest share target", () => {
     // GET is the default method; it must not be POST, which only a
     // service worker can receive.
     expect(target!.method ?? "GET").toBe("GET");
+    // Chromium warns when enctype is left to its default.
+    expect(target!.enctype).toBe("application/x-www-form-urlencoded");
   });
 
   it("names the same query parameters the app reads", () => {
