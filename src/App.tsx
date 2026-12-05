@@ -34,6 +34,9 @@ import { invalidateLibrarySnapshot } from "./ingestion/library/librarySnapshotBu
 // Type-only (erased — no fetch): the tag-stats shape for the memo below.
 import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
+// Issue #160 — the share-target landing reader (a few hundred bytes, no
+// dependencies), read once on mount.
+import { readSharedLink, sharedLinkCleanUrl, SHARE_NO_URL_NOTICE } from "./ingestion/shareTarget";
 
 const LibraryView = lazy(() =>
   import("./ingestion/library/LibraryView").then((m) => ({ default: m.LibraryView })),
@@ -431,10 +434,14 @@ function AppInner() {
   // collection page's "Import into collection"; null for the ordinary
   // library add from either Add trigger). The SAME dialog serves both.
   const [addDestination, setAddDestination] = useState<CollectionImportDestination | null>(null);
+  // Issue #160 — the link a share-target landing fills into the Add
+  // dialog's URL field (null for every ordinary open).
+  const [addSharedUrl, setAddSharedUrl] = useState<string | null>(null);
   const openAddSession = useCallback((destination: CollectionImportDestination | null) => {
     setAddDialogReady(true);
     setAddSavedNotice(null);
     setAddDestination(destination);
+    setAddSharedUrl(null);
     setAddOpen(true);
   }, []);
   const openAdd = useCallback(() => openAddSession(null), [openAddSession]);
@@ -453,6 +460,30 @@ function AppInner() {
     },
     [view],
   );
+
+  // Issue #160 — the Web Share Target landing (a GET to "/" carrying
+  // share-* parameters). The parameters leave the address bar first, so a
+  // reload or a bookmark never shares again. A usable link opens the
+  // ordinary Add dialog with the link filled in and focus on Add: the
+  // reader confirms, and the add runs through the same ingest guards and
+  // refusal copy as a pasted link. Not auto-submitted, because any page can
+  // link to this address and must not be able to add to a library unasked.
+  // A share with no usable link lands on a calm library notice.
+  useEffect(() => {
+    const shared = readSharedLink(window.location.search);
+    if (shared.kind === "none") return;
+    const { pathname, search, hash } = window.location;
+    history.replaceState(history.state, "", sharedLinkCleanUrl(pathname, search, hash));
+    if (shared.kind === "no-url") {
+      setAddSavedNotice(SHARE_NO_URL_NOTICE);
+      return;
+    }
+    setAddDialogReady(true);
+    setAddSavedNotice(null);
+    setAddDestination(null);
+    setAddSharedUrl(shared.url);
+    setAddOpen(true);
+  }, []);
 
   useEffect(() => {
     // Plan 15-03 (D15-11..14 / Pitfall 3) — the app owns scroll on Back.
@@ -685,6 +716,7 @@ function AppInner() {
             onQuietSave={handleQuietSave}
             tagStats={addTagStats}
             destination={addDestination}
+            sharedUrl={addSharedUrl}
           />
         </Suspense>
       ) : null}

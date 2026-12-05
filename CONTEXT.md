@@ -60,6 +60,10 @@ _Avoid_: no results (when filters are the cause), empty state
 The deliberate choice to render nothing at zero for incidental chrome (rail, stats line, tag filter, nav destinations). Silence is the empty state; no backfill copy.
 _Avoid_: hidden state, missing empty state
 
+**Share landing**:
+Opening Keepbook from another app's share sheet (the Web Share Target, a GET to the app root carrying `share-title`, `share-text` and `share-url`). A share carrying an http(s) link opens Add to Library with that link filled in and focus on Add; the reader confirms, so a share is never added unasked, and the add then follows the same ingest guards and refusals as a pasted link. A share with no usable link lands on the library with a calm notice, never an error.
+_Avoid_: share route, share handler
+
 **Refusal**:
 Ingest declining content it was offered — only when there is nothing reliable to show (no extractable text), the content cannot be reached, or safety forbids it — with a calm reason and the reader's input preserved. A no, not a failure. Readable text with rough edges is never refused; it is admitted flagged.
 _Avoid_: error (for ingest declines), rejection
