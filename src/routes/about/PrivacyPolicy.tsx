@@ -17,7 +17,8 @@
 //   - Discover feed checks go through the same endpoint (feedUrl requests).
 //   - Read-aloud uses the browser's Web Speech voices
 //     (src/readaloud/webSpeech.ts).
-//   - Error reports: issue #164. Abuse protection: issue #157.
+//   - Error reports: docs/error-reports.md (issue #164), quoted in the
+//     "Error reports" section. Abuse protection: issue #157.
 import { MailLink } from "./MailLink";
 import { LEGAL_LAST_UPDATED, PRIVACY_EMAIL } from "./contacts";
 
@@ -48,10 +49,11 @@ export function PrivacyPolicy() {
           <li>your reading settings.</li>
         </ul>
         <p>
-          We cannot see any of it, and it is never sent to us. Clearing your browser&rsquo;s site
-          data for Keepbook deletes it. Moving it to another device works only through a library
-          bundle you export yourself, from <strong>Reading settings → Your data</strong>. The bundle
-          is a file saved on your device, and we never receive it.
+          We cannot see any of it, and it is never sent to us. Keepbook asks your browser to keep
+          this storage rather than clear it when space runs low, but clearing your browser&rsquo;s
+          site data for Keepbook deletes it. Moving it to another device works only through a
+          library bundle you export yourself, from <strong>Reading settings → Your data</strong>.
+          The bundle is a file saved on your device, and we never receive it.
         </p>
       </section>
 
@@ -101,16 +103,38 @@ export function PrivacyPolicy() {
       <section aria-labelledby="privacy-errors">
         <h2 id="privacy-errors">Error reports</h2>
         <p>
-          When something breaks in the app or on the ingest server, Keepbook sends us an error
-          report so we can find and fix the problem. Reports carry the version of Keepbook that
-          failed and technical details about the error. They are built from a fixed list of allowed
-          fields and never include your content: no article addresses, titles, text, highlights or
-          notes, no web address query strings, and not the address of a page you were adding.
+          When something breaks, Keepbook records that it broke and where in Keepbook&rsquo;s own
+          code, so we can find and fix the problem. It never records what you were reading.
         </p>
-        {/* TODO(maintainer): issue #164 (error monitoring) is being built in
-            parallel. Once it lands, quote its written list of collected
-            fields here, name the provider (or our own endpoint), and give
-            the retention period. */}
+        <p>
+          The app sends a report when an error isn&rsquo;t handled anywhere in its code, at most 5
+          per page load. The ingest server records one when adding an article fails because of a
+          fault on our side; a refusal, such as a page with no readable text, is never reported.
+          Each report contains only:
+        </p>
+        <ul>
+          <li>
+            whether the failure happened in the app or on the ingest server, and how it surfaced;
+          </li>
+          <li>the Keepbook version and the short ID of its build;</li>
+          <li>the type of error, from a fixed list of standard names such as TypeError;</li>
+          <li>
+            up to 10 positions in Keepbook&rsquo;s own code where the error passed: a Keepbook file
+            name, a line number and a column number.
+          </li>
+        </ul>
+        <p>
+          Reports never contain article addresses, titles, text, highlights, notes, tags, reading
+          positions or settings, the error message, or the address of the page you were on or the
+          article you were adding. They are sent without cookies or a referrer, only to
+          Keepbook&rsquo;s own server, which writes each one as a line in its log on Vercel. No
+          third-party error-tracking service or script is involved.
+        </p>
+        {/* Source: docs/error-reports.md (issue #164), the page this section
+            quotes; update both together. TODO(maintainer): state how long
+            Vercel keeps function logs on the project's plan, and, if you
+            set up a log drain or alert for these reports, name the service
+            that receives them. */}
       </section>
 
       <section aria-labelledby="privacy-read-aloud">
