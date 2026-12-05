@@ -700,3 +700,29 @@ it("starts with Reading open and preserves independent disclosure choices while 
   expect(appearance.open).toBe(true);
   expect(data.open).toBe(false);
 });
+
+// Issue #161 — the about pages are linked from the panel, which every
+// destination can open. Following a link closes the panel so the page it
+// opens is not hidden behind the modal dialog.
+describe("SettingsPanel — About links (#161)", () => {
+  it("lists Privacy, Terms and Support as links to their pages", () => {
+    render(<Harness open={true} onClose={() => undefined} />);
+    const nav = screen.getByRole("navigation", { name: "About Keepbook" });
+    const links = within(nav)
+      .getAllByRole("link")
+      .map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(links).toEqual([
+      ["Privacy", "#/privacy"],
+      ["Terms", "#/terms"],
+      ["Support", "#/support"],
+    ]);
+  });
+
+  it("following an About link closes the panel", () => {
+    const onClose = vi.fn();
+    render(<Harness open={true} onClose={onClose} />);
+    const nav = screen.getByRole("navigation", { name: "About Keepbook" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Terms" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
