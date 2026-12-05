@@ -14,7 +14,7 @@ import { seedStoreRows } from "./library/seedStoreRows";
 import { BASE } from "./_base";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-const NOTICE_HEADING = "Lem Reader has a new address: reader.thelemina.dev";
+const NOTICE_HEADING = "Lem Reader is now Keepbook, at a new address: reader.thelemina.dev";
 
 const READER_ARTICLE = ArticleSchema.parse({
   id: "legacy-notice-own-article",

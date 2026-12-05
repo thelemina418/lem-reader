@@ -184,7 +184,7 @@ async function seedCorpus(
   // read has completed — the deterministic "Dexie is open + schema declared"
   // signal (the library is a fixtures ∪ ingested union, so it is never empty
   // and the empty-state heading cannot serve as this signal).
-  await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+  await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, {
     articles: [ARTICLE],
     highlights: HIGHLIGHT_ROWS,

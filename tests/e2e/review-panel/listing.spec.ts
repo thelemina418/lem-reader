@@ -169,7 +169,7 @@ async function seedCorpusAndOpenReview(page: Page, rows: SeedRows = CORPUS_ROWS)
   // A fixture row renders only once listArticles() has completed — the
   // deterministic "Dexie is open + schema declared" signal (the library is
   // a fixtures ∪ ingested union, so it is never empty).
-  await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+  await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
   await page.goto(`${BASE}/#/annotations`);
   await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();

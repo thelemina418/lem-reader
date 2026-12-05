@@ -102,7 +102,7 @@ test.describe("article notes ride the export/import workflow (issue #211)", () =
     const downloadPromise = pageA.waitForEvent("download", { timeout: 20_000 });
     await panelA.getByRole("button", { name: "Export library bundle" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("lem-reader-bundle-v1.zip");
+    expect(download.suggestedFilename()).toBe("keepbook-bundle-v1.zip");
     const bundlePath = await download.path();
     expect(bundlePath, "download must be persisted to disk").toBeTruthy();
 

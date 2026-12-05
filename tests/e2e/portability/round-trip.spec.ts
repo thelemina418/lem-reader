@@ -179,7 +179,7 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     const downloadPromise = pageA.waitForEvent("download", { timeout: 20_000 });
     await panelA.getByRole("button", { name: "Export library bundle" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("lem-reader-bundle-v1.zip");
+    expect(download.suggestedFilename()).toBe("keepbook-bundle-v1.zip");
     const bundlePath = await download.path();
     expect(bundlePath, "download must be persisted to disk").toBeTruthy();
 
@@ -1028,7 +1028,7 @@ test("SC#4 assets — an article's images travel machines byte-equal and render 
     const downloadPromise = pageA.waitForEvent("download", { timeout: 20_000 });
     await panelA.getByRole("button", { name: "Export library bundle" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("lem-reader-bundle-v1.zip");
+    expect(download.suggestedFilename()).toBe("keepbook-bundle-v1.zip");
     const bundlePath = await download.path();
     expect(bundlePath, "download must be persisted to disk").toBeTruthy();
 

@@ -5,7 +5,7 @@
 // destination, never their own string building.
 //
 // Convention (14-UI-SPEC §Copywriting Contract, locked here):
-//   - Suffix: "Lem Reader" (TITLE_SUFFIX).
+//   - Suffix: "Keepbook" (TITLE_SUFFIX).
 //   - Separator: em dash with one space each side (the D12-08 strip
 //     label convention), assembled ONLY inside setDocumentTitle (the
 //     separator character appears exactly once in this file by design;
@@ -21,7 +21,7 @@
 // MDN/WHATWG text-only title model) - no markup path, no injection
 // surface. The 64-char cap additionally bounds foreign-title length
 // (imported article/chapter titles reach this write in later plans).
-export const TITLE_SUFFIX = "Lem Reader";
+export const TITLE_SUFFIX = "Keepbook";
 
 /** The content-portion cap (the UI-SPEC truncation lock). */
 const TITLE_CONTENT_MAX_CHARS = 64;

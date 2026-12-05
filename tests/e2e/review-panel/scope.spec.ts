@@ -73,7 +73,7 @@ async function seedCorpus(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<voi
   await page.goto(`${BASE}/#/`);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-  await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+  await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
 }
 
@@ -132,7 +132,7 @@ test.describe("issue #76 — the per-article review scope", () => {
     // A fixture row stores no highlights — the gate IS the zero state.
     const fixtureRow = page
       .locator(".library-row")
-      .filter({ hasText: "Getting started with Lem Reader" });
+      .filter({ hasText: "Getting started with Keepbook" });
     await expect(fixtureRow.getByRole("link", { name: /Review \d+ highlights? for/ })).toHaveCount(
       0,
     );
@@ -264,7 +264,7 @@ test.describe("issue #107 — the unscoped article picker", () => {
     await expect(
       suggestions.getByRole("option", { name: `${TITLE_B} 1 annotation` }),
     ).toBeVisible();
-    await expect(suggestions.getByText("Getting started with Lem Reader")).toHaveCount(0);
+    await expect(suggestions.getByText("Getting started with Keepbook")).toHaveCount(0);
 
     // Picking IS scoping: Enter commits the active (head) suggestion —
     // the URL lands scoped, the chip takes over the slot, and only A's
@@ -293,15 +293,13 @@ test.describe("issue #107 — the unscoped article picker", () => {
     // The zero-highlight fixture IS findable by search — with its honest 0.
     await expect(
       suggestions.getByRole("option", {
-        name: "Getting started with Lem Reader 0 annotations",
+        name: "Getting started with Keepbook 0 annotations",
       }),
     ).toBeVisible();
 
     await input.press("Enter");
     await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=getting-started$`));
-    await expect(page.locator(".review-scope-chip")).toContainText(
-      "Getting started with Lem Reader",
-    );
+    await expect(page.locator(".review-scope-chip")).toContainText("Getting started with Keepbook");
     // The scoped article exists but carries no highlights — zero rows, and
     // the filters-miss state stays honest (never a silent full list).
     await expect(page.locator(".review-row")).toHaveCount(0);

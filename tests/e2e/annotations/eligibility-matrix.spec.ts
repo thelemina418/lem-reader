@@ -688,7 +688,7 @@ test.describe("ANNO-12 eligibility matrix — D19-11 review row shape", () => {
     // classify orphan and this cell sees orphan rows).
     await page.goto(`${BASE}/`);
     await page.reload();
-    await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+    await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     await seedRows(page, {
       articles: [
         bundledFixtures.find((a) => a.id === ESSAY) as unknown as Record<string, unknown>,

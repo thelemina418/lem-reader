@@ -1,6 +1,6 @@
-# Contributing to Lem Reader
+# Contributing to Keepbook
 
-Thanks for taking the time to improve Lem Reader. Accessibility, predictable behavior, and honest failure handling are product requirements here—not cleanup work for later.
+Thanks for taking the time to improve Keepbook. Accessibility, predictable behavior, and honest failure handling are product requirements here—not cleanup work for later.
 
 ## Before you start
 

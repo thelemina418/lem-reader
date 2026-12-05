@@ -1,4 +1,4 @@
-# Lem Reader Sync
+# Keepbook Sync
 
 Status: product design confirmed through a design interview (2026-12-04); not started. Stage 1 is tracked in #145. The sync-engine choice waits on the spike in #146.
 
@@ -6,7 +6,7 @@ Language: [GLOSSARY.md](../../GLOSSARY.md) (Accounts and sync). Decisions: [ADR 
 
 ## Goal
 
-Let readers carry their **library** to every device they use, through an optional **Thelemina account** and a paid **sync plan**. Local-only Lem Reader stays free, complete, and account-free. Sync must pay for its own hosting with a small margin; it is not a growth business.
+Let readers carry their **library** to every device they use, through an optional **Thelemina account** and a paid **sync plan**. Local-only Keepbook stays free, complete, and account-free. Sync must pay for its own hosting with a small margin; it is not a growth business.
 
 **Positioning:** the calm, accessible reader that carries your library. It is not "a lighter Readwise". Features that don't serve calm reading, orientation, and accessibility stay out: AI summaries, social features, feed-triage workflows.
 
@@ -43,7 +43,7 @@ Let readers carry their **library** to every device they use, through an optiona
 
 - **One Thelemina account across Thelemina products.** Identity and billing customer are shared; each product has its own plan. Each product runs its own sync service and data store. Shared sync code is pulled out only when a second product actually needs it.
 - **Sign-in:** a one-time email code plus passkeys. No passwords, and no magic links: on iOS a link opens Safari, not the installed app, and the two have separate storage.
-- **Screens:** Lem Reader builds its own sign-in screens to its own accessibility standard, with no embedded provider widget. Hosted checkout is acceptable, but check its accessibility before choosing a payment provider.
+- **Screens:** Keepbook builds its own sign-in screens to its own accessibility standard, with no embedded provider widget. Hosted checkout is acceptable, but check its accessibility before choosing a payment provider.
 - **Lifecycle:**
   - The first sign-in on a device that already has a library merges, with a preview, reusing import's conflict machinery.
   - Signing out leaves the library on the device, unless the reader chooses "sign out and remove from this device".
@@ -89,7 +89,7 @@ Let readers carry their **library** to every device they use, through an optiona
   - Android and desktop: Web Share Target, free, at stage 1.
   - iPhone: an iOS Shortcut through the sync API.
   - A native iOS share extension only if demand justifies it.
-- **Obsidian:** free Markdown export of highlights and notes in the open app, following common Obsidian conventions. The paid Obsidian plugin comes after launch and pulls one way, from Lem Reader into Obsidian.
+- **Obsidian:** free Markdown export of highlights and notes in the open app, following common Obsidian conventions. The paid Obsidian plugin comes after launch and pulls one way, from Keepbook into Obsidian.
 - **Code:** the client stays MIT in this repository, sync client included. The sync server and billing go in a private repository. The client and server talk through a small, versioned sync API documented here. Self-hosting stays possible but isn't promised.
 
 ## 6. Measurement and privacy

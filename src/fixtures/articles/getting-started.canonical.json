@@ -1,11 +1,11 @@
 {
   "id": "getting-started",
-  "revision": 1,
+  "revision": 2,
   "lang": "en",
   "provenance": {
     "sourceUrl": "https://github.com/thelemina418/lem-reader",
-    "title": "Getting started with Lem Reader",
-    "author": "Lem Reader",
+    "title": "Getting started with Keepbook",
+    "author": "Keepbook",
     "retrievedAt": "2026-09-07T00:00:00Z",
     "originalHtmlHash": "3b411bd49d50918645913f678421c86d2edda1f700a1f3f88f365b35fe0c098e",
     "license": "MIT"
@@ -15,7 +15,7 @@
       "kind": "paragraph",
       "content": [
         {
-          "text": "Welcome. Lem Reader is a calm, local-first place for long-form reading. This short guide is already in your library so you can explore the reader before adding anything of your own.",
+          "text": "Welcome. Keepbook is a calm, local-first place for long-form reading. This short guide is already in your library so you can explore the reader before adding anything of your own.",
           "marks": []
         }
       ]
@@ -92,7 +92,7 @@
       "kind": "paragraph",
       "content": [
         {
-          "text": "Lem Reader respects browser zoom, visible focus, reduced-motion preferences, and keyboard navigation. If pagination cannot remain reliable for a particular layout, the app explains the problem and falls back to scrolling instead of hiding broken output.",
+          "text": "Keepbook respects browser zoom, visible focus, reduced-motion preferences, and keyboard navigation. If pagination cannot remain reliable for a particular layout, the app explains the problem and falls back to scrolling instead of hiding broken output.",
           "marks": []
         }
       ]
@@ -153,7 +153,7 @@
       "kind": "paragraph",
       "content": [
         {
-          "text": "Lem Reader is intentionally honest about its content scope. It handles the structures common to long-form publishing—headings, prose, links, quotations, lists, figures and captions, footnotes, and code. Lem Reader reads what it can. When part of an article can't be processed — interactive embeds, complex tables, some images — the text is still added to your library, with a note at the top of the article and a link to the original, and the parts that fell are marked where they fell. Only content with nothing reliable to show — a scanned PDF, a protected book, an unreachable address — is refused, with a clear reason.",
+          "text": "Keepbook is intentionally honest about its content scope. It handles the structures common to long-form publishing—headings, prose, links, quotations, lists, figures and captions, footnotes, and code. Keepbook reads what it can. When part of an article can't be processed — interactive embeds, complex tables, some images — the text is still added to your library, with a note at the top of the article and a link to the original, and the parts that fell are marked where they fell. Only content with nothing reliable to show — a scanned PDF, a protected book, an unreachable address — is refused, with a clear reason.",
           "marks": []
         }
       ]
@@ -172,7 +172,7 @@
       "kind": "paragraph",
       "content": [
         {
-          "text": "Annotations are anchored to normalized source text rather than DOM nodes or page numbers. When imported content changes, Lem Reader reattaches only when it has enough evidence; uncertain matches remain visibly unresolved for review.",
+          "text": "Annotations are anchored to normalized source text rather than DOM nodes or page numbers. When imported content changes, Keepbook reattaches only when it has enough evidence; uncertain matches remain visibly unresolved for review.",
           "marks": []
         }
       ]
@@ -186,7 +186,7 @@
       "kind": "paragraph",
       "content": [
         {
-          "text": "The library, reading positions, preferences, highlights, notes, and saved images live in this browser using IndexedDB. There is no Lem Reader account and no cross-device sync service. Clearing browser storage removes this local data, so export a backup before clearing site data or moving browsers.",
+          "text": "The library, reading positions, preferences, highlights, notes, and saved images live in this browser using IndexedDB. There is no Keepbook account and no cross-device sync service. Clearing browser storage removes this local data, so export a backup before clearing site data or moving browsers.",
           "marks": []
         }
       ]
@@ -209,7 +209,7 @@
       "kind": "paragraph",
       "content": [
         {
-          "text": "Lem Reader is an open-source portfolio project and active prototype. If something feels rough, inaccessible, or surprising, return to the Library and use Share feedback. Bug reports and ideas open as structured GitHub issues so useful browser, content-format, viewport, and accessibility context is easy to include.",
+          "text": "Keepbook is an open-source portfolio project and active prototype. If something feels rough, inaccessible, or surprising, return to the Library and use Share feedback. Bug reports and ideas open as structured GitHub issues so useful browser, content-format, viewport, and accessibility context is easy to include.",
           "marks": []
         }
       ]

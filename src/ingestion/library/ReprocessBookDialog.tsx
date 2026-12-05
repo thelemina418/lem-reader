@@ -90,8 +90,8 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
         {open && book && (
           <>
             <p>
-              Process {book.title} again with current ingestion, as a whole book. Lem Reader does
-              not keep original files, so choose the EPUB you added; it is checked against the
+              Process {book.title} again with current ingestion, as a whole book. Keepbook does not
+              keep original files, so choose the EPUB you added; it is checked against the
               fingerprint saved then. Previewing does not change this book.
             </p>
             <label htmlFor={inputId}>Original EPUB</label>

@@ -131,7 +131,7 @@ interface SettingsPanelProps {
 /** The locked download filename for the combined highlights .md export
  * (mirrors bundle.ts's BUNDLE_FILENAME discipline — one constant, no inline
  * copies for the 09-06 e2e to drift against). */
-const HIGHLIGHTS_FILENAME = "lem-reader-highlights.md";
+const HIGHLIGHTS_FILENAME = "keepbook-highlights.md";
 
 /** One theme choice: the value + its visible name. */
 interface ThemeOption {
@@ -271,13 +271,13 @@ function ThemeRow({
 function refusalCopy(refusal: ImportRefusal): string {
   switch (refusal.kind) {
     case "not-a-zip":
-      return "This file isn't a Lem Reader bundle. Nothing was imported.";
+      return "This file isn't a Keepbook bundle. Nothing was imported.";
     case "unsafe-entry":
       return "This bundle contains an unsafe file entry and can't be imported. Nothing was imported.";
     case "missing-entry":
       return `This bundle is incomplete — ${refusal.name} is missing. Nothing was imported.`;
     case "newer-schema-version":
-      return "This bundle was exported by a newer Lem Reader version. Please update Lem Reader and try again.";
+      return "This bundle was exported by a newer Keepbook version. Please update Keepbook and try again.";
     case "invalid":
       return `This bundle contains ${refusal.issues.length} problems and can't be imported. Nothing was imported.`;
     case "corrupted":

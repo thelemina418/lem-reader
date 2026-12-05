@@ -10,7 +10,7 @@ Please allow time for investigation and a coordinated fix before disclosing the 
 
 ## Supported versions
 
-Lem Reader is currently an active prototype rather than a versioned hosted service. Security fixes are applied to the latest code on the default branch; older commits and forks are not maintained.
+Keepbook is currently an active prototype rather than a versioned hosted service. Security fixes are applied to the latest code on the default branch; older commits and forks are not maintained.
 
 ## Security model
 

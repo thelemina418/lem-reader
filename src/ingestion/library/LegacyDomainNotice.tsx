@@ -16,7 +16,7 @@ export function LegacyDomainNotice({ onExport, onDismiss }: LegacyDomainNoticePr
   const headingId = useId();
   return (
     <section className="legacy-notice" aria-labelledby={headingId}>
-      <h2 id={headingId}>Lem Reader has a new address: reader.thelemina.dev</h2>
+      <h2 id={headingId}>Lem Reader is now Keepbook, at a new address: reader.thelemina.dev</h2>
       <p>
         {
           "Your library stays here and won't move on its own. To bring it along, export it here, then import the file at the new address."

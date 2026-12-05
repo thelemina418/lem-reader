@@ -1,14 +1,16 @@
 ## Project
 
-**Lem Reader**
+**Keepbook** (formerly Lem Reader)
 
-Lem Reader is a calm, booklike reader for web articles and documents, designed for accessibility users—especially readers who benefit from reduced distraction, stable spatial orientation, and predictable navigation—that presents normalized long-form content in either responsive pages or a clean scrolling view.
+Keepbook is a calm, booklike reader for web articles and documents, designed for accessibility users—especially readers who benefit from reduced distraction, stable spatial orientation, and predictable navigation—that presents normalized long-form content in either responsive pages or a clean scrolling view.
 
 **Shipped v1.0:** a saved-article prototype proving web content can be repaginated quickly and reliably without sacrificing semantic HTML, keyboard access, reduced-motion behavior, or reader choice. **Shipped v2.0:** a bring-your-own personal library — URL/HTML/Markdown/PDF/EPUB ingestion through one SSRF/XSS-guarded pipeline, a local-first library, versioned export/import, and a cross-library annotation review panel, with the v1.0 reading-engine guarantees holding unchanged for every ingested format.
 
 **Core Value:** Readers can move through long-form web content with calm, stable orientation and predictable navigation.
 
 ### Constraints
+
+- **Naming**: The rename to Keepbook covers only what readers see. Stored identifiers keep their `lem` names: the IndexedDB database `"lem-reader"`, the `lem-*` localStorage keys, and `LemReaderDB`. Renaming them strands every local library ([ADR 0020](docs/adr/0020-product-name-keepbook-internal-names-unchanged.md)).
 
 - **Content scope**: Text, headings, links, quotations, lists, images, captions, footnotes, and code blocks — rich long-form publishing, not full-web compatibility (tables and math excluded). Embedded content appears only as embed cards captured at ingest — no third-party code loads while reading (ADR 0015).
 - **Reading modes**: Paginated and scrolling modes must both remain available — accessibility and reader preference take precedence over enforcing pagination.

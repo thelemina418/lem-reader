@@ -112,7 +112,7 @@ test.describe("Reduced motion (A11Y-06)", () => {
     await page.goto(`${BASE}/#/`);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-    await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+    await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "rm-review-corpus",
       title: "The Tide Clerk's Almanac",

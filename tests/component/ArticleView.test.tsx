@@ -189,25 +189,25 @@ describe("ArticleView (DOC-03)", () => {
 // Plan 14-03 Task 2 (D14-02/D14-06/D14-07 — Pitfall 7 boundary: jsdom owns
 // title STRINGS only; the deep-link/restore/browser timing proofs are Plan
 // 14-04's e2e scope). The three cases pin the per-destination title forms
-// exactly per the UI-SPEC Copywriting table, including the " — Lem Reader"
+// exactly per the UI-SPEC Copywriting table, including the " — Keepbook"
 // suffix assembled by the shared pageMeta helper.
 describe("ArticleView document.title (Plan 14-03 Task 2)", () => {
   // jsdom shares one document across tests in a file — reset to the static
   // index.html default so each case observes only its own write.
   beforeEach(() => {
-    document.title = "Lem Reader";
+    document.title = "Keepbook";
   });
 
-  it('sets "<provenance.title> — Lem Reader" when a standalone article resolves', async () => {
+  it('sets "<provenance.title> — Keepbook" when a standalone article resolves', async () => {
     openArticleMock.mockResolvedValue(fullArticle());
     renderWithProvider(<ArticleView {...withProps("stub-article")} />);
     await screen.findByRole("heading", { level: 1, name: "Stub Article" });
     await waitFor(() => {
-      expect(document.title).toBe("Stub Article — Lem Reader");
+      expect(document.title).toBe("Stub Article — Keepbook");
     });
   });
 
-  it('sets "Couldn\'t open this article — Lem Reader" when openArticle rejects (D14-06)', async () => {
+  it('sets "Couldn\'t open this article — Keepbook" when openArticle rejects (D14-06)', async () => {
     openArticleMock.mockRejectedValue(new Error("boom"));
     renderWithProvider(<ArticleView {...withProps("stub-article")} />);
     await screen.findByRole("heading", {
@@ -217,7 +217,7 @@ describe("ArticleView document.title (Plan 14-03 Task 2)", () => {
     await waitFor(() => {
       // No trailing period before the suffix — the visible h1 keeps its
       // own period (UI-SPEC Copywriting).
-      expect(document.title).toBe("Couldn't open this article — Lem Reader");
+      expect(document.title).toBe("Couldn't open this article — Keepbook");
     });
   });
 

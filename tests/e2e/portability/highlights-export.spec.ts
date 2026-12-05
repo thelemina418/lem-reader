@@ -156,7 +156,7 @@ test.describe("PORT-03 — highlights Markdown export content", () => {
     const downloadPromise = page.waitForEvent("download", { timeout: 20_000 });
     await panel.getByRole("button", { name: "Export all highlights" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("lem-reader-highlights.md");
+    expect(download.suggestedFilename()).toBe("keepbook-highlights.md");
     const path = await download.path();
     expect(path).toBeTruthy();
     const md = readFileSync(path!, "utf8");

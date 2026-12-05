@@ -349,7 +349,7 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
 
 describe("bundle artifacts", () => {
   it("BUNDLE_FILENAME is the D9-01 locked zip name", () => {
-    expect(BUNDLE_FILENAME).toBe("lem-reader-bundle-v1.zip");
+    expect(BUNDLE_FILENAME).toBe("keepbook-bundle-v1.zip");
   });
 
   it('resolveAppVersion returns a non-empty string ("dev" under vitest — no define)', () => {

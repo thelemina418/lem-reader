@@ -195,7 +195,7 @@ test.describe("Forced colors (A11Y-05)", () => {
     await page.goto(`${BASE}/#/`);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-    await expect(page.getByText("Getting started with Lem Reader").first()).toBeVisible();
+    await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "fc-review-corpus",
       title: "Notes on the Lighthouse Ledger",

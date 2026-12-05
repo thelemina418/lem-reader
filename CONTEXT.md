@@ -1,4 +1,4 @@
-# Lem Reader
+# Keepbook
 
 A calm, booklike reader for web articles and documents: long-form content is normalized once at ingest, then presented as responsive pages or a clean scrolling view — local-first, with an optional account that syncs the library across devices.
 
@@ -25,7 +25,7 @@ A label attached to an individual highlight or article note, independent of the 
 _Avoid_: article tag (when the label belongs to an annotation)
 
 **Starter article**:
-Getting Started with Lem Reader, the optional introductory article supplied with a new library.
+Getting Started with Keepbook, the optional introductory article supplied with a new library.
 _Avoid_: permanent fixture, mandatory tutorial
 
 **Read-aloud**:

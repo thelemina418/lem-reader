@@ -645,7 +645,7 @@ test.describe("META-02 cross-surface — one effective name everywhere (17-05, D
     await expect(page.getByRole("heading", { level: 1, name: CROSS_EFFECTIVE_TITLE })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page).toHaveTitle(`${CROSS_EFFECTIVE_TITLE} — Lem Reader`);
+    await expect(page).toHaveTitle(`${CROSS_EFFECTIVE_TITLE} — Keepbook`);
     await expect(page.locator(".article-top-meta p.meta")).toHaveText(CROSS_EFFECTIVE_AUTHOR);
 
     // 5. REVIEW: the Highlights view's article picker suggestion AND the

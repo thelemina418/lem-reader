@@ -3,7 +3,7 @@ import { BASE } from "../_base";
 
 test("card navigation and read status stay independent and persist", async ({ page }) => {
   await page.goto(BASE);
-  const card = page.locator(".library-row").filter({ hasText: "Getting started with Lem Reader" });
+  const card = page.locator(".library-row").filter({ hasText: "Getting started with Keepbook" });
   await card.getByRole("button", { name: /^Mark as read:/ }).click();
   await expect(card.getByText("Finished", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(BASE + "/");
