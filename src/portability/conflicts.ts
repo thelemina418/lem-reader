@@ -67,7 +67,7 @@ import type {
   SubscriptionRecord,
 } from "../content/schema";
 import type { AssetExportMeta, ExportBundle } from "./bundle";
-import { isSameText } from "../content/sameText";
+import { isSameOriginal, isSameSubstrate, isSameText } from "../content/sameText";
 
 // ── Phase 20 (Plan 20-05) — validated import assets + the no-broken-refs
 //    gate (IMG-04). Assets ride their article's D9-14 resolution; there is
@@ -757,7 +757,10 @@ export async function detectImportPreview(
     const local = localArticleById.get(a.id);
     if (!local) {
       added.articles++;
-    } else if (!isSameText(a, local)) {
+    } else if (!isSameSubstrate(a, local)) {
+      // A revision (or repair) difference. Same revision, different words
+      // is the content-divergence branch below (#144: isSameText would
+      // also differ there, so it must not decide this one).
       revisionConflicts.push(a.id);
     } else if (a.provenance.originalHtmlHash !== local.provenance.originalHtmlHash) {
       divergenceConflicts.push(a.id);
@@ -1317,7 +1320,10 @@ export async function resolveImportPlan(
     const local = localArticleById.get(a.id);
     if (!local) {
       plan.articlesToWrite.push(a); // new — always written (overrides ride)
-    } else if (!isSameText(a, local)) {
+    } else if (!isSameSubstrate(a, local)) {
+      // A revision (or repair) difference. Same revision, different words
+      // is the content-divergence branch below (#144: isSameText would
+      // also differ there, so it must not decide this one).
       // D-06 monotonic: only a STRICTLY higher incoming revision may replace
       // the local row (an explicit reader choice under Overwrite-all). The
       // LOCAL-wins path (equal-or-lower) stays untouched — no write, the
@@ -1442,10 +1448,19 @@ export async function resolveImportPlan(
   }
 
   // ── Locations: last-write-wins by savedAt under overwrite ──
+  // Issue #144 — except that an incoming position saved against a
+  // different original than the one this device keeps (a divergent article
+  // skipped above) never replaces the local one: its offsets name other
+  // words, and a position has no quote to re-match.
+  const keptArticleById = new Map(localArticleById);
+  for (const a of plan.articlesToWrite) keptArticleById.set(a.id, a);
   for (const l of bundle.locations) {
     const local = localLocationByKey.get(locationKey(l));
+    const kept = keptArticleById.get(l.articleId);
     if (!local) {
       plan.locationsToWrite.push(l); // new — always written
+    } else if (kept !== undefined && !isSameOriginal(l, kept)) {
+      plan.skipped.locations++; // another ingest's text — the local position stays
     } else if (
       overrides["location"] === "overwrite" &&
       l.savedAt > local.savedAt // strictly newer — LWW (D9-14)

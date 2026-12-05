@@ -495,6 +495,7 @@ export async function applyCorrectionsChange(
           ...rest,
           position,
           ...(stamp.fingerprint !== undefined ? { fingerprint: stamp.fingerprint } : {}),
+          ...(stamp.textId !== undefined ? { textId: stamp.textId } : {}),
         });
       }
 
@@ -510,6 +511,7 @@ export async function applyCorrectionsChange(
           graphemeOffset: fresh.position.offset,
           savedAt: location.savedAt,
           ...(stamp.fingerprint !== undefined ? { fingerprint: stamp.fingerprint } : {}),
+          ...(stamp.textId !== undefined ? { textId: stamp.textId } : {}),
         });
       }
     },

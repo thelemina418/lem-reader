@@ -41,6 +41,8 @@ export interface LocationRecordRow {
    * offset refers to (src/content/sameText.ts); absent = the original.
    * Non-indexed: no version bump. */
   fingerprint?: string;
+  /** #144 — the original's cross-device text identity (non-indexed). */
+  textId?: string;
 }
 
 /** Shape of a row in the `highlights` store (Phase 5 — ANNO-05/06/07, STATE-03).
@@ -60,6 +62,8 @@ export interface HighlightRecordRow {
   revision: number;
   /** Spec #68 / #71 — the substrate `position` refers to (absent = original). */
   fingerprint?: string;
+  /** #144 — the original's cross-device text identity (non-indexed). */
+  textId?: string;
   position: { start: number; end: number };
   quote: { prefix: string; exact: string; suffix: string };
   createdAt: string;

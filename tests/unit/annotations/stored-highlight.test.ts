@@ -12,9 +12,10 @@ import { applyCorrections, splitCorrection } from "../../../src/content/correcti
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
 import {
   resolveStoredHighlight,
+  wordsUnchanged,
   type StoredHighlightAnchor,
 } from "../../../src/annotations/storedHighlight";
-import { textStamp } from "../../../src/content/sameText";
+import { textIdOf, textStamp } from "../../../src/content/sameText";
 
 const TEXT = "The ferry leaves at dawn before the fog lifts over the harbour.";
 
@@ -86,5 +87,24 @@ describe("resolveStoredHighlight", () => {
     // Unchanged D5-02 behaviour on an uncorrected article (no stamp involved).
     expect(resolveStoredHighlight(edited, old)).not.toBe("ambiguous");
     expect(typeof resolveStoredHighlight(edited, old)).toBe("object");
+  });
+});
+
+// Issue #144 — a highlight saved against another device's ingest at the
+// same revision number is not "same words": they may really differ, so it
+// keeps the loose fallback, exactly as one from an older revision does.
+describe("#144 — a highlight from another device's ingest", () => {
+  it("is not treated as same-words, even at the same revision", () => {
+    const other = ArticleSchema.parse({
+      ...original,
+      blocks: [
+        { kind: "paragraph", content: [{ text: "A different opening." }] },
+        { kind: "paragraph", content: [{ text: TEXT }] },
+      ],
+    });
+    expect(textIdOf(other)).not.toBe(textIdOf(original));
+    const record = { ...highlightOn(other, "before the fog"), textId: textIdOf(other) };
+    expect(wordsUnchanged(original, record)).toBe(false);
+    expect(resolveStoredHighlight(original, record)).not.toBe("orphan");
   });
 });

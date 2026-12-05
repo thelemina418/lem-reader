@@ -16,7 +16,7 @@ import {
 } from "../../../src/content/normalizeText";
 import { applyCorrections, blockCorrection } from "../../../src/content/corrections/engine";
 import { setTypeCorrection } from "../../../src/content/corrections/setType";
-import { textStamp } from "../../../src/content/sameText";
+import { textIdOf, textStamp } from "../../../src/content/sameText";
 
 Dexie.dependencies.indexedDB = fakeIndexedDB;
 Dexie.dependencies.IDBKeyRange = IDBKeyRange;
@@ -155,6 +155,7 @@ describe("applying a correction", () => {
         graphemeOffset: [...corrected.slice(0, corrected.indexOf("Gulls follow"))].length,
         savedAt: "2026-11-01T00:00:00.000Z",
         fingerprint: expect.stringMatching(/^c/),
+        textId: textIdOf(saved), // #144 — the original's, under its corrections
       },
     ]);
   });
@@ -211,7 +212,7 @@ describe("applying a correction", () => {
     })!;
     const preview = await previewCorrectionsChange(saved.id, [hide, unhide]);
     // Back to the original substrate: no corrections fingerprint at all.
-    expect(textStamp(preview.proposed)).toEqual({ revision: 2 });
+    expect(textStamp(preview.proposed)).toEqual({ revision: 2, textId: textIdOf(saved) });
     expect(normalizeText(preview.proposed)).toBe(normalizeText(saved));
     await applyCorrectionsChange(preview);
     const row = await db.highlights.get("h-gulls");

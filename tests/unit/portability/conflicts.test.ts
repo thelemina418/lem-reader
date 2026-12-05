@@ -1671,3 +1671,88 @@ describe("addedAt across the import plan (issue #114 — the date survives expor
     expect(plan.articlesToWrite[0]?.addedAt).toBe("2026-02-20T00:00:00.000Z");
   });
 });
+
+// ── Issue #144: another device's ingest of the same address ─────────────────
+// Same id, same per-device revision number, different words. Import must
+// classify it as content divergence (the reader's choice), and a position
+// saved against the text this device does NOT keep must never replace the
+// local one: its offsets name other words.
+describe("#144 — the same revision number over a different ingest", () => {
+  beforeEach(async () => {
+    await wipeDatabase();
+  });
+
+  /** The other device's copy of art-local: same id and revision, different
+   * words and source hash. */
+  function otherIngest(): CanonicalArticle {
+    return sampleArticle({
+      id: "art-local",
+      revision: 1,
+      provenance: {
+        sourceUrl: "https://example.com/article",
+        title: "Sample Article",
+        author: "An Author",
+        retrievedAt: "2026-08-20T00:00:00.000Z",
+        originalHtmlHash: "sha256:" + "b".repeat(64),
+      },
+      blocks: [
+        {
+          kind: "paragraph",
+          content: [{ text: "The page was rewritten before this copy was saved.", marks: [] }],
+        },
+      ],
+    });
+  }
+
+  /** The other device's position on its copy, newer than the local one. */
+  async function otherPosition(): Promise<LocationRecord> {
+    const { textIdOf } = await import("../../../src/content/sameText");
+    return sampleLocation({
+      articleId: "art-local",
+      revision: 1,
+      graphemeOffset: 30,
+      savedAt: "2026-08-20T12:00:00.000Z",
+      textId: textIdOf(otherIngest()),
+    });
+  }
+
+  it("classifies different words at the same revision as content divergence, not a revision conflict", async () => {
+    const { detectImportPreview } = await loadConflicts();
+    await seedLocalConflictSurface();
+    const preview = await detectImportPreview(sampleBundle({ articles: [otherIngest()] }));
+    expect(preview.conflicts.find((c) => c.kind === "article-content-divergence")?.count).toBe(1);
+    expect(preview.conflicts.find((c) => c.kind === "article-revision")).toBeUndefined();
+  });
+
+  it("never lets a position on the skipped copy replace the local one, even when newer under overwrite", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    await seedLocalConflictSurface();
+    const bundle = sampleBundle({ articles: [otherIngest()], locations: [await otherPosition()] });
+    const preview = await detectImportPreview(bundle);
+    const plan = await resolveImportPlan(
+      bundle,
+      preview,
+      { ...ALL_SKIP, location: "overwrite" },
+      false,
+    );
+    expect(plan.articlesToWrite).toEqual([]);
+    expect(plan.locationsToWrite).toEqual([]);
+    expect(plan.skipped.locations).toBe(1);
+  });
+
+  it("takes the newer position with its copy when the reader takes the incoming article", async () => {
+    const { detectImportPreview, resolveImportPlan } = await loadConflicts();
+    await seedLocalConflictSurface();
+    const incoming = await otherPosition();
+    const bundle = sampleBundle({ articles: [otherIngest()], locations: [incoming] });
+    const preview = await detectImportPreview(bundle);
+    const plan = await resolveImportPlan(
+      bundle,
+      preview,
+      { ...ALL_SKIP, "article-content-divergence": "overwrite", location: "overwrite" },
+      false,
+    );
+    expect(plan.articlesToWrite.map((a) => a.id)).toEqual(["art-local"]);
+    expect(plan.locationsToWrite).toEqual([incoming]);
+  });
+});

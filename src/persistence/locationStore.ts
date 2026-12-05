@@ -140,6 +140,8 @@ export async function saveLocation(
     // Spec #68 / #71 — the substrate stamp rides along only when corrected,
     // so an uncorrected article's row stays byte-identical.
     ...(loc.fingerprint !== undefined ? { fingerprint: loc.fingerprint } : {}),
+    // #144 — the original's cross-device text identity.
+    ...(loc.textId !== undefined ? { textId: loc.textId } : {}),
   };
   const mainEnd = options.mainTextEnd;
   if (mainEnd === undefined || !inNotesOffset(loc.graphemeOffset, mainEnd)) {

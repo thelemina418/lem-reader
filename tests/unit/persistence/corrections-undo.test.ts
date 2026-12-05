@@ -13,6 +13,7 @@ import {
   correctedArticle,
 } from "../../../src/content/corrections/engine";
 import { describeCorrection } from "../../../src/content/corrections/describe";
+import { textIdOf } from "../../../src/content/sameText";
 
 Dexie.dependencies.indexedDB = fakeIndexedDB;
 Dexie.dependencies.IDBKeyRange = IDBKeyRange;
@@ -192,7 +193,8 @@ describe("undoing one correction", () => {
     );
     const { previewUndoCorrection, applyCorrectionsChange } = await store();
     await applyCorrectionsChange(await previewUndoCorrection(saved.id, share.id));
-    // Back on the original substrate: the original offsets, no stamp.
+    // Back on the original substrate: the original offsets, no corrections
+    // fingerprint — only the original's text identity (#144).
     expect(await db.location.toArray()).toEqual([
       {
         schemaVersion: 1,
@@ -200,6 +202,7 @@ describe("undoing one correction", () => {
         revision: 2,
         graphemeOffset: offsetOf(text, "Gulls follow"),
         savedAt: STAMP,
+        textId: textIdOf(saved),
       },
     ]);
     const row = await db.highlights.get("h-gulls");

@@ -16,7 +16,7 @@ import {
 import { fromLegacyEndPin, inNotesOffset, isFinishedOffset } from "../../reader/readingPosition";
 import type { CanonicalArticle } from "../types";
 import { applyCorrections } from "./engine";
-import { isSameText } from "../sameText";
+import { isSameOriginal, isSameText } from "../sameText";
 import type { Correction } from "../schema";
 
 const QUOTE_LENGTH = 48;
@@ -48,7 +48,10 @@ export function carryOffset(
  * A stored reading offset, expressed in the article being shown. Trusted
  * directly when it was saved against the same text; carried by quote when
  * it was saved against the uncorrected original (e.g. a position written by
- * Reprocessing or an import before corrections were applied); otherwise the
+ * Reprocessing or an import before corrections were applied); the top of
+ * the article when it was saved against a different original altogether
+ * (#144 — another device's ingest of the same address: its offsets name
+ * other words, and a position carries no quote to re-match); otherwise the
  * best we can do is the stored offset clamped into the shown article.
  */
 export function storedOffsetInShown(
@@ -56,11 +59,14 @@ export function storedOffsetInShown(
     readonly graphemeOffset: number;
     readonly revision: number;
     readonly fingerprint?: string;
+    readonly textId?: string;
   },
   original: CanonicalArticle,
   corrections: readonly Correction[],
 ): number {
-  const shown = applyCorrections(original, corrections).article;
+  if (!isSameOriginal(stored, original)) return 0;
+  const shown =
+    corrections.length === 0 ? original : applyCorrections(original, corrections).article;
   if (isSameText(stored, shown)) return stored.graphemeOffset;
   if (isSameText(stored, original)) {
     const carried = carryOffset(original, shown, stored.graphemeOffset);

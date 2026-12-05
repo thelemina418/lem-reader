@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
 import { Dexie } from "dexie";
 import { ArticleSchema } from "../../../src/content/schema";
+import { textIdOf } from "../../../src/content/sameText";
 
 Dexie.dependencies.indexedDB = fakeIndexedDB;
 Dexie.dependencies.IDBKeyRange = IDBKeyRange;
@@ -359,15 +360,21 @@ describe("explicit PDF structural repair", () => {
     expect(repaired.blocks[0]!.kind).toBe("paragraph");
     // Same offset and savedAt, stamped with the repaired original's own text
     // identity (#78: a repair changes structure without a revision bump).
+    // #144 — a repair keeps every word, so the original's textId survives it.
+    expect(textIdOf(repaired)).toBe(textIdOf(original));
     expect(await db.location.get([original.id, 1])).toEqual({
       ...location,
       fingerprint: repaired.repairStamp,
+      textId: textIdOf(original),
     });
     expect(await db.highlights.get(highlight.id)).toEqual(highlight);
     expect((await db.notes.get("saved-note"))!.text).toBe("Keep this note");
     await recoverPdfRepair(original.id);
     expect(ArticleSchema.parse(await db.articles.get(original.id))).toEqual(original);
-    expect(await db.location.get([original.id, 1])).toEqual(location);
+    expect(await db.location.get([original.id, 1])).toEqual({
+      ...location,
+      textId: textIdOf(original),
+    });
     expect(await db.highlights.get(highlight.id)).toEqual(highlight);
     expect((await db.notes.get("saved-note"))!.text).toBe("Keep this note");
   });

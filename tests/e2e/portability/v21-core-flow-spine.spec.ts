@@ -105,6 +105,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { textIdOf } from "../../../src/content/sameText";
 
 /** The seeded finished article's discriminating tag (search + chip filter). */
 const SEED_TAG = "harbor-voyage";
@@ -150,6 +151,9 @@ const FINISHED_LOCATION = LocationRecordSchema.parse({
   revision: 1,
   graphemeOffset: totalOf(FINISHED_ARTICLE),
   savedAt: "2026-09-01T00:00:00.000Z",
+  // The text identity the app stamps today (#144) — a legacy row would be
+  // stamped on import and so differ on machine B by design.
+  textId: textIdOf(FINISHED_ARTICLE),
 });
 
 /** The exact bytes the chapter figure carries (the images-arm truth). */

@@ -243,7 +243,7 @@ import { useReadAloudFollow } from "../reader/useReadAloudFollow";
 import { ReadAloudBar } from "../reader/ReadAloudBar";
 import { formatIsoDate } from "../ingestion/library/formatDate";
 import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
-import { textStamp } from "../content/sameText";
+import { isSameText, textStamp } from "../content/sameText";
 import { ReadingActionsProvider } from "../content/render/ReadingActionsProvider";
 import { useNoticeHide } from "../reader/useNoticeHide";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
@@ -2956,8 +2956,14 @@ export function ArticleView({
         // Spec #68 / #71 — a stored position is trusted directly only when
         // it was saved against the text as it reads now; one saved against
         // the uncorrected original is carried by quote (the one helper).
+        // #144 — so is an uncorrected article's: a position imported from
+        // another device's different ingest opens at the top, never at
+        // offsets that name other words.
         const result =
-          stored.ok && stored.location && originalArticle && corrections.length > 0
+          stored.ok &&
+          stored.location &&
+          originalArticle &&
+          (corrections.length > 0 || !isSameText(stored.location, originalArticle))
             ? {
                 ...stored,
                 location: {

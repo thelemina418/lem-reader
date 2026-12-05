@@ -521,7 +521,7 @@ function finish(
   // same corrections over the repaired and the unrepaired original differ.
   const repaired = original.repairStamp === undefined ? "" : `${original.repairStamp}:`;
   const fingerprint = `c${fingerprintText(repaired + JSON.stringify(blocks))}`;
-  registerCorrectionsFingerprint(article, fingerprint);
+  registerCorrectionsFingerprint(article, fingerprint, original);
   // PDF outline chapter evidence (issue #121) indexes the original's blocks;
   // the corrected article carries it re-mapped onto its own blocks, so any
   // derivation over it finds the same destinations.

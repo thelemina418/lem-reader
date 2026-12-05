@@ -20,11 +20,11 @@ import { resolveQuoteSelectorExact } from "./resolution";
 // The reader's established import site (component tests stub it there).
 import { resolveQuoteSelector, type TextPositionSelector } from "../content/normalizeText";
 import type { CanonicalArticle, HighlightRecord } from "../content/schema";
-import { isSameText, textStamp } from "../content/sameText";
+import { isSameOriginal, isSameText, textStamp } from "../content/sameText";
 
 export type StoredHighlightAnchor = Pick<
   HighlightRecord,
-  "quote" | "position" | "revision" | "fingerprint"
+  "quote" | "position" | "revision" | "fingerprint" | "textId"
 >;
 
 /** Resolve a stored highlight on `shown` (the article as read). */
@@ -37,7 +37,14 @@ export function resolveStoredHighlight(
 }
 
 /** Same words as when saved, but another substrate: only an exact match
- * may show it (for callers that resolve over memoized clusters). */
+ * may show it (for callers that resolve over memoized clusters). A record
+ * saved against another device's ingest at the same revision number is not
+ * "same words" (#144): its words may really differ, so the loose fallback
+ * applies, as for an older revision. */
 export function wordsUnchanged(shown: CanonicalArticle, record: StoredHighlightAnchor): boolean {
-  return record.revision === shown.revision && !isSameText(record, textStamp(shown));
+  return (
+    record.revision === shown.revision &&
+    isSameOriginal(record, shown) &&
+    !isSameText(record, textStamp(shown))
+  );
 }
