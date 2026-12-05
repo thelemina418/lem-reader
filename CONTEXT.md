@@ -4,6 +4,10 @@ A calm, booklike reader for web articles and documents: long-form content is nor
 
 ## Language
 
+**Article address**:
+The cleaned form of the URL a URL article was saved from: lowercase host, no default port, fragment or tracking parameters, and the remaining query parameters sorted. Two saves with the same article address are the same article; distinct article addresses never share an id (ADR 0021).
+_Avoid_: canonical URL (the page's own declared link), source URL
+
 **Annotation panel**:
 The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it.
 _Avoid_: separate highlighter and note windows

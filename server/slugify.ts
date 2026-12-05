@@ -19,15 +19,18 @@
 // prefix of the cleaned URL — and /post?id=1, /post?id=2 and /post stay
 // distinct. Query-less addresses keep the id they always had. Rows minted
 // before #143 for query addresses carry the bare humanish id; addToLibrary
-// recognises them on re-add (preQueryHashId) instead of migrating ids.
+// recognises them on re-add (preQueryHashId) instead of migrating ids
+// (docs/adr/0021-query-addresses-get-a-hashed-article-id.md).
 //
-// Known residual: the humanish slug folds `.`/`_`/`/` to `-` and lowercases
-// the path, so e.g. /a.b and /a-b still share an id. Changing that would
-// re-key every existing row, so it is outside #143's scope.
+// Known residuals (ADR 0021): the humanish slug folds `.`/`_`/`/` to `-` and
+// lowercases the path, so e.g. /a.b and /a-b still share an id; and a
+// pre-#143 row saved from /post?id=1 holds `example-com-post`, so adding the
+// plain /post later is refused against it. Fixing either would re-key
+// existing rows, so both are outside #143's scope.
 //
 // This module is platform-agnostic /server code (D7-05 adapter boundary).
 import { createHash } from "node:crypto";
-import { cleanArticleUrl } from "../src/content/articleIdentity";
+import { cleanArticleUrl, queryAddressId } from "../src/content/articleIdentity";
 
 /** Maximum humanish-slug length. URLs whose humanish slug exceeds this fall
  * back to the hash form (RESEARCH.md L511). */
@@ -66,7 +69,7 @@ export function slugifyUrl(canonicalUrl: string): string {
   //    humanish part only, so the pre-#143 id stays recoverable by stripping
   //    the suffix (preQueryHashId).
   if (SLUG_REGEX.test(humanish) && humanish.length <= MAX_SLUG_LENGTH) {
-    return parsed.search ? `${humanish}-q-${shorthash}` : humanish;
+    return parsed.search ? queryAddressId(humanish, shorthash) : humanish;
   }
 
   // 9. Hash fallback — `u-<12-char sha256 prefix>` of the cleaned URL (query

@@ -1,8 +1,9 @@
 // src/content/articleIdentity.ts
 // Issue #143 — the pure URL-identity rules shared by the server's slugifyUrl
 // (which mints url article ids) and the client's dedupe-refuse (which must
-// recognise rows minted under the pre-#143 id scheme). No I/O, no crypto:
-// importable from both sides of the ingest boundary.
+// recognise rows minted under the pre-#143 id scheme). No I/O; hashing uses
+// Web Crypto, which both Node 22 and the browser provide. Decision record:
+// docs/adr/0021-query-addresses-get-a-hashed-article-id.md.
 
 /** Known tracking / marketing params stripped before identity derivation so
  * one article's marketing variants share one id (FEATURES.md Anti-Feature:
@@ -60,18 +61,43 @@ export function cleanArticleUrlString(url: string): string | null {
   }
 }
 
-/** The suffix a query-bearing address's id carries: `-q-<12 hex>`, a
- * SHA-256 prefix of the cleaned URL (issue #143). */
-export const QUERY_ID_SUFFIX = /-q-[a-f0-9]{12}$/;
+/** The suffix a query address's id carries: `-q-<12 hex>`, a SHA-256
+ * prefix of its cleaned address (issue #143). */
+const QUERY_ID_SUFFIX = /-q-([a-f0-9]{12})$/;
+
+/** queryAddressId — the one home of the `<humanish>-q-<hash>` format.
+ * `addressHash` is addressHash()'s value for the cleaned address. */
+export function queryAddressId(humanish: string, addressHash: string): string {
+  return `${humanish}-q-${addressHash}`;
+}
+
+/** addressHash — the 12-hex SHA-256 prefix of a cleaned address string. */
+async function addressHash(cleanedUrl: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cleanedUrl));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 12);
+}
 
 /**
  * preQueryHashId — the id the pre-#143 scheme minted for the same address
- * as `id`, or null when `id` carries no query suffix (its scheme never
- * changed). Before #143 the query never reached the id, so the old id is
- * the new id minus its suffix. The result is only a CANDIDATE: under the old
- * scheme several addresses shared it, so callers must confirm the row's
- * address before treating it as the same article.
+ * as `id`, plus the address hash `id` carries; null when `id` has no query
+ * suffix (its scheme never changed). Before #143 the query never reached
+ * the id, so the old id is the new id minus its suffix. Several addresses
+ * shared that old id, so it is only a CANDIDATE: a row holding it is the
+ * same article only when one of its addresses hashes to `addressHash`.
  */
-export function preQueryHashId(id: string): string | null {
-  return QUERY_ID_SUFFIX.test(id) ? id.replace(QUERY_ID_SUFFIX, "") : null;
+export function preQueryHashId(id: string): { oldId: string; addressHash: string } | null {
+  const match = QUERY_ID_SUFFIX.exec(id);
+  if (!match) return null;
+  return { oldId: id.slice(0, match.index), addressHash: match[1]! };
+}
+
+/**
+ * isAddressOf — whether `url`, once cleaned, is the address whose hash is
+ * `expectedHash`. A URL that does not parse is no address (false).
+ */
+export async function isAddressOf(url: string, expectedHash: string): Promise<boolean> {
+  const cleaned = cleanArticleUrlString(url);
+  return cleaned !== null && (await addressHash(cleaned)) === expectedHash;
 }

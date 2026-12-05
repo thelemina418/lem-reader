@@ -50,10 +50,9 @@ import type { BookAsset } from "../persistence/booksStore";
 import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
 import type { IngestionFailureReason } from "./types";
-import type { Block } from "../content/types";
+import type { Block, CanonicalArticle } from "../content/types";
 import { referencedAssetIds } from "../content/assets/referencedAssets";
-import type { CanonicalArticle } from "../content/types";
-import { cleanArticleUrlString, preQueryHashId } from "../content/articleIdentity";
+import { isAddressOf, preQueryHashId } from "../content/articleIdentity";
 // Issue #112 — the saved-result screen's "ingestion limits" copy is the ONE
 // extraction-note derivation set (the same sentences ArticleView renders):
 // this module derives them once at save time so the dialog never re-reads
@@ -279,27 +278,32 @@ async function ingestArticleInput(input: AddToLibraryInput): Promise<IngestionSu
 }
 
 /**
- * savedPreQueryHashId — issue #143. A query address's id carries a
- * `-q-<hash>` suffix; rows saved before #143 hold the same id WITHOUT it
- * (the old scheme ignored the query, so /post?id=1, /post?id=2 and /post
- * all shared one id). Existing rows keep their ids — nothing is migrated —
- * so a re-add of the same address must find the old row here. The old id
- * alone is ambiguous, so the row only counts when its address (sourceUrl
- * or a remembered alias) cleans to the incoming article's address. Returns
- * the old row's id, or null when there is none for this address.
+ * savedPreQueryHashId — issue #143 (ADR 0021). A query address's id
+ * carries a `-q-<hash>` suffix; rows saved before #143 hold the same id
+ * WITHOUT it (the old scheme ignored the query, so /post?id=1, /post?id=2
+ * and /post all shared one id). Existing rows keep their ids — nothing is
+ * migrated — so a re-add of the same address must find the old row here.
+ *
+ * The old id alone is ambiguous, and `provenance.sourceUrl` may be the
+ * page's DECLARED canonical (shared by every ?id= variant), so comparing
+ * declared addresses could merge distinct articles. Instead the row counts
+ * only when one of its addresses (sourceUrl or a remembered alias) hashes
+ * to the suffix in the new id — i.e. it is the exact address the new id
+ * was minted from. When no address proves that, the add saves a second
+ * row: a visible duplicate is the honest failure, a merge is not.
+ * Returns the old row's id, or null.
  */
 async function savedPreQueryHashId(article: CanonicalArticle): Promise<string | null> {
-  const oldId = preQueryHashId(article.id);
-  const incoming = article.provenance.sourceUrl;
-  if (oldId === null || incoming === undefined) return null;
-  const address = cleanArticleUrlString(incoming);
-  if (address === null) return null;
-  const row = await dexieLibrarySource.open(oldId);
+  const candidate = preQueryHashId(article.id);
+  if (candidate === null) return null;
+  const row = await dexieLibrarySource.open(candidate.oldId);
   if (!row) return null;
-  const rowAddresses = [row.provenance.sourceUrl, ...(row.provenance.sourceAliases ?? [])];
-  return rowAddresses.some((url) => url !== undefined && cleanArticleUrlString(url) === address)
-    ? oldId
-    : null;
+  for (const url of [row.provenance.sourceUrl, ...(row.provenance.sourceAliases ?? [])]) {
+    if (url !== undefined && (await isAddressOf(url, candidate.addressHash))) {
+      return candidate.oldId;
+    }
+  }
+  return null;
 }
 
 /**
