@@ -63,6 +63,17 @@ export async function handleIngestBody(
 
   // Spec #81 — the wrapper's request abort signal (the client went away)
   // stops the article's media work; the ingest itself still completes.
-  const result = await ingest(body as IngestionRequest, options);
+  // Issue #164 — a throw that escapes the pipeline (its own catch-all
+  // covers the stages, not its input check) is answered like every other
+  // pipeline bug: the calm server-error envelope, reported through
+  // `onServerError`. Left uncaught, the platform would log the raw error,
+  // whose message may carry the article's URL or text.
+  let result: IngestionResponse;
+  try {
+    result = await ingest(body as IngestionRequest, options);
+  } catch (error) {
+    options.onServerError?.(error);
+    return { status: 400, body: { ok: false, reason: "server-error" } };
+  }
   return result.ok ? { status: 200, body: result } : { status: 400, body: result };
 }
