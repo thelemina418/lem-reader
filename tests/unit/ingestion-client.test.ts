@@ -814,6 +814,41 @@ describe("AddDialog .epub picker arm (12-03 Task 2)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  // Issue #157 — an over-limit add shows the calm copy with the server's
+  // wait, in the dialog's status region, and keeps the typed address.
+  it("a rate-limited add says when to try again and keeps the address", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, reason: "rate-limited", retryAfterSeconds: 150 }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "150" },
+      }),
+    );
+    const { AddDialog } = await import("../../src/ingestion/AddDialog");
+    const { SettingsProvider } = await import("../../src/settings/SettingsContext");
+    const { render } = await import("@testing-library/react");
+    const { createElement } = await import("react");
+    render(
+      createElement(
+        SettingsProvider,
+        null,
+        createElement(AddDialog, {
+          open: true,
+          onCancel: () => {},
+          onSaved: () => {},
+          onQuietSave: () => {},
+          tagStats: [],
+        }),
+      ),
+    );
+    const input = screen.getByLabelText("Add by URL") as HTMLInputElement;
+    await user.type(input, "https://example.com/article");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    await screen.findByText("You've added a lot in a short time. Try again in 3 minutes.");
+    expect(input.value).toBe("https://example.com/article");
+  });
+
   it("saves a book through hasBook-then-saveBook and surfaces the D12-11 skip disclosure", async () => {
     const user = userEvent.setup();
     const book = sampleBook();
