@@ -1822,6 +1822,45 @@ dialog.settings-panel {
   line-height: 1.45;
 }
 
+/* Issue #161 — the About list (privacy, terms, support) under the version
+   line: plain inline text links in the Meta register, wrapping freely so
+   they stay readable at 200% zoom. Zero motion properties. */
+.settings-about ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-ui);
+  font-size: 14px; /* Meta step (DESIGN.md) */
+  line-height: 1.45;
+}
+
+/* Issue #161 — the about pages: prose in the reader's own body face on the
+   reading measure, with the global h1/h2 registers. Sizes are px/ch tokens
+   that scale with browser zoom; long words (the mail addresses) wrap
+   instead of forcing a horizontal scroll at 200%. */
+.about-page {
+  max-width: var(--measure);
+  margin-inline: auto;
+  overflow-wrap: break-word;
+}
+.about-page .about-back {
+  margin-block-end: var(--space-md);
+}
+.about-page .about-updated {
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 14px; /* Meta step (DESIGN.md) */
+}
+.about-page section {
+  margin-block-start: var(--space-xl);
+}
+.about-page li + li {
+  margin-block-start: var(--space-xs);
+}
+
 /* ════════════════════════════════════════════════════════════════════════
  * Phase 2 Plan 02-02 — STATE-05 recovery surfaces
  *

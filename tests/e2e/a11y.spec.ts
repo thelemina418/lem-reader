@@ -123,6 +123,23 @@ test("a11y #84: the Highlights destination with the header Add icon is axe-clean
   );
 });
 
+// Issue #161 — the about pages (privacy, terms, support) get the SAME axe
+// bar: static semantic documents, one h1 each.
+test("a11y #161: the about pages are axe-clean", async ({ page }) => {
+  for (const [hash, title] of [
+    ["#/privacy", "Privacy policy"],
+    ["#/terms", "Terms of use"],
+    ["#/support", "Support"],
+  ] as const) {
+    await page.goto(`${BASE}/${hash}`);
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
+    expect(seriousViolations(results), JSON.stringify(seriousViolations(results), null, 2)).toEqual(
+      [],
+    );
+  }
+});
+
 // Issue #121 — the Discover destination gets the SAME axe bar, in BOTH of
 // its states: the no-content state (empty library) and the subscription
 // surface (list rows + bounded previews + remove controls), the latter
