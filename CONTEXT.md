@@ -151,3 +151,7 @@ _Avoid_: content order, stream order (that is how the file stores text), layout 
 **Embed card**:
 What the article shows in place of embedded content from another service — a video, a social post — captured when the article was added: what it is, who made it, its text or title, and a way to open the original. Nothing from the other service is loaded while reading. A card that could not capture the content says so on itself.
 _Avoid_: embed (for what the reader sees), widget, player, preview
+
+**Back-up reminder**:
+The calm note at the top of Library that asks a reader whose library lives only in this browser to export a backup. It appears only when a backup matters — the library has grown since the last export, or time has passed — never on a reader's first day and never while reading. "Not now" snoozes it; a finished library export resets it.
+_Avoid_: backup nag, backup alert, sync prompt (there is no sync)
