@@ -8,7 +8,7 @@
 // shell is all that was missing. Routing lives in ./policy.ts; ingest is
 // never cached.
 //
-// Updates (the "never strand a reader, never swap code mid-read" rule):
+// Updates (ADR 0022 — never strand a reader, never swap code mid-read):
 //   · Every request the cache answers comes from THIS build's cache, keyed
 //     by the build's version. A page keeps the build it launched with,
 //     including the lazy chunks it loads later in the session.
