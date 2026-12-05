@@ -75,6 +75,7 @@ import { Header } from "./reader/Header";
 // dynamic imports inside SettingsPanel instead (see the D-08 comment there).
 import { SettingsPanel, type SettingsFocusTarget } from "./reader/SettingsPanel";
 import { StorageBanner } from "./reader/StorageBanner";
+import { requestPersistentStorageOnce } from "./persistence/persistentStorage";
 import { WipeConfirm } from "./reader/WipeConfirm";
 import { SettingsProvider, useSettings } from "./settings/SettingsContext";
 
@@ -324,6 +325,14 @@ function StorageRecoverySurfaces() {
   useEffect(() => {
     if (storageState === "ok") setBannerDismissed(false);
   }, [storageState]);
+
+  // Issue #155 — ask the browser once, at startup, to keep the local
+  // library through storage pressure. Best-effort and silent: refusals and
+  // browsers without the API show nothing (a failed WRITE is still what
+  // raises the banner below).
+  useEffect(() => {
+    void requestPersistentStorageOnce();
+  }, []);
 
   const showBanner = storageState === "unavailable" && !bannerDismissed;
 

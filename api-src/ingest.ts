@@ -63,6 +63,7 @@
 //
 // Deploys run from .github/workflows/deploy.yml (Next on push to main,
 // Production promoted on release); see ops/release/README.md.
+import { reportIngestFailure } from "../server/errorReporting";
 import { handleIngestBody } from "../server/ingestAdapter";
 import type { IngestionResponse } from "../src/ingestion/types";
 
@@ -76,7 +77,12 @@ export default {
         status: 400,
       });
     }
-    const { status, body: responseBody } = await handleIngestBody(body, { signal: request.signal });
+    // Issue #164 — server-error failures are logged as an allowlisted
+    // report (server/errorReporting.ts), never with the request or message.
+    const { status, body: responseBody } = await handleIngestBody(body, {
+      signal: request.signal,
+      onServerError: reportIngestFailure,
+    });
     return Response.json(responseBody, { status });
   },
 };
