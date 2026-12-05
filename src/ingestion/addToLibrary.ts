@@ -50,8 +50,9 @@ import type { BookAsset } from "../persistence/booksStore";
 import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
 import type { IngestionFailureReason } from "./types";
-import type { Block } from "../content/types";
+import type { Block, CanonicalArticle } from "../content/types";
 import { referencedAssetIds } from "../content/assets/referencedAssets";
+import { isAddressOf, preQueryHashId } from "../content/articleIdentity";
 // Issue #112 — the saved-result screen's "ingestion limits" copy is the ONE
 // extraction-note derivation set (the same sentences ArticleView renders):
 // this module derives them once at save time so the dialog never re-reads
@@ -277,6 +278,35 @@ async function ingestArticleInput(input: AddToLibraryInput): Promise<IngestionSu
 }
 
 /**
+ * savedPreQueryHashId — issue #143 (ADR 0021). A query address's id
+ * carries a `-q-<hash>` suffix; rows saved before #143 hold the same id
+ * WITHOUT it (the old scheme ignored the query, so /post?id=1, /post?id=2
+ * and /post all shared one id). Existing rows keep their ids — nothing is
+ * migrated — so a re-add of the same address must find the old row here.
+ *
+ * The old id alone is ambiguous, and `provenance.sourceUrl` may be the
+ * page's DECLARED canonical (shared by every ?id= variant), so comparing
+ * declared addresses could merge distinct articles. Instead the row counts
+ * only when one of its addresses (sourceUrl or a remembered alias) hashes
+ * to the suffix in the new id — i.e. it is the exact address the new id
+ * was minted from. When no address proves that, the add saves a second
+ * row: a visible duplicate is the honest failure, a merge is not.
+ * Returns the old row's id, or null.
+ */
+async function savedPreQueryHashId(article: CanonicalArticle): Promise<string | null> {
+  const candidate = preQueryHashId(article.id);
+  if (candidate === null) return null;
+  const row = await dexieLibrarySource.open(candidate.oldId);
+  if (!row) return null;
+  for (const url of [row.provenance.sourceUrl, ...(row.provenance.sourceAliases ?? [])]) {
+    if (url !== undefined && (await isAddressOf(url, candidate.addressHash))) {
+      return candidate.oldId;
+    }
+  }
+  return null;
+}
+
+/**
  * saveArticle — the D7-07 dedupe-refuse + D20-04 atomic article save, the
  * ONE home of the policy the three article arms used to repeat. The
  * optional tags ride the SAME atomic save (issue #75, decision #71) — a
@@ -294,6 +324,10 @@ async function saveArticle(
   result: IngestionSuccess,
   tags: readonly string[],
 ): Promise<AddToLibraryOutcome> {
+  const preQueryId = await savedPreQueryHashId(result.article);
+  if (preQueryId !== null) {
+    return { outcome: "refused", reason: "already-in-library", existingArticleId: preQueryId };
+  }
   if (await dexieLibrarySource.has(result.article.id)) {
     // Issue #124 — the refusal carries the existing row's canonical id so
     // an inline adder can offer "Open" on it. The row itself is NEVER

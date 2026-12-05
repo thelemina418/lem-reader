@@ -43,6 +43,7 @@ vi.mock("../../src/ingestion/IngestionClient", () => ({
 vi.mock("../../src/ingestion/LibrarySource", () => ({
   dexieLibrarySource: {
     has: vi.fn(),
+    open: vi.fn(),
     save: vi.fn(),
     saveIfAbsent: vi.fn(),
   },
@@ -71,6 +72,7 @@ import { dexieLibrarySource } from "../../src/ingestion/LibrarySource";
 import { hasBook, saveBook } from "../../src/persistence/booksStore";
 import { addToLibrary, bookAssetsForChapters } from "../../src/ingestion/addToLibrary";
 import { bytesToBase64 } from "../../src/ingestion/ingestCopy";
+import { slugifyUrl } from "../../server/slugify";
 import type { CanonicalArticle, Block } from "../../src/content/types";
 
 const ingestUrlMock = vi.mocked(ingestUrl);
@@ -99,6 +101,8 @@ beforeEach(() => {
   saveBookMock.mockReset();
   // Default: not in the library (article + book arms); saves resolve.
   hasMock.mockResolvedValue(false);
+  vi.mocked(dexieLibrarySource.open).mockReset();
+  vi.mocked(dexieLibrarySource.open).mockResolvedValue(null);
   saveMock.mockResolvedValue(undefined);
   vi.mocked(dexieLibrarySource.saveIfAbsent).mockImplementation(async (...args) => {
     await saveMock(...args);
@@ -437,6 +441,82 @@ describe("addToLibrary — article path (url/paste/file)", () => {
       existingArticleId: "md-id",
     });
     expect(saveMock).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #143 (ADR 0021) — query addresses now mint `<humanish>-q-<hash>`
+// ids. Rows saved before #143 hold the bare humanish id; re-adding the SAME
+// address must still refuse against them, while a DIFFERENT address that the
+// old scheme collided onto that id must save as its own article. Ids come
+// from the real server slugifyUrl so the client's hash check is exercised
+// against the server's hash.
+describe("addToLibrary — pre-#143 query ids (issue #143)", () => {
+  const OLD_ID = "example-com-post";
+
+  function queryArticle(fetchedUrl: string, declaredUrl = fetchedUrl): IngestionSuccess {
+    const success = articleSuccess(slugifyUrl(fetchedUrl));
+    success.article.provenance.sourceUrl = declaredUrl;
+    return success;
+  }
+
+  function seedOldRow(sourceUrl: string, sourceAliases?: string[]) {
+    const row = sampleArticle(OLD_ID);
+    row.provenance.sourceUrl = sourceUrl;
+    if (sourceAliases) row.provenance.sourceAliases = sourceAliases;
+    vi.mocked(dexieLibrarySource.open).mockImplementation(async (id) =>
+      id === OLD_ID ? row : null,
+    );
+  }
+
+  it("refuses a re-add of the same address saved under the old id", async () => {
+    ingestUrlMock.mockResolvedValue(queryArticle("https://example.com/post?id=1"));
+    seedOldRow("https://example.com/post?utm_source=feed&id=1");
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=1" });
+
+    expect(outcome).toEqual({
+      outcome: "refused",
+      reason: "already-in-library",
+      existingArticleId: OLD_ID,
+    });
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("matches the old row through its remembered source aliases", async () => {
+    ingestUrlMock.mockResolvedValue(queryArticle("https://example.com/post?id=1"));
+    seedOldRow("https://example.com/elsewhere", ["https://example.com/post?id=1"]);
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=1" });
+
+    expect(outcome).toMatchObject({ outcome: "refused", existingArticleId: OLD_ID });
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it("saves a different query address that collided onto the old id", async () => {
+    ingestUrlMock.mockResolvedValue(queryArticle("https://example.com/post?id=2"));
+    seedOldRow("https://example.com/post?id=1");
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=2" });
+
+    expect(outcome).toMatchObject({
+      outcome: "saved-article",
+      articleId: slugifyUrl("https://example.com/post?id=2"),
+    });
+    expect(saveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never merges distinct query addresses that declare one shared canonical", async () => {
+    // Both ?id= pages declare /post as canonical, so the stored sourceUrls
+    // match — but neither is the address the new id was minted from.
+    ingestUrlMock.mockResolvedValue(
+      queryArticle("https://example.com/post?id=2", "https://example.com/post"),
+    );
+    seedOldRow("https://example.com/post");
+
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/post?id=2" });
+
+    expect(outcome).toMatchObject({ outcome: "saved-article" });
+    expect(saveMock).toHaveBeenCalledTimes(1);
   });
 });
 

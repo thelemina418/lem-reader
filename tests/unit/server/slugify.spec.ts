@@ -85,6 +85,30 @@ describe("slugifyUrl — D7-07 canonical-URL → id (07-03 Task 2)", () => {
     expect(a).not.toBe(b);
   });
 
+  it("issue #143: addresses that differ only in their query get distinct ids", () => {
+    const one = slugifyUrl("https://example.com/post?id=1");
+    const two = slugifyUrl("https://example.com/post?id=2");
+    expect(one).not.toBe(two);
+    expect(one).not.toBe(slugifyUrl("https://example.com/post"));
+  });
+
+  it("issue #143: a query id keeps the humanish slug and appends a -q- hash suffix", () => {
+    expect(slugifyUrl("https://example.com/post?id=1")).toMatch(
+      /^example-com-post-q-[a-f0-9]{12}$/,
+    );
+  });
+
+  it("issue #143: a query-less address keeps its existing id (no orphaned rows)", () => {
+    expect(slugifyUrl("https://example.com/post")).toBe("example-com-post");
+    expect(slugifyUrl("https://example.com/post?utm_source=feed#top")).toBe("example-com-post");
+  });
+
+  it("issue #143: tracking and order variants of one query address share one id", () => {
+    expect(slugifyUrl("https://example.com/post?b=2&a=1&utm_medium=x")).toBe(
+      slugifyUrl("https://example.com/post?a=1&b=2"),
+    );
+  });
+
   it("every slugifyUrl return matches ArticleSchema.id regex /^[a-z0-9-]+$/", () => {
     const cases = [
       "https://example.com/article",
