@@ -56,7 +56,15 @@ vi.mock("../../src/ingestion/library/tagsStore", async (importOriginal) => {
   return seamsResolvedEmpty(importOriginal, "loadAllTags", []);
 });
 
+// Issue #155 — the startup persistent-storage request is observed at its
+// module seam (the request's own outcomes are pinned in
+// tests/unit/persistence/persistent-storage.test.ts).
+vi.mock("../../src/persistence/persistentStorage", () => ({
+  requestPersistentStorageOnce: vi.fn(async () => "unsupported"),
+}));
+
 import { App, parseHash } from "../../src/App";
+import { requestPersistentStorageOnce } from "../../src/persistence/persistentStorage";
 import { listArticles, openArticle } from "../../src/content/repository";
 import type { CanonicalArticle } from "../../src/content/types";
 
@@ -366,5 +374,13 @@ describe("App — the library load error speaks the library-worded copy", () => 
         "Your library could not be loaded. Reload the page to try again; if it still fails, check that this browser can use local storage.",
       ),
     ).not.toBeNull();
+  });
+});
+
+describe("App — persistent storage (issue #155)", () => {
+  it("asks the browser to keep the library when the app starts", () => {
+    listArticlesMock.mockReturnValue(new Promise(() => {}));
+    render(<App />);
+    expect(vi.mocked(requestPersistentStorageOnce)).toHaveBeenCalled();
   });
 });
