@@ -64,14 +64,19 @@ jobs:
       # the buildCommand, and api/ingest.js is generated (gitignored). On a
       # fresh checkout it must exist first, or the deploy ships static files
       # only and /api/ingest 404s (first Next deploy, run 46205843295).
-      - name: Generate the /api/ingest bundle
+      - name: Generate the /api/ingest and /api/report bundles
         run: npm run build:api
       - name: Build on the runner (raised stack)
         run: node scripts/vercel-cli.mjs build --prod
-      - name: Check the build includes /api/ingest
+      - name: Check the build includes /api/ingest and /api/report
         run: |
           if [ ! -d .vercel/output/functions/api/ingest.func ]; then
             echo "::error::vercel build produced no api/ingest function; refusing to deploy a Next without ingestion"
+            exit 1
+          fi
+          # Issue #164: the first-party error-report endpoint.
+          if [ ! -d .vercel/output/functions/api/report.func ]; then
+            echo "::error::vercel build produced no api/report function; refusing to deploy a Next without error reports"
             exit 1
           fi
       - name: Deploy the prebuilt output, leaving the Production domains alone
