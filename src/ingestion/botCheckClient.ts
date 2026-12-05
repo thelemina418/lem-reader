@@ -4,11 +4,13 @@
 // invisible challenge headers; the function (api-src/ingest.ts) checks them.
 // No challenge step is ever shown to the reader.
 //
-// Loaded LAZILY, on the first ingest request — never at app start — so no
-// bot-check code or script runs while an article is being read (ADR 0015's
-// spirit). BotID fetches its challenge script only when a protected request
-// is sent. In builds where the check is off (`__BOT_CHECK__`, decided by
-// scripts/lib/bot-check.mjs) the import is dead code and never ships.
+// Loaded LAZILY, on the first ingest request — never at app start — so a
+// reader who only reads never loads it. Once loaded it stays for the tab:
+// initBotId wraps window.fetch (non-ingest requests pass through untouched)
+// and BotID's challenge script, fetched on the first protected request,
+// stays in the page (ADR 0023). In builds where the check is off
+// (`__BOT_CHECK__`, decided by scripts/lib/bot-check.mjs) the import is dead
+// code and never ships.
 
 const PROTECTED = [{ path: "/api/ingest", method: "POST" }];
 

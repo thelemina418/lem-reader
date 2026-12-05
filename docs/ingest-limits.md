@@ -30,7 +30,8 @@ The limiter keeps its counts in memory, separately on each function instance. Ve
 
 - **Production and Next (Vercel):** all three checks, in `api-src/ingest.ts`. The bot check runs only when the build sets `KEEPBOOK_BOT_CHECK=1`.
 - **Local dev and e2e (the Vite middleware in `dev-server/ingest-middleware.ts`):** none of the checks. The e2e suites add many articles from a single address, and BotID can only run on Vercel.
-- **The browser:** in a build with the bot check on, the BotID client loads lazily, on the first add request (`src/ingestion/botCheckClient.ts`). BotID then fetches its challenge script from Keepbook's own origin, and only when a request to `/api/ingest` is sent. None of this happens while an article is being read. The one exception is a reader who chooses to add a video's transcript from an embed card. When the bot check is off, the BotID code isn't included in the build at all.
+- **The browser:** in a build with the bot check on, the BotID client loads lazily, on the first request to `/api/ingest` in a tab (`src/ingestion/botCheckClient.ts`). Nothing loads at app start, so a reader who only reads never loads it. Once loaded it stays until the tab is reloaded: BotID wraps `fetch` (other requests pass through unchanged) and its challenge script stays in the page. [ADR 0023](adr/0023-bot-check-loads-on-first-add-and-stays-for-the-tab.md) records why that is acceptable. When the bot check is off, the BotID code isn't included in the build at all.
+- **The BotID proxy:** the challenge script and BotID's signals use a fixed path on Keepbook's own origin (`/149e9513-…/2d206a39-…/`). The `rewrites` in `vercel.json` proxy that path to Vercel. Without them every add would be refused as `request-unverified`. They're harmless when the bot check is off, because nothing requests that path. `tests/unit/vercel-botid-rewrites.test.ts` checks them against the installed `botid` version.
 - **Failing open:** if BotID can't give a verdict (for example, because OIDC isn't available), the function logs the error and lets the request through. The origin check and the rate limit still apply. A misconfigured check must never lock every reader out.
 
 ## Steps for a person
@@ -48,7 +49,7 @@ Agents do not change Vercel or GitHub settings. Do these by hand, in this order:
 3. **Turn on the bot check, on Next first:**
    1. In GitHub → Settings → Secrets and variables → Actions → Variables, add the repository variable `KEEPBOOK_BOT_CHECK` with the value `1`.
    2. Push to `main` (or re-run the **Deploy** workflow) so Next is rebuilt with the check on.
-   3. On `https://next.reader.thelemina.dev`, add an article by URL. It should save normally, with no challenge.
+   3. On `https://next.reader.thelemina.dev`, add an article by URL. It should save normally, with no challenge. In the browser's network panel, the request to `/149e9513-…/a-4-a/c.js` should return JavaScript (200), not the app's page. If it doesn't, the `vercel.json` rewrites aren't in effect.
    4. Run `curl -si -X POST https://next.reader.thelemina.dev/api/ingest -H 'origin: https://next.reader.thelemina.dev' -H 'content-type: application/json' -d '{"url":"https://example.com"}'`. It should get `403` with `request-unverified`, because curl doesn't carry the BotID headers.
    5. In the Vercel Firewall traffic view, filtered to BotID, confirm that both requests appear.
    6. If step 3 fails, delete the variable and redeploy. The check is then off again in both bundles.

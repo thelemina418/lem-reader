@@ -18,12 +18,17 @@ const config = JSON.parse(readFileSync(path.resolve(__dirname, "../../vercel.jso
   redirects?: unknown[];
 };
 
+/** The BotID proxy path (issue #157, ADR 0023) carries its own path-keyed
+ * header rule; every other header rule is host-keyed. */
+const BOTID_PROXY = "/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3";
+const hostRules = (config.headers ?? []).filter((rule) => !rule.source.startsWith(BOTID_PROXY));
+
 /** Headers Vercel would attach to a request for `host` + `pathname`. Covers
  * exactly the rule shapes the config is allowed to use: a catch-all source
  * and an exact `host` condition (anything else fails the shape test). */
 function headersFor(host: string, pathname: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const rule of config.headers ?? []) {
+  for (const rule of hostRules) {
     if (rule.source !== "/(.*)" || !pathname.startsWith("/")) continue;
     if (!(rule.has ?? []).every((c) => c.type === "host" && c.value === host)) continue;
     for (const h of rule.headers) out[h.key.toLowerCase()] = h.value;
@@ -33,7 +38,7 @@ function headersFor(host: string, pathname: string): Record<string, string> {
 
 describe("vercel.json host-keyed headers", () => {
   it("uses only catch-all rules with a single exact host condition", () => {
-    for (const rule of config.headers ?? []) {
+    for (const rule of hostRules) {
       expect(rule.source).toBe("/(.*)");
       expect(rule.has).toHaveLength(1);
       expect(rule.has?.[0]).toMatchObject({ type: "host" });
