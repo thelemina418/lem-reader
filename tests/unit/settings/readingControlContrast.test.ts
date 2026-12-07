@@ -11,8 +11,9 @@
 //
 //   1. PAIR MATH — the tokens the controls consume, extracted from every
 //      preset [data-theme] block in src/app.css:
-//        --board-soft/--board  ≥ 4.5:1  (badge TEXT + toggle rest glyph;
-//                                        the 10px badge holds the text bar)
+//        --board-soft/--board  ≥ 4.5:1  (toggle rest glyph)
+//        --lit-text/--lit      ≥ 4.5:1  (the 12px count badge's text on
+//                                        its lit plate)
 //        --board-text/--board  ≥ 4.5:1  (toggle hover/focus glyph)
 //        --brass-bright/--board ≥ 3:1   (toggle pressed glyph — WCAG 1.4.11
 //                                        non-text; the lit affordance)
@@ -68,6 +69,11 @@ describe("reading-control contrast — the pair math (issue #192)", () => {
         contrastRatio(token("board-text"), board),
         `${theme} board-text/board (toggle hover/focus)`,
       ).toBeGreaterThanOrEqual(AA_TEXT_RATIO);
+      // The count badge (design critique): a lit plate carrying the count.
+      expect(
+        contrastRatio(token("lit-text"), token("lit")),
+        `${theme} lit-text/lit (badge text)`,
+      ).toBeGreaterThanOrEqual(AA_TEXT_RATIO);
       // The pressed-state glyph is an icon (WCAG 1.4.11 non-text).
       expect(
         contrastRatio(token("brass-bright"), board),
@@ -80,9 +86,12 @@ describe("reading-control contrast — the pair math (issue #192)", () => {
 describe("reading-control contrast — the source anchors (issue #192)", () => {
   const css = readFileSync(resolve(process.cwd(), "src/app.css"), "utf-8");
 
-  it("the badge declares --board-soft, never the paper-voice inks", () => {
+  it("the badge is a lit plate — --lit-text on --lit at ≥ 12px, never the paper-voice inks", () => {
     const body = ruleBody(css, ".annotations-trigger-badge");
-    expect(declaredColor(body, ".annotations-trigger-badge")).toBe("var(--board-soft)");
+    expect(declaredColor(body, ".annotations-trigger-badge")).toBe("var(--lit-text)");
+    expect(body).toMatch(/background:\s*var\(--lit\);/);
+    const size = /font-size:\s*(\d+)px;/.exec(body);
+    expect(Number(size?.[1])).toBeGreaterThanOrEqual(12);
     expect(body).not.toMatch(/var\(--ink-soft\)|var\(--accent\)/);
   });
 

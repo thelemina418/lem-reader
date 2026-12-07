@@ -3739,16 +3739,36 @@ dialog.highlight-popover .tag-entry {
    preset; the custom rooms police the same pair in the theme builder).
    aria-hidden because the count is already in the button's aria-label (no
    visually-hidden duplicate). */
+/* The count reads as a small lit plate in the button's top inline-end
+   corner: 12px bold tabular numerals in --lit-text on --lit (the band-text /
+   lit-board pair, ≥ 4.5:1 in every preset and policed in both custom rooms).
+   Absolutely positioned inside the 44px button, so neither the target nor
+   the 48px band grows. */
 .annotations-trigger-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 1px;
+  inset-inline-end: 1px;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--lit);
   font-family: var(--font-ui);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-  color: var(--board-soft);
+  color: var(--lit-text);
   pointer-events: none;
+}
+@media (forced-colors: active) {
+  .annotations-trigger-badge {
+    border: 1px solid CanvasText;
+  }
 }
 
 /* ── Tags trigger + tag popover (Plan 13-10 — G5) ────────────────────────────── */
