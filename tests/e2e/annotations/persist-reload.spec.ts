@@ -174,9 +174,9 @@ test.describe("STATE-03 persist + reload (05-05)", () => {
     // note __lemPagination is NOT awaited here: the engine's DEV hook is
     // committed by the paginated pipeline; the scrolling surface mounts
     // without it (the mark assertions below auto-retry until mounted).
-    await expect(page.getByRole("button", { name: /^Reading mode:/ })).toHaveAttribute(
-      "aria-label",
-      "Reading mode: scrolling",
+    await expect(page.getByRole("button", { name: "Paginated reading" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
     // The span marks restore at the SAME text (both blocks, one id).
     await expect(page.locator(`mark.highlight[data-highlight-id="${hlId}"]`).first()).toBeVisible();

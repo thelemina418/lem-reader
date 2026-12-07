@@ -79,7 +79,7 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
     page,
   }) => {
     await openReader(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect(notice(page, VIDEO)).toHaveCount(1);
     // Prose offers no hide control: every Hide on the page belongs to a notice.
     const hides = readingText(page).getByRole("button", { name: /hide/i });
@@ -140,7 +140,7 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
   }) => {
     await openReader(page);
     await switchMode(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
 
     await hideNotice(page, VIDEO);
     await expect(status(page, HIDDEN)).toHaveCount(1);

@@ -184,9 +184,9 @@ test.describe("ANNO-03 delete confirm (05-05)", () => {
     // Back in the article: ZERO marks for the id in scrolling mode (the
     // whole body mounts — nothing survives anywhere in the document)…
     await openArticle(page, FIXTURE);
-    await expect(page.getByRole("button", { name: /^Reading mode:/ })).toHaveAttribute(
-      "aria-label",
-      "Reading mode: scrolling",
+    await expect(page.getByRole("button", { name: "Paginated reading" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
     await expect(
       page.locator(`mark.highlight[data-highlight-id="${hlId}"]`),

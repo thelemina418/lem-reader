@@ -320,9 +320,9 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
       timeout: 15_000,
     });
-    const modeToggle = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggle = pageB.getByRole("button", { name: "Paginated reading" });
     await modeToggle.click(); // paginated → scrolling (imported prefs)
-    await expect(modeToggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle).toHaveAttribute("aria-pressed", "false");
     // A settings change AFTER the import must build on the imported record,
     // never write the pre-import in-memory one back over it.
     await expect
@@ -527,9 +527,9 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
       timeout: 15_000,
     });
-    const modeToggleB = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggleB = pageB.getByRole("button", { name: "Paginated reading" });
     await modeToggleB.click(); // paginated → scrolling so the whole body mounts
-    await expect(modeToggleB).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggleB).toHaveAttribute("aria-pressed", "false");
     await expect(
       pageB.locator('mark.highlight[data-highlight-id="hl-rt-chapter"]'),
       "the chapter-2 highlight must render a visible mark on machine B",
@@ -540,7 +540,7 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     // library that traveled (the imported preferences), not the viewing
     // detour the mark assertion took.
     await modeToggleB.click(); // scrolling → paginated (the imported default)
-    await expect(modeToggleB).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggleB).toHaveAttribute("aria-pressed", "true");
 
     // ── Deterministic re-export from machine B ────────────────────────────
     // B's library is exactly what traveled; a fresh export of it hashes
@@ -925,9 +925,9 @@ test("SC#4 spans — a cross-block highlight travels machines as ONE record with
     await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
       timeout: 15_000,
     });
-    const modeToggle = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggle = pageB.getByRole("button", { name: "Paginated reading" });
     await modeToggle.click(); // paginated → scrolling (whole body mounts)
-    await expect(modeToggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle).toHaveAttribute("aria-pressed", "false");
     const spanMarks = pageB.locator('mark.highlight[data-highlight-id="hl-rt-span"]');
     await expect(spanMarks.first()).toBeVisible({ timeout: 15_000 });
     expect(
@@ -1132,9 +1132,9 @@ test("SC#4 assets — an article's images travel machines byte-equal and render 
     await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
       timeout: 15_000,
     });
-    const modeToggle = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggle = pageB.getByRole("button", { name: "Paginated reading" });
     await modeToggle.click(); // paginated → scrolling so the whole body mounts
-    await expect(modeToggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle).toHaveAttribute("aria-pressed", "false");
     const img = pageB.locator("figure img");
     await expect(img).toBeVisible({ timeout: 15_000 });
     await expect

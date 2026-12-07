@@ -80,7 +80,9 @@ test.afterEach(async ({ page }, testInfo) => {
         scope: dev?.scope,
         pages: dev?.pagesLength,
         page: dev?.currentPageIdx,
-        mode: document.querySelector("[aria-label^='Reading mode']")?.getAttribute("aria-label"),
+        mode: document
+          .querySelector("[aria-label='Paginated reading']")
+          ?.getAttribute("aria-pressed"),
         banner: !!document.querySelector(".pagination-fallback-banner"),
         fragmentFirstText: document
           .querySelector(".page-fragment p, .page-fragment h2")
@@ -648,12 +650,14 @@ test("font, viewport, and mode changes preserve a distant passage", async ({ pag
     .locator(".page-fragment [data-block-index]")
     .first()
     .getAttribute("data-block-index");
-  await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-  await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible();
+  await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Paginated reading", pressed: false }),
+  ).toBeVisible();
   await expect(
     page.locator(`.article-body:not(.paginated-surface) [data-block-index="${firstBlock}"]`),
   ).toBeInViewport();
-  await page.getByRole("button", { name: "Reading mode: scrolling" }).click();
+  await page.getByRole("button", { name: "Paginated reading", pressed: false }).click();
   await expect(page.locator('.page-fragment [data-block-index="320"]')).toBeVisible();
   await waitForPaginationSettled(page);
   expect((await scope(page)).scope.startBlock).toBeGreaterThan(0);

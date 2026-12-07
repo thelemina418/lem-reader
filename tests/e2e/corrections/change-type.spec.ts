@@ -245,10 +245,10 @@ test.describe("Change a block's type (#74)", () => {
 
     await page.keyboard.press("c");
     await expect(view(page)).toBeHidden();
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect(readingText(page).locator("figure figcaption")).toHaveText(CAPTION);
     await switchMode(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(readingText(page).locator("figure figcaption")).toHaveText(CAPTION);
   });
 

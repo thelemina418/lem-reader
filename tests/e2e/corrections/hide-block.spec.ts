@@ -55,7 +55,7 @@ test.describe("Hide and unhide a block (#71)", () => {
     page,
   }) => {
     await openReader(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect(readingText(page)).toContainText(CHROME);
 
     await page.keyboard.press("c");
@@ -83,7 +83,7 @@ test.describe("Hide and unhide a block (#71)", () => {
 
     // Scrolling reading: gone too.
     await switchMode(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(readingText(page)).toContainText("Gulls follow it out");
     await expect(readingText(page)).not.toContainText(CHROME);
 

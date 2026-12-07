@@ -134,7 +134,7 @@ export async function assertEdgeInvariant(
     `${label}: settings button missing`,
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /^Reading mode:/ }),
+    page.getByRole("button", { name: "Paginated reading" }),
     `${label}: mode-toggle button missing`,
   ).toBeVisible();
 

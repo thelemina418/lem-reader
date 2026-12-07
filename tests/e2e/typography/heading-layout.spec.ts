@@ -146,7 +146,7 @@ async function openArticle(page: Page): Promise<void> {
  *  renderer. Sampling immediately after the click could read the OLD
  *  surface mid-swap. */
 async function toggleMode(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /Reading mode:/ }).click();
+  await page.getByRole("button", { name: "Paginated reading" }).click();
   await expect(page.locator(".article-body.paginated-surface")).toHaveCount(0);
 }
 

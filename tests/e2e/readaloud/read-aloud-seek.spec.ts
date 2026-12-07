@@ -71,7 +71,7 @@ async function openArticle(page: Page, mode: SpeechMode = "word"): Promise<Page>
 /** Flip the reader to scrolling mode through the shared header toggle (the
  * mode-switch-anchor.spec.ts precedent). */
 async function toggleToScrolling(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /Reading mode:/ }).click();
+  await page.getByRole("button", { name: "Paginated reading" }).click();
   await expect(page.locator("#main")).not.toHaveClass(/paginated-main/);
 }
 
