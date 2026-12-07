@@ -246,6 +246,33 @@ export function JumpToArticleIcon(props: IconProps) {
   );
 }
 
+/** Tray with a downward arrow — export / download affordance (the
+ * highlights drawer's Export highlights). */
+export function DownloadIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+    </Svg>
+  );
+}
+
+/** Bulleted list — open the Annotations review of this article (the
+ * highlights drawer's Review annotations). */
+export function ReviewListIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M9 6h11" />
+      <path d="M9 12h11" />
+      <path d="M9 18h11" />
+      <circle cx="4.5" cy="6" r="1" />
+      <circle cx="4.5" cy="12" r="1" />
+      <circle cx="4.5" cy="18" r="1" />
+    </Svg>
+  );
+}
+
 /** Droplet — change-highlight-color affordance (the review panel). */
 export function DropletIcon(props: IconProps) {
   return (

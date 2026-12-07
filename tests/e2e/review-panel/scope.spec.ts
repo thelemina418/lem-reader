@@ -215,7 +215,7 @@ test.describe("issue #76 — the per-article review scope", () => {
     await expect(page.locator(".review-scope-chip")).toContainText("(deleted article)");
     // The orphan row survives in the never-drop tail, badged honestly.
     await expect(page.locator(".review-row")).toHaveCount(1);
-    await expect(page.getByText("Article missing")).toBeVisible();
+    await expect(page.locator(".review-badge-orphan")).toHaveText("Article missing");
   });
 
   test("(g) a vanished scope with zero rows: the calm empty state + back-to-all", async ({
@@ -334,11 +334,11 @@ test("Clear filters removes article scope and confidence while keeping the chose
   await seedCorpus(page);
   await page.goto(`${BASE}/#/annotations?article=${A_ID}`);
   await page.getByLabel("Sort", { exact: true }).selectOption("position");
-  await page.getByLabel("Anchor confidence").selectOption("orphan");
+  await page.getByLabel("Placement").selectOption("orphan");
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/#\/annotations$/);
   await expect(page.getByRole("combobox", { name: "Article", exact: true })).toHaveValue("");
-  await expect(page.getByLabel("Anchor confidence")).toHaveValue("all");
+  await expect(page.getByLabel("Placement")).toHaveValue("all");
   await expect(page.getByLabel("Sort", { exact: true })).toHaveValue("position");
   await expect(page.locator(".review-row")).toHaveCount(3);
 });

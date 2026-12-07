@@ -316,7 +316,7 @@ function HighlightSlotEditor({
         />
       </label>
       <fieldset className="settings-section highlight-slot-colors">
-        <legend>Slot {n} color</legend>
+        <legend>Color</legend>
         <div className="highlight-color-picker">
           {HIGHLIGHT_COLOR_CHOICES.map((choice) => (
             <label
@@ -419,11 +419,10 @@ function HighlightSlotEditor({
       )}
       {/* The byte-unchanged TagEntry — the ONE tag vocabulary. saveTags
           normalizes (trim/dedupe) then replaces the slot's tag array; the
-          unique inputId keeps every slot's combobox id distinct in one document. */}
+          unique inputId keeps every slot's combobox id distinct in one
+          document. Its own "Tags" legend titles the field (a second label
+          above it only repeated the word). */}
       <div className="highlight-slot-editor-field">
-        <span className="highlight-slot-tags-label" id={`slot-tags-label-${key}`}>
-          Slot {n} tags
-        </span>
         <TagEntry
           recordId={`highlight-slot-${key}`}
           tags={slot.tags}
@@ -431,7 +430,7 @@ function HighlightSlotEditor({
           inputId={`slot-tags-input-${key}`}
         />
         <p className="settings-help">
-          Tags this slot adds to a new highlight. Existing tags on a highlight are never removed.
+          Tags this preset adds to a new highlight. Existing tags on a highlight are never removed.
         </p>
       </div>
       <label className="settings-row highlight-slot-default-row">
@@ -488,7 +487,7 @@ function HighlightSlotEditor({
       </div>
       {count <= MIN_HIGHLIGHT_SLOTS && (
         <p className="settings-help" id={`slot-remove-reason-${key}`}>
-          There is always at least one slot, so the last one can&apos;t be removed.
+          There is always at least one preset, so the last one can&apos;t be removed.
         </p>
       )}
       {confirmingRemove && (
@@ -508,7 +507,7 @@ function HighlightSlotEditor({
         >
           <p id={`slot-remove-question-${key}`}>
             {slot.name.trim().length > 0
-              ? `Remove slot ${n} ‘${slot.name}’?`
+              ? `Remove preset ${n} ‘${slot.name}’?`
               : `Remove ${slotDisplayName(slot, index)}?`}{" "}
             Highlights you made with it keep their color and tags.
           </p>
@@ -519,7 +518,7 @@ function HighlightSlotEditor({
               id={`slot-remove-confirm-${key}`}
               onClick={onConfirmRemove}
             >
-              Remove slot
+              Remove preset
             </button>
             <button
               type="button"
@@ -527,7 +526,7 @@ function HighlightSlotEditor({
               id={`slot-remove-keep-${key}`}
               onClick={onCancelRemove}
             >
-              Keep slot
+              Keep preset
             </button>
           </div>
         </div>
@@ -630,7 +629,7 @@ export function HighlightSlotSettings(): React.ReactElement {
     });
     setOpenId(null);
     setConfirmRemoveId(null);
-    const note = result.defaultFellBack ? "Slot 1 is now the default for new highlights." : null;
+    const note = result.defaultFellBack ? "Preset 1 is now the default for new highlights." : null;
     setDefaultNote(note);
     setAnnouncement(`Removed slot ${index + 1}.${note !== null ? ` ${note}` : ""}`);
     const focusTarget = result.slots[Math.min(index, result.slots.length - 1)]!;
@@ -640,9 +639,9 @@ export function HighlightSlotSettings(): React.ReactElement {
   return (
     <div className="highlight-slots-editor">
       <p className="settings-help">
-        Up to ten numbered quick presets for new highlights. A slot&apos;s number is its place in
-        the list and the key that saves with it (0 for slot 10). Editing, moving, or removing a slot
-        never changes highlights you already made.
+        Up to ten numbered presets for new highlights. A preset&apos;s number is its place in the
+        list and its shortcut key (0 for the tenth). Editing, moving, or removing a preset never
+        changes highlights you already made.
       </p>
       <div className="highlight-slot-rows">
         {slots.map((slot, i) => {
@@ -718,11 +717,11 @@ export function HighlightSlotSettings(): React.ReactElement {
           aria-describedby={atMax ? "highlight-slot-add-limit" : undefined}
           onClick={onAdd}
         >
-          Add slot
+          Add preset
         </button>
         {atMax && (
           <span className="settings-help" id="highlight-slot-add-limit">
-            Up to 10 slots
+            Up to 10 presets
           </span>
         )}
       </div>
@@ -730,9 +729,9 @@ export function HighlightSlotSettings(): React.ReactElement {
         {announcement !== null && <p key={announcement.seq}>{announcement.text}</p>}
       </StatusRegion>
       <p className="settings-help">
-        A custom color previews how it will actually read in your current theme. Applying a slot to
-        an existing highlight changes its color and adds the slot&apos;s tags — it never removes
-        tags you added, and it never changes your default choice.
+        A custom color previews how it will actually read in your current theme. Applying a preset
+        to an existing highlight changes its color and adds the preset&apos;s tags — it never
+        removes tags you added, and it never changes your default choice.
       </p>
     </div>
   );

@@ -90,7 +90,7 @@ test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
 });
 
-test("Production: no sash in the header, the plain favicon; Settings shows the version alone", async ({
+test("Production: no sash in the header, the plain favicon; Settings names the product and version", async ({
   page,
 }) => {
   await page.goto(`${BASE}/`);
@@ -98,7 +98,7 @@ test("Production: no sash in the header, the plain favicon; Settings shows the v
   await expect(page.locator(".channel-sash")).toHaveCount(0);
   await expect(page.locator(".app-header")).not.toContainText("Next");
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/favicon.svg");
-  expect(await settingsVersionLine(page)).toBe(VERSION);
+  expect(await settingsVersionLine(page)).toBe(`Keepbook ${VERSION}`);
 });
 
 test.describe("Next (forced through the test seam)", () => {
@@ -170,7 +170,7 @@ test.describe("Next (forced through the test seam)", () => {
     await page.goto(`${BASE}/`);
     const line = await settingsVersionLine(page);
     const escaped = VERSION.replace(/\./g, "\\.");
-    expect(line).toMatch(new RegExp(`^Next · ${escaped} · ([0-9a-f]{7}|dev)$`));
+    expect(line).toMatch(new RegExp(`^Keepbook Next · ${escaped} · ([0-9a-f]{7}|dev)$`));
   });
 
   test("the sash keeps the 48px row and is axe-clean on Library and Reader", async ({ page }) => {

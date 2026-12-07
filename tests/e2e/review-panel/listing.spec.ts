@@ -294,17 +294,17 @@ test.describe("RECV-01.b review-panel listing (10-04 cross-article + filters + s
   test("confidence filter composes with AND semantics", async ({ page }) => {
     await seedCorpusAndOpenReview(page);
 
-    const confidence = page.getByLabel("Anchor confidence", { exact: true });
+    const confidence = page.getByLabel("Placement", { exact: true });
     // All corpus rows are confident — "Confident" is a first-class option
     // and keeps every row (documents the option, not just the default).
-    await confidence.selectOption({ label: "Confident" });
+    await confidence.selectOption({ label: "Exact" });
     await expect(page.locator(".review-row")).toHaveCount(3);
 
     // Compose: tag "essay" (keeps only A's rows) ∧ confidence "Ambiguous"
     // (keeps only ambiguous rows) — no seeded row satisfies BOTH, so zero
     // rows render (the no-match empty copy is owned by empty-states.spec).
     await page.getByRole("button", { name: `Filter by article tag: ${TAG_A}` }).click();
-    await confidence.selectOption({ label: "Ambiguous" });
+    await confidence.selectOption({ label: "Uncertain" });
     await expect(page.locator(".review-row")).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
   });

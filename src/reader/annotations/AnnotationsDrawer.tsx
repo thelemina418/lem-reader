@@ -36,7 +36,8 @@ import { firstFragmentExcerpt } from "../../annotations/excerpt";
 // preview gate already does): a whitespace-only note is treated as absent
 // everywhere a NOTE PRESENCE decision is made, not just at delete time.
 import { hasNoteContent } from "../../annotations/noteText";
-import { CloseIcon } from "../../ui/icons";
+import { CloseIcon, DownloadIcon, EditIcon, ReviewListIcon, TrashIcon } from "../../ui/icons";
+import { ActionButton } from "../../ui/ActionButton";
 // Issue #98 (decision #96) — the ONE polite status-region primitive (the
 // drawer's no-content state renders through it).
 import { StatusRegion } from "../../ui/StatusRegion";
@@ -313,29 +314,27 @@ export function AnnotationsDrawer({
                   .drawer-entry-action class stays as the e2e locator
                   hook. Delete hints its consequence on hover (the
                   shared destructive-hover rule in app.css). */}
-                <button
-                  type="button"
-                  className="btn btn-quiet drawer-entry-action"
-                  onClick={(event) => {
+                <ActionButton
+                  label="Edit note"
+                  icon={<EditIcon />}
+                  className="drawer-entry-action"
+                  onActivate={(event) => {
                     // Safari pointer clicks do not focus buttons by default.
                     // Capture this list action before opening the modal.
                     event.currentTarget.focus();
                     actionsRef.current.onEditNote(h.record.id);
                   }}
                   disabled={isUnresolved}
-                >
-                  Edit note
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-quiet drawer-entry-action drawer-entry-action-delete"
-                  onClick={(event) => {
+                />
+                <ActionButton
+                  label="Delete"
+                  icon={<TrashIcon />}
+                  className="drawer-entry-action drawer-entry-action-delete"
+                  onActivate={(event) => {
                     event.currentTarget.focus();
                     actionsRef.current.onDelete(h.record.id);
                   }}
-                >
-                  Delete
-                </button>
+                />
               </span>
             </li>
           );
@@ -379,28 +378,39 @@ export function AnnotationsDrawer({
               Issue #210 — the link names the destination ("Review
               annotations"): the scoped review defaults to All, so it
               surfaces this article's article notes alongside its highlights. */}
-          {sorted.length > 0 && reviewHref !== undefined && (
-            <a className="btn btn-quiet annotations-drawer-review" href={reviewHref}>
-              Review annotations
-            </a>
-          )}
-          <button
-            type="button"
-            className="btn btn-quiet article-export-highlights annotations-drawer-export"
-            onClick={onExportHighlights}
-            disabled={exportingHighlights}
-          >
-            Export highlights
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon annotations-drawer-close"
-            disabled={editingArticleNote}
-            aria-label="Close highlights and notes"
-            onClick={onClose}
-          >
-            <CloseIcon />
-          </button>
+          {/* One header row: title, the two article-scoped actions as
+              compact icon squares (named on hover, focus, and hold — the
+              shared ActionButton), then close at the inline end. */}
+          <div className="annotations-drawer-actions">
+            {sorted.length > 0 && reviewHref !== undefined && (
+              <ActionButton
+                compact
+                align="end"
+                label="Review annotations"
+                icon={<ReviewListIcon />}
+                className="annotations-drawer-review"
+                href={reviewHref}
+              />
+            )}
+            <ActionButton
+              compact
+              align="end"
+              label="Export highlights"
+              icon={<DownloadIcon />}
+              className="article-export-highlights annotations-drawer-export"
+              onActivate={onExportHighlights}
+              disabled={exportingHighlights}
+            />
+            <button
+              type="button"
+              className="btn btn-icon annotations-drawer-close"
+              disabled={editingArticleNote}
+              aria-label="Close highlights and notes"
+              onClick={onClose}
+            >
+              <CloseIcon />
+            </button>
+          </div>
         </div>
 
         {open && (

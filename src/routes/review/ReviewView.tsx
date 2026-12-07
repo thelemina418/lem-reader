@@ -40,11 +40,13 @@
 //     opens at the saved canonical reading position — never a fabricated
 //     passage destination), and editing never navigates at all.
 //   - D10-07: a tri-state badge renders ONLY on ambiguous/orphan rows
-//     ("Uncertain anchor" / "Article missing" — calm, distinct copy); the
-//     legend line under the filter row says "No badge means anchored
-//     confidently."
+//     ("Uncertain placement" / "Article missing" — calm, distinct copy); the
+//     legend line under the filter row says "Marks without a badge are
+//     exactly where you left them." (plain language — the filter is
+//     labeled "Placement", never "anchor confidence").
 //   - D10-08: filter row = TagFilter chips (reused as-is) + article select
-//     + confidence select (All/Confident/Ambiguous/Orphan), AND-composed;
+//     + Placement select (All/Exact/Uncertain/Article missing — internal
+//     values confident/ambiguous/orphan), AND-composed;
 //     sort select defaults to Date.
 //   - D10-10: honest, distinct empty states — "No annotations yet…" when
 //     the library has zero highlights AND zero article notes vs "No
@@ -156,6 +158,7 @@ import { useSettings } from "../../settings/SettingsContext";
 // color editor; JumpToArticleIcon is the row's jump affordance, whose
 // stretched overlay makes the whole card navigable.
 import { DropletIcon, EditIcon, JumpToArticleIcon, TagIcon, TrashIcon } from "../../ui/icons";
+import { ActionButton } from "../../ui/ActionButton";
 // Issue #98 (decision #96) — the ONE polite status-region primitive; this
 // page's load/error/empty/announcement region renders through it.
 import { StatusRegion } from "../../ui/StatusRegion";
@@ -193,11 +196,12 @@ function truncate(text: string, max: number): string {
 }
 
 /**
- * Short-date formatter — the ONE date voice (formatIsoDate) with dateStyle
- * "short" per the plan's row-vocabulary.
+ * Row date — the ONE date voice (formatIsoDate) at dateStyle "medium": a
+ * named short month ("7 Dec 2026" / "Dec 7, 2026"), never the all-numeric
+ * "12/7/26" that reads differently on either side of the Atlantic.
  */
 function formatDate(iso: string): string {
-  return formatIsoDate(iso, "short");
+  return formatIsoDate(iso, "medium");
 }
 
 /**
@@ -332,7 +336,7 @@ const ReviewRow = memo(function ReviewRow({
   // orphan, and it opens where it belongs again once the block is unhidden.
   const badgeText =
     entry.status === "ambiguous"
-      ? "Uncertain anchor"
+      ? "Uncertain placement"
       : entry.status === "orphan"
         ? "Article missing"
         : entry.status === "hidden"
@@ -357,30 +361,29 @@ const ReviewRow = memo(function ReviewRow({
   // card); ambiguous rows render the disabled placeholder with the honest
   // copy; orphan-tail rows render nothing (D10-03/D10-05).
   const jump = jumpable ? (
-    <a
-      className="btn btn-icon review-jump"
+    // D21-06 — the layout hook rides the shared module's className prop
+    // (the card-hover tint selector in app.css). T-10-02c: the href is
+    // template-built from validated record ids only — the hashchange
+    // consumer re-parses through the same App.tsx grammar.
+    <ActionButton
+      label={`Go to highlight: ${ariaExcerpt}`}
+      text="Go to"
+      icon={<JumpToArticleIcon className="review-jump-glyph" />}
+      className="review-jump"
       href={`#/article/${entry.highlight.articleId}/h/${entry.highlight.id}`}
-      aria-label={`Go to highlight: ${ariaExcerpt}`}
-    >
-      {/* D21-06 — the layout hook rides the shared module's className prop
-          (the card-hover tint selector in app.css). T-10-02c: the href is
-          template-built from validated record ids only — the hashchange
-          consumer re-parses through the same App.tsx grammar. */}
-      <JumpToArticleIcon className="review-jump-glyph" />
-    </a>
+    />
   ) : entry.article !== undefined ? (
-    <button
-      type="button"
-      className="btn btn-icon review-jump"
-      disabled
-      aria-label={
+    <ActionButton
+      label={
         entry.status === "hidden"
           ? `Go to highlight: ${ariaExcerpt}. Its block is hidden by your corrections, so jumping is disabled until you unhide it.`
           : `Go to highlight: ${ariaExcerpt}. This highlight can't be located, so jumping is disabled.`
       }
-    >
-      <JumpToArticleIcon className="review-jump-glyph" />
-    </button>
+      text="Go to"
+      icon={<JumpToArticleIcon className="review-jump-glyph" />}
+      className="review-jump"
+      disabled
+    />
   ) : null;
 
   // The curation cluster — right-aligned icon buttons (the LibraryRow
@@ -393,41 +396,38 @@ const ReviewRow = memo(function ReviewRow({
   const actions = (
     <div className="review-row-actions">
       {jump}
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-note"
-        aria-label={`Edit note: ${ariaExcerpt}`}
-        onClick={() => onEditNote(entry)}
-      >
-        <EditIcon />
-      </button>
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-color"
-        aria-label={`Change color, currently ${highlightStateLabel(
+      <ActionButton
+        label={`Edit note: ${ariaExcerpt}`}
+        text="Edit note"
+        icon={<EditIcon />}
+        className="review-row-action review-row-action-note"
+        onActivate={() => onEditNote(entry)}
+      />
+      <ActionButton
+        label={`Change color, currently ${highlightStateLabel(
           entry.highlight.color,
           entry.highlight.customColor,
         )}: ${ariaExcerpt}`}
-        onClick={() => onChangeColor(entry)}
-      >
-        <DropletIcon />
-      </button>
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-tags"
-        aria-label={`Edit tags: ${ariaExcerpt}`}
-        onClick={() => onEditTags(entry)}
-      >
-        <TagIcon />
-      </button>
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-remove"
-        aria-label={`Remove highlight: ${ariaExcerpt}`}
-        onClick={(e) => onRemove(entry, e.currentTarget)}
-      >
-        <TrashIcon />
-      </button>
+        text="Color"
+        icon={<DropletIcon />}
+        className="review-row-action review-row-action-color"
+        onActivate={() => onChangeColor(entry)}
+      />
+      <ActionButton
+        label={`Edit tags: ${ariaExcerpt}`}
+        text="Tags"
+        icon={<TagIcon />}
+        className="review-row-action review-row-action-tags"
+        onActivate={() => onEditTags(entry)}
+      />
+      <ActionButton
+        label={`Remove highlight: ${ariaExcerpt}`}
+        text="Remove"
+        icon={<TrashIcon />}
+        align="end"
+        className="review-row-action review-row-action-remove"
+        onActivate={(e) => onRemove(entry, e.currentTarget)}
+      />
     </div>
   );
 
@@ -531,22 +531,22 @@ const ArticleNoteReviewRow = memo(function ArticleNoteReviewRow({
               orphan rows have nothing to open. T-10-02c: the href is
               template-built from the validated record id. */}
             {entry.article !== undefined && (
-              <a
-                className="btn btn-icon review-open"
+              <ActionButton
+                label={`Open article: ${ariaExcerpt}${title !== null ? ` (${title})` : ""}`}
+                text="Open"
+                icon={<JumpToArticleIcon className="review-jump-glyph" />}
+                className="review-open"
                 href={`#/article/${entry.note.articleId}`}
-                aria-label={`Open article: ${ariaExcerpt}${title !== null ? ` (${title})` : ""}`}
-              >
-                <JumpToArticleIcon className="review-jump-glyph" />
-              </a>
+              />
             )}
-            <button
-              type="button"
-              className="btn btn-icon review-row-action review-row-action-note"
-              aria-label={`Edit article note: ${ariaExcerpt}`}
-              onClick={(e) => onEdit(entry, e.currentTarget)}
-            >
-              <EditIcon />
-            </button>
+            <ActionButton
+              label={`Edit article note: ${ariaExcerpt}`}
+              text="Edit"
+              icon={<EditIcon />}
+              align="end"
+              className="review-row-action review-row-action-note"
+              onActivate={(e) => onEdit(entry, e.currentTarget)}
+            />
           </div>
         )}
       </div>
@@ -1221,7 +1221,7 @@ export function ReviewView({
             id="review-search"
             name="q"
             type="search"
-            placeholder="Search quotes, notes, and tags"
+            placeholder="Search annotations"
             autoComplete="off"
             value={filters.query}
             onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
@@ -1319,7 +1319,7 @@ export function ReviewView({
         )}
         <div className="review-filter-group">
           <label className="review-filter-label" htmlFor="review-confidence-filter">
-            Anchor confidence
+            Placement
           </label>
           <select
             id="review-confidence-filter"
@@ -1333,9 +1333,9 @@ export function ReviewView({
             }
           >
             <option value="all">All</option>
-            <option value="confident">Confident</option>
-            <option value="ambiguous">Ambiguous</option>
-            <option value="orphan">Orphan</option>
+            <option value="confident">Exact</option>
+            <option value="ambiguous">Uncertain</option>
+            <option value="orphan">Article missing</option>
             <option value="hidden">Hidden by corrections</option>
           </select>
         </div>
@@ -1376,7 +1376,7 @@ export function ReviewView({
         </button>
       </div>
       {/* D10-07 legend — explains the badge vocabulary quietly. */}
-      <p className="review-legend">No badge means anchored confidently.</p>
+      <p className="review-legend">Marks without a badge are exactly where you left them.</p>
       {/* D10-04/D10-06 — grouped-by-article sections. Section key is the
           article id (the 10-01 derivation contract). Issue #210 — entries
           render through ONE kind-aware row renderer: highlights keep the

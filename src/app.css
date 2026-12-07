@@ -605,6 +605,17 @@ input,
 textarea {
   caret-color: var(--accent);
 }
+/* Form controls speak the chrome voice, never the UA default face and never
+   the reader's article size: PT Sans at the 16px field step (DESIGN.md
+   Inputs). Element-level, so every surface rule that sizes its own field
+   still wins. */
+input,
+textarea,
+select {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.45;
+}
 
 /* ── Wayfinder button vocabulary (world replacement of issue #77's Soft
    Paper register; ADR 0005) ──────────────────────────────────────────────
@@ -1980,7 +1991,7 @@ dialog.settings-panel {
   margin: var(--space-sm) 0 0;
   color: var(--ink-soft);
   font-family: var(--font-ui);
-  font-size: 14px; /* Meta step (DESIGN.md) */
+  font-size: 13px; /* a quiet colophon, under the Meta step */
   line-height: 1.45;
 }
 
@@ -3490,14 +3501,7 @@ dialog.highlight-popover::backdrop {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    "Helvetica Neue",
-    Arial,
-    sans-serif;
+  font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
   font-weight: 400;
@@ -3891,7 +3895,9 @@ dialog.annotations-drawer {
 @media (min-width: 640px) {
   dialog.annotations-drawer {
     margin-inline-end: var(--space-sm);
-    width: 400px;
+    /* 420px (the sheet's max): room for the one-row header — title, the
+       two compact actions, and close — without wrapping the title. */
+    width: 420px;
     height: calc(100vh - var(--space-md));
     max-height: calc(100vh - var(--space-md));
     margin-block: var(--space-sm);
@@ -5301,6 +5307,12 @@ dialog.import-preview {
 
 /* The search box (the LibrarySearch twin) — same input anatomy, review-
    scoped class so the library page stays byte-unchanged. */
+/* The search field grows with the filter row: never truncated beside the
+   selects on desktop, full width once the row stacks on phones. */
+.review-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
 .review-search input {
   box-sizing: border-box;
   width: 100%;
@@ -6482,6 +6494,21 @@ body:has(main.paginated-main) .toc-panel {
 .view-switcher a {
   padding-inline: var(--space-sm);
 }
+/* Phones: the four library views cannot share one row, and a free wrap
+   strands "Finished" alone on a second line. Two even columns wrap them as
+   pairs instead (All · Unread / In progress · Finished); each tab keeps its
+   own width so the current-view underline stays under its words. */
+@media (max-width: 479px) {
+  .library-toolbar .view-switcher {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 0 var(--space-md);
+    width: 100%;
+  }
+  .library-toolbar .view-switcher a {
+    justify-self: start;
+  }
+}
 .toc-list a {
   box-sizing: border-box;
   padding-block: var(--space-sm);
@@ -6906,6 +6933,28 @@ main#main > .status:empty {
   flex-direction: column;
   gap: var(--space-sm);
 }
+/* The form speaks the chrome voice: a signage-face label and a real 44px
+   field (the .library-search input anatomy) — never the UA input box. */
+.discover-subscribe-form > label {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.discover-subscribe-controls input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.discover-subscribe-controls input::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
 @media (min-width: 640px) {
   .discover-subscribe-controls {
     flex-direction: row;
@@ -7265,9 +7314,19 @@ dialog.highlight-popover .tag-entry legend {
   min-height: 28px;
   padding-block: 2px;
 }
+/* A collapsed group is its 44px summary plus a hair of air — no dead band;
+   an open group gets its breathing room back below its contents. */
 .settings-group {
   border-block-start: 1px solid var(--hairline);
-  padding-block: var(--space-md);
+  padding-block: var(--space-xs);
+}
+.settings-group[open] {
+  padding-block-end: var(--space-md);
+}
+/* Consecutive groups share their hairline, not the panel's 24px flow gap:
+   a stack of closed groups reads as one tight index. */
+.settings-group + .settings-group {
+  margin-block-start: calc(-1 * var(--space-lg));
 }
 .settings-group > summary {
   min-height: var(--touch);
@@ -7288,24 +7347,19 @@ dialog.highlight-popover .tag-entry legend {
 .library-row-actions .btn {
   box-sizing: border-box;
 }
-.library-row-actions {
-  display: grid;
-  grid-template-columns: repeat(5, var(--touch));
-}
-.library-row-actions .reading-state-control {
-  grid-column: 1;
-}
-.library-row-tag-trigger {
-  grid-column: 2;
-}
-.library-row-edit {
-  grid-column: 3;
-}
-.library-row-highlights {
-  grid-column: 4;
-}
-.library-row-remove {
-  grid-column: 5;
+/* The cluster packs the actions a row actually has with ONE even gap (the
+   flex rule above) — no reserved empty columns, which left uneven holes on
+   rows without tags or metadata editing. The destructive control stays
+   last by source order. */
+/* The highlights action at zero is not a faded copy of the live one: it
+   drops the raised fill for a dashed hairline (shape, not only color, says
+   "nothing here yet") and keeps a legible glyph; the live action keeps the
+   raised square and its count badge. */
+.library-row-actions .library-row-highlights:disabled {
+  opacity: 1;
+  background: transparent;
+  border-style: dashed;
+  color: var(--ink-soft);
 }
 @media (max-width: 639px) {
   .library-row > article,
@@ -7446,8 +7500,7 @@ dialog.highlight-popover .tag-entry legend {
   font-size: 14px;
   color: var(--ink);
 }
-.highlight-slot-editor-field > span,
-.highlight-slot-tags-label {
+.highlight-slot-editor-field > span {
   font-weight: 600;
 }
 .highlight-slot-editor-field input[type="text"] {
@@ -7826,22 +7879,83 @@ dialog.annotation-panel[open] {
 .annotation-panel-footer-end {
   margin-inline-start: auto;
 }
-.annotation-icon-action {
+/* ── The ONE note-action treatment (src/ui/ActionButton.tsx) ─────────────────
+   The annotation panel footer, the highlights drawer entries, and the
+   Annotations page rows share it: a 44px quiet button, drawn icon plus a
+   signage caption from 600px up; below 600px the caption folds away, the
+   control is the 44px icon square, and its name floats on hover, keyboard
+   focus, and touch-and-hold (.action-button-tip). */
+.action-button-wrap {
   position: relative;
   display: inline-flex;
 }
-.annotation-panel .annotation-icon-button {
+.action-button {
+  gap: var(--space-xs);
+  padding-inline: var(--space-sm) calc(var(--space-sm) + var(--space-xs));
+  white-space: nowrap;
+  text-decoration: none;
+}
+.action-button svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-soft);
+}
+.action-button:hover:not(:disabled) svg {
+  color: inherit;
+}
+.action-button-tip {
+  position: absolute;
+  z-index: var(--z-row-actions);
+  pointer-events: none;
+  inset-inline-start: 0;
+  inset-block-end: calc(100% + var(--space-xs));
+  width: max-content;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  font: 12px/1.45 var(--font-ui);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.action-button-wrap-end .action-button-tip {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+@media (max-width: 599px) {
+  .action-button {
+    width: var(--touch);
+    min-width: var(--touch);
+    padding: 0;
+  }
+  .action-button-text {
+    display: none;
+  }
+}
+.action-button-compact {
   width: var(--touch);
   min-width: var(--touch);
   padding: 0;
 }
-.annotation-icon-label {
-  max-width: none;
-  white-space: nowrap;
+.action-button-compact .action-button-text {
+  display: none;
 }
-.annotation-icon-action-end .annotation-icon-label {
-  inset-inline-start: auto;
-  inset-inline-end: 0;
+@media (min-width: 600px) {
+  /* The caption is visible: the floating name would only repeat it. */
+  .action-button-wrap:not(:has(> .action-button-compact)) .action-button-tip {
+    display: none;
+  }
+}
+/* The Annotations page's jump link stretches its ::after over the whole
+   card, so its wrapper must not become the overlay's containing block. Its
+   accessible name still carries the action; the floating name is dropped
+   for this one link. */
+.action-button-wrap:has(> .review-jump) {
+  position: static;
+}
+.action-button-wrap:has(> .review-jump) .action-button-tip {
+  display: none;
 }
 .annotation-panel-footer > .status {
   padding: 0;
@@ -7861,8 +7975,19 @@ dialog.annotation-panel[open] {
 }
 
 .article-notes {
-  padding: var(--space-md);
+  padding: 0;
   overflow-wrap: anywhere;
+}
+/* The section heading inside chrome speaks in the signage voice (the Two
+   Voices Rule): PT Sans, a step under the 20px panel title. */
+.article-notes > h3 {
+  margin-block: 0 var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
 }
 /* Issue #209 — the article-note editor's annotation-tag field rides the
    shared .tag-entry anatomy (the issue #207 register: always visible, the
@@ -7900,8 +8025,31 @@ dialog.annotation-panel[open] {
   white-space: pre-wrap;
 }
 
+/* One header row (title · actions · close): the title takes the slack and
+   wraps inside its own box on narrow sheets; the action cluster never
+   wraps away from it, so close always sits at the row's inline end. */
 .annotations-drawer-header {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+.annotations-drawer-header > h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-block: 0;
+  padding-block-start: 10px;
+}
+.annotations-drawer-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-xs);
+}
+/* The header sits at the sheet's top edge: names float below the squares,
+   never above (the sheet would clip them). */
+.annotations-drawer-actions .action-button-tip {
+  inset-block-end: auto;
+  inset-block-start: calc(100% + var(--space-xs));
 }
 .article-notes {
   min-width: 0;
