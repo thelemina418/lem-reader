@@ -197,8 +197,8 @@ describe("exporting corrections", () => {
       schemaVersion: number;
       corrections?: unknown[];
     };
-    expect(bundle.schemaVersion).toBe(15);
-    expect(BUNDLE_WRITER_VERSION).toBe(15);
+    expect(bundle.schemaVersion).toBe(16);
+    expect(BUNDLE_WRITER_VERSION).toBe(16);
     expect(bundle.corrections).toEqual([]);
   });
 });

@@ -34,10 +34,31 @@ import {
   STATIC_THEME_HIGHLIGHT_BASES,
 } from "../../../src/settings/highlightTint";
 import { presetPaletteBlocks } from "./presetPalette";
+import type { CustomThemeVersion, ReaderSettings } from "../../../src/content/schema";
 
 /** Test-side OKLCH probe (the Björn Ottosson reference matrices customTheme
  * implements) — the hue-preservation assertions read the tint's polar
  * coordinates without the module exporting its internal color space. */
+/** Issue #171 — settings showing ONE named custom theme whose both
+ * versions are `version`. */
+function oneCustomTheme(
+  version: CustomThemeVersion,
+): Pick<ReaderSettings, "theme" | "customThemes" | "customThemeId"> {
+  return {
+    theme: "custom",
+    customThemes: [
+      {
+        id: "ct-test",
+        name: "Test",
+        duplicatedFrom: "reading-room",
+        light: version,
+        dark: version,
+      },
+    ],
+    customThemeId: "ct-test",
+  };
+}
+
 function hexToOkLchOk(hex: string): { l: number; c: number; h: number } {
   const n = Number.parseInt(hex.slice(1), 16);
   const srgbToLinear = (c: number) =>
@@ -141,8 +162,7 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
       label: `custom-slot ${label} seed`,
       bases: highlightBases(
         {
-          theme: "custom",
-          customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
+          ...oneCustomTheme({ baseTheme: label as keyof typeof PRESET_SEEDS, tokens }),
         },
         "light",
       ),
@@ -151,8 +171,7 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
       label: "custom-slot saturated seed",
       bases: highlightBases(
         {
-          theme: "custom",
-          customDarkTheme: {
+          ...oneCustomTheme({
             baseTheme: "dark",
             tokens: {
               surface: "#7a1f5c",
@@ -161,7 +180,7 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
               accent: "#ff0000",
               hairline: "#b06a9a",
             },
-          },
+          }),
         },
         "dark",
       ),
@@ -170,8 +189,7 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
       label: "custom-slot degenerate broken ink/surface pair",
       bases: highlightBases(
         {
-          theme: "custom",
-          customLightTheme: {
+          ...oneCustomTheme({
             baseTheme: "light",
             tokens: {
               surface: "#555555",
@@ -180,7 +198,7 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
               accent: "#556677",
               hairline: "#888888",
             },
-          },
+          }),
         },
         "light",
       ),
@@ -245,8 +263,7 @@ describe("custom color fidelity and unchanged named chroma (ADR 0008 amended 202
       label: `custom-slot ${label} seed`,
       bases: highlightBases(
         {
-          theme: "custom",
-          customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
+          ...oneCustomTheme({ baseTheme: label as keyof typeof PRESET_SEEDS, tokens }),
         },
         "light",
       ),
@@ -258,11 +275,14 @@ describe("custom color fidelity and unchanged named chroma (ADR 0008 amended 202
       `${label}: preserves readable source %s exactly, otherwise adjusts it`,
       (chosen) => {
         const tint = customHighlightTint(chosen, bases) as string;
-        if (contrastRatio(chosen, bases.ink) >= AA_TEXT_RATIO) {
+        // Issue #171 — a version duplicated from High Contrast keeps its
+        // stricter text target, so "readable" means that target there.
+        const target = (bases as { targets?: { text: number } }).targets?.text ?? AA_TEXT_RATIO;
+        if (contrastRatio(chosen, bases.ink) >= target) {
           expect(tint).toBe(chosen.toLowerCase());
         } else {
           expect(tint).not.toBe(chosen.toLowerCase());
-          expect(contrastRatio(tint, bases.ink)).toBeGreaterThanOrEqual(AA_TEXT_RATIO);
+          expect(contrastRatio(tint, bases.ink)).toBeGreaterThanOrEqual(target);
         }
       },
     );
@@ -332,20 +352,28 @@ describe("readableHighlightTint contract (issue #196)", () => {
     // editor preview and the live document cannot disagree.
     const tokens = PRESET_SEEDS.dark;
     const resolved = resolveCustomTheme(tokens);
-    const bases = highlightBases(
-      { theme: "custom", customDarkTheme: { baseTheme: "dark", tokens } },
-      "dark",
-    );
+    const bases = highlightBases(oneCustomTheme({ baseTheme: "dark", tokens }), "dark");
     expect(bases.surface).toBe(resolved["--surface"]);
     expect(bases.ink).toBe(resolved["--ink"]);
   });
 
-  it("falls back to the light palette when an active custom slot carries no record (defence in depth — the schema makes this unrepresentable)", () => {
-    expect(highlightBases({ theme: "custom", customLightTheme: undefined }, "light")).toEqual({
+  it("a custom version duplicated from High Contrast keeps its stricter targets (#171)", () => {
+    const hc = oneCustomTheme({
+      baseTheme: "high-contrast-light",
+      tokens: PRESET_SEEDS["high-contrast-light"],
+    });
+    expect(highlightBases(hc, "light").targets).toEqual(HIGH_CONTRAST);
+    const plain = oneCustomTheme({ baseTheme: "light", tokens: PRESET_SEEDS.light });
+    expect(highlightBases(plain, "light").targets).toEqual(STANDARD_CONTRAST);
+  });
+
+  it("falls back to Reading Room's matching version when the device's custom theme is missing (defence in depth — the read seams settle it first)", () => {
+    const missing = { theme: "custom" as const, customThemes: [], customThemeId: "ct-gone" };
+    expect(highlightBases(missing, "light")).toEqual({
       ...STATIC_THEME_HIGHLIGHT_BASES.light,
       targets: STANDARD_CONTRAST,
     });
-    expect(highlightBases({ theme: "custom", customDarkTheme: undefined }, "dark")).toEqual({
+    expect(highlightBases(missing, "dark")).toEqual({
       ...STATIC_THEME_HIGHLIGHT_BASES.dark,
       targets: STANDARD_CONTRAST,
     });

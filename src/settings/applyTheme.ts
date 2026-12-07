@@ -35,7 +35,8 @@
 // Issue #86 (decision #73), extended by issues #120/#146 — the custom
 // themes: while a custom version is active (palette "custom-light" /
 // "custom-dark") the inline writes ARE the theme — applyTheme resolves the
-// FULL palette from the ACTIVE SLOT's stored tokens (the 5 seeds + edited
+// FULL palette from the shown VERSION's stored tokens (issue #171: the
+// device's named custom theme, in the resolved appearance) (the 5 seeds + edited
 // chrome, plus every derived token incl. issue #118's four named highlight
 // fills and issue #146's eight Wayfinder chrome tokens — 23 inline writes,
 // src/settings/customTheme.ts) onto documentElement, because
@@ -50,7 +51,8 @@
 // theme.
 import type { ReaderSettings } from "../content/schema";
 import { FONT_STACKS, SPACING_PRESETS } from "./tokens";
-import { CUSTOM_COLOR_PROPS, activeSlotTheme, resolveCustomTheme } from "./customTheme";
+import { CUSTOM_COLOR_PROPS, resolveCustomTheme } from "./customTheme";
+import { activeCustomVersion } from "./customThemes";
 import { resolveProgressRibbon } from "./progressRibbon";
 import { resolvePalette } from "./themeResolution";
 import type { ResolvedAppearance } from "./themeResolution";
@@ -67,8 +69,9 @@ export function applyTheme(s: ReaderSettings, appearance: ResolvedAppearance): v
   root.style.setProperty("--letter-spacing", preset.letterSpacing);
   root.style.setProperty("--word-spacing", preset.wordSpacing);
   root.style.setProperty("--measure", `${s.measure}ch`); // .article-body max-width
-  // Issues #86/#120 — the custom palette writes (or their removal, above).
-  const activeCustom = activeSlotTheme(s, palette);
+  // Issues #86/#120/#171 — the custom palette writes (or their removal,
+  // above): the shown version of the device's custom theme.
+  const activeCustom = activeCustomVersion(s, palette);
   if (activeCustom !== undefined) {
     const resolved = resolveCustomTheme(activeCustom.tokens);
     for (const prop of CUSTOM_COLOR_PROPS) {

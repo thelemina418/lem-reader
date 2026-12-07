@@ -26,7 +26,8 @@
 // plain hex string under the custom property name the CSS consumes.
 import type { CSSProperties } from "react";
 import type { HighlightSlot, ReaderSettings } from "../content/schema";
-import { activeSlotTheme, readableHighlightTint, resolveCustomTheme } from "./customTheme";
+import { readableHighlightTint, resolveCustomTheme } from "./customTheme";
+import { activeCustomVersion } from "./customThemes";
 import {
   STANDARD_CONTRAST,
   isCustomPalette,
@@ -71,18 +72,24 @@ export const STATIC_THEME_HIGHLIGHT_BASES: Record<StaticPaletteId, StaticBases> 
  * needs so callers can pass a context value directly.
  */
 export function highlightBases(
-  s: Pick<ReaderSettings, "theme" | "customLightTheme" | "customDarkTheme">,
+  s: Pick<ReaderSettings, "theme" | "customThemes" | "customThemeId">,
   appearance: ResolvedAppearance,
 ): HighlightTintBases {
   const palette = resolvePalette(s.theme, appearance);
   if (isCustomPalette(palette)) {
-    const active = activeSlotTheme(s, palette);
-    // The schema's superRefine makes "Custom without its records"
-    // unrepresentable; defence in depth falls back to Reading Room's
-    // matching version (never a crash — the tint still derives compliantly).
+    const active = activeCustomVersion(s, palette);
+    // A missing custom theme settles to its fallback at every read seam;
+    // defence in depth falls back to Reading Room's matching version (never
+    // a crash — the tint still derives compliantly).
     if (active) {
       const resolved = resolveCustomTheme(active.tokens);
-      return { surface: resolved["--surface"], ink: resolved["--ink"], targets: STANDARD_CONTRAST };
+      // Issue #171 — a version duplicated from High Contrast keeps that
+      // palette's stricter targets for the reader-chosen color walks.
+      return {
+        surface: resolved["--surface"],
+        ink: resolved["--ink"],
+        targets: paletteContrast(active.baseTheme),
+      };
     }
     return { ...STATIC_THEME_HIGHLIGHT_BASES[appearance], targets: STANDARD_CONTRAST };
   }

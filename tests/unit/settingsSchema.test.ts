@@ -23,9 +23,9 @@ import { migrateReaderSettings } from "../../src/settings/settingsMigration";
 // may or may not validate; Zod is the authority, not TS here).
 function validSettings(overrides: Record<string, unknown> = {}): unknown {
   return {
-    // The canonical v10 write shape (issue #169). Tests of legacy v1..v9
+    // The canonical v11 write shape (issue #171). Tests of legacy v1..v10
     // rows pass an explicit schemaVersion override.
-    schemaVersion: 10,
+    schemaVersion: 11,
     font: "serif",
     size: 18,
     measure: 64,
@@ -64,7 +64,7 @@ describe("ReaderSettingsSchema accepts valid combinations", () => {
   it("parses the D-07 default baseline and round-trips every field", () => {
     const parsed = ReaderSettingsSchema.parse(validSettings());
     expect(parsed).toEqual(DEFAULT_SETTINGS);
-    expect(parsed.schemaVersion).toBe(10);
+    expect(parsed.schemaVersion).toBe(11);
     expect(parsed.readingMode).toBe("paginated");
     expect(parsed.librarySort).toBe("recently-added");
     expect(parsed.openAfterAdd).toBe(true);
@@ -161,8 +161,9 @@ describe("ReaderSettingsSchema.parse rejects out-of-contract records", () => {
     // adds v8 as the canonical write version. v1..v7 legacy rows hydrate (and
     // the pre-#120 custom shape / pre-#222 slot shape migrate pre-parse —
     // settingsMigration.ts); issue #41 adds v9 and issue #169 (theme
-    // families) v10; v11+ forward-rejects (V5 boundary discipline).
-    ["non-literal schemaVersion (STATE-04 hook — v11 forward-rejects)", { schemaVersion: 11 }],
+    // families) v10, issue #171 (named custom themes) v11; v12+
+    // forward-rejects (V5 boundary discipline).
+    ["non-literal schemaVersion (STATE-04 hook — v12 forward-rejects)", { schemaVersion: 12 }],
     ["a pre-#169 flat theme reaching parse un-migrated", { theme: "sepia" }],
     ["a retired theme reaching parse un-migrated", { theme: "bi-dark" }],
     ["unknown appearance value", { appearance: "dim" }],
@@ -241,8 +242,8 @@ describe("ReaderSettingsSchema hydrates readingMode for legacy v1 rows (D4-12, P
     expect(parsed.schemaVersion).toBe(2);
   });
 
-  it("DEFAULT_SETTINGS mirrors the v10 canonical shape (schemaVersion 10 + Reading Room, Match system + readingMode paginated + read-aloud defaults + library sort default + openAfterAdd default + the five highlight slots + no custom slot records)", () => {
-    expect(DEFAULT_SETTINGS.schemaVersion).toBe(10);
+  it("DEFAULT_SETTINGS mirrors the v11 canonical shape (schemaVersion 11 + Reading Room, Match system + readingMode paginated + read-aloud defaults + library sort default + openAfterAdd default + the five highlight slots + no custom themes)", () => {
+    expect(DEFAULT_SETTINGS.schemaVersion).toBe(11);
     // Issue #169 — a brand-new reader follows the device.
     expect(DEFAULT_SETTINGS.theme).toBe("reading-room");
     expect(DEFAULT_SETTINGS.appearance).toBe("system");
@@ -259,11 +260,11 @@ describe("ReaderSettingsSchema hydrates readingMode for legacy v1 rows (D4-12, P
     // Issue #163 — the remembered add-dialog checkbox defaults CHECKED
     // (opening what you just added is the first-run expectation).
     expect(DEFAULT_SETTINGS.openAfterAdd).toBe(true);
-    // Issue #120 — the default baseline carries NEITHER custom slot (the
-    // D-07 sepia preset is the theme); a slot's record appears on first
-    // activation or when the migration places one.
-    expect(DEFAULT_SETTINGS.customLightTheme).toBeUndefined();
-    expect(DEFAULT_SETTINGS.customDarkTheme).toBeUndefined();
+    // Issue #171 — the default baseline carries NO custom theme; one
+    // appears when the reader duplicates a theme or the migration merges
+    // the pre-#171 records.
+    expect(DEFAULT_SETTINGS.customThemes).toBeUndefined();
+    expect(DEFAULT_SETTINGS.customThemeId).toBeUndefined();
     // Issue #195 — the five shipped slots (Default/Yellow/Green/Blue/Pink,
     // empty tags) with slot 1 ("Default") explicitly selected. Issue #222 —
     // every slot carries its dormancy key (all named sources: inactive).
@@ -329,7 +330,7 @@ describe("ReaderSettingsSchema hydrates openAfterAdd for legacy v1..v5 rows (iss
 
   it.each([false, true] as const)("a v6 row carries the explicit choice %s", (choice) => {
     const parsed = ReaderSettingsSchema.parse(validSettings({ openAfterAdd: choice }));
-    expect(parsed.schemaVersion).toBe(10);
+    expect(parsed.schemaVersion).toBe(11);
     expect(parsed.openAfterAdd).toBe(choice);
   });
 
@@ -704,7 +705,7 @@ describe("ReaderSettingsSchema hydrates showMarginNotes (issue #127)", () => {
     delete row.showMarginNotes;
     const parsed = ReaderSettingsSchema.parse(row);
     expect(parsed.showMarginNotes).toBe(true);
-    expect(parsed.schemaVersion).toBe(10);
+    expect(parsed.schemaVersion).toBe(11);
   });
 
   it("keeps the reader's choice", () => {

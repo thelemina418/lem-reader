@@ -21,17 +21,18 @@
 // Single-source-of-truth discipline (the PRESET_SEEDS pattern): the preset
 // values below BYTE-MATCH the [data-theme] blocks in src/app.css. Drift is
 // pinned by tests/unit/settings/themeSwatches.test.ts (the app.css
-// byte-match), so a palette edit that forgets this map fails CI. The two
-// custom versions never drift — their swatch resolves LIVE from the stored
+// byte-match), so a palette edit that forgets this map fails CI. Custom
+// themes never drift — their swatch resolves LIVE from the stored
 // token record through resolveCustomTheme (the same derivation applyTheme
 // paints), so a reader-built room's chip always shows the reader's palette.
 //
 // Security: the values are either this module's hex literals or
 // resolveCustomTheme output (validated hex, the applyTheme.ts posture) —
 // they reach the DOM only as CSS custom properties on a decorative span.
-import type { ReaderSettings } from "../content/schema";
-import { SLOT_BASE_THEME, activeSlotTheme, resolveCustomTheme } from "./customTheme";
-import { isCustomPalette, resolvePalette } from "./themeResolution";
+import type { BuiltInTheme, CustomTheme } from "../content/schema";
+import { resolveCustomTheme } from "./customTheme";
+import { customThemeVersion } from "./customThemes";
+import { resolvePalette } from "./themeResolution";
 import type { ResolvedAppearance, StaticPaletteId } from "./themeResolution";
 
 /** The four palette colors a theme-menu swatch shows as equal blocks. */
@@ -67,30 +68,24 @@ export const PRESET_SWATCHES: Record<StaticPaletteId, ThemeSwatch> = {
   },
 };
 
+/** The swatch for a built-in theme family in the resolved appearance (the
+ * byte-matched map). */
+export function themeSwatch(theme: BuiltInTheme, appearance: ResolvedAppearance): ThemeSwatch {
+  return PRESET_SWATCHES[resolvePalette(theme, appearance) as StaticPaletteId];
+}
+
 /**
- * The swatch for a theme family in the resolved appearance. Static
- * palettes come from the byte-matched map; Custom resolves LIVE from its
- * stored record for that version (derive + stored edits — the exact palette
- * applyTheme paints), so a reader-edited theme shows the reader's own colors
- * the moment they are saved. A version without a record (Custom not yet
- * chosen) shows the preset it will be seeded from.
+ * Issue #171 — the swatch for one named custom theme: its version for the
+ * resolved appearance, resolved LIVE from the stored record (derive +
+ * stored edits — the exact palette applyTheme paints), so a reader-edited
+ * theme shows the reader's own colors the moment they are saved.
  */
-export function themeSwatch(
-  theme: ReaderSettings["theme"],
-  settings: Pick<ReaderSettings, "customLightTheme" | "customDarkTheme">,
-  appearance: ResolvedAppearance,
-): ThemeSwatch {
-  const palette = resolvePalette(theme, appearance);
-  if (isCustomPalette(palette)) {
-    const record = activeSlotTheme(settings, palette);
-    if (record === undefined) return PRESET_SWATCHES[SLOT_BASE_THEME[palette]];
-    const resolved = resolveCustomTheme(record.tokens);
-    return {
-      surface: resolved["--surface"],
-      accent: resolved["--accent"],
-      board: resolved["--board"],
-      metal: resolved["--brass"],
-    };
-  }
-  return PRESET_SWATCHES[palette];
+export function customThemeSwatch(theme: CustomTheme, appearance: ResolvedAppearance): ThemeSwatch {
+  const resolved = resolveCustomTheme(customThemeVersion(theme, appearance).tokens);
+  return {
+    surface: resolved["--surface"],
+    accent: resolved["--accent"],
+    board: resolved["--board"],
+    metal: resolved["--brass"],
+  };
 }

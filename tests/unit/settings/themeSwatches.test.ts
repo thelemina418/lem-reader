@@ -10,7 +10,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PRESET_SWATCHES, themeSwatch } from "../../../src/settings/themeSwatches";
+import {
+  PRESET_SWATCHES,
+  customThemeSwatch,
+  themeSwatch,
+} from "../../../src/settings/themeSwatches";
 import { presetPaletteBlocks } from "./presetPalette";
 
 /** Pull a `--token: <value>;` declaration out of a CSS block substring. */
@@ -52,29 +56,33 @@ describe("PRESET_SWATCHES byte-match src/app.css (drift guard)", () => {
 // shows in the swatch the moment it is stored (the chip paints the reader's
 // room, not the seed). Pins the resolver wiring, not the derivation itself
 // (that contract is customTheme.test.ts's).
-describe("themeSwatch — the custom slots resolve from the stored record", () => {
-  const baseSettings = {
-    customLightTheme: {
-      baseTheme: "light" as const,
-      tokens: {
-        surface: "#123456",
-        surfaceRaised: "#234567",
-        ink: "#f0f0f0",
-        accent: "#345678",
-        hairline: "#456789",
-      },
+describe("customThemeSwatch — a custom theme resolves from its stored version (#171)", () => {
+  const version = {
+    baseTheme: "light" as const,
+    tokens: {
+      surface: "#123456",
+      surfaceRaised: "#234567",
+      ink: "#f0f0f0",
+      accent: "#345678",
+      hairline: "#456789",
     },
   };
+  const theme = {
+    id: "ct-mine",
+    name: "Mine",
+    duplicatedFrom: "reading-room" as const,
+    light: version,
+    dark: { baseTheme: "dark" as const, tokens: { ...version.tokens, surface: "#0a0b0c" } },
+  };
 
-  it("Custom (Light) paints the STORED surface and accent tokens, not the seed", () => {
-    const swatch = themeSwatch("custom", baseSettings, "light");
+  it("the Light chip paints the STORED surface and accent tokens, not the seed", () => {
+    const swatch = customThemeSwatch(theme, "light");
     expect(swatch.surface).toBe("#123456");
     expect(swatch.accent).toBe("#345678");
   });
 
-  it("a version without a record shows the preset it will seed from (Custom not yet chosen)", () => {
-    const swatch = themeSwatch("custom", {}, "dark");
-    expect(swatch).toEqual(PRESET_SWATCHES.dark);
+  it("the Dark chip paints the Dark version", () => {
+    expect(customThemeSwatch(theme, "dark").surface).toBe("#0a0b0c");
   });
 });
 
@@ -91,6 +99,6 @@ describe("themeSwatch — theme family × appearance", () => {
     ["high-contrast", "light", "high-contrast-light"],
     ["high-contrast", "dark", "high-contrast-dark"],
   ] as const)("%s × %s shows the %s palette", (theme, appearance, palette) => {
-    expect(themeSwatch(theme, {}, appearance)).toEqual(PRESET_SWATCHES[palette]);
+    expect(themeSwatch(theme, appearance)).toEqual(PRESET_SWATCHES[palette]);
   });
 });

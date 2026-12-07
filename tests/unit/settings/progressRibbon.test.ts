@@ -159,8 +159,16 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
   it("walks against a custom slot's derived surface", () => {
     const s = settings({
       theme: "custom",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: seedCustomTheme("dark"),
+      customThemes: [
+        {
+          id: "ct-test",
+          name: "Test",
+          duplicatedFrom: "reading-room",
+          light: seedCustomTheme("light"),
+          dark: seedCustomTheme("dark"),
+        },
+      ],
+      customThemeId: "ct-test",
       progressRibbonColor: "custom",
       progressRibbonCustomColor: "#202020",
     });

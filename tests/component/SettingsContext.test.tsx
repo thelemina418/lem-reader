@@ -247,11 +247,16 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
       schemaVersion: 4,
       theme: "custom",
       appearance: "dark",
-      customLightTheme: { baseTheme: "light", tokens: { ...PRESET_SEEDS.light } },
-      customDarkTheme: {
-        baseTheme: "dark",
-        tokens: { ...PRESET_SEEDS.dark, ink: "#EDE6D9" },
-      },
+      customThemes: [
+        {
+          id: "ct-custom",
+          name: "Custom",
+          duplicatedFrom: "reading-room",
+          light: { baseTheme: "light", tokens: { ...PRESET_SEEDS.light } },
+          dark: { baseTheme: "dark", tokens: { ...PRESET_SEEDS.dark, ink: "#EDE6D9" } },
+        },
+      ],
+      customThemeId: "ct-custom",
     };
     loadMock.mockResolvedValue({ ok: true, settings: persisted });
 

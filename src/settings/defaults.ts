@@ -31,7 +31,9 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   // default names an identity) bumps the canonical write version 8 → 9.
   // Issue #169 — the theme family + appearance split bumps the canonical
   // write version 9 → 10.
-  schemaVersion: 10, // STATE-04 — bumped from 9 → 10 in issue #169 (theme families)
+  // Issue #171 — the named custom themes bump the canonical write version
+  // 10 → 11 (no custom theme exists until the reader duplicates one).
+  schemaVersion: 11, // STATE-04 — bumped from 10 → 11 in issue #171 (named custom themes)
   font: "serif", // D-07 warm-paper serif
   size: 18, // D-07 default body size
   measure: 64, // D-07 calm measure

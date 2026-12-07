@@ -172,8 +172,11 @@ describe("migrateReaderSettings — every pre-#169 theme value (issue #169)", ()
       string,
       unknown
     >;
-    expect(out.customDarkTheme).toEqual(edited);
-    expect(out.customLightTheme).toEqual(seedCustomTheme("light"));
+    // Issue #171 — the records merge into ONE named theme "Custom".
+    const [theme] = out.customThemes as Array<Record<string, unknown>>;
+    expect(theme?.dark).toEqual(edited);
+    expect(theme?.light).toEqual(seedCustomTheme("light"));
+    expect(out.customThemeId).toBe("ct-custom");
   });
 
   it("an existing other-version record is kept, never re-seeded", () => {
@@ -184,7 +187,7 @@ describe("migrateReaderSettings — every pre-#169 theme value (issue #169)", ()
     const out = migrateReaderSettings(
       v9Row("custom-dark", { customLightTheme: light, customDarkTheme: seedCustomTheme("dark") }),
     ) as Record<string, unknown>;
-    expect(out.customLightTheme).toEqual(light);
+    expect((out.customThemes as Array<Record<string, unknown>>)[0]?.light).toEqual(light);
   });
 
   it("a Custom row missing its active record still fails parse — never coerced", () => {
@@ -321,14 +324,15 @@ describe("old export bundles still import (issue #169)", () => {
     },
   );
 
-  it("a v14 bundle on Custom light imports with Custom Dark seeded", async () => {
+  it("a v14 bundle on Custom light imports as ONE custom theme with its Dark version seeded (#171)", async () => {
     const { validateBundle } = await import("../../../src/portability/ExportImportService");
     const prefs = v9Row("custom-light", { customLightTheme: seedCustomTheme("sepia") });
     const result = await validateBundle(await legacyThemeBundle(prefs));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.bundle.preferences.customLightTheme).toEqual(seedCustomTheme("sepia"));
-    expect(result.bundle.preferences.customDarkTheme).toEqual(seedCustomTheme("dark"));
+    expect(result.bundle.preferences.customThemes?.[0]?.light).toEqual(seedCustomTheme("sepia"));
+    expect(result.bundle.preferences.customThemes?.[0]?.dark).toEqual(seedCustomTheme("dark"));
+    expect(result.bundle.preferences.customThemeId).toBe("ct-custom");
   });
 
   it("a TAMPERED claimed preferences hash still refuses corrupted", async () => {
@@ -355,8 +359,16 @@ describe("theme + appearance round-trip through export/import (issue #169)", () 
     {
       theme: "custom",
       appearance: "dark",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: { baseTheme: "dark", tokens: { ...PRESET_SEEDS.dark, accent: "#c49a6c" } },
+      customThemes: [
+        {
+          id: "ct-mine",
+          name: "Mine",
+          duplicatedFrom: "paper",
+          light: seedCustomTheme("light"),
+          dark: { baseTheme: "dark", tokens: { ...PRESET_SEEDS.dark, accent: "#c49a6c" } },
+        },
+      ],
+      customThemeId: "ct-mine",
     },
   ] as Array<Partial<ReaderSettings>>)("%j survives export → import → load", async (patch) => {
     const { saveSettings, loadSettings } = await import("../../../src/persistence/settingsStore");
@@ -373,8 +385,8 @@ describe("theme + appearance round-trip through export/import (issue #169)", () 
     );
     expect(validation.ok).toBe(true);
     if (!validation.ok) return;
-    expect(validation.bundle.schemaVersion).toBe(15);
-    expect(validation.bundle.preferences.schemaVersion).toBe(10);
+    expect(validation.bundle.schemaVersion).toBe(16);
+    expect(validation.bundle.preferences.schemaVersion).toBe(11);
     const preview = await detectImportPreview(validation.bundle);
     const plan = await resolveImportPlan(
       validation.bundle,

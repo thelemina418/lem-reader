@@ -36,8 +36,8 @@ export const PROGRESS_RIBBON_CUSTOM_SEED = "#2a8c82";
 type RibbonSettings = Pick<
   ReaderSettings,
   | "theme"
-  | "customLightTheme"
-  | "customDarkTheme"
+  | "customThemes"
+  | "customThemeId"
   | "progressRibbonThickness"
   | "progressRibbonColor"
   | "progressRibbonCustomColor"

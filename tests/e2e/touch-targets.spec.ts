@@ -94,10 +94,8 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
     // Every radio option. The hit area is the LABEL row (.settings-row), not
     // the 13px glyph — assert the label box, not input.boundingBox.
     // {name, value} pairs: accessible names and input values part ways for
-    // "Dyslexia-friendly" (value dyslexic) and the #120 custom slots
-    // and the #169 theme families, and exact matching keeps "Custom" from
-    // also resolving the progress ribbon's "Custom" color (strict-mode is
-    // sidestepped with .first() — the theme row comes first).
+    // "Dyslexia-friendly" (value dyslexic) and the #169 theme families
+    // (the #171 custom theme rows are measured below, by label).
     for (const { name, value } of [
       // Typeface
       { name: "Serif", value: "serif" },
@@ -112,7 +110,6 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       { name: "Paper", value: "paper" },
       { name: "Marxism", value: "marxism" },
       { name: "High Contrast", value: "high-contrast" },
-      { name: "Custom", value: "custom" },
       // Light or dark (#169)
       { name: "Light", value: "light" },
       { name: "Dark", value: "dark" },
@@ -131,6 +128,31 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       }
       // Touch the radio just to be sure the input itself is reachable.
       await radio.isEnabled();
+    }
+
+    // Issue #171 — Duplicate, the custom theme's picker row (its radio
+    // value is a random identity, so the row is found by its label), and
+    // the builder's name field and Delete button.
+    const duplicateButton = page.getByRole("button", { name: "Duplicate Reading Room" });
+    const dupBox = await bbox(duplicateButton);
+    if (dupBox.height < MIN || dupBox.width < MIN) {
+      failures.push(`Duplicate: ${dupBox.width}×${dupBox.height}px`);
+    }
+    await duplicateButton.click();
+    const customRow = page
+      .getByRole("group", { name: /^Theme/ })
+      .locator("label.settings-row")
+      .filter({ hasText: "Reading Room copy" });
+    const rowBox = await bbox(customRow);
+    if (rowBox.height < MIN || rowBox.width < MIN) {
+      failures.push(`custom theme row: ${rowBox.width}×${rowBox.height}px`);
+    }
+    for (const [label, loc] of [
+      ["theme name field", page.getByLabel("Theme name", { exact: true })],
+      ["Delete theme", page.getByRole("button", { name: "Delete theme" })],
+    ] as const) {
+      const b = await bbox(loc);
+      if (b.height < MIN) failures.push(`${label}: height ${b.height}px < ${MIN}px`);
     }
 
     expect(

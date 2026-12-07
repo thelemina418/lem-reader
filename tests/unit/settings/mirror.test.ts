@@ -116,8 +116,8 @@ describe("readSettingsMirror", () => {
     ["wrong value shapes (size as string)", JSON.stringify({ ...NON_DEFAULT, size: "twenty-two" })],
     ["unknown enum value (theme)", JSON.stringify({ ...NON_DEFAULT, theme: "neon" })],
     [
-      "unknown schemaVersion (v11 forward-reject)",
-      JSON.stringify({ ...NON_DEFAULT, schemaVersion: 11 }),
+      "unknown schemaVersion (v12 forward-reject)",
+      JSON.stringify({ ...NON_DEFAULT, schemaVersion: 12 }),
     ],
     ["non-object stored value", '"just a string"'],
   ])("returns null on a stored value that fails ReaderSettingsSchema (%s)", (_label, stored) => {

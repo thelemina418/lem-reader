@@ -786,8 +786,23 @@ export type CollectionActiveEntry = z.infer<typeof CollectionActiveEntrySchema>;
 // parses byte-unchanged — NO schemaVersion bump. An absent chrome token is
 // DERIVED at apply time (src/settings/customTheme.ts, derive-until-edited);
 // only an edited token is stored.
+// Issue #171 — a custom theme can be duplicated from ANY built-in version,
+// so baseTheme widens from the three original presets to every hand-authored
+// palette (an additive widening: every earlier record still parses). It
+// names the palette "Reset to base colors" restores, and — for the two High
+// Contrast palettes — the stricter contrast targets the version keeps.
+export const CUSTOM_THEME_BASE_PALETTES = [
+  "sepia",
+  "light",
+  "dark",
+  "paper-dark",
+  "marxism-light",
+  "marxism-dark",
+  "high-contrast-light",
+  "high-contrast-dark",
+] as const;
 const CustomThemeRecordSchema = z.object({
-  baseTheme: z.enum(["sepia", "light", "dark"]),
+  baseTheme: z.enum(CUSTOM_THEME_BASE_PALETTES),
   tokens: z.object({
     surface: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     surfaceRaised: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -811,6 +826,50 @@ const CustomThemeRecordSchema = z.object({
       .regex(/^#[0-9a-fA-F]{6}$/)
       .optional(),
   }),
+});
+
+// Issue #171 (ADR 0022, GLOSSARY "Custom theme") — the reader's NAMED custom
+// themes: each has a stable identity, a name, and BOTH a Light and a Dark
+// version (the version record above, edited independently — neither is
+// derived from the other). They are library content (ADR 0018, amended):
+// they ride the settings record beside the highlight slots, which are the
+// library content that record already carries, and travel with it through
+// export/import (ADR 0012's "importing replaces the whole list"). Which
+// custom theme a device SHOWS is a device setting (customThemeId below).
+
+/** The built-in theme families (everything but "custom"), in picker order. */
+export const BUILT_IN_THEMES = ["reading-room", "paper", "marxism", "high-contrast"] as const;
+export type BuiltInTheme = (typeof BUILT_IN_THEMES)[number];
+
+/** How many custom themes a library keeps at most — the picker stays a
+ * calm list; Duplicate is unavailable at the cap (never a silent drop). */
+export const MAX_CUSTOM_THEMES = 20;
+
+/** A custom theme's stable identity. The "ct-" prefix keeps every id
+ * disjoint from the built-in family names, so `duplicatedFrom` can name
+ * either without a tag. */
+export const CustomThemeIdSchema = z
+  .string()
+  .max(64)
+  .regex(/^ct-[A-Za-z0-9_-]+$/);
+
+/** Issue #171 — the identity the ONE custom theme migrated from the
+ * pre-#171 Custom light / Custom dark records carries. Deterministic so the
+ * store, the mirror and an import all mint the SAME id (the legacySlotId
+ * discipline); themes the reader creates mint random ids (newCustomThemeId
+ * in src/settings/customThemes.ts). */
+export const LEGACY_CUSTOM_THEME_ID = "ct-custom";
+
+export const CustomThemeSchema = z.object({
+  id: CustomThemeIdSchema,
+  // A visible name; the editor trims it and refuses an empty one.
+  name: z.string().min(1).max(40),
+  // The theme this one was duplicated from — a built-in family or another
+  // custom theme's id. Deleting the active custom theme falls back to it
+  // (when it still exists), else to Reading Room.
+  duplicatedFrom: z.union([z.enum(BUILT_IN_THEMES), CustomThemeIdSchema]),
+  light: CustomThemeRecordSchema,
+  dark: CustomThemeRecordSchema,
 });
 
 // ── Reader settings (Phase 4 — STATE-04, the D-08 composite record) ──────────
@@ -956,6 +1015,10 @@ const ReaderSettingsObjectSchema = z.object({
   // non-additive change (old theme values left the enum), so an older build
   // must refuse a v10 row rather than half-read it (the #120 precedent; the
   // legacy values migrate pre-parse — src/settings/settingsMigration.ts).
+  // Issue #171 bumps the canonical write version 10 → 11 when the two
+  // Custom light / Custom dark records became a list of NAMED custom themes
+  // (customThemes + customThemeId) — non-additive (the two record keys left
+  // the schema; they merge pre-parse into one theme named "Custom").
   // The union accepts ALL TEN literals so that an existing v1 row (no
   // readingMode field), a v2 row (no voice/rate fields), a v3 row (no
   // librarySort field), a v4 row (the pre-#120 custom-theme shape), a
@@ -978,6 +1041,7 @@ const ReaderSettingsObjectSchema = z.object({
     z.literal(8),
     z.literal(9),
     z.literal(10),
+    z.literal(11),
   ]),
   font: z.enum(["serif", "sans", "dyslexic"]),
   size: z.union([z.literal(16), z.literal(18), z.literal(20), z.literal(22), z.literal(24)]),
@@ -1022,19 +1086,23 @@ const ReaderSettingsObjectSchema = z.object({
   // "system"); only DEFAULT_SETTINGS (a brand-new reader) starts on
   // "system". Kept beside theme so the two read as one choice.
   appearance: z.enum(["light", "dark", "system"]),
-  // Issue #120 — the TWO custom slots. Issue #169: they are Custom's Light
-  // and Dark versions (theme "custom" + the resolved appearance picks one;
-  // issue #171 restructures them into named custom themes). Each is the SAME record shape issue
-  // #86 stored (baseTheme names the preset the slot was seeded from / resets
-  // to; the FIVE reader-editable tokens). Everything else in the palette is
-  // DERIVED at apply time (src/settings/customTheme.ts) and never stored.
-  // Additive optionals: records without either field parse unchanged; hex
-  // strings are strict 6-digit so derivation math and round-trips stay
-  // exact. A legacy `customTheme` record rides into its disposition slot
-  // (dark-seeded → custom-dark, otherwise custom-light) via
-  // migrateReaderSettings; the OTHER slot starts from its matching preset.
-  customLightTheme: CustomThemeRecordSchema.optional(),
-  customDarkTheme: CustomThemeRecordSchema.optional(),
+  // Issue #171 — the reader's named custom themes (library content — see
+  // CustomThemeSchema) and the device's choice among them. The pre-#171
+  // `customLightTheme` / `customDarkTheme` records (issue #120's two slots,
+  // Custom's Light and Dark versions under #169) merge pre-parse into ONE
+  // theme named "Custom" (src/settings/settingsMigration.ts). Both keys are
+  // ADDITIVE OPTIONALS with no hydration default: a library without custom
+  // themes stores neither, so its rows and export blocks stay byte-stable.
+  // Each version record keeps the issue #86/#146 shape: the five seeds plus
+  // any edited chrome token; everything else is DERIVED at apply time
+  // (src/settings/customTheme.ts) and never stored.
+  customThemes: z.array(CustomThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
+  // The custom theme this device shows while `theme` is "custom" (a device
+  // setting, like `theme` itself). A reference the list no longer holds
+  // (the theme was deleted underneath it — by an import or, later, sync) is
+  // NOT corrupt: it settles to the documented fallback at every read seam
+  // (settleCustomThemeChoice in src/settings/customThemes.ts).
+  customThemeId: CustomThemeIdSchema.optional(),
   // Additive preference: older records omit this and retain instant turns.
   animatePageTurns: z.boolean().optional(),
   // D4-12 — readingMode preference. PROJECT.md: "Pagination is the distinctive
@@ -1166,10 +1234,10 @@ export type ProgressRibbonThickness = (typeof PROGRESS_RIBBON_THICKNESSES)[numbe
  * "custom"). */
 export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;
 
-// Issue #86 (decision #73), extended by issues #120/#169 — the cross-field
-// rules: an active Custom theme REQUIRES both its records (the record schema
-// above already rejects invalid hex / base themes). A "custom" row missing
-// either record is treated as corrupt at every read seam (settingsStore / settingsMirror /
+// Issue #86 (decision #73), extended by issues #120/#169/#171 — the
+// cross-field rules: an active Custom theme REQUIRES a customThemeId (the
+// record schema above already rejects invalid hex / base themes). A
+// "custom" row without one is treated as corrupt at every read seam (settingsStore / settingsMirror /
 // the bundle's preferences block) — the honest routing, never a silent
 // preset fallback. The wrap is ZodEffects: every existing import site
 // safeParses THIS name (the object schema stays module-private — unexported
@@ -1201,30 +1269,32 @@ export const ReaderSettingsSchema = ReaderSettingsObjectSchema.superRefine((s, c
       message: 'progressRibbonColor "custom" requires a progressRibbonCustomColor',
     });
   }
-  // Issue #169 — Custom shows BOTH versions (the appearance can flip, or
-  // follow the system, at any moment), so an active Custom theme requires
-  // both records.
-  if (s.theme === "custom" && s.customLightTheme === undefined) {
+  // Issue #171 — custom theme identities are unique (the slot rule), and
+  // an active Custom theme names WHICH custom theme shows.
+  const themeIds = (s.customThemes ?? []).map((t) => t.id);
+  if (new Set(themeIds).size !== themeIds.length) {
     ctx.addIssue({
       code: "custom",
-      path: ["customLightTheme"],
-      message: 'theme "custom" requires a valid customLightTheme record',
+      path: ["customThemes"],
+      message: "custom theme identities must be unique",
     });
   }
-  if (s.theme === "custom" && s.customDarkTheme === undefined) {
+  if (s.theme === "custom" && s.customThemeId === undefined) {
     ctx.addIssue({
       code: "custom",
-      path: ["customDarkTheme"],
-      message: 'theme "custom" requires a valid customDarkTheme record',
+      path: ["customThemeId"],
+      message: 'theme "custom" requires a customThemeId',
     });
   }
 });
 export type ReaderSettings = z.infer<typeof ReaderSettingsSchema>;
-/** The two independently saved custom slots (issue #120) — since issue
- * #169, Custom's Light and Dark palettes. */
-export type CustomThemeSlot = "custom-light" | "custom-dark";
-export type CustomTheme = z.infer<typeof CustomThemeRecordSchema>;
-export type CustomThemeTokens = CustomTheme["tokens"];
+/** One version (Light or Dark) of a custom theme: the base palette it was
+ * seeded from and the reader-editable tokens. */
+export type CustomThemeVersion = z.infer<typeof CustomThemeRecordSchema>;
+export type CustomThemeTokens = CustomThemeVersion["tokens"];
+/** Issue #171 — a named custom theme with both versions (GLOSSARY "Custom
+ * theme"). */
+export type CustomTheme = z.infer<typeof CustomThemeSchema>;
 
 // ── Reading location (Phase 2 — STATE-01, D-05 substrate, D-06 key) ──────────
 // Persisted at the compound [articleId+revision] key. graphemeOffset is into

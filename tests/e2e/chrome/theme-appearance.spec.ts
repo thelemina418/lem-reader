@@ -79,6 +79,10 @@ test("TA-01 theme and appearance are independent choices", async ({ page }) => {
   await expect(appearanceRadio(page, "Match system")).toBeChecked();
   await expect(html(page)).toHaveAttribute("data-theme", "light");
   await expect(html(page)).toHaveAttribute("data-appearance", "light");
+  // Issue #171 — a custom theme is made by duplicating one; it is listed
+  // after the built-ins and follows the appearance like every theme.
+  await page.getByRole("button", { name: "Duplicate Reading Room", exact: true }).click();
+  await expect(themeRadio(page, "Reading Room copy")).toBeChecked();
 
   for (const { theme, appearance, palette } of [
     { theme: "Reading Room", appearance: "Dark", palette: "dark" },
@@ -88,8 +92,8 @@ test("TA-01 theme and appearance are independent choices", async ({ page }) => {
     { theme: "Paper", appearance: "Dark", palette: "paper-dark" },
     { theme: "High Contrast", appearance: "Light", palette: "high-contrast-light" },
     { theme: "High Contrast", appearance: "Dark", palette: "high-contrast-dark" },
-    { theme: "Custom", appearance: "Light", palette: "custom-light" },
-    { theme: "Custom", appearance: "Dark", palette: "custom-dark" },
+    { theme: "Reading Room copy", appearance: "Light", palette: "custom-light" },
+    { theme: "Reading Room copy", appearance: "Dark", palette: "custom-dark" },
   ]) {
     await pick(page, theme, appearance);
     await expect(html(page), `${theme} ${appearance}`).toHaveAttribute("data-theme", palette);

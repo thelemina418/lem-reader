@@ -398,7 +398,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (15 — theme families, #169); v16+ refuses.
+  //    BUNDLE_WRITER_VERSION (16 — named custom themes, #171); v17+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -483,9 +483,23 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     isRecord(rawPrefs) &&
     !Object.hasOwn(rawPrefs, "appearance") &&
     (hasLegacyTheme(rawPrefs) || legacyCustomApplied);
+  // Issue #171 — a pre-v16 preferences block carries Custom's two version
+  // records (customLightTheme / customDarkTheme, or the pre-#120 one-slot
+  // customTheme that becomes them). They merge pre-parse into ONE named
+  // custom theme "Custom", a missing version filled from Reading Room's.
+  const legacyCustomMergeApplied =
+    isRecord(rawPrefs) &&
+    !Object.hasOwn(rawPrefs, "customThemes") &&
+    (rawPrefs.customLightTheme !== undefined ||
+      rawPrefs.customDarkTheme !== undefined ||
+      legacyCustomApplied);
   if (
     isRecord(rawPrefs) &&
-    (legacyMeasureApplied || legacyCustomApplied || legacySlotIdentityApplied || legacyThemeApplied)
+    (legacyMeasureApplied ||
+      legacyCustomApplied ||
+      legacySlotIdentityApplied ||
+      legacyThemeApplied ||
+      legacyCustomMergeApplied)
   ) {
     raw = {
       ...(raw as object),
@@ -585,6 +599,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     (legacyMeasureApplied ||
       legacyCustomApplied ||
       legacyThemeApplied ||
+      legacyCustomMergeApplied ||
       legacyOpenAfterAddAbsent ||
       legacySlotFieldsAbsent ||
       legacySlotIdentityApplied ||
@@ -593,6 +608,12 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     claimedBlocks.preferences !== recomputed.blocks.preferences
   ) {
     const p = parsed.data.preferences;
+    // Issue #171 — the export-era Light / Dark records are the merged
+    // theme's versions (the merge is the ONLY custom theme such a block
+    // can carry).
+    const merged = legacyCustomMergeApplied ? p.customThemes?.[0] : undefined;
+    const legacyLight = merged?.light;
+    const legacyDark = merged?.dark;
     const legacyView: Record<string, unknown> = {
       schemaVersion: p.schemaVersion,
       font: p.font,
@@ -603,23 +624,23 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // retired-theme notice, no Custom version the migration seeded).
       theme: legacyCustomApplied || legacyThemeApplied ? rawPrefs.theme : p.theme,
       ...(legacyThemeApplied ? {} : { appearance: p.appearance }),
+      // Issue #171 — a pre-v16 block carried the two records the merge
+      // consumed (only the ones it actually carried — a version the
+      // migration filled from Reading Room was never in the export); a v16
+      // block carries the named themes and the device's choice.
       ...(legacyCustomApplied
         ? {
             customTheme:
               isRecord(rawPrefs.customTheme) && rawPrefs.customTheme.baseTheme === "dark"
-                ? p.customDarkTheme
-                : p.customLightTheme,
+                ? legacyDark
+                : legacyLight,
           }
-        : {
-            customLightTheme:
-              legacyThemeApplied && rawPrefs.customLightTheme === undefined
-                ? undefined
-                : p.customLightTheme,
-            customDarkTheme:
-              legacyThemeApplied && rawPrefs.customDarkTheme === undefined
-                ? undefined
-                : p.customDarkTheme,
-          }),
+        : legacyCustomMergeApplied
+          ? {
+              customLightTheme: rawPrefs.customLightTheme === undefined ? undefined : legacyLight,
+              customDarkTheme: rawPrefs.customDarkTheme === undefined ? undefined : legacyDark,
+            }
+          : { customThemes: p.customThemes, customThemeId: p.customThemeId }),
       animatePageTurns: p.animatePageTurns,
       readingMode: p.readingMode,
       ...(rawPrefs.showReadAloud === undefined ? {} : { showReadAloud: p.showReadAloud }),

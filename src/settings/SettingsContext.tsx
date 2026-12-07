@@ -58,7 +58,12 @@ interface SettingsContextValue {
   /** Issue #169 — the appearance that shows right now: the pinned Light /
    * Dark, or the system's while settings.appearance is "system". */
   resolvedAppearance: ResolvedAppearance;
-  update: (patch: Partial<ReaderSettings>) => void;
+  /** Apply a patch — or (issue #171) a function of the LATEST settings
+   * returning one, for edits derived from list state (custom themes) that
+   * must not be computed from a stale render. */
+  update: (
+    patch: Partial<ReaderSettings> | ((prev: ReaderSettings) => Partial<ReaderSettings>),
+  ) => void;
   reset: () => void;
   storageState: StorageState;
   /**
@@ -259,7 +264,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       resolvedAppearance,
       update: (patch) =>
         setSettings((prev) => {
-          const next = { ...prev, ...patch };
+          const next = { ...prev, ...(typeof patch === "function" ? patch(prev) : patch) };
           scheduleSave(next);
           return next;
         }),

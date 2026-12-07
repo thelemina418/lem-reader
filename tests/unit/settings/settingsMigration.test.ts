@@ -82,6 +82,17 @@ const LEGACY_CUSTOM_SEPIA = {
   },
 };
 
+/** Issue #171 — one version of the ONE custom theme the two pre-#171
+ * records merge into ("Custom", LEGACY_CUSTOM_THEME_ID). */
+function version(
+  s: unknown,
+  which: "light" | "dark",
+): { baseTheme: string; tokens: Record<string, string | undefined> } | undefined {
+  const themes = (s as { customThemes?: Array<Record<string, unknown>> } | null)?.customThemes;
+  return themes?.[0]?.[which] as
+    { baseTheme: string; tokens: Record<string, string | undefined> } | undefined;
+}
+
 beforeEach(() => {
   settingsGet.mockReset();
   window.localStorage.clear();
@@ -95,12 +106,12 @@ describe("migrateReaderSettings — the legacy one-slot custom theme", () => {
     expect(out.theme).toBe("custom");
     expect(out.appearance).toBe("dark");
     // The five edited tokens ride BYTE-EXACT (case preserved)…
-    expect(out.customDarkTheme).toEqual({
+    expect(version(out, "dark")).toEqual({
       baseTheme: "dark",
       tokens: { ...PRESET_SEEDS.dark, ink: "#EDE6D9" },
     });
     // …the other slot starts from ITS matching preset…
-    expect(out.customLightTheme).toEqual(seedCustomTheme("light"));
+    expect(version(out, "light")).toEqual(seedCustomTheme("light"));
     // …and the legacy key is gone from the migrated shape.
     expect(out).not.toHaveProperty("customTheme");
   });
@@ -109,11 +120,11 @@ describe("migrateReaderSettings — the legacy one-slot custom theme", () => {
     const out = migrateReaderSettings({ ...LEGACY_CUSTOM_SEPIA }) as Record<string, unknown>;
     expect(out.theme).toBe("custom");
     expect(out.appearance).toBe("light");
-    expect(out.customLightTheme).toEqual({
+    expect(version(out, "light")).toEqual({
       baseTheme: "sepia",
       tokens: { ...PRESET_SEEDS.sepia, accent: "#6B4423" },
     });
-    expect(out.customDarkTheme).toEqual(seedCustomTheme("dark"));
+    expect(version(out, "dark")).toEqual(seedCustomTheme("dark"));
     expect(out).not.toHaveProperty("customTheme");
   });
 
@@ -125,18 +136,18 @@ describe("migrateReaderSettings — the legacy one-slot custom theme", () => {
     const out = migrateReaderSettings(record) as Record<string, unknown>;
     expect(out.theme).toBe("custom");
     expect(out.appearance).toBe("light");
-    expect(out.customLightTheme).toEqual({
+    expect(version(out, "light")).toEqual({
       baseTheme: "light",
       tokens: PRESET_SEEDS.light,
     });
-    expect(out.customDarkTheme).toEqual(seedCustomTheme("dark"));
+    expect(version(out, "dark")).toEqual(seedCustomTheme("dark"));
   });
 
   it("the migrated slot keeps its ORIGINAL baseTheme (a sepia seeding resets to sepia in Custom light — deliberate preservation: the slot's tokens and reset base ride verbatim, only the slot label and the other slot's seed are new)", () => {
     const out = migrateReaderSettings({ ...LEGACY_CUSTOM_SEPIA }) as Record<string, unknown>;
     expect(out.theme).toBe("custom");
     expect(out.appearance).toBe("light");
-    expect((out.customLightTheme as { baseTheme: string }).baseTheme).toBe("sepia");
+    expect((version(out, "light") as { baseTheme: string }).baseTheme).toBe("sepia");
   });
 
   it("carries every OTHER field untouched (schemaVersion included — parse never mutates it)", () => {
@@ -175,8 +186,16 @@ describe("migrateReaderSettings — the legacy one-slot custom theme", () => {
       ...LEGACY_CUSTOM_RECORD,
       theme: "custom",
       appearance: "dark",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: seedCustomTheme("dark"),
+      customThemes: [
+        {
+          id: "ct-custom",
+          name: "Custom",
+          duplicatedFrom: "reading-room",
+          light: seedCustomTheme("light"),
+          dark: seedCustomTheme("dark"),
+        },
+      ],
+      customThemeId: "ct-custom",
     };
     delete (row as Record<string, unknown>).customTheme;
     expect(migrateReaderSettings(row)).toBe(row);
@@ -225,8 +244,8 @@ describe("the migrated record parses through ReaderSettingsSchema", () => {
     if (parsed.success) {
       expect(parsed.data.theme).toBe("custom");
       expect(parsed.data.appearance).toBe("dark");
-      expect(parsed.data.customDarkTheme?.tokens.ink).toBe("#EDE6D9");
-      expect(parsed.data.customLightTheme).toEqual(seedCustomTheme("light"));
+      expect(version(parsed.data, "dark")?.tokens.ink).toBe("#EDE6D9");
+      expect(version(parsed.data, "light")).toEqual(seedCustomTheme("light"));
     }
   });
 
@@ -239,8 +258,8 @@ describe("the migrated record parses through ReaderSettingsSchema", () => {
     if (parsed.success) {
       expect(parsed.data.theme).toBe("custom");
       expect(parsed.data.appearance).toBe("light");
-      expect(parsed.data.customLightTheme?.tokens.accent).toBe("#6B4423");
-      expect(parsed.data.customDarkTheme).toEqual(seedCustomTheme("dark"));
+      expect(version(parsed.data, "light")?.tokens.accent).toBe("#6B4423");
+      expect(version(parsed.data, "dark")).toEqual(seedCustomTheme("dark"));
     }
   });
 
@@ -261,9 +280,9 @@ describe("loadSettings migrates the legacy custom theme calmly (issue #120 seam 
     if (result.ok) {
       expect(result.settings.theme).toBe("custom");
       expect(result.settings.appearance).toBe("dark");
-      expect(result.settings.customDarkTheme?.tokens.ink).toBe("#EDE6D9");
-      expect(result.settings.customLightTheme).toEqual(seedCustomTheme("light"));
-      expect(result.settings.customDarkTheme?.baseTheme).toBe("dark");
+      expect(version(result.settings, "dark")?.tokens.ink).toBe("#EDE6D9");
+      expect(version(result.settings, "light")).toEqual(seedCustomTheme("light"));
+      expect(version(result.settings, "dark")?.baseTheme).toBe("dark");
     }
   });
 });
@@ -277,8 +296,8 @@ describe("readSettingsMirror migrates the legacy custom theme calmly (issue #120
     expect(settings).not.toBeNull();
     expect(settings?.theme).toBe("custom");
     expect(settings?.appearance).toBe("light");
-    expect(settings?.customLightTheme?.tokens.accent).toBe("#6B4423");
-    expect(settings?.customDarkTheme).toEqual(seedCustomTheme("dark"));
+    expect(version(settings, "light")?.tokens.accent).toBe("#6B4423");
+    expect(version(settings, "dark")).toEqual(seedCustomTheme("dark"));
   });
 
   it("an unmigratable mirror (theme 'custom', no record) still returns null — null-on-doubt holds", () => {
@@ -411,8 +430,8 @@ describe("validateBundle migrates the legacy custom theme calmly (issue #120 sea
       const prefs: ExportBundle["preferences"] = result.bundle.preferences;
       expect(prefs.theme).toBe("custom");
       expect(prefs.appearance).toBe("dark");
-      expect(prefs.customDarkTheme?.tokens.ink).toBe("#EDE6D9");
-      expect(prefs.customLightTheme).toEqual(seedCustomTheme("light"));
+      expect(version(prefs, "dark")?.tokens.ink).toBe("#EDE6D9");
+      expect(version(prefs, "light")).toEqual(seedCustomTheme("light"));
       // The legacy key never reaches the parsed bundle.
       expect(prefs).not.toHaveProperty("customTheme");
     }
@@ -488,8 +507,8 @@ describe("inactive legacy custom palettes", () => {
           },
         },
       };
-      const slotKey = baseTheme === "dark" ? "customDarkTheme" : "customLightTheme";
-      const otherKey = baseTheme === "dark" ? "customLightTheme" : "customDarkTheme";
+      const slotKey = baseTheme === "dark" ? "dark" : "light";
+      const otherKey = baseTheme === "dark" ? "light" : "dark";
       const otherBase = baseTheme === "dark" ? "light" : "dark";
 
       it(`preserves ${baseTheme}-seeded edits with ${theme} active through store and mirror`, async () => {
@@ -499,8 +518,8 @@ describe("inactive legacy custom palettes", () => {
         if (!loaded.ok) throw new Error("Legacy settings failed to load");
         expect(loaded.settings.theme).toBe(FAMILY[theme][0]);
         expect(loaded.settings.appearance).toBe(FAMILY[theme][1]);
-        expect(loaded.settings[slotKey]).toEqual(record.customTheme);
-        expect(loaded.settings[otherKey]).toEqual(seedCustomTheme(otherBase));
+        expect(version(loaded.settings, slotKey)).toEqual(record.customTheme);
+        expect(version(loaded.settings, otherKey)).toEqual(seedCustomTheme(otherBase));
         window.localStorage.setItem(SETTINGS_MIRROR_KEY, JSON.stringify(record));
         expect(readSettingsMirror()).toEqual(loaded.settings);
       });
@@ -512,8 +531,8 @@ describe("inactive legacy custom palettes", () => {
         if (!result.ok) throw new Error("Legacy bundle failed to import");
         expect(result.bundle.preferences.theme).toBe(FAMILY[theme][0]);
         expect(result.bundle.preferences.appearance).toBe(FAMILY[theme][1]);
-        expect(result.bundle.preferences[slotKey]).toEqual(record.customTheme);
-        expect(result.bundle.preferences[otherKey]).toEqual(seedCustomTheme(otherBase));
+        expect(version(result.bundle.preferences, slotKey)).toEqual(record.customTheme);
+        expect(version(result.bundle.preferences, otherKey)).toEqual(seedCustomTheme(otherBase));
         const tampered = await validateBundle(await legacyCustomBundle("0".repeat(64), record));
         expect(tampered).toMatchObject({
           ok: false,

@@ -239,18 +239,18 @@ describe("ReaderSettingsSchema — the dormancy shape (issue #222)", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("schemaVersion 11 forward-rejects (the V5 boundary discipline holds — issue #169 made 10 current)", () => {
+  it("schemaVersion 12 forward-rejects (the V5 boundary discipline holds — issue #171 made 11 current)", () => {
     const row = {
       ...(migrateReaderSettings(v7Row()) as Record<string, unknown>),
-      schemaVersion: 11,
+      schemaVersion: 12,
     };
     expect(ReaderSettingsSchema.safeParse(row).success).toBe(false);
   });
 });
 
 describe("the shipped defaults (issue #222)", () => {
-  it("the canonical write version is 10 (issue #169 moved it from #41's 9)", () => {
-    expect(DEFAULT_SETTINGS.schemaVersion).toBe(10);
+  it("the canonical write version is 11 (issue #171 moved it from #169's 10)", () => {
+    expect(DEFAULT_SETTINGS.schemaVersion).toBe(11);
   });
 
   it("every shipped slot starts INACTIVE (no custom colors — the shipped defaults stay named)", () => {

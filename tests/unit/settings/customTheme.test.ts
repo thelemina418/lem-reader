@@ -44,7 +44,7 @@ import {
   surfaceDisposition,
 } from "../../../src/settings/customTheme";
 import { ReaderSettingsSchema, defaultHighlightSlots } from "../../../src/content/schema";
-import type { ReaderSettings } from "../../../src/content/schema";
+import type { CustomThemeVersion, ReaderSettings } from "../../../src/content/schema";
 import { ExportBundleSchema } from "../../../src/portability/bundle";
 
 // ── Contrast math sanity ─────────────────────────────────────────────────────
@@ -121,7 +121,10 @@ const DERIVATION_SEEDS = [
   ...Object.entries(PRESET_SEEDS).map(([label, tokens]) => ({
     label: `preset ${label}`,
     tokens,
-    disposition: label === "dark" ? ("dark" as const) : ("light" as const),
+    // Issue #171 — every built-in version seeds now; "dark" and every
+    // "*-dark" palette have a dark surface.
+    disposition:
+      label === "dark" || label.endsWith("-dark") ? ("dark" as const) : ("light" as const),
   })),
   {
     label: "saturated seed",
@@ -648,74 +651,69 @@ const V3_RECORD: ReaderSettings = {
   rate: 1,
 };
 
-describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)", () => {
-  it("a v3 record without either slot record parses unchanged (additive widening)", () => {
+/** Issue #171 — a settings record showing ONE named custom theme with the
+ * given versions. */
+function withCustomTheme(
+  light: CustomThemeVersion,
+  dark: CustomThemeVersion,
+): Pick<ReaderSettings, "theme" | "customThemes" | "customThemeId"> {
+  return {
+    theme: "custom",
+    customThemes: [{ id: "ct-mine", name: "Mine", duplicatedFrom: "reading-room", light, dark }],
+    customThemeId: "ct-mine",
+  };
+}
+
+describe("ReaderSettingsSchema hydration — named custom themes (#120, #169, #171)", () => {
+  it("a v3 record without any custom theme parses unchanged (additive widening)", () => {
     const parsed = ReaderSettingsSchema.safeParse(V3_RECORD);
     expect(parsed.success).toBe(true);
   });
 
-  it("theme 'custom' (Light) with both records parses, carrying the tokens", () => {
-    const record: ReaderSettings = {
-      ...V3_RECORD,
-      theme: "custom",
-      appearance: "light",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: seedCustomTheme("dark"),
-    };
-    const parsed = ReaderSettingsSchema.safeParse(record);
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(parsed.data.customLightTheme).toEqual(seedCustomTheme("light"));
-      expect(parsed.data.customLightTheme?.baseTheme).toBe("light");
-    }
-  });
-
-  it("theme 'custom' (Dark) with both records parses, carrying the tokens", () => {
-    const record: ReaderSettings = {
-      ...V3_RECORD,
-      theme: "custom",
-      appearance: "dark",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: seedCustomTheme("dark"),
-    };
-    const parsed = ReaderSettingsSchema.safeParse(record);
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(parsed.data.customDarkTheme).toEqual(seedCustomTheme("dark"));
-    }
-  });
-
-  it("an inactive slot may carry a record while the OTHER slot is active (issue #120 — both saved)", () => {
-    const record: ReaderSettings = {
-      ...V3_RECORD,
-      theme: "custom",
-      appearance: "dark",
-      customLightTheme: seedCustomTheme("sepia"),
-      customDarkTheme: seedCustomTheme("dark"),
-    };
-    const parsed = ReaderSettingsSchema.safeParse(record);
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(parsed.data.customLightTheme).toEqual(seedCustomTheme("sepia"));
-      expect(parsed.data.customDarkTheme).toEqual(seedCustomTheme("dark"));
-    }
-  });
-
-  it.each([
-    ["customLightTheme", "customDarkTheme"],
-    ["customDarkTheme", "customLightTheme"],
-  ] as const)(
-    "theme 'custom' WITHOUT its %s record fails parse (the corrupt routing precondition)",
-    (missing, present) => {
-      const record = {
+  it.each(["light", "dark"] as const)(
+    "theme 'custom' (%s appearance) naming a theme with both versions parses, carrying the tokens",
+    (appearance) => {
+      const record: ReaderSettings = {
         ...V3_RECORD,
-        theme: "custom" as const,
-        [present]: seedCustomTheme(present === "customLightTheme" ? "light" : "dark"),
+        appearance,
+        ...withCustomTheme(seedCustomTheme("sepia"), seedCustomTheme("dark")),
       };
-      expect(record).not.toHaveProperty(missing);
-      expect(ReaderSettingsSchema.safeParse(record).success).toBe(false);
+      const parsed = ReaderSettingsSchema.safeParse(record);
+      expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data.customThemes?.[0]?.light).toEqual(seedCustomTheme("sepia"));
+        expect(parsed.data.customThemes?.[0]?.dark).toEqual(seedCustomTheme("dark"));
+      }
     },
   );
+
+  it("theme 'custom' WITHOUT a customThemeId fails parse (the corrupt routing precondition)", () => {
+    const record = {
+      ...V3_RECORD,
+      ...withCustomTheme(seedCustomTheme("light"), seedCustomTheme("dark")),
+      customThemeId: undefined,
+    };
+    expect(ReaderSettingsSchema.safeParse(record).success).toBe(false);
+  });
+
+  it("duplicate custom theme identities fail parse", () => {
+    const { customThemes } = withCustomTheme(seedCustomTheme("light"), seedCustomTheme("dark"));
+    const record = {
+      ...V3_RECORD,
+      customThemes: [...(customThemes ?? []), ...(customThemes ?? [])],
+    };
+    expect(ReaderSettingsSchema.safeParse(record).success).toBe(false);
+  });
+
+  it("every built-in version is a valid baseTheme (#171 — duplicate from any theme)", () => {
+    for (const base of Object.keys(PRESET_SEEDS) as Array<keyof typeof PRESET_SEEDS>) {
+      const record = {
+        ...V3_RECORD,
+        ...withCustomTheme(seedCustomTheme(base), seedCustomTheme(base)),
+      };
+      expect(ReaderSettingsSchema.safeParse(record).success).toBe(true);
+    }
+  });
 
   it.each([
     ["5-digit hex", "#1234"],
@@ -723,15 +721,12 @@ describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)"
     ["non-hex digits", "#12345g"],
     ["bare name", "sepia"],
   ])("an invalid token value (%s) fails parse", (_label, hex) => {
-    const record: ReaderSettings = {
+    const record = {
       ...V3_RECORD,
-      theme: "custom",
-      appearance: "light",
-      customDarkTheme: seedCustomTheme("dark"),
-      customLightTheme: {
-        baseTheme: "sepia",
-        tokens: { ...PRESET_SEEDS.sepia, surface: hex },
-      },
+      ...withCustomTheme(
+        { baseTheme: "sepia", tokens: { ...PRESET_SEEDS.sepia, surface: hex } },
+        seedCustomTheme("dark"),
+      ),
     };
     expect(ReaderSettingsSchema.safeParse(record).success).toBe(false);
   });
@@ -739,13 +734,10 @@ describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)"
   it("an invalid baseTheme fails parse", () => {
     const record = {
       ...V3_RECORD,
-      theme: "custom",
-      appearance: "light",
-      customDarkTheme: seedCustomTheme("dark"),
-      customLightTheme: {
-        baseTheme: "custom",
-        tokens: PRESET_SEEDS.sepia,
-      },
+      ...withCustomTheme(
+        { baseTheme: "custom" as "sepia", tokens: PRESET_SEEDS.sepia },
+        seedCustomTheme("dark"),
+      ),
     };
     expect(ReaderSettingsSchema.safeParse(record).success).toBe(false);
   });
@@ -753,32 +745,27 @@ describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)"
   it("uppercase hex parses (never coerced on read; the UI commits lowercase)", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      theme: "custom",
-      appearance: "light",
-      customDarkTheme: seedCustomTheme("dark"),
-      customLightTheme: {
-        baseTheme: "sepia",
-        tokens: { ...PRESET_SEEDS.sepia, ink: "#1F1B16" },
-      },
+      ...withCustomTheme(
+        { baseTheme: "sepia", tokens: { ...PRESET_SEEDS.sepia, ink: "#1F1B16" } },
+        seedCustomTheme("dark"),
+      ),
     };
     const parsed = ReaderSettingsSchema.safeParse(record);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.customLightTheme?.tokens.ink).toBe("#1F1B16");
+      expect(parsed.data.customThemes?.[0]?.light.tokens.ink).toBe("#1F1B16");
     }
   });
 
-  it("round-trips a both-slots record value-stable through JSON", () => {
+  it("round-trips a custom theme value-stable through JSON (edited chrome included)", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      schemaVersion: 5,
-      theme: "custom",
+      schemaVersion: 11,
       appearance: "dark",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: {
-        baseTheme: "dark",
-        tokens: { ...PRESET_SEEDS.dark, accent: "#C49A6C" },
-      },
+      ...withCustomTheme(
+        { baseTheme: "light", tokens: { ...PRESET_SEEDS.light, board: "#1A2B3C", lit: "#2A3B4C" } },
+        { baseTheme: "dark", tokens: { ...PRESET_SEEDS.dark, accent: "#C49A6C" } },
+      ),
     };
     const json = JSON.stringify(record);
     const parsed = ReaderSettingsSchema.parse(JSON.parse(json));
@@ -789,17 +776,14 @@ describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)"
     expect(JSON.stringify(ReaderSettingsSchema.parse(parsed))).toBe(JSON.stringify(parsed));
   });
 
-  it("a v5 export bundle carries BOTH custom slots (the preferences block composition)", () => {
+  it("a v16 export bundle carries the custom themes (the preferences block composition)", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      schemaVersion: 5,
-      theme: "custom",
-      appearance: "light",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: seedCustomTheme("dark"),
+      schemaVersion: 11,
+      ...withCustomTheme(seedCustomTheme("light"), seedCustomTheme("dark")),
     };
     const bundle = {
-      schemaVersion: 5,
+      schemaVersion: 16,
       exportedAt: "2026-09-23T00:00:00.000Z",
       appVersion: "test",
       articles: [],
@@ -811,31 +795,29 @@ describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)"
       books: [],
       assets: [],
       readingSessions: [],
+      subscriptions: [],
+      starterRemoved: false,
     };
     const parsed = ExportBundleSchema.safeParse(bundle);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.preferences.customLightTheme).toEqual(seedCustomTheme("light"));
-      expect(parsed.data.preferences.customDarkTheme).toEqual(seedCustomTheme("dark"));
+      expect(parsed.data.preferences.customThemes).toEqual(record.customThemes);
+      expect(parsed.data.preferences.customThemeId).toBe("ct-mine");
     }
   });
 
   // ── Issue #146 — the additive chrome fields ────────────────────────────────
 
-  it("a pre-#146 record (five tokens, no chrome fields) parses unchanged and derives its chrome", () => {
+  it("a pre-#146 version (five tokens, no chrome fields) parses unchanged and derives its chrome", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      schemaVersion: 5,
-      theme: "custom",
-      appearance: "light",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: seedCustomTheme("dark"),
+      ...withCustomTheme(seedCustomTheme("light"), seedCustomTheme("dark")),
     };
     const parsed = ReaderSettingsSchema.safeParse(record);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      const tokens = parsed.data.customLightTheme?.tokens;
-      if (tokens === undefined) throw new Error("customLightTheme tokens missing after parse");
+      const tokens = parsed.data.customThemes?.[0]?.light.tokens;
+      if (tokens === undefined) throw new Error("light tokens missing after parse");
       expect(tokens).not.toHaveProperty("board");
       expect(tokens).not.toHaveProperty("boardText");
       expect(tokens).not.toHaveProperty("lit");
@@ -848,65 +830,19 @@ describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)"
     }
   });
 
-  it("a record with edited chrome fields parses, carrying them (uppercase preserved)", () => {
-    const record: ReaderSettings = {
-      ...V3_RECORD,
-      schemaVersion: 5,
-      theme: "custom",
-      appearance: "dark",
-      customLightTheme: seedCustomTheme("light"),
-      customDarkTheme: {
-        baseTheme: "dark",
-        tokens: { ...PRESET_SEEDS.dark, board: "#0E1A14", brass: "#C49A6C" },
-      },
-    };
-    const parsed = ReaderSettingsSchema.safeParse(record);
-    expect(parsed.success).toBe(true);
-    if (parsed.success) {
-      expect(parsed.data.customDarkTheme?.tokens.board).toBe("#0E1A14");
-      expect(parsed.data.customDarkTheme?.tokens.brass).toBe("#C49A6C");
-      expect(parsed.data.customDarkTheme?.tokens).not.toHaveProperty("boardText");
-      expect(parsed.data.customDarkTheme?.tokens).not.toHaveProperty("lit");
-    }
-  });
-
   it.each(["board", "boardText", "lit", "brass"] as const)(
     "an invalid chrome hex on %s fails parse",
     (field) => {
       const record = {
         ...V3_RECORD,
-        schemaVersion: 5,
-        theme: "custom" as const,
-        appearance: "light" as const,
-        customDarkTheme: seedCustomTheme("dark"),
-        customLightTheme: {
-          baseTheme: "light" as const,
-          tokens: { ...PRESET_SEEDS.light, [field]: "#12345" },
-        },
+        ...withCustomTheme(
+          { baseTheme: "light", tokens: { ...PRESET_SEEDS.light, [field]: "#12345" } },
+          seedCustomTheme("dark"),
+        ),
       };
       expect(ReaderSettingsSchema.safeParse(record).success).toBe(false);
     },
   );
-
-  it("a bundle carrying edited chrome fields round-trips value-stable", () => {
-    const record: ReaderSettings = {
-      ...V3_RECORD,
-      schemaVersion: 5,
-      theme: "custom",
-      appearance: "light",
-      customDarkTheme: seedCustomTheme("dark"),
-      customLightTheme: {
-        baseTheme: "light",
-        tokens: { ...PRESET_SEEDS.light, board: "#1A2B3C", lit: "#2A3B4C" },
-      },
-    };
-    const json = JSON.stringify(record);
-    const parsed = ReaderSettingsSchema.parse(JSON.parse(json));
-    expect(parsed).toEqual(record);
-    // Parse is IDEMPOTENT in serialized form (Zod re-emits keys in schema
-    // order) — the existing round-trip discipline, now with chrome fields.
-    expect(JSON.stringify(ReaderSettingsSchema.parse(parsed))).toBe(JSON.stringify(parsed));
-  });
 });
 
 describe("custom chrome review regressions", () => {

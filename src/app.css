@@ -1713,7 +1713,8 @@ dialog.settings-panel {
 
 /* ── Custom-theme builder (issues #86/#120; #146; #164) ──────────────────── */
 /* The disclosure section directly below the Theme fieldset, mounted only
-   while a custom slot is active. Native <details>/<summary>; native color
+   while a custom theme is active (issue #171: name, both versions side by
+   side, Delete). Native <details>/<summary>; native color
    inputs paired with small hex text fields (both write the same token); the
    presentation stays visual (#164 — no numerical readouts, no room
    terminology): the internal accessibility check surfaces only a single
@@ -1814,6 +1815,133 @@ dialog.settings-panel {
 }
 .custom-theme-builder .status .btn {
   margin-top: var(--space-sm);
+}
+
+/* ── Named custom themes (issue #171, ADR 0022) ─────────────────────────── */
+/* Duplicate sits under the theme rows. */
+.theme-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin-block-start: var(--space-sm);
+}
+/* The name field: a plain labeled text input, 44px hit area. */
+.custom-theme-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.custom-theme-name label {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.custom-theme-name-input {
+  min-height: var(--touch);
+  padding-inline: var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  color: var(--ink);
+}
+/* Light and Dark side by side where the sheet is wide enough; stacked
+   (Light first) at narrow widths. */
+.custom-theme-versions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-lg);
+}
+.custom-theme-version {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+.custom-theme-version > legend {
+  padding-inline: var(--space-xs);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+/* The live preview: a small page painted with the version's OWN resolved
+   tokens (scoped custom properties on the container — the same names the
+   app paints with). Decorative (aria-hidden); forced colors flatten it like
+   every other surface. */
+.custom-theme-preview {
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.custom-theme-preview-band {
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--board);
+  color: var(--board-text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  border-block-end: 2px solid var(--brass);
+}
+.custom-theme-preview-page {
+  padding: var(--space-sm);
+  background: var(--surface);
+}
+.custom-theme-preview-page p {
+  margin: 0;
+}
+.custom-theme-preview-page mark {
+  background: var(--highlight);
+  color: var(--ink);
+}
+.custom-theme-preview-page u {
+  color: var(--accent);
+}
+.custom-theme-preview-page .custom-theme-preview-soft {
+  margin-block-start: var(--space-xs);
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+.custom-theme-delete {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  padding-block-start: var(--space-sm);
+  border-block-start: 1px solid var(--hairline);
+}
+.custom-theme-delete-prompt {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--ink);
+}
+/* On wide viewports the sheet widens while the editor is open so the two
+   versions sit side by side (each column keeps the 400px sheet's row
+   geometry). Below that the versions stack inside the ordinary sheet. */
+@media (min-width: 900px) {
+  dialog.settings-panel:has(.custom-theme-builder[open]) {
+    width: min(860px, calc(100vw - 2 * var(--space-md)));
+    max-width: none;
+  }
+  .custom-theme-versions {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* Panel footer (Reset) — names the consequence (UI-SPEC §Copywriting line 317). */

@@ -105,6 +105,28 @@ const SEEDED_PREFS = {
   speechNoticeDismissed: true,
 } as const;
 
+// Issues #169/#171 — the shape the current read boundary migrates
+// SEEDED_PREFS into: the flat "custom-light" splits into Custom / Light, and
+// the two legacy records merge into ONE named theme "Custom" (both versions
+// verbatim, duplicated from Reading Room). The export carries this shape.
+const { theme: _legacyTheme, customLightTheme: _l, customDarkTheme: _d, ...SEEDED_REST } =
+  SEEDED_PREFS;
+const MIGRATED_PREFS = {
+  ...SEEDED_REST,
+  theme: "custom",
+  appearance: "light",
+  customThemes: [
+    {
+      id: "ct-custom",
+      name: "Custom",
+      duplicatedFrom: "reading-room",
+      light: CUSTOM_LIGHT,
+      dark: CUSTOM_DARK,
+    },
+  ],
+  customThemeId: "ct-custom",
+};
+
 const RSS_SUB = {
   schemaVersion: 1,
   id: "sub-rt-rss01",
@@ -213,7 +235,7 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     // Issue #195 — the slot fields hydrate at the export's Zod read boundary
     // (the seeded v5 record predates them); everything else round-trips.
     expect(bundle.preferences).toEqual({
-      ...SEEDED_PREFS,
+      ...MIGRATED_PREFS,
       highlightSlots: defaultHighlightSlots(),
       defaultHighlightSlotId: "slot-1",
       showMarginNotes: true, // issue #127 — hydrated default
@@ -300,7 +322,9 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     const atomRow = await readRow(pageB, "subscriptions", ATOM_SUB.id);
     expect(atomRow?.feedUrl).toBe(ATOM_SUB.feedUrl);
 
-    // Preferences re-applied: sort, speech choices, and BOTH custom slots verbatim.
+    // Preferences re-applied: sort, speech choices, and the custom theme —
+    // issue #171: the two pre-#171 records travel as ONE named theme
+    // "Custom" carrying both versions verbatim.
     const prefsRow = await readRow(pageB, "settings", "reader-prefs");
     expect(prefsRow?.value).toMatchObject({
       librarySort: "title",
@@ -309,8 +333,16 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
       // Issue #169 — the flat "custom-light" travels as Custom / Light.
       theme: "custom",
       appearance: "light",
-      customLightTheme: CUSTOM_LIGHT,
-      customDarkTheme: CUSTOM_DARK,
+      customThemes: [
+        {
+          id: "ct-custom",
+          name: "Custom",
+          duplicatedFrom: "reading-room",
+          light: CUSTOM_LIGHT,
+          dark: CUSTOM_DARK,
+        },
+      ],
+      customThemeId: "ct-custom",
     });
 
     // Highlight metadata traveled; the plain row hydrated honestly.
@@ -380,7 +412,10 @@ test("RI-RT — a pre-#121 (schemaVersion 5) bundle imports without touching loc
       ],
       notes: [],
       locations: [],
-      preferences: { ...SEEDED_PREFS },
+      // buildBundleZip self-checks against today's schema, so the fixture
+      // carries the current preference shape; legacy theme values on
+      // import are covered by tests/unit/settings/customThemes.test.ts.
+      preferences: { ...MIGRATED_PREFS },
       readingSessions: [],
       fixtureIds: [],
     });

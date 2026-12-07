@@ -1,18 +1,16 @@
 // src/settings/customTheme.ts
-// The custom-theme color domain (issue #86, decision #73; issue #120): TWO
-// independently saved custom slots — Custom light and Custom dark — each
-// carrying the reader-editable tokens and the DERIVED tokens that are never
+// The custom-theme color domain (issue #86, decision #73; issues #120/#171):
+// each custom theme version carries the reader-editable tokens and the DERIVED tokens that are never
 // stored unless edited (issue #118 added the four named highlight fills;
 // issue #146 added the Wayfinder chrome). All math is pure and deterministic
 // — the same token set always resolves to the same palette, in tests and in
 // the browser.
 //
-// Slots (issue #120): each slot's matching PRESET names its disposition —
-// Custom light seeds/resets from the light preset, Custom dark from the
-// dark preset — so a slot's light/dark coherence holds by construction.
-// Issue #169: the slots are now the Light and Dark versions of the Custom
-// theme — the appearance setting (which may follow the system) picks one. The pre-#120 ONE-slot record
-// migrates at the settings-entry seams (src/settings/settingsMigration.ts).
+// Versions (issue #171): every named custom theme carries a Light and a
+// Dark version record, each seeded from a built-in palette (its
+// `baseTheme`) and edited independently — this module resolves ONE version
+// record at a time; the named-theme operations (duplicate, rename, delete,
+// fallback) live in src/settings/customThemes.ts.
 //
 // Derivation contract (decision #73, from the #86 build ticket):
 //   --ink-soft         from ink — ink's hue/chroma, lightness walked toward
@@ -82,71 +80,12 @@
 // Security (the applyTheme.ts posture): these functions map validated hex
 // tokens through closed math to hex output — no string reaches CSS that did
 // not round-trip through the hex grammar.
-import type {
-  CustomTheme,
-  CustomThemeSlot,
-  CustomThemeTokens,
-  HighlightColor,
-  ReaderSettings,
-} from "../content/schema";
-import type { PaletteId } from "./themeResolution";
+import type { CustomThemeTokens, CustomThemeVersion, HighlightColor } from "../content/schema";
 
-/** The three preset themes a custom theme can be seeded from / reset to. */
-export type CustomBaseTheme = CustomTheme["baseTheme"];
-
-/** Issue #120 — the preset each custom slot seeds from / resets to (its
- * MATCHING preset — the slot's name names its disposition). */
-export const SLOT_BASE_THEME: Record<CustomThemeSlot, CustomBaseTheme> = {
-  "custom-light": "light",
-  "custom-dark": "dark",
-};
-
-/** Issue #120 — the custom slot a palette paints from, or undefined for a
- * hand-authored palette (the ONE switch over the two slots; every consumer
- * derives from here). Issue #169: the palette is the RESOLVED one
- * (src/settings/themeResolution.ts — theme "custom" × appearance). */
-export function activeSlotOf(palette: PaletteId): CustomThemeSlot | undefined {
-  return palette === "custom-light"
-    ? "custom-light"
-    : palette === "custom-dark"
-      ? "custom-dark"
-      : undefined;
-}
-
-/** The custom record that paints `palette` (undefined for a hand-authored
- * palette — or for a slot that carries no record, which the schema's
- * superRefine makes unrepresentable while Custom is the theme). */
-export function activeSlotTheme(
-  s: Pick<ReaderSettings, "customLightTheme" | "customDarkTheme">,
-  palette: PaletteId,
-): CustomTheme | undefined {
-  return palette === "custom-light"
-    ? s.customLightTheme
-    : palette === "custom-dark"
-      ? s.customDarkTheme
-      : undefined;
-}
-
-/** The settings patch that stores `record` in `slot` (typed so the
- * computed-key union never widens to string index signatures). */
-export function slotThemePatch(
-  slot: CustomThemeSlot,
-  record: CustomTheme,
-): Partial<ReaderSettings> {
-  return slot === "custom-light" ? { customLightTheme: record } : { customDarkTheme: record };
-}
-
-/** Issue #169 — the patch that makes Custom selectable: both versions
- * exist (a stored record resumes; a missing one seeds from its MATCHING
- * preset, SLOT_BASE_THEME), since the appearance can show either. */
-export function customRecordsPatch(
-  s: Pick<ReaderSettings, "customLightTheme" | "customDarkTheme">,
-): Pick<ReaderSettings, "customLightTheme" | "customDarkTheme"> {
-  return {
-    customLightTheme: s.customLightTheme ?? seedCustomTheme(SLOT_BASE_THEME["custom-light"]),
-    customDarkTheme: s.customDarkTheme ?? seedCustomTheme(SLOT_BASE_THEME["custom-dark"]),
-  };
-}
+/** The hand-authored palettes a custom theme's version can be seeded from /
+ * reset to (issue #171: every built-in version — a custom theme can be
+ * duplicated from any built-in theme). */
+export type CustomBaseTheme = CustomThemeVersion["baseTheme"];
 
 /** The CSS custom properties applyTheme owns while a custom slot is active
  * (issue #120 — theme "custom-light"/"custom-dark"). The
@@ -227,15 +166,50 @@ export const PRESET_SEEDS: Record<CustomBaseTheme, CustomThemeTokens> = {
     accent: "#7cc7a1",
     hairline: "#2c3630",
   },
+  // Issue #171 — every other built-in version, so a custom theme can be
+  // duplicated from any theme (same byte-match drift guard).
+  "paper-dark": {
+    surface: "#1e1a14",
+    surfaceRaised: "#28231b",
+    ink: "#ebe2cf",
+    accent: "#8cc6a2",
+    hairline: "#3a3328",
+  },
+  "marxism-light": {
+    surface: "#f8f3f1",
+    surfaceRaised: "#f0e8e4",
+    ink: "#241a17",
+    accent: "#a01c2e",
+    hairline: "#e2d4cf",
+  },
+  "marxism-dark": {
+    surface: "#1b1d1f",
+    surfaceRaised: "#25282b",
+    ink: "#eceeee",
+    accent: "#e57373",
+    hairline: "#363a3d",
+  },
+  "high-contrast-light": {
+    surface: "#fcfbf8",
+    surfaceRaised: "#f1f0ec",
+    ink: "#0e100f",
+    accent: "#0d4a34",
+    hairline: "#636963",
+  },
+  "high-contrast-dark": {
+    surface: "#0c0e0d",
+    surfaceRaised: "#171a18",
+    ink: "#f4f6f2",
+    accent: "#9ee0bb",
+    hairline: "#8a948c",
+  },
 };
 
-/** Issue #120 — a slot's FIRST activation (or post-Reset re-activation)
- * seeds from its MATCHING preset (SLOT_BASE_THEME), and "Reset to base
- * colors" restores the slot's own seeded base. The pre-#120 "seed from the
- * then-active preset" behavior narrowed to this deterministic rule: a slot
- * labeled light/dark must START light/dark for its disposition to mean
- * anything; the reader then edits any of the five tokens freely. */
-export function seedCustomTheme(base: CustomBaseTheme): CustomTheme {
+/** A version record seeded from a built-in palette's five tokens — what a
+ * duplicate of a built-in theme starts from (issue #171), and what "Reset
+ * to base colors" restores (the version's own `baseTheme`). Chrome tokens
+ * start derived (derive-until-edited). */
+export function seedCustomTheme(base: CustomBaseTheme): CustomThemeVersion {
   return { baseTheme: base, tokens: { ...PRESET_SEEDS[base] } };
 }
 

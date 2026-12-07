@@ -62,16 +62,26 @@
 // reader never lands on "Match system" (only a brand-new reader's defaults
 // do). The retired Trans pride / Bi pride themes (ADR 0006) land on Reading
 // Room Light / Dark and set `retiredThemeNotice` so the reader is told
-// once. A Custom row gains the missing version's record from its matching
-// preset (Custom shows both versions now — the schema requires both).
+// once. (A Custom row's missing version is filled by the #171 merge.)
 // Runs AFTER the #120 one-slot migration (which may itself rewrite
 // "custom" → "custom-light"/"custom-dark"). Idempotent: a row whose theme is
 // already a family is untouched. A row carrying a legacy theme AND an
 // `appearance` key is not a shape any build wrote — it passes through so
 // the parse fails (the honest corrupt routing).
+//
+// Issue #171 (ADR 0022) — named custom themes. The two Custom records
+// (`customLightTheme` / `customDarkTheme` — however they arrived: written
+// by #120/#169, or produced by the rules above) merge into ONE custom theme
+// named "Custom" with the deterministic identity LEGACY_CUSTOM_THEME_ID, so
+// the store, the mirror and an import all mint the same row. A missing
+// version is filled from Reading Room's matching version; a row whose theme
+// was Custom now points at the merged theme. A row with neither record gains
+// no custom theme. Runs LAST. Idempotent: a row without either record key is
+// untouched. The carried records ride verbatim (the record schema stays the
+// trust boundary — a garbage record still fails the parse honestly).
 import { clampLegacyMeasure } from "./legacyMeasure";
 import { seedCustomTheme } from "./customTheme";
-import { defaultHighlightSlots, legacySlotId } from "../content/schema";
+import { LEGACY_CUSTOM_THEME_ID, defaultHighlightSlots, legacySlotId } from "../content/schema";
 
 /**
  * Issue #41 — give a RAW row's id-less slots their legacy identities and map
@@ -191,17 +201,9 @@ function splitLegacyTheme(row: Record<string, unknown>): Record<string, unknown>
     appearance: legacy.appearance,
   };
   if (legacy.retired !== undefined) migrated.retiredThemeNotice = legacy.retired;
-  if (legacy.theme === "custom") {
-    // The version the reader was on keeps its record (or stays missing →
-    // the parse fails honestly); the OTHER version starts from its
-    // matching preset, exactly like the #120 one-slot migration.
-    if (legacy.appearance === "light" && migrated.customDarkTheme === undefined) {
-      migrated.customDarkTheme = seedCustomTheme("dark");
-    }
-    if (legacy.appearance === "dark" && migrated.customLightTheme === undefined) {
-      migrated.customLightTheme = seedCustomTheme("light");
-    }
-  }
+  // A Custom row's records ride as they are: the #171 merge (below) fills a
+  // missing version from Reading Room's. A Custom row with NO record at all
+  // gains no custom theme, so it still fails the parse honestly.
   return migrated;
 }
 
@@ -209,8 +211,9 @@ function splitLegacyTheme(row: Record<string, unknown>): Record<string, unknown>
  * Normalize a RAW settings-shaped record for the current schema: clamp the
  * enumerated legacy measure value (72 → 70, issue #18/D21-03), migrate the
  * legacy one-slot custom theme into the two-slot shape (issue #120), and
- * fill the slots' pre-#222 dormancy key (issue #222, above), and split a
- * flat pre-#169 theme into family + pinned appearance. Returns a NEW
+ * fill the slots' pre-#222 dormancy key (issue #222, above), split a
+ * flat pre-#169 theme into family + pinned appearance, and merge the two
+ * pre-#171 Custom records into one named custom theme. Returns a NEW
  * record when (and only when) a known legacy shape mapped; every other
  * input is returned UNTOUCHED (same reference when no rule fired) so the
  * caller's safeParse outcome is unchanged.
@@ -219,7 +222,38 @@ export function migrateReaderSettings(raw: unknown): unknown {
   const clamped = clampLegacyMeasure(raw);
   if (clamped === null || typeof clamped !== "object") return clamped;
   const row = migrateOneSlotCustom(clamped as Record<string, unknown>);
-  return splitLegacyTheme(row) ?? row;
+  const split = splitLegacyTheme(row) ?? row;
+  return mergeLegacyCustomRecords(split) ?? split;
+}
+
+/** Issue #171 — merge the two pre-#171 Custom records into one named custom
+ * theme "Custom". Returns a NEW row when (and only when) it merged; null
+ * otherwise. */
+function mergeLegacyCustomRecords(row: Record<string, unknown>): Record<string, unknown> | null {
+  const light = row.customLightTheme;
+  const dark = row.customDarkTheme;
+  if (light === undefined && dark === undefined) return null;
+  const migrated: Record<string, unknown> = { ...row };
+  delete migrated.customLightTheme;
+  delete migrated.customDarkTheme;
+  // A row that already carries named themes beside the old keys is not a
+  // shape any build wrote: the old keys are dropped (the reader's named
+  // themes are the truth) rather than inventing a second "Custom".
+  if (Object.hasOwn(row, "customThemes")) return migrated;
+  migrated.customThemes = [
+    {
+      id: LEGACY_CUSTOM_THEME_ID,
+      name: "Custom",
+      // Both fills come from Reading Room, so it is also the fallback.
+      duplicatedFrom: "reading-room",
+      light: light ?? seedCustomTheme("light"),
+      dark: dark ?? seedCustomTheme("dark"),
+    },
+  ];
+  if (row.theme === "custom" && !Object.hasOwn(row, "customThemeId")) {
+    migrated.customThemeId = LEGACY_CUSTOM_THEME_ID;
+  }
+  return migrated;
 }
 
 /** The pre-#169 rules (#222 dormancy, #41 identities, #120 one-slot custom

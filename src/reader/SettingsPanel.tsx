@@ -76,18 +76,25 @@ import {
 } from "../channel/channel";
 import { BusyButton } from "../ui/BusyButton";
 import { StatusRegion } from "../ui/StatusRegion";
-// Issue #86 (decision #73) — the custom-theme slots (issue #120: TWO
-// independently saved slots; issue #169: Custom's Light and Dark versions):
-// customRecordsPatch powers the first-activation seeding in onTheme; the
-// builder is the disclosure section mounted directly below the Theme
-// fieldset while Custom is the theme.
-// Issue #101 — the builder is a lazy chunk: it renders ONLY while the custom
+// Issue #86 (decision #73), issue #171 (ADR 0022) — named custom themes:
+// the picker lists them after the built-ins, Duplicate makes a new one from
+// the theme that shows (customThemes.ts owns the rules), and the builder is
+// the disclosure section mounted directly below the Theme fieldset while a
+// custom theme is the theme.
+// Issue #101 — the builder is a lazy chunk: it renders ONLY while a custom
 // theme is active, so its module stays off the every-load critical path.
-import { customRecordsPatch } from "../settings/customTheme";
-import type { ResolvedAppearance } from "../settings/themeResolution";
+import {
+  BUILT_IN_THEME_NAMES,
+  canAddCustomTheme,
+  currentThemeSource,
+  duplicateTheme,
+  themeSourceName,
+} from "../settings/customThemes";
+import { BUILT_IN_THEMES, MAX_CUSTOM_THEMES } from "../content/schema";
+import type { BuiltInTheme, CustomTheme } from "../content/schema";
 // The theme picker: the swatch palette behind each theme's chip — presets
-// from the byte-matched map, Custom resolved live from the stored record.
-import { themeSwatch } from "../settings/themeSwatches";
+// from the byte-matched map, custom themes resolved live from their records.
+import { customThemeSwatch, themeSwatch } from "../settings/themeSwatches";
 import type { ThemeSwatch } from "../settings/themeSwatches";
 
 const CustomThemeBuilder = lazy(() =>
@@ -129,27 +136,17 @@ interface SettingsPanelProps {
  * copies for the 09-06 e2e to drift against). */
 const HIGHLIGHTS_FILENAME = "keepbook-highlights.md";
 
-/** One theme choice: the family + its visible name. */
-interface ThemeOption {
-  value: ReaderSettings["theme"];
-  label: string;
-}
-
 /**
  * Issue #169 (ADR 0022) — the Theme picker lists theme FAMILIES, each of
  * which ships a Light and a Dark version; the Appearance control below picks
  * the version. One native radio group (`name="theme"`). Labels are verbatim
  * (the component + e2e suites pin them by exact name). Launch order (issue
- * #170): Reading Room, Paper, Marxism, High Contrast, then custom themes —
- * issue #171 lists named custom themes in place of the single Custom entry.
+ * #170): Reading Room, Paper, Marxism, High Contrast, then the reader's
+ * named custom themes (issue #171) in the order they were made.
  */
-const THEME_OPTIONS: ReadonlyArray<ThemeOption> = [
-  { value: "reading-room", label: "Reading Room" },
-  { value: "paper", label: "Paper" },
-  { value: "marxism", label: "Marxism" },
-  { value: "high-contrast", label: "High Contrast" },
-  { value: "custom", label: "Custom" },
-];
+const BUILT_IN_OPTIONS: ReadonlyArray<{ value: BuiltInTheme; label: string }> = BUILT_IN_THEMES.map(
+  (value) => ({ value, label: BUILT_IN_THEME_NAMES[value] }),
+);
 
 /** Issue #169 — the Appearance choices (versions are plainly "Light" and
  * "Dark" in every theme). */
@@ -175,35 +172,27 @@ function swatchVars(swatch: ThemeSwatch): CSSProperties {
 /**
  * One theme choice row (#164): name, decorative palette chip (the version
  * the current appearance shows), native radio. The radio glyph + the
- * shared :checked tint carry the selection state. `onSelect` is the panel's
- * onTheme (Custom's record seeding lives there).
+ * shared :checked tint carry the selection state. A custom theme's radio
+ * value is its identity (issue #171).
  */
 function ThemeRow({
-  option,
+  value,
+  label,
+  checked,
+  swatch,
   onSelect,
-  settings,
-  appearance,
 }: {
-  option: ThemeOption;
-  onSelect: (theme: ReaderSettings["theme"]) => void;
-  settings: ReaderSettings;
-  appearance: ResolvedAppearance;
+  value: string;
+  label: string;
+  checked: boolean;
+  swatch: ThemeSwatch;
+  onSelect: () => void;
 }) {
   return (
     <label className="settings-row theme-row">
-      <input
-        type="radio"
-        name="theme"
-        value={option.value}
-        checked={settings.theme === option.value}
-        onChange={() => onSelect(option.value)}
-      />
-      <span>{option.label}</span>
-      <span
-        className="theme-swatch"
-        aria-hidden="true"
-        style={swatchVars(themeSwatch(option.value, settings, appearance))}
-      >
+      <input type="radio" name="theme" value={value} checked={checked} onChange={onSelect} />
+      <span>{label}</span>
+      <span className="theme-swatch" aria-hidden="true" style={swatchVars(swatch)}>
         <i />
         <i />
         <i />
@@ -331,14 +320,37 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
   const onSize = (size: ReaderSettings["size"]) => update({ size });
   const onMeasure = (measure: ReaderSettings["measure"]) => update({ measure });
   const onSpacing = (spacing: ReaderSettings["spacing"]) => update({ spacing });
-  // Issues #86/#120/#169 — choosing Custom resumes its STORED Light and
-  // Dark records; a version never stored seeds from its MATCHING preset
-  // (customRecordsPatch). Leaving Custom keeps both records for the next
-  // activation. Choosing a theme never changes the appearance.
-  const onTheme = (theme: ReaderSettings["theme"]) => {
-    if (theme === "custom") update({ theme, ...customRecordsPatch(settings) });
-    else update({ theme });
+  const [justDuplicated, setJustDuplicated] = useState<string | null>(null);
+  // Issues #169/#171 — choosing a theme never changes the appearance. A
+  // custom theme is chosen by its identity (the device setting
+  // customThemeId); choosing a built-in keeps every custom theme intact.
+  const onBuiltInTheme = (theme: BuiltInTheme) => {
+    setJustDuplicated(null);
+    update({ theme });
   };
+  const onCustomTheme = (theme: CustomTheme) => {
+    setJustDuplicated(null);
+    update({ theme: "custom", customThemeId: theme.id });
+  };
+  // Issue #171 — Duplicate makes a new custom theme from the theme that
+  // shows (both versions), selects it, and opens its editor with focus in
+  // the name field. `justDuplicated` names that theme until another one is
+  // chosen, so only the fresh duplicate opens itself.
+  const themeRowsRef = useRef<HTMLDivElement>(null);
+  const onDuplicate = () => {
+    const patch = duplicateTheme(settings, currentThemeSource(settings));
+    if (patch === undefined) return;
+    setJustDuplicated(patch.customThemeId ?? null);
+    update(patch);
+  };
+  // After Delete the builder may unmount (the device landed on a built-in)
+  // — focus moves to the theme the device landed on, never to <body>.
+  const [focusCheckedTheme, setFocusCheckedTheme] = useState(false);
+  useEffect(() => {
+    if (!focusCheckedTheme) return;
+    setFocusCheckedTheme(false);
+    themeRowsRef.current?.querySelector<HTMLInputElement>('input[name="theme"]:checked')?.focus();
+  }, [focusCheckedTheme]);
   const onAppearance = (appearance: ReaderSettings["appearance"]) => update({ appearance });
   const onRate = (rate: number) => update({ rate });
   const onVoice = (voiceURI: string) => update({ voice: voiceURI === "" ? undefined : voiceURI });
@@ -754,18 +766,47 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               <legend>Theme</legend>
               {/* Issue #169 — theme FAMILIES, one native radio group; each
                 row's chip shows the version the current appearance paints
-                (themeSwatch — presets byte-matched to app.css, Custom
-                resolved live). */}
-              <div className="theme-rows">
-                {THEME_OPTIONS.map((option) => (
+                (themeSwatch — presets byte-matched to app.css; issue #171's
+                custom themes resolved live from their records). */}
+              <div className="theme-rows" ref={themeRowsRef}>
+                {BUILT_IN_OPTIONS.map((option) => (
                   <ThemeRow
                     key={option.value}
-                    option={option}
-                    onSelect={onTheme}
-                    settings={settings}
-                    appearance={resolvedAppearance}
+                    value={option.value}
+                    label={option.label}
+                    checked={settings.theme === option.value}
+                    swatch={themeSwatch(option.value, resolvedAppearance)}
+                    onSelect={() => onBuiltInTheme(option.value)}
                   />
                 ))}
+                {(settings.customThemes ?? []).map((theme) => (
+                  <ThemeRow
+                    key={theme.id}
+                    value={theme.id}
+                    label={theme.name}
+                    checked={settings.theme === "custom" && settings.customThemeId === theme.id}
+                    swatch={customThemeSwatch(theme, resolvedAppearance)}
+                    onSelect={() => onCustomTheme(theme)}
+                  />
+                ))}
+              </div>
+              {/* Issue #171 — a new custom theme always starts as a copy of
+                the theme that shows, so both versions exist from the start. */}
+              <div className="theme-actions">
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={onDuplicate}
+                  disabled={!canAddCustomTheme(settings)}
+                  aria-describedby="duplicate-theme-help"
+                >
+                  {`Duplicate ${themeSourceName(settings, currentThemeSource(settings))}`}
+                </button>
+                <p id="duplicate-theme-help" className="settings-help">
+                  {canAddCustomTheme(settings)
+                    ? "Make your own theme from this one, with its Light and Dark versions."
+                    : `You have ${MAX_CUSTOM_THEMES} custom themes, the most Keepbook keeps. Delete one to make another.`}
+                </p>
               </div>
             </fieldset>
 
@@ -792,12 +833,22 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               </p>
             </fieldset>
 
-            {/* Issues #86/#120 — the builder: ONLY while Custom is the theme,
-              directly below the theme controls (inside the shared sheet — no
-              nested dialog). It edits the version that currently shows. */}
-            {settings.theme === "custom" && (
+            {/* Issues #86/#120/#171 — the builder: ONLY while a custom theme
+              is the theme, directly below the theme controls (inside the
+              shared sheet — no nested dialog). It edits the device's custom
+              theme: its name, both versions side by side, and Delete. Keyed
+              by the theme so drafts never carry between themes. */}
+            {settings.theme === "custom" && settings.customThemeId !== undefined && (
               <Suspense fallback={null}>
-                <CustomThemeBuilder />
+                <CustomThemeBuilder
+                  key={settings.customThemeId}
+                  startOpen={justDuplicated === settings.customThemeId}
+                  focusName={justDuplicated === settings.customThemeId}
+                  onDeleted={() => {
+                    setJustDuplicated(null);
+                    setFocusCheckedTheme(true);
+                  }}
+                />
               </Suspense>
             )}
 
