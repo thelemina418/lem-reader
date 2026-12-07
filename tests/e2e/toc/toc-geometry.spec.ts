@@ -380,9 +380,12 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
         bodyClientW: document.body.clientWidth,
         buttons: {
           contents: buttonBox(".toc-trigger"),
-          tags: buttonBox(".tags-trigger"),
+          // Below 640px tags (with read aloud and the correction view)
+          // fold behind the "More reading tools" disclosure — the band
+          // keeps at most four tool icons plus that disclosure.
+          more: buttonBox(".header-overflow-toggle"),
           annotations: buttonBox(".annotations-trigger"),
-          mode: buttonBox(".mode-toggle"),
+          mode: buttonBox(".mode-toggle:not(.correction-toggle)"),
           gear: buttonBox(".gear-button"),
         },
       };

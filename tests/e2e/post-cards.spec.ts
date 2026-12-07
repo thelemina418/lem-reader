@@ -16,7 +16,7 @@ import {
   turnToPage,
   wipeDatabase,
 } from "./annotations/_fixtures";
-import { clearAllRows } from "./readaloud/_harness";
+import { clearAllRows, pressReadAloudEntry } from "./readaloud/_harness";
 import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { bundledFixtures } from "../../src/fixtures";
@@ -221,8 +221,7 @@ test.describe("post cards (spec #81, issue #84)", () => {
     await clearAllRows(page);
     await page.goto(`${BASE}/#/article/${FIXTURE}`);
     const bar = page.locator(".readaloud-bar");
-    await expect(bar).toBeVisible();
-    await bar.getByRole("button", { name: "Read aloud" }).click();
+    await pressReadAloudEntry(page);
     await expect(bar.getByText(FOLLOW_LABELS.word)).toBeVisible({ timeout: 10_000 });
 
     // Drain utterances from the top until the paragraph after the card.

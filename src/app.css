@@ -569,6 +569,15 @@ body {
   outline-offset: 2px;
 }
 /* outline: 0/none FORBIDDEN unless an equivalent replacement is supplied */
+/* The one sanctioned exception: a route's h1 is a programmatic focus
+   LANDING (tabindex="-1" — never in the tab order, never operable), focused
+   on load so screen readers start at the title. It is not a control, so a
+   ring on it signals nothing a sighted reader can act on — and the article
+   header clips it into a stray bar. Headings only; every operable element
+   keeps the ring above. The screen-reader landing is unchanged. */
+h1[tabindex="-1"]:focus {
+  outline: none;
+}
 
 /* Browser surfaces carry the world (craft-floor browser-surfaces check):
    text selection paints the classification tint under the theme's own
@@ -2511,25 +2520,14 @@ dialog.add-dialog {
  * register (one ~14px/1.45 line, ≤44px row at 360×640) so nearly all
  * pinned-surface height goes to the reading page.
  *
- * MECHANISM — why a real fixed box instead of a hit-area ::after shim: the
- * header is a scroll container by the locked 09-07 rule directly above
- * (byte-unchanged), and a scroll container clips its descendants —
- * including an absolutely-positioned pseudo-element — at its padding box
- * for BOTH painting and pointer hit-testing. Inside a ~20px quiet row a
- * shim could deliver at most a ~20px effective target (A11Y-07 silently
- * violated), and its end-ward extension would add scrollable overflow (a
- * phantom header scrollbar). A REAL 44×44 border box in the fixed chrome
- * layer escapes ancestor clipping entirely (containing block = viewport;
- * no transformed ancestors on this path — the .page-indicator/.page-turn/
- * .chapter-nav-page precedents) and delivers the full hit area with zero
- * new ::after precedent.
- *
- * DOM/focus order is invariant by construction: fixed positioning never
- * alters DOM order, so sequential focus still reaches the back button
- * before the title (the back-nav (d) Tab-order contract holds). The box's
- * transparent lower half overlaps the top of the pinned surface — the
- * .page-turn chevron precedent (44px transparent hit boxes over the
- * reading surface) already establishes that trade.
+ * MECHANISM (revised by the reader-band critique): the back button is an
+ * in-flow 44×44 box in a 44px header row at every width — the same row the
+ * ≤639px subheader always used. The earlier fixed box pinned the label at
+ * x=8 in the top inset, off the content grid and in a different place from
+ * scrolling mode's; in flow it aligns to the column in both modes. The row
+ * is the same on every page, so it costs page budget uniformly and never
+ * changes with the page index. DOM/focus order is unchanged: the back
+ * button still precedes the title.
  *
  * Tokens only; zero motion properties by design (A11Y-06 discipline — the
  * global reduced-motion gate stays trivially satisfied; wording kept free
@@ -2575,45 +2573,49 @@ dialog.add-dialog {
 .article-body.paginated-surface > header {
   max-height: calc(var(--paginated-budget) * 0.25);
 }
-.article-body.paginated-surface > header .back-to-library {
-  position: fixed;
-  top: calc(48px + var(--ribbon-height) + var(--space-sm));
-  left: var(--space-sm);
-  z-index: var(--z-chrome); /* same chrome layer as .page-indicator (below the app header's 10) */
-  min-width: var(--touch);
-  min-height: var(--touch); /* A11Y-07 REAL 44×44 box — no ::after hit-area shim */
-  padding: 0; /* label flush at the left inset, mirroring the indicator's right */
-  border: 0; /* quiet TEXT register — .page-indicator/the retired dismiss button are unboxed */
-  background: transparent; /* unbox the .btn-quiet raised fill (issue #77) */
-  font-family: var(--font-ui);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink-soft);
-  align-items: flex-start; /* label rides the indicator line; the transparent lower half is the hit zone (.page-turn precedent) */
-}
-/* The retired resume banner's dismiss text-button discipline (D18-06 — the
-   class is gone, the discipline stays): quiet ink, accent on
-   engagement. The base hover's border-color declaration is inert once
-   border-width is 0 above. :focus-visible keeps the global 2px ring around
-   the real 44px box. */
-.article-body.paginated-surface > header .back-to-library:hover,
-.article-body.paginated-surface > header .back-to-library:focus-visible {
-  color: var(--accent);
-}
-/* Quiet title register — the exact .page-indicator/.chapter-nav visual
-   line. Scoped specificity (0,2,2) beats BOTH the base
-   .article-body > header h1 (26px/36px, (0,1,2)) and its ≥640px 32px
-   media override (media queries add no specificity), so no media query is
-   needed — flat 14px like the indicator. margin-block stays 0 from the
-   base rule. The element REMAINS an h1 (heading semantics + the
-   one-h1-per-page D-01-02 decision untouched); only the visual register
+/* The paginated header is one 44px RUNNING-HEAD row at every width: the
+   Back to library label (the shared content-grid treatment below — the
+   button sits in flow at the column's inline start, a real 44×44 box) and
+   the quiet running-head title. Pages 2+ read the title as the book's
+   running head; page 1 hides it (the title page below names the work). The
+   row is identical on every page, so the page budget never changes with
+   the page index. Scoped specificity (0,2,2) beats the base header h1 and
+   its ≥640px media override. The element REMAINS the h1 (heading semantics
+   + the one-h1-per-page decision untouched); only its visual register
    changes in paginated mode. */
+.article-body.paginated-surface > header {
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: var(--touch);
+  overflow: hidden;
+  /* Keep the row clear of the fixed page indicator only where the column
+     actually reaches it (narrow windows / high zoom): the gutter beside the
+     column is (100vw - 100%) / 2; the indicator needs ~76px from the edge. */
+  padding-inline-end: max(0px, calc(76px - (100vw - 100%) / 2));
+}
 .article-body.paginated-surface > header h1 {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* One line, clamped — a line clamp rather than a nowrap ellipsis, so an
+     unbroken title word still breaks inside the measure (issue #167)
+     instead of running past the column under a clip. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
-  font-weight: 400; /* the .page-indicator/.chapter-nav weight — 500 unjustified */
+  font-weight: 400; /* the .page-indicator/.chapter-nav weight */
   color: var(--ink-soft); /* passes AA at ~6.4:1 per the .chapter-nav note */
+}
+/* Page 1 is a title page: the article-top spot (mounted only on page 1)
+   carries the visual title, so the running head steps back. Opacity, not
+   visibility/display: the h1 stays in the accessibility tree and stays the
+   programmatic focus landing; the row keeps its height on every page. */
+.article-body.paginated-surface:has(.page-viewport .article-top-meta) > header h1 {
+  opacity: 0;
 }
 .page-viewport {
   position: relative;
@@ -2742,6 +2744,39 @@ dialog.add-dialog {
 .page-turn[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
+}
+/* The chevrons must never sit on the text. From 640px up they keep their
+   mid-height edge seats, and the paginated column always leaves them a
+   gutter: 8px inset + the 44px box + 4px air on each side (a no-op on wide
+   windows, where the centered measure leaves far more; at 720px — 200%
+   zoom on a 1440 screen — it narrows the column instead of letting the
+   chevron cover its first letters). Below 640px a gutter that wide would
+   cost the phone measure a quarter of its width, so the chevrons move to
+   the bottom inset's corners instead — the calm 48px band under the page
+   that no prose ever enters (swipe and the keyboard keep their paths). */
+@media (min-width: 640px) {
+  main#main.paginated-main {
+    padding-inline: max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs)));
+  }
+}
+@media (max-width: 639px) {
+  .page-turn {
+    top: auto;
+    bottom: var(--space-xs);
+  }
+  /* The centered chapter link shares that band: keep its text between the
+     corner chevrons. */
+  .article-body .chapter-nav-page {
+    padding-inline: calc(var(--space-sm) + var(--touch));
+  }
+  /* While the read-aloud transport is up it owns the bottom edge: the
+     chevrons ride just above the pill. The phone surface already ends
+     ~40px above the pill's top (the expanded-band rule spends the desktop
+     budget, 40px shorter than the phone layout), so the 24px glyph sits in
+     that band, clear of the text — no extra page budget is spent. */
+  body:has(.readaloud-bar--expanded) .page-turn {
+    bottom: calc(var(--space-xs) + var(--readaloud-h, 0px));
+  }
 }
 /* Standard visible-focus baseline (UI-SPEC §Interaction 4 — inherits the
    global :focus-visible rule but re-declared here so a future refactor of
@@ -5520,16 +5555,14 @@ dialog.book-remove-confirm {
  * grid flow — mounting it can never change .page-viewport geometry (the
  * .chapter-nav-page precedent). Same chrome layer (z-index: 5).
  *
- * Issue #90 idle anatomy — no card-within-a-card: stopped, the pill wrapper
- * stays mounted (the primary must keep its DOM position across the idle→
- * active flip — remounting the pressed button would drop its focus) but
- * renders CHROME-LESS (.readaloud-cluster--idle: no raised fill, no
- * hairline), so the entry reads as one free-floating quiet button in the
- * .back-to-library register. A live session restores the compact pill
+ * Idle anatomy (issue #90, finished by the reader-band critique): a stopped
+ * reader has NO bar — the entry is the band's Read aloud tool, so nothing
+ * floats over prose or spends the bottom band. The bar mounts with a
+ * session as the compact pill
  * (raised surface + hairline border). Buttons reuse the quiet button
  * discipline token-for-token (min-height var(--touch), accent on hover
  * only); the primary button's accessible name is its visible text, which
- * carries the state ("Read aloud" idle / "Pause" playing / "Play" paused)
+ * carries the state ("Pause" playing / "Play" paused / "Retry" failed)
  * — never color. .readaloud-follow — the follow level as plain-language
  * TEXT (issue #90: "Highlights each word…" / "Shows progress only");
  * .readaloud-rate — the configured rate as TEXT. Both the .page-indicator
@@ -5574,12 +5607,6 @@ dialog.book-remove-confirm {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   pointer-events: auto;
-}
-/* The idle pill unboxes: the wrapper remains (DOM stability for the pressed
- * primary) but paints nothing — the entry free-floats, no card-in-card. */
-.readaloud-cluster--idle {
-  background: transparent;
-  border-color: transparent;
 }
 .readaloud-follow,
 .readaloud-rate {
@@ -5704,10 +5731,10 @@ body:has(.readaloud-bar--expanded) .article-body.paginated-surface > header {
 }
 /* Bottom-band coexistence: when the transport bar is mounted, the final-page
  * completion button and the chapter nav stack ABOVE it (touch-target band —
- * stack, never overlap). Before any session has published a live height the
- * fallback is the idle entry's measured band, named here (not inlined) so
- * the idle anatomy and this offset cannot drift apart silently; while a
- * session exists the live --readaloud-h tracks the wrapped pill. Each
+ * stack, never overlap). The bar exists only with a session; for the one
+ * frame before it publishes its live height the fallback is the one-row
+ * pill's band, named here (not inlined); after that the live --readaloud-h
+ * tracks the wrapped pill. Each
  * selector strictly extends its base rule's specificity, and :has() is
  * structural (no DOM change downstream). */
 body:has(.readaloud-bar) {
@@ -5740,7 +5767,42 @@ main:has(.readaloud-bar)
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm) var(--space-md);
+  gap: 0 var(--space-md);
+}
+/* Scrolling mode stacks the back label ABOVE the title: the title owns its
+   full row and the label sits at the column's inline start — the same spot
+   paginated mode gives it, so "Back to library" has one place. */
+.article-body:not(.paginated-surface) > header {
+  flex-direction: column;
+  /* nowrap: a wrapping column sizes its line to the widest item's
+     max-content, so an unbroken title word would widen the line past the
+     measure (issue #167). One line = the header's own width. */
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+.article-body:not(.paginated-surface) > header .back-to-library {
+  align-self: flex-start;
+}
+/* "Back to library" — ONE treatment in both reading modes, aligned to the
+   content grid: the signage label (PT Sans caps from .btn) unboxed — no
+   fill, no border, its text flush with the column's inline start — inside a
+   real 44×44 hit box. Quiet ink at rest, accent on engagement; the global
+   ring draws around the box on keyboard focus. Scoped to the article
+   header: the Annotations page's "Back" keeps its own register. */
+.article-body > header .back-to-library {
+  flex: 0 0 auto;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding-inline: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-soft);
+}
+.article-body > header .back-to-library:hover:not(:disabled),
+.article-body > header .back-to-library:focus-visible {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
 }
 /* Mobile-first: the slim header's title uses a calmer size under 640px so
  * the row (back affordance beside/above a wrapped title) always fits the
@@ -5796,6 +5858,44 @@ main:has(.readaloud-bar)
 .article-top-meta > a {
   margin-block: 0;
 }
+/* The source link speaks the provenance register, not the prose voice: the
+   .meta line (UI face, 14px, secondary ink) with a quiet underline that
+   still marks it as a link; accent on engagement. Secondary ink holds ≥4.5:1
+   on every paper, so the underline is the cue, not the color. */
+.article-top-meta > a {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  align-self: flex-start;
+}
+.article-top-meta > a:hover {
+  color: var(--accent);
+}
+/* Scrolling mode: a breath between the full-size title and its byline. */
+.article-body:not(.paginated-surface) .article-top-meta {
+  margin-block-start: var(--space-sm);
+}
+/* Paginated page 1 is a title page: the work's title in the reading voice
+   (the reader's typeface, 600), sized to sit inside the measured page-1
+   reserve — at most three lines, so a long title can never crowd out the
+   page. aria-hidden in the markup: the header h1 stays the one heading. */
+.article-top-meta .article-title-page {
+  margin: 0 0 var(--space-xs);
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--ink);
+  text-wrap: balance;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
 
 /* ADR-0003 — the partial-content disclosure: quiet .meta voice, a short
  * list of what fell (image refusals, unsupported parts). Tokens only; no
@@ -5837,29 +5937,17 @@ main:has(.readaloud-bar)
     max-height: calc(
       (100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
     );
-    flex-wrap: nowrap;
-    padding-inline-end: calc(var(--touch) + var(--space-sm));
-    overflow: hidden;
-  }
-
-  .article-body.paginated-surface > header .back-to-library {
-    position: static;
-    flex: 0 0 auto;
-    min-width: var(--touch);
-    min-height: var(--touch);
-    padding-inline: 0;
-    align-items: center;
-  }
-
-  .article-body.paginated-surface > header h1 {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .page-indicator {
     top: calc(48px + var(--ribbon-height) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
+  }
+
+  /* The orientation label hangs ~11px below the 44px row at the inline
+     end; page 1's title page starts clear of it. (Inside the measured
+     page-1 reserve, so the engine budgets it.) */
+  .article-body.paginated-surface .article-top-meta {
+    margin-block-start: var(--space-md);
   }
 
   .reading-orientation {
@@ -5927,10 +6015,19 @@ main:has(.readaloud-bar)
   .app-header .shell-nav-toggle {
     display: inline-flex;
   }
+  /* "You are here" survives the fold: while the Menu is closed, the band
+     keeps the CURRENT destination's lit board beside the Menu button (the
+     same link, aria-current and all — no duplicate element); the other
+     destinations wait in the panel. A view with no current destination (an
+     article that is not the resume target) shows no board, exactly as the
+     wide band lights none. */
   .shell-nav[data-open="false"] .shell-nav-list {
+    position: static;
+  }
+  .shell-nav[data-open="false"] .shell-nav-list > li:not(:has(> a[aria-current="page"])) {
     display: none;
   }
-  .shell-nav-list {
+  .shell-nav[data-open="true"] .shell-nav-list {
     position: absolute;
     /* 100% is the header's padding box (47px); +1px clears the brass
        rule so the band's edge stays whole above the panel. */
@@ -5952,6 +6049,110 @@ main:has(.readaloud-bar)
     padding-inline: var(--space-md);
   }
 }
+/* The folded band's lit board is a compact chip beside the Menu button. */
+@media (max-width: 799px) {
+  .shell-nav[data-open="false"] a {
+    padding-inline: var(--space-sm);
+  }
+}
+
+/* ── The band's overflow tools (reader-band critique) ─────────────────────
+   Tags, Read aloud and the Correction view share .header-overflow. From
+   640px up the wrapper and its panel are display:contents: the tools sit
+   inline as ordinary 44px band icons and the disclosure is hidden. Below
+   640px the phone band keeps four tool icons — contents, highlights and
+   notes, reading mode, settings — plus the "More reading tools" disclosure;
+   the folded tools drop as a board-voiced panel under the band (the Menu
+   panel's anatomy, inline-end aligned), each a full-width 44px row naming
+   itself beside its icon. The panel is out of flow, so the 48px row never
+   changes. Zero motion properties. */
+.header-overflow,
+.header-overflow-panel {
+  display: contents;
+}
+.app-header .header-overflow-toggle {
+  display: none;
+}
+.app-header .readaloud-trigger[aria-pressed="true"] {
+  color: var(--brass-bright); /* the lit affordance — aria-pressed carries the state */
+}
+@media (max-width: 639px) {
+  .app-header .header-overflow-toggle {
+    display: inline-flex;
+  }
+  .header-overflow[data-open="false"] .header-overflow-panel > * {
+    display: none;
+  }
+  /* While the Correction view is up, its pressed toggle is the view's exit:
+     it stays in the band, and the disabled reading-mode toggle steps out
+     to keep the row's budget (a disabled control offers nothing to reach). */
+  .header-overflow[data-open="false"]
+    .header-overflow-panel
+    > .correction-toggle[aria-pressed="true"] {
+    display: inline-flex;
+  }
+  .header-controls:has(.correction-toggle[aria-pressed="true"])
+    .mode-toggle:not(.correction-toggle) {
+    display: none;
+  }
+  .header-overflow[data-open="true"] .header-overflow-panel {
+    position: absolute;
+    /* The sticky band is the containing block: 100% is its padding box;
+       +1px clears the brass rule (the Menu panel's arithmetic). */
+    top: calc(100% + 1px);
+    inset-inline-end: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-xs);
+    box-sizing: border-box;
+    min-width: min(16rem, 100vw);
+    padding: var(--space-sm);
+    background: var(--board);
+    border: 1px solid var(--band-edge);
+    border-block-start: 0;
+    border-end-start-radius: var(--radius-sm);
+  }
+  .header-overflow[data-open="true"] .header-overflow-panel > button {
+    justify-content: flex-start;
+    gap: var(--space-md);
+    width: auto;
+    min-height: var(--touch);
+    padding-inline: var(--space-md);
+  }
+  /* The tool's name beside its glyph — the board's signage voice. The text
+     is the button's own aria-label, so name and label cannot drift (the
+     accessible name stays the aria-label; generated text adds nothing). */
+  .header-overflow[data-open="true"] .header-overflow-panel > button::after {
+    content: attr(aria-label);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: var(--label-tracking);
+    text-transform: uppercase;
+    line-height: 1.45;
+  }
+}
+/* Phone budget, Reader (the tightest destination): Menu 44 + the lit board
+   (~54) + five 44px icons (contents, highlights, more, mode, settings) +
+   8px band padding = 326px before gaps. Below 400px the control gaps
+   tighten to 4px (≤382px incl. the Next sash's padding at 392px); below
+   360px they close and the board's padding shrinks, holding 318px at the
+   320px floor — targets stay 44px, the row one 48px line. */
+@media (max-width: 399px) {
+  .app-header[data-destination="reader"] .header-controls {
+    gap: var(--space-xs);
+  }
+}
+@media (max-width: 359px) {
+  .header-start {
+    gap: 0;
+  }
+  .shell-nav[data-open="false"] a {
+    padding-inline: var(--space-xs);
+  }
+}
+
 /* Mechanism note (Option A): PaginatedSurface sets the PAGE-1 fragment's
  * inline flow height to calc(100% - firstPageReservedPx) — the same
  * measured value the engine receives as page 1's content budget — so no
@@ -6001,6 +6202,18 @@ main:has(.readaloud-bar)
     width: 100%;
     inset-inline: 0;
   }
+}
+/* Paginated reading: the panel opens BELOW the page indicator and the
+ * orientation label (the "N of M · section" corner), never over them — the
+ * contents and "you are here" read together. 48px band + ribbon + the
+ * 8px inset + the 44px running-head row + 16px air clears both lines at
+ * every width. */
+body:has(main.paginated-main) .toc-panel {
+  top: calc(48px + var(--ribbon-height) + var(--space-sm) + var(--touch) + var(--space-md));
+  max-height: calc(
+    100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-md) -
+      var(--space-xs)
+  );
 }
 
 /* Panel title — the 16px status-h2 chrome register (UI-SPEC §Typography). */
@@ -8493,10 +8706,9 @@ dialog.reprocess-book {
     color: CanvasText;
   }
 }
-/* Issue #70 — the Reader row gains one 44px control: menu + contents, tags,
-   highlights and notes, correction, mode, settings = 7×44 + 5×8 + 8 = 356px.
-   Below that the gaps close (the targets stay 44px, the row stays one 48px
-   line and never overflows at 320px: 7×44 + 8 = 316px). */
+/* Issue #70, re-budgeted by the band overflow: below 360px the Reader's
+   control gaps close (the targets stay 44px, the row stays one 48px line
+   and never overflows at 320px — see the overflow block's budget note). */
 @media (max-width: 359px) {
   .app-header[data-destination="reader"] .header-controls {
     gap: 0;

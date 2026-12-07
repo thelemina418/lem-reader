@@ -21,7 +21,7 @@
 // stub + openArticle (goto BASE + "Saved articles" wait + raw IndexedDB
 // clear-rows + the fake speech install).
 import { test, expect, type Page } from "@playwright/test";
-import { openArticle, playAndAwaitProbe } from "./_harness";
+import { openArticle, playAndAwaitProbe, pressReadAloudEntry } from "./_harness";
 import type { SpeechMode } from "./_speech";
 import { START_FAILURE_MESSAGE } from "../../../src/readaloud/engine";
 
@@ -66,7 +66,7 @@ test.describe("Issue #167 — the recoverable read-aloud failure", () => {
   }) => {
     await openArticle(page, "dead");
     const bar = page.locator(".readaloud-bar");
-    await bar.getByRole("button", { name: "Read aloud" }).click();
+    await pressReadAloudEntry(page);
 
     // First attempt: the honest startup refusal, bar kept open. The ladder
     // is real-timer (probe 2s + settle + stall 3s) — the window carries the
@@ -100,7 +100,7 @@ test.describe("Issue #167 — the recoverable read-aloud failure", () => {
   }) => {
     await openArticle(page, "dies-after-first");
     const bar = page.locator(".readaloud-bar");
-    await bar.getByRole("button", { name: "Read aloud" }).click();
+    await pressReadAloudEntry(page);
 
     // The probe resolves "word"; drive chunk 1 to its end (it IS heard).
     // Poll for the live chunk BEFORE firing — a fire that lands inside the

@@ -32,7 +32,7 @@ import { articleGraphemeIndex } from "../../../src/content/normalizeText";
 import { installFakeSpeech, type SpeechMode } from "./_speech";
 // Shared plumbing (BASE/clear/play-until-probe) + the LIVE follow labels
 // (one rename site — ReadAloudBar's own map).
-import { BASE, clearAllRows, playAndAwaitProbe } from "./_harness";
+import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harness";
 import { FOLLOW_LABELS } from "../../../src/reader/ReadAloudBar";
 import { waitForPaginationSettled } from "../pagination/_harness";
 
@@ -91,7 +91,9 @@ test.describe("Issue #43 — read-aloud completion", () => {
   }) => {
     await openArticle(page, ESSAY.id);
     const bar = page.locator(".readaloud-bar");
-    await expect(bar).toBeVisible();
+    // Stopped (idle): no bar at all — the entry is the band's Read aloud
+    // tool (the reader-band critique).
+    await expect(bar).toHaveCount(0);
 
     // Stopped (idle, issue #90): the ONE quiet entry — no skip controls, no
     // speed, no follow text.
@@ -360,7 +362,6 @@ test.describe("Issue #43 — read-aloud completion", () => {
     page,
   }) => {
     await openArticle(page, ESSAY.id);
-    const bar = page.locator(".readaloud-bar");
     await playAndAwaitProbe(page);
     // The marker appears with the utterance's word-boundary event.
     await page.evaluate(() => {
@@ -387,7 +388,7 @@ test.describe("Issue #43 — read-aloud completion", () => {
         .filter({ hasText: "Read aloud stopped while the reader was in the background." }),
     ).toHaveCount(1);
     await expect(page.locator("mark.spoken-word")).toHaveCount(0);
-    await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
     // Return: nothing resumes silently — no new utterances, still stopped.
     await page.evaluate(() => {
@@ -399,6 +400,6 @@ test.describe("Issue #43 — read-aloud completion", () => {
     });
     await page.waitForTimeout(300);
     expect(await liveUtteranceText(page)).toBeNull();
-    await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
   });
 });

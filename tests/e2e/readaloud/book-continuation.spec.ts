@@ -42,7 +42,13 @@ import { seedStoreRows } from "../library/seedStoreRows";
 import { prepareFreshPage } from "../portability/_portability";
 import { readPagination, waitForPaginationSettled } from "../pagination/_harness";
 import { installFakeSpeech } from "./_speech";
-import { BASE, playAndAwaitProbe, readLocationOffset } from "./_harness";
+import {
+  BASE,
+  playAndAwaitProbe,
+  pressReadAloudEntry,
+  readAloudEntry,
+  readLocationOffset,
+} from "./_harness";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
 
@@ -403,7 +409,6 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
   test("the book's last chapter is the final stop: the finish stands, no handoff", async ({
     page,
   }) => {
-    const bar = page.locator(".readaloud-bar");
     await openChapter(page, LAST.id);
     await playAndAwaitProbe(page);
     await drainToUtterance(page, chunkArticleForSpeech(LAST).at(-1)!.text);
@@ -417,7 +422,7 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
       1,
     );
     await expect(page).toHaveURL(new RegExp(`#/article/${LAST.id}$`));
-    await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
     await expect
       .poll(() => readLocationOffset(page, LAST.id), { timeout: 10_000 })
       .toBe(END_PIN[LAST.id]);
@@ -494,7 +499,7 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
         await expect(page).toHaveURL(
           new RegExp(`#/article/${phase === "before navigation" ? C0.id : C1.id}$`),
         );
-        await expect(bar.getByRole("button", { name: "Read aloud", exact: true })).toBeVisible();
+        await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
         expect(await liveUtteranceText(page)).toBeNull();
         expect(await probeCount(page)).toBe(1);
         await expect(
@@ -520,7 +525,7 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
     // Stop the still-controllable continuation, then deliberately start a
     // FRESH LOCAL session (an at-end offset restarts this chapter).
     await bar.getByRole("button", { name: "Stop", exact: true }).click();
-    await bar.getByRole("button", { name: "Read aloud", exact: true }).click();
+    await pressReadAloudEntry(page);
     await releaseHandoffFrame(page);
     await expect(page).toHaveURL(new RegExp(`#/article/${C0.id}$`), { timeout: 5_000 });
     await expect(bar.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -547,7 +552,7 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
     await page.waitForTimeout(500);
     // No crossing, no continuation session: the reader jumped within C0.
     await expect(page).toHaveURL(new RegExp(`#/article/${C0.id}$`));
-    await expect(page.getByRole("button", { name: "Read aloud", exact: true })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
     expect(await probeCount(page)).toBe(1);
     expect(await liveUtteranceText(page)).toBeNull();
     await expect(page.getByRole("status").filter({ hasText: BOOK_HANDOFF_MESSAGE })).toHaveCount(0);
@@ -579,7 +584,6 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
   test("a background stop during the gap kills the continuation: the arrival lands silently", async ({
     page,
   }) => {
-    const bar = page.locator(".readaloud-bar");
     await openChapter(page, C0.id);
     await playAndAwaitProbe(page);
     await drainToUtterance(page, C0_CHUNKS.at(-1)!.text);
@@ -603,7 +607,7 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
     await page.waitForTimeout(400);
     expect(await liveUtteranceText(page)).toBeNull();
     expect(await probeCount(page)).toBe(1);
-    await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
     // The departing chapter's flush survived the backgrounding.
     await expect
       .poll(() => readLocationOffset(page, C0.id), { timeout: 10_000 })

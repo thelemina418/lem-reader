@@ -76,7 +76,13 @@ async function pageHoldsBlock(page: Page, index: number): Promise<boolean> {
 
 async function enterView(page: Page, via: "key" | "button" = "key") {
   if (via === "key") await page.keyboard.press("c");
-  else await correctionToggle(page).click();
+  else {
+    // Below 640px the unpressed toggle folds into the band's "More reading
+    // tools" disclosure; open it first.
+    const more = page.locator(".app-header .header-overflow-toggle");
+    if (await more.isVisible()) await more.click();
+    await correctionToggle(page).click();
+  }
   await expect(correctionView(page)).toBeVisible();
   await expect(correctionToggle(page)).toHaveAttribute("aria-pressed", "true");
 }

@@ -26,6 +26,7 @@ import {
 // proven visible + actually focused BEFORE keys are sent (the Plan 13-10
 // silent-focus incident happened exactly where this guard now stands).
 import { tabWalkFrom } from "./_keyboard";
+import { readAloudEntry } from "./readaloud/_harness";
 import {
   confidentHighlightOn,
   highlightRow,
@@ -404,9 +405,9 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
     { timeout: 10_000 },
   );
   const bar = page.locator(".readaloud-bar");
-  await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+  await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
-  // Idle: the collapsed quiet entry is in the tree and axe-clean.
+  // Idle: the band's Read aloud tool is in the tree and axe-clean (no bar).
   const idle = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
   const idleSerious = seriousViolations(idle);
   const idleIds = idleSerious.map((v) => v.id);
@@ -417,7 +418,7 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
   // Start a session via KEYBOARD (focus + Enter — no pointer), wait for the
   // probe, then scan the EXPANDED transport (skips, jump, Stop, follow
   // text, rate all in the tree).
-  await bar.getByRole("button", { name: "Read aloud" }).focus();
+  await readAloudEntry(page).focus();
   await page.keyboard.press("Enter");
   await expect(bar.getByText(FOLLOW_LABELS.word)).toBeVisible({
     timeout: 10_000,
@@ -430,7 +431,7 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
   expect(activeSerious).toEqual([]);
 
   await bar.getByRole("button", { name: "Stop" }).click();
-  await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+  await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 });
 
 // ── A11Y-03 single-content-tree: settings panel open ─────────────────────────

@@ -456,14 +456,18 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     }
 
     // The narrow-menu polarity (issue #19, threshold raised by #167): below
-    // 800px the destinations sit behind the Menu disclosure (closed → the
-    // links are not rendered in the band); at 800px+ the Menu button is
-    // gone and the links sit inline.
+    // 800px the destinations sit behind the Menu disclosure; at 800px+ the
+    // Menu button is gone and the links sit inline. The reader-band
+    // critique keeps "you are here" in the folded band: the CURRENT
+    // destination (Read — the open article is the target) stays visible as
+    // the lit board beside the Menu; the others wait in the panel.
     const menu = primaryMenuButton(page);
+    const libraryLink = primaryNav(page).getByRole("link", { name: "Library", exact: true });
     for (const width of [320, 461, 639, 640, 799] as const) {
       await page.setViewportSize({ width, height: 640 });
       await expect(menu, `reader: Menu shown at ${width}px`).toBeVisible();
-      await expect(readLink(page), `reader: links behind the Menu at ${width}px`).toBeHidden();
+      await expect(readLink(page), `reader: the lit board stays at ${width}px`).toBeVisible();
+      await expect(libraryLink, `reader: other links behind the Menu at ${width}px`).toBeHidden();
     }
     for (const width of [800, 810] as const) {
       await page.setViewportSize({ width, height: 640 });

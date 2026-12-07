@@ -67,7 +67,7 @@ import {
   waitForPageSettled,
 } from "../pagination/_harness";
 import { installFakeSpeech } from "../readaloud/_speech";
-import { playAndAwaitProbe, readLocationOffset } from "../readaloud/_harness";
+import { playAndAwaitProbe, readAloudEntry, readLocationOffset } from "../readaloud/_harness";
 
 // ── Node-side corpus builders (shipped schemas only) ────────────────────────
 
@@ -757,7 +757,7 @@ test.describe("Chapter assignments (issue #244)", () => {
         }),
       )
       .toBeNull();
-    await expect(page.getByRole("button", { name: "Read aloud", exact: true })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
   });
 
   test("the speech boundary: a web-work assignment speaks only its chapter and saves the chapter's end (DISC-244-07)", async ({

@@ -386,6 +386,10 @@ function AppInner() {
   // view state for the header toggle.
   const correctionToggleHandlerRef = useRef<(() => void) | null>(null);
   const [correctionViewActive, setCorrectionViewActive] = useState(false);
+  // The band's Read aloud tool bridge (same pattern): the mounted
+  // ArticleView registers start-or-stop and reports the entry state.
+  const readAloudToggleHandlerRef = useRef<(() => void) | null>(null);
+  const [readAloudEntry, setReadAloudEntry] = useState<"hidden" | "idle" | "active">("hidden");
   // Plan 13-04 (D13-15 / Pitfall 7): in-app navigation flag. Flips true on
   // the FIRST in-app hashchange AFTER initial mount and never flips back.
   // The initial load fires no hashchange — so a fresh deep-link tab AND a
@@ -645,6 +649,8 @@ function AppInner() {
         onOpenAdd={openAdd}
         correctionViewActive={view.name === "article" && correctionViewActive}
         onToggleCorrectionView={() => correctionToggleHandlerRef.current?.()}
+        readAloudEntry={view.name === "article" ? readAloudEntry : "hidden"}
+        onToggleReadAloud={() => readAloudToggleHandlerRef.current?.()}
       />
       <SettingsPanel
         open={settingsOpen}
@@ -720,6 +726,8 @@ function AppInner() {
             modeToggleHandlerRef={modeToggleHandlerRef}
             correctionToggleHandlerRef={correctionToggleHandlerRef}
             onCorrectionViewChange={setCorrectionViewActive}
+            readAloudToggleHandlerRef={readAloudToggleHandlerRef}
+            onReadAloudEntryChange={setReadAloudEntry}
             drawerOpen={drawerOpen}
             onCloseDrawer={() => setDrawerOpen(false)}
             tagsOpen={tagsOpen}

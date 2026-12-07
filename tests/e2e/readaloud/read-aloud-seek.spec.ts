@@ -28,7 +28,7 @@ import type { CanonicalArticle } from "../../../src/content/types";
 import { graphemeLength } from "../../../src/content/normalizeText";
 // REUSE-DO-NOT-FORK: the shared controllable-fake speechSynthesis harness.
 import { installFakeSpeech, type SpeechMode } from "./_speech";
-import { BASE, clearAllRows, playAndAwaitProbe } from "./_harness";
+import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harness";
 
 const ESSAY = bundledFixtures.find((f) => f.id === "essay-long-form")!;
 const CHUNKS: SpeechChunk[] = chunkArticleForSpeech(ESSAY);
@@ -329,7 +329,7 @@ for (const MODE of MODES) {
         if (paused) await bar.getByRole("button", { name: "Pause" }).click();
         const count = await spokenCount(page);
         await seekViaSlider(page, 95); // beyond speech, short of the canonical end
-        await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+        await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
         await expect(
           page.getByRole("status").filter({ hasText: "Read aloud finished." }),
         ).toHaveCount(1);
@@ -344,7 +344,6 @@ for (const MODE of MODES) {
     }) => {
       await openArticle(page);
       if (MODE === "scrolling") await toggleToScrolling(page);
-      const bar = page.locator(".readaloud-bar");
       await playAndAwaitProbe(page);
 
       // Drain the first chunk so a live session is unambiguous, then seek
@@ -358,7 +357,7 @@ for (const MODE of MODES) {
       await expect(
         page.getByRole("status").filter({ hasText: "Read aloud finished." }),
       ).toHaveCount(1);
-      await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+      await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
       // The end-pin persisted (the same truth the Finished check reads).
       await expect.poll(async () => readLocationOffset(page), { timeout: 15_000 }).toBe(TOTAL);

@@ -78,6 +78,11 @@ function tagsTrigger(page: Page) {
 /** Open the popover through the REAL UI (trigger click) and await the
  *  labeled surface. */
 async function openPopover(page: Page): Promise<void> {
+  // Below 640px the tags trigger folds behind the band's "More reading
+  // tools" disclosure (the reader-band critique): open it first.
+  if (!(await page.locator(".tags-trigger").isVisible())) {
+    await page.getByRole("button", { name: "More reading tools" }).click();
+  }
   await expect(tagsTrigger(page)).toHaveAttribute("aria-expanded", "false");
   await tagsTrigger(page).click();
   await expect(page.getByRole("dialog", { name: "Article tags" })).toBeVisible();
