@@ -77,21 +77,17 @@ import {
 import { BusyButton } from "../ui/BusyButton";
 import { StatusRegion } from "../ui/StatusRegion";
 // Issue #86 (decision #73) — the custom-theme slots (issue #120: TWO
-// independently saved slots): seedCustomTheme powers the first-activation
-// seeding in onTheme; the builder is the disclosure section mounted directly
-// below the Theme fieldset while a custom slot is active.
+// independently saved slots; issue #169: Custom's Light and Dark versions):
+// customRecordsPatch powers the first-activation seeding in onTheme; the
+// builder is the disclosure section mounted directly below the Theme
+// fieldset while Custom is the theme.
 // Issue #101 — the builder is a lazy chunk: it renders ONLY while the custom
 // theme is active, so its module stays off the every-load critical path.
-import {
-  activeSlotOf,
-  activeSlotTheme,
-  seedCustomTheme,
-  slotThemePatch,
-  SLOT_BASE_THEME,
-} from "../settings/customTheme";
-// The theme-menu shelves (menu organization): the swatch palette behind each
-// room's facade chip — presets from the byte-matched map, custom slots
-// resolved live from the stored record.
+import { customRecordsPatch } from "../settings/customTheme";
+import { darkVersionBorrowed } from "../settings/themeResolution";
+import type { ResolvedAppearance } from "../settings/themeResolution";
+// The theme picker: the swatch palette behind each theme's chip — presets
+// from the byte-matched map, Custom resolved live from the stored record.
 import { themeSwatch } from "../settings/themeSwatches";
 import type { ThemeSwatch } from "../settings/themeSwatches";
 
@@ -134,82 +130,33 @@ interface SettingsPanelProps {
  * copies for the 09-06 e2e to drift against). */
 const HIGHLIGHTS_FILENAME = "keepbook-highlights.md";
 
-/** One theme choice: the value + its visible name. */
+/** One theme choice: the family + its visible name. */
 interface ThemeOption {
   value: ReaderSettings["theme"];
   label: string;
 }
 
 /**
- * Issue #164 — a shelf entry is either a complementary light/dark PAIR (the
- * two render together inside one shared visual container — adjacency says
- * "these belong together") or a STANDALONE theme (no counterpart exists).
- * Pairing is presentation only: the radios remain ONE native radio group,
- * and no theme gains a new variant to complete a pair.
+ * Issue #169 (ADR 0022) — the Theme picker lists theme FAMILIES, each of
+ * which ships a Light and a Dark version; the Appearance control below picks
+ * the version. One native radio group (`name="theme"`). Labels are verbatim
+ * (the component + e2e suites pin them by exact name). Issue #170 adds High
+ * Contrast after Marxism; issue #171 lists named custom themes in place of
+ * the single Custom entry.
  */
-type ThemeEntry =
-  | { kind: "pair"; options: readonly [ThemeOption, ThemeOption] }
-  | { kind: "single"; option: ThemeOption };
+const THEME_OPTIONS: ReadonlyArray<ThemeOption> = [
+  { value: "reading-room", label: "Reading Room" },
+  { value: "paper", label: "Paper" },
+  { value: "marxism", label: "Marxism" },
+  { value: "custom", label: "Custom" },
+];
 
-/**
- * The Theme shelves (menu organization): nine themes scan as three calm,
- * independently collapsible groups — Standard, Special, Custom. Each shelf
- * is a native <details>/<summary> disclosure (keyboard-operable for free,
- * the panel's own .settings-group pattern); the radios stay ONE native radio
- * group (`name="theme"`), so arrow keys walk the open shelves' nine choices
- * and the SR "Theme" grouping holds — the details element is itself a group
- * named by its summary (made explicit with role="group" +
- * aria-labelledby). Complementary themes sit side by side in .theme-pair
- * containers (#164); unpaired themes stay standalone rows. Option labels
- * are verbatim (the component + e2e suites pin them by exact name).
- */
-const THEME_SHELVES: ReadonlyArray<{
-  id: string;
-  label: string;
-  entries: ReadonlyArray<ThemeEntry>;
-}> = [
-  {
-    id: "theme-shelf-standard",
-    label: "Standard",
-    entries: [
-      {
-        kind: "pair",
-        options: [
-          { value: "light", label: "Daylight" },
-          { value: "dark", label: "Night" },
-        ],
-      },
-      { kind: "single", option: { value: "sepia", label: "Warm paper" } },
-    ],
-  },
-  {
-    id: "theme-shelf-special",
-    label: "Special",
-    entries: [
-      { kind: "single", option: { value: "trans-light", label: "Trans pride" } },
-      { kind: "single", option: { value: "bi-dark", label: "Bi pride" } },
-      {
-        kind: "pair",
-        options: [
-          { value: "marxism-light", label: "In Defense of Marxism" },
-          { value: "marxism-dark", label: "In Defense of Marxism (Night)" },
-        ],
-      },
-    ],
-  },
-  {
-    id: "theme-shelf-custom",
-    label: "Custom",
-    entries: [
-      {
-        kind: "pair",
-        options: [
-          { value: "custom-light", label: "Custom light" },
-          { value: "custom-dark", label: "Custom dark" },
-        ],
-      },
-    ],
-  },
+/** Issue #169 — the Appearance choices (versions are plainly "Light" and
+ * "Dark" in every theme). */
+const APPEARANCE_OPTIONS: ReadonlyArray<{ value: ReaderSettings["appearance"]; label: string }> = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "Match system" },
 ];
 
 /** A swatch chip's inline custom properties — the four equal palette blocks
@@ -226,19 +173,21 @@ function swatchVars(swatch: ThemeSwatch): CSSProperties {
 }
 
 /**
- * One theme choice row (#164): name, decorative palette chip, native radio.
- * The radio glyph + the shared :checked tint carry the selection state —
- * the presentation stays visual (no readouts, no numbers). `onSelect` is
- * the panel's onTheme (custom-slot seeding lives there).
+ * One theme choice row (#164): name, decorative palette chip (the version
+ * the current appearance shows), native radio. The radio glyph + the
+ * shared :checked tint carry the selection state. `onSelect` is the panel's
+ * onTheme (Custom's record seeding lives there).
  */
 function ThemeRow({
   option,
   onSelect,
   settings,
+  appearance,
 }: {
   option: ThemeOption;
   onSelect: (theme: ReaderSettings["theme"]) => void;
   settings: ReaderSettings;
+  appearance: ResolvedAppearance;
 }) {
   return (
     <label className="settings-row theme-row">
@@ -253,7 +202,7 @@ function ThemeRow({
       <span
         className="theme-swatch"
         aria-hidden="true"
-        style={swatchVars(themeSwatch(option.value, settings))}
+        style={swatchVars(themeSwatch(option.value, settings, appearance))}
       >
         <i />
         <i />
@@ -306,7 +255,8 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
   // because document.activeElement is typed as Element | null.
   const triggerRef = useRef<HTMLElement | null>(null);
 
-  const { settings, update, reset, flushPendingSave, reloadFromStorage } = useSettings();
+  const { settings, resolvedAppearance, update, reset, flushPendingSave, reloadFromStorage } =
+    useSettings();
 
   // Sync the `open` prop with the underlying <dialog> state. showModal()/close
   // are idempotent guards — only flip when state actually differs.
@@ -381,24 +331,15 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
   const onSize = (size: ReaderSettings["size"]) => update({ size });
   const onMeasure = (measure: ReaderSettings["measure"]) => update({ measure });
   const onSpacing = (spacing: ReaderSettings["spacing"]) => update({ spacing });
-  // Issues #86/#120 — the TWO custom slots: activating Custom light /
-  // Custom dark resumes that slot's STORED record when there is one; the
-  // FIRST activation seeds it from its MATCHING preset (light/dark —
-  // SLOT_BASE_THEME). Re-selecting the slot while already on it is a
-  // value-level no-op. Leaving a slot keeps its stored record for the next
-  // activation, and the two slots never touch each other's records.
+  // Issues #86/#120/#169 — choosing Custom resumes its STORED Light and
+  // Dark records; a version never stored seeds from its MATCHING preset
+  // (customRecordsPatch). Leaving Custom keeps both records for the next
+  // activation. Choosing a theme never changes the appearance.
   const onTheme = (theme: ReaderSettings["theme"]) => {
-    const slot = activeSlotOf(theme);
-    if (slot === undefined) {
-      update({ theme });
-      return;
-    }
-    // activeSlotTheme over the OVERRIDDEN theme reads exactly the slot the
-    // reader is activating — a stored record resumes, an empty slot seeds
-    // from its matching preset.
-    const stored = activeSlotTheme({ ...settings, theme });
-    update({ theme, ...slotThemePatch(slot, stored ?? seedCustomTheme(SLOT_BASE_THEME[slot])) });
+    if (theme === "custom") update({ theme, ...customRecordsPatch(settings) });
+    else update({ theme });
   };
+  const onAppearance = (appearance: ReaderSettings["appearance"]) => update({ appearance });
   const onRate = (rate: number) => update({ rate });
   const onVoice = (voiceURI: string) => update({ voice: voiceURI === "" ? undefined : voiceURI });
   const onReset = () => reset(); // D2-04 — restores DEFAULT_SETTINGS
@@ -811,53 +752,53 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
             <summary>Appearance</summary>
             <fieldset className="settings-section">
               <legend>Theme</legend>
-              {/* The three shelves (THEME_SHELVES above): collapsible
-                <details> disclosures — one native radio group, three named
-                groups, each row carrying its theme's equal-block palette
-                chip (themeSwatch — presets byte-matched to app.css, custom
-                slots resolved live). Complementary light/dark themes share
-                one .theme-pair container (#164); unpaired themes remain
-                standalone rows. */}
-              {THEME_SHELVES.map((shelf) => (
-                <details
-                  key={shelf.id}
-                  role="group"
-                  aria-labelledby={shelf.id}
-                  className="theme-shelf"
-                  open
-                >
-                  <summary id={shelf.id}>{shelf.label}</summary>
-                  <div className="theme-shelf-rows">
-                    {shelf.entries.map((entry) =>
-                      entry.kind === "single" ? (
-                        <ThemeRow
-                          key={entry.option.value}
-                          option={entry.option}
-                          onSelect={onTheme}
-                          settings={settings}
-                        />
-                      ) : (
-                        <div className="theme-pair" key={entry.options[0].value}>
-                          {entry.options.map((option) => (
-                            <ThemeRow
-                              key={option.value}
-                              option={option}
-                              onSelect={onTheme}
-                              settings={settings}
-                            />
-                          ))}
-                        </div>
-                      ),
-                    )}
-                  </div>
-                </details>
-              ))}
+              {/* Issue #169 — theme FAMILIES, one native radio group; each
+                row's chip shows the version the current appearance paints
+                (themeSwatch — presets byte-matched to app.css, Custom
+                resolved live). */}
+              <div className="theme-rows">
+                {THEME_OPTIONS.map((option) => (
+                  <ThemeRow
+                    key={option.value}
+                    option={option}
+                    onSelect={onTheme}
+                    settings={settings}
+                    appearance={resolvedAppearance}
+                  />
+                ))}
+              </div>
             </fieldset>
 
-            {/* Issues #86/#120 — the builder: ONLY while a custom slot is
-              selected, directly below the Theme fieldset (inside the shared
-              sheet — no nested dialog). */}
-            {(settings.theme === "custom-light" || settings.theme === "custom-dark") && (
+            {/* Issue #169 — Appearance: which version of the theme shows.
+              "Match system" follows the device live. D flips Light/Dark while
+              reading (the shortcut pins the flipped version). */}
+            <fieldset className="settings-section">
+              <legend>Light or dark</legend>
+              {APPEARANCE_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.value}>
+                  <input
+                    type="radio"
+                    name="appearance"
+                    value={option.value}
+                    checked={settings.appearance === option.value}
+                    onChange={() => onAppearance(option.value)}
+                    aria-describedby="appearance-help"
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+              <p id="appearance-help" className="settings-help">
+                Every theme has a Light and a Dark version. Press D while reading to switch.
+                {settings.theme === "paper" && darkVersionBorrowed("paper")
+                  ? " Paper's Dark version is still being made, so it shows Reading Room Dark for now."
+                  : ""}
+              </p>
+            </fieldset>
+
+            {/* Issues #86/#120 — the builder: ONLY while Custom is the theme,
+              directly below the theme controls (inside the shared sheet — no
+              nested dialog). It edits the version that currently shows. */}
+            {settings.theme === "custom" && (
               <Suspense fallback={null}>
                 <CustomThemeBuilder />
               </Suspense>

@@ -29,13 +29,17 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   // changes nothing for existing readers until they edit a slot.
   // Issue #41 — the ordered 1..10 slot list with stable identities (the
   // default names an identity) bumps the canonical write version 8 → 9.
-  schemaVersion: 9, // STATE-04 — bumped from 8 → 9 in issue #41 (slot identity)
+  // Issue #169 — the theme family + appearance split bumps the canonical
+  // write version 9 → 10.
+  schemaVersion: 10, // STATE-04 — bumped from 9 → 10 in issue #169 (theme families)
   font: "serif", // D-07 warm-paper serif
   size: 18, // D-07 default body size
   measure: 64, // D-07 calm measure
   spacing: "comfortable", // D-07 line-height 1.6
-  theme: "light", // ADR 0005 — Daylight is the default; "sepia" remains the
-  // stored value for the Warm paper theme, so persisted settings survive
+  theme: "reading-room", // ADR 0005/0022 — Reading Room (the old Daylight/Night)
+  // Issue #169 — a brand-new reader follows the device; existing readers
+  // arrive with their old version pinned (settingsMigration.ts).
+  appearance: "system",
   animatePageTurns: false,
   readingMode: "paginated", // D4-12 — paginated default per PROJECT.md
   showReadAloud: true,

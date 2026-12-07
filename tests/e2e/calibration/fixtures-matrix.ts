@@ -144,7 +144,8 @@ export const DEFAULT_CALIBRATION_SETTINGS: ReaderSettings = {
   size: 18,
   measure: 64,
   spacing: "comfortable",
-  theme: "sepia",
+  theme: "paper",
+  appearance: "light",
   rate: 1,
   readingMode: "paginated",
 };

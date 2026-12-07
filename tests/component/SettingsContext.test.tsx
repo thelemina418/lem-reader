@@ -101,7 +101,9 @@ describe("SettingsContext (D2-03 live-apply)", () => {
       </SettingsProvider>,
     );
     const tokens = readTokens();
-    expect(tokens.theme).toBe(DEFAULT_SETTINGS.theme);
+    // Issue #169 — Reading Room, Match system; jsdom has no matchMedia, so
+    // the system resolves Light → the "light" palette.
+    expect(tokens.theme).toBe("light");
     expect(tokens.fontBody).toContain("Literata"); // serif stack
     expect(tokens.fontSizeToken).toBe(`${DEFAULT_SETTINGS.size}px`);
     expect(tokens.measure).toBe(`${DEFAULT_SETTINGS.measure}ch`);
@@ -123,7 +125,7 @@ describe("SettingsContext (D2-03 live-apply)", () => {
     expect(readTokens().fontBody).not.toContain("Literata");
   });
 
-  it("update({theme:'dark'}) writes data-theme='dark' on <html>", () => {
+  it("update({appearance:'dark'}) writes data-theme='dark' (Reading Room Dark) on <html>", () => {
     render(
       <SettingsProvider>
         <Probe />
@@ -131,10 +133,10 @@ describe("SettingsContext (D2-03 live-apply)", () => {
     );
     expect(readTokens().theme).toBe("light");
 
-    act(() => latest?.update({ theme: "dark" }));
+    act(() => latest?.update({ appearance: "dark" }));
 
     expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(latest?.settings.theme).toBe("dark");
+    expect(latest?.settings.appearance).toBe("dark");
   });
 
   it("update({size, measure, spacing}) writes every typography token live", () => {
@@ -160,7 +162,7 @@ describe("SettingsContext (D2-03 live-apply)", () => {
         <Probe />
       </SettingsProvider>,
     );
-    act(() => latest?.update({ font: "sans", theme: "dark", size: 24 }));
+    act(() => latest?.update({ font: "sans", appearance: "dark", size: 24 }));
     act(() => latest?.reset());
     expect(latest?.settings).toEqual(DEFAULT_SETTINGS);
     const tokens = readTokens();
@@ -208,7 +210,8 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
       size: 22,
       measure: 58,
       spacing: "compact",
-      theme: "dark",
+      theme: "reading-room",
+      appearance: "dark",
       rate: 1,
       readingMode: "paginated",
       openAfterAdd: true,
@@ -242,7 +245,8 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
     const persisted: ReaderSettings = {
       ...DEFAULT_SETTINGS,
       schemaVersion: 4,
-      theme: "custom-dark",
+      theme: "custom",
+      appearance: "dark",
       customLightTheme: { baseTheme: "light", tokens: { ...PRESET_SEEDS.light } },
       customDarkTheme: {
         baseTheme: "dark",
@@ -298,7 +302,8 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
       size: 22,
       measure: 58,
       spacing: "compact",
-      theme: "dark",
+      theme: "reading-room",
+      appearance: "dark",
       rate: 1,
       readingMode: "scrolling",
       librarySort: "recently-added",
@@ -353,7 +358,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
         <Probe />
       </SettingsProvider>,
     );
-    act(() => latest?.update({ theme: "dark" }));
+    act(() => latest?.update({ appearance: "dark" }));
 
     // saveSettings is NOT called immediately (debounced).
     expect(saveMock).not.toHaveBeenCalled();
@@ -364,7 +369,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
     });
     const saved = saveMock.mock.calls[0]?.[0];
     expect(saved).toBeDefined();
-    expect(saved).toMatchObject({ theme: "dark" });
+    expect(saved).toMatchObject({ appearance: "dark" });
   });
 
   it("coalesces rapid updates into a single debounced write (Pitfall 5 — no write storm)", async () => {
@@ -391,7 +396,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
         <Probe />
       </SettingsProvider>,
     );
-    act(() => latest?.update({ theme: "dark" }));
+    act(() => latest?.update({ appearance: "dark" }));
     expect(saveMock).not.toHaveBeenCalled();
 
     // Simulate the user tabbing away → visibilitychange-hidden.
@@ -417,7 +422,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
         <Probe />
       </SettingsProvider>,
     );
-    act(() => latest?.update({ theme: "dark" }));
+    act(() => latest?.update({ appearance: "dark" }));
     expect(saveMock).not.toHaveBeenCalled();
 
     // Simulate the user closing/navigating the tab.
@@ -433,7 +438,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
         <Probe />
       </SettingsProvider>,
     );
-    act(() => latest?.update({ theme: "dark" }));
+    act(() => latest?.update({ appearance: "dark" }));
     // visibilityState is already "visible" (jsdom default) — dispatch the
     // event but stay visible. saveSettings must NOT fire from this dispatch.
     document.dispatchEvent(new Event("visibilitychange"));
@@ -449,7 +454,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
         <Probe />
       </SettingsProvider>,
     );
-    act(() => latest?.update({ theme: "dark" }));
+    act(() => latest?.update({ appearance: "dark" }));
     await waitFor(() => {
       expect(latest?.storageState).toBe("unavailable");
     });
@@ -462,7 +467,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
       </SettingsProvider>,
     );
     // Mutate first so reset has something to undo.
-    act(() => latest?.update({ font: "sans", theme: "dark", size: 24 }));
+    act(() => latest?.update({ font: "sans", appearance: "dark", size: 24 }));
     await waitFor(() => {
       expect(saveMock).toHaveBeenCalled();
     });
@@ -484,7 +489,7 @@ describe("SettingsContext (02-02 persistence + STATE-05)", () => {
     );
     await waitFor(() => expect(loadMock).toHaveBeenCalledTimes(1));
     // A pending pre-import edit (still inside the debounce)...
-    act(() => latest?.update({ theme: "dark" }));
+    act(() => latest?.update({ appearance: "dark" }));
     // ...then the import replaces the stored row with different slots.
     const importedSlots = defaultHighlightSlots().map((slot, i) =>
       i === 0 ? { ...slot, name: "Imported", tags: ["from-bundle"] } : slot,

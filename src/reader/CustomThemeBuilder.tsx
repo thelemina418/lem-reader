@@ -1,8 +1,10 @@
 // src/reader/CustomThemeBuilder.tsx
 // The custom-theme builder (issue #86, decision #73; issues #120/#146; the
 // calm presentation #164): the disclosure section directly below the Theme
-// fieldset, rendered ONLY while a custom slot is active (theme "custom-light"
-// / "custom-dark"). It edits the ACTIVE slot's color rows — a native
+// fieldset, rendered ONLY while Custom is the theme. Issue #169: Custom's
+// two slots are its Light and Dark versions; the builder edits the version
+// the current appearance shows (issue #171 replaces this with a side-by-side
+// Light/Dark editor). It edits the ACTIVE slot's color rows — a native
 // <input type="color"> paired with a small editable hex text field, both
 // writing the same token — the conditional readability message, the one-tap
 // "Improve readability" nudge, and the quiet "Reset to base colors" restore.
@@ -47,6 +49,7 @@
 // reduced-motion posture is inherited: token swaps are instant inline
 // writes; no transitions are added here (A11Y-06).
 import { useEffect, useState } from "react";
+import { resolvePalette } from "../settings/themeResolution";
 import { useSettings } from "../settings/SettingsContext";
 // Issue #98 (decision #96) — the ONE polite status-region primitive.
 import { StatusRegion } from "../ui/StatusRegion";
@@ -175,15 +178,16 @@ function TokenRow({
 }
 
 export function CustomThemeBuilder() {
-  const { settings, update } = useSettings();
-  // Issue #120 — the builder edits the ACTIVE slot only (the slot selected
-  // in the Theme fieldset); the other slot's record rides untouched. Hooks
+  const { settings, resolvedAppearance, update } = useSettings();
+  // Issue #120 — the builder edits the ACTIVE slot only (issue #169: the
+  // version the appearance shows); the other slot's record rides untouched. Hooks
   // run unconditionally (rules of hooks); the early return below only
   // guards the render. The builder is mounted only under an active custom
   // slot, where the schema's superRefine guarantees the slot's record is
   // present — the guard keeps TS honest without inventing fallback state.
-  const slot = activeSlotOf(settings.theme);
-  const customTheme = activeSlotTheme(settings);
+  const palette = resolvePalette(settings.theme, resolvedAppearance);
+  const slot = activeSlotOf(palette);
+  const customTheme = activeSlotTheme(settings, palette);
   const tokens = customTheme?.tokens;
   const settled = useDebouncedValue(tokens, CHECK_DEBOUNCE_MS);
 
@@ -244,6 +248,7 @@ export function CustomThemeBuilder() {
     <details className="custom-theme-builder" open>
       <summary>Customize colors</summary>
       <p className="settings-help">
+        {`Editing the ${resolvedAppearance === "dark" ? "Dark" : "Light"} version. `}
         Choose your colors; the rest of the page adapts automatically.
       </p>
       <div className="custom-theme-rows">

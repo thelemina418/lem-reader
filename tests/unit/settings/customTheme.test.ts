@@ -640,24 +640,27 @@ const V3_RECORD: ReaderSettings = {
   size: 18,
   measure: 64,
   spacing: "comfortable",
-  theme: "sepia",
+  theme: "paper",
+  appearance: "light",
   animatePageTurns: false,
   readingMode: "paginated",
   voice: undefined,
   rate: 1,
 };
 
-describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () => {
+describe("ReaderSettingsSchema hydration — Custom's two versions (#120, #169)", () => {
   it("a v3 record without either slot record parses unchanged (additive widening)", () => {
     const parsed = ReaderSettingsSchema.safeParse(V3_RECORD);
     expect(parsed.success).toBe(true);
   });
 
-  it("theme 'custom-light' + a valid record parses, carrying the tokens", () => {
+  it("theme 'custom' (Light) with both records parses, carrying the tokens", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      theme: "custom-light",
+      theme: "custom",
+      appearance: "light",
       customLightTheme: seedCustomTheme("light"),
+      customDarkTheme: seedCustomTheme("dark"),
     };
     const parsed = ReaderSettingsSchema.safeParse(record);
     expect(parsed.success).toBe(true);
@@ -667,10 +670,12 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
     }
   });
 
-  it("theme 'custom-dark' + a valid record parses, carrying the tokens", () => {
+  it("theme 'custom' (Dark) with both records parses, carrying the tokens", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      theme: "custom-dark",
+      theme: "custom",
+      appearance: "dark",
+      customLightTheme: seedCustomTheme("light"),
       customDarkTheme: seedCustomTheme("dark"),
     };
     const parsed = ReaderSettingsSchema.safeParse(record);
@@ -683,7 +688,8 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
   it("an inactive slot may carry a record while the OTHER slot is active (issue #120 — both saved)", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      theme: "custom-dark",
+      theme: "custom",
+      appearance: "dark",
       customLightTheme: seedCustomTheme("sepia"),
       customDarkTheme: seedCustomTheme("dark"),
     };
@@ -696,13 +702,17 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
   });
 
   it.each([
-    ["custom-light", "customLightTheme"],
-    ["custom-dark", "customDarkTheme"],
+    ["customLightTheme", "customDarkTheme"],
+    ["customDarkTheme", "customLightTheme"],
   ] as const)(
-    "theme '%s' WITHOUT its slot record fails parse (the corrupt routing precondition)",
-    (theme, field) => {
-      const record = { ...V3_RECORD, theme };
-      expect(record).not.toHaveProperty(field);
+    "theme 'custom' WITHOUT its %s record fails parse (the corrupt routing precondition)",
+    (missing, present) => {
+      const record = {
+        ...V3_RECORD,
+        theme: "custom" as const,
+        [present]: seedCustomTheme(present === "customLightTheme" ? "light" : "dark"),
+      };
+      expect(record).not.toHaveProperty(missing);
       expect(ReaderSettingsSchema.safeParse(record).success).toBe(false);
     },
   );
@@ -715,7 +725,9 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
   ])("an invalid token value (%s) fails parse", (_label, hex) => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      theme: "custom-light",
+      theme: "custom",
+      appearance: "light",
+      customDarkTheme: seedCustomTheme("dark"),
       customLightTheme: {
         baseTheme: "sepia",
         tokens: { ...PRESET_SEEDS.sepia, surface: hex },
@@ -727,7 +739,9 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
   it("an invalid baseTheme fails parse", () => {
     const record = {
       ...V3_RECORD,
-      theme: "custom-light",
+      theme: "custom",
+      appearance: "light",
+      customDarkTheme: seedCustomTheme("dark"),
       customLightTheme: {
         baseTheme: "custom",
         tokens: PRESET_SEEDS.sepia,
@@ -739,7 +753,9 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
   it("uppercase hex parses (never coerced on read; the UI commits lowercase)", () => {
     const record: ReaderSettings = {
       ...V3_RECORD,
-      theme: "custom-light",
+      theme: "custom",
+      appearance: "light",
+      customDarkTheme: seedCustomTheme("dark"),
       customLightTheme: {
         baseTheme: "sepia",
         tokens: { ...PRESET_SEEDS.sepia, ink: "#1F1B16" },
@@ -756,7 +772,8 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
     const record: ReaderSettings = {
       ...V3_RECORD,
       schemaVersion: 5,
-      theme: "custom-dark",
+      theme: "custom",
+      appearance: "dark",
       customLightTheme: seedCustomTheme("light"),
       customDarkTheme: {
         baseTheme: "dark",
@@ -776,7 +793,8 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
     const record: ReaderSettings = {
       ...V3_RECORD,
       schemaVersion: 5,
-      theme: "custom-light",
+      theme: "custom",
+      appearance: "light",
       customLightTheme: seedCustomTheme("light"),
       customDarkTheme: seedCustomTheme("dark"),
     };
@@ -808,8 +826,10 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
     const record: ReaderSettings = {
       ...V3_RECORD,
       schemaVersion: 5,
-      theme: "custom-light",
+      theme: "custom",
+      appearance: "light",
       customLightTheme: seedCustomTheme("light"),
+      customDarkTheme: seedCustomTheme("dark"),
     };
     const parsed = ReaderSettingsSchema.safeParse(record);
     expect(parsed.success).toBe(true);
@@ -832,7 +852,9 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
     const record: ReaderSettings = {
       ...V3_RECORD,
       schemaVersion: 5,
-      theme: "custom-dark",
+      theme: "custom",
+      appearance: "dark",
+      customLightTheme: seedCustomTheme("light"),
       customDarkTheme: {
         baseTheme: "dark",
         tokens: { ...PRESET_SEEDS.dark, board: "#0E1A14", brass: "#C49A6C" },
@@ -854,7 +876,9 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
       const record = {
         ...V3_RECORD,
         schemaVersion: 5,
-        theme: "custom-light" as const,
+        theme: "custom" as const,
+        appearance: "light" as const,
+        customDarkTheme: seedCustomTheme("dark"),
         customLightTheme: {
           baseTheme: "light" as const,
           tokens: { ...PRESET_SEEDS.light, [field]: "#12345" },
@@ -868,7 +892,9 @@ describe("ReaderSettingsSchema hydration — the two custom slots (#120)", () =>
     const record: ReaderSettings = {
       ...V3_RECORD,
       schemaVersion: 5,
-      theme: "custom-light",
+      theme: "custom",
+      appearance: "light",
+      customDarkTheme: seedCustomTheme("dark"),
       customLightTheme: {
         baseTheme: "light",
         tokens: { ...PRESET_SEEDS.light, board: "#1A2B3C", lit: "#2A3B4C" },

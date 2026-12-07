@@ -95,7 +95,8 @@ const preferences = {
   size: 18 as const,
   measure: 58 as const,
   spacing: "comfortable" as const,
-  theme: "sepia" as const,
+  theme: "paper" as const,
+  appearance: "light" as const,
   readingMode: "paginated" as const,
 };
 
@@ -196,8 +197,8 @@ describe("exporting corrections", () => {
       schemaVersion: number;
       corrections?: unknown[];
     };
-    expect(bundle.schemaVersion).toBe(14);
-    expect(BUNDLE_WRITER_VERSION).toBe(14);
+    expect(bundle.schemaVersion).toBe(15);
+    expect(BUNDLE_WRITER_VERSION).toBe(15);
     expect(bundle.corrections).toEqual([]);
   });
 });

@@ -10,7 +10,7 @@
 //     the reader's pick stays the stored value and every theme and
 //     appearance gets a visible version of it;
 //   - "theme" paints nothing here: the theme's own --progress-fill owns the
-//     fill (flag washes in the specialty themes included).
+//     fill (the Marxism banner wash included).
 //
 // Pure — no DOM. applyTheme writes the result; the settings panel previews
 // through the same functions, so preview = render.
@@ -19,8 +19,9 @@ import type {
   ProgressRibbonColor,
   ProgressRibbonThickness,
 } from "../content/schema";
-import { namedRibbonSeed, nonTextColorOn, surfaceDisposition } from "./customTheme";
-import { STATIC_THEME_HIGHLIGHT_BASES, highlightBases } from "./highlightTint";
+import { namedRibbonSeed, nonTextColorOn } from "./customTheme";
+import { highlightBases } from "./highlightTint";
+import type { ResolvedAppearance } from "./themeResolution";
 import { PROGRESS_RIBBON_THICKNESS_PX } from "./tokens";
 
 export const DEFAULT_PROGRESS_RIBBON_THICKNESS: ProgressRibbonThickness = "medium";
@@ -66,26 +67,28 @@ export function ribbonFillOn(s: RibbonSettings, surfaceHex: string): string | un
   return seed === undefined ? undefined : nonTextColorOn(seed, surfaceHex);
 }
 
-/** The settings' ribbon, resolved against the active theme's surface. */
-export function resolveProgressRibbon(s: RibbonSettings): ResolvedProgressRibbon {
+/** The settings' ribbon, resolved against the active theme's surface in the
+ * resolved appearance (issue #169). */
+export function resolveProgressRibbon(
+  s: RibbonSettings,
+  appearance: ResolvedAppearance,
+): ResolvedProgressRibbon {
   const visible = s.progressRibbonVisible ?? true;
   const thickness = s.progressRibbonThickness ?? DEFAULT_PROGRESS_RIBBON_THICKNESS;
   return {
     visible,
     thickness,
     heightPx: visible ? PROGRESS_RIBBON_THICKNESS_PX[thickness] : 0,
-    fill: ribbonFillOn(s, highlightBases(s).surface),
+    fill: ribbonFillOn(s, highlightBases(s, appearance).surface),
   };
 }
 
 /** The two preview surfaces the color picker shows: the active theme's
- * surface for its own appearance, the Daylight / Night surface for the
- * other — so the reader sees the pick on both a light and a dark page. */
+ * Light and Dark versions (issue #169 — every theme ships both), so the
+ * reader sees the pick on both a light and a dark page of their own theme. */
 export function ribbonPreviewSurfaces(s: RibbonSettings): { light: string; dark: string } {
-  const active = highlightBases(s).surface;
-  const isLight = surfaceDisposition(active) === "light";
   return {
-    light: isLight ? active : STATIC_THEME_HIGHLIGHT_BASES.light.surface,
-    dark: isLight ? STATIC_THEME_HIGHLIGHT_BASES.dark.surface : active,
+    light: highlightBases(s, "light").surface,
+    dark: highlightBases(s, "dark").surface,
   };
 }

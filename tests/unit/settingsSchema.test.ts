@@ -12,6 +12,9 @@ import {
 } from "../../src/content/schema";
 import { applyTheme } from "../../src/settings/applyTheme";
 import { DEFAULT_SETTINGS } from "../../src/settings/defaults";
+// Legacy rows (pre-#169 flat theme values) reach the schema only through the
+// pre-parse migration at every settings-entry seam.
+import { migrateReaderSettings } from "../../src/settings/settingsMigration";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -20,14 +23,15 @@ import { DEFAULT_SETTINGS } from "../../src/settings/defaults";
 // may or may not validate; Zod is the authority, not TS here).
 function validSettings(overrides: Record<string, unknown> = {}): unknown {
   return {
-    // The canonical v9 write shape (issue #41). Tests of legacy v1..v8
+    // The canonical v10 write shape (issue #169). Tests of legacy v1..v9
     // rows pass an explicit schemaVersion override.
-    schemaVersion: 9,
+    schemaVersion: 10,
     font: "serif",
     size: 18,
     measure: 64,
     spacing: "comfortable",
-    theme: "light",
+    theme: "reading-room",
+    appearance: "system",
     readingMode: "paginated",
     animatePageTurns: false,
     rate: 1,
@@ -60,7 +64,7 @@ describe("ReaderSettingsSchema accepts valid combinations", () => {
   it("parses the D-07 default baseline and round-trips every field", () => {
     const parsed = ReaderSettingsSchema.parse(validSettings());
     expect(parsed).toEqual(DEFAULT_SETTINGS);
-    expect(parsed.schemaVersion).toBe(9);
+    expect(parsed.schemaVersion).toBe(10);
     expect(parsed.readingMode).toBe("paginated");
     expect(parsed.librarySort).toBe("recently-added");
     expect(parsed.openAfterAdd).toBe(true);
@@ -123,12 +127,24 @@ describe("ReaderSettingsSchema accepts valid combinations", () => {
     expect(ReaderSettingsSchema.parse(validSettings(override)).spacing).toBe(override.spacing);
   });
 
+  // Issue #169 — theme families (Custom needs both records — see
+  // customTheme.test.ts) and the three appearances.
   it.each([
-    ["sepia", { theme: "sepia" }],
-    ["light", { theme: "light" }],
-    ["dark", { theme: "dark" }],
+    ["reading-room", { theme: "reading-room" }],
+    ["paper", { theme: "paper" }],
+    ["marxism", { theme: "marxism" }],
   ])("accepts theme=%s", (_label, override) => {
     expect(ReaderSettingsSchema.parse(validSettings(override)).theme).toBe(override.theme);
+  });
+
+  it.each(["light", "dark", "system"])("accepts appearance=%s", (appearance) => {
+    expect(ReaderSettingsSchema.parse(validSettings({ appearance })).appearance).toBe(appearance);
+  });
+
+  it.each(["trans-light", "bi-dark"])("accepts retiredThemeNotice=%s", (retired) => {
+    expect(
+      ReaderSettingsSchema.parse(validSettings({ retiredThemeNotice: retired })).retiredThemeNotice,
+    ).toBe(retired);
   });
 });
 
@@ -144,8 +160,14 @@ describe("ReaderSettingsSchema.parse rejects out-of-contract records", () => {
     // v6 as the canonical write version; issue #222 (the slots' dormant hex)
     // adds v8 as the canonical write version. v1..v7 legacy rows hydrate (and
     // the pre-#120 custom shape / pre-#222 slot shape migrate pre-parse —
-    // settingsMigration.ts); v9+ forward-rejects (V5 boundary discipline).
-    ["non-literal schemaVersion (STATE-04 hook — v10 forward-rejects)", { schemaVersion: 10 }],
+    // settingsMigration.ts); issue #41 adds v9 and issue #169 (theme
+    // families) v10; v11+ forward-rejects (V5 boundary discipline).
+    ["non-literal schemaVersion (STATE-04 hook — v11 forward-rejects)", { schemaVersion: 11 }],
+    ["a pre-#169 flat theme reaching parse un-migrated", { theme: "sepia" }],
+    ["a retired theme reaching parse un-migrated", { theme: "bi-dark" }],
+    ["unknown appearance value", { appearance: "dim" }],
+    ["missing appearance (required — no hydration default)", { appearance: undefined }],
+    ["unknown retiredThemeNotice value", { retiredThemeNotice: "sepia" }],
     ["schemaVersion as string", { schemaVersion: "1" }],
     ["missing schemaVersion", { schemaVersion: undefined }],
     ["unknown font value", { font: "comic-sans" }],
@@ -202,11 +224,13 @@ describe("ReaderSettingsSchema hydrates readingMode for legacy v1 rows (D4-12, P
       spacing: "comfortable",
       theme: "sepia",
     };
-    const parsed = ReaderSettingsSchema.parse(legacyRow);
+    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
     expect(parsed.schemaVersion).toBe(1); // schemaVersion is NOT mutated by parse
     expect(parsed.readingMode).toBe("paginated"); // .default fires
     expect(parsed.font).toBe("serif");
-    expect(parsed.theme).toBe("sepia");
+    // Issue #169 — the flat "sepia" migrates pre-parse to Paper, Light pinned.
+    expect(parsed.theme).toBe("paper");
+    expect(parsed.appearance).toBe("light");
   });
 
   it("a v2 row may explicitly carry readingMode: 'scrolling'", () => {
@@ -217,8 +241,12 @@ describe("ReaderSettingsSchema hydrates readingMode for legacy v1 rows (D4-12, P
     expect(parsed.schemaVersion).toBe(2);
   });
 
-  it("DEFAULT_SETTINGS mirrors the v9 canonical shape (schemaVersion 9 + readingMode paginated + read-aloud defaults + library sort default + openAfterAdd default + the five highlight slots + no custom slot records)", () => {
-    expect(DEFAULT_SETTINGS.schemaVersion).toBe(9);
+  it("DEFAULT_SETTINGS mirrors the v10 canonical shape (schemaVersion 10 + Reading Room, Match system + readingMode paginated + read-aloud defaults + library sort default + openAfterAdd default + the five highlight slots + no custom slot records)", () => {
+    expect(DEFAULT_SETTINGS.schemaVersion).toBe(10);
+    // Issue #169 — a brand-new reader follows the device.
+    expect(DEFAULT_SETTINGS.theme).toBe("reading-room");
+    expect(DEFAULT_SETTINGS.appearance).toBe("system");
+    expect(DEFAULT_SETTINGS.retiredThemeNotice).toBeUndefined();
     expect(DEFAULT_SETTINGS.readingMode).toBe("paginated");
     // Issue #40 — the read-aloud defaults: no picked voice (platform
     // default) and the 1× rate multiplier.
@@ -277,7 +305,7 @@ describe("ReaderSettingsSchema hydrates openAfterAdd for legacy v1..v5 rows (iss
       rate: 1,
       librarySort: "recently-added",
     };
-    const parsed = ReaderSettingsSchema.parse(legacyRow);
+    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
     expect(parsed.schemaVersion).toBe(5); // schemaVersion is NOT mutated by parse
     expect(parsed.openAfterAdd).toBe(true); // .default fires
   });
@@ -291,7 +319,7 @@ describe("ReaderSettingsSchema hydrates openAfterAdd for legacy v1..v5 rows (iss
       spacing: "comfortable",
       theme: "sepia",
     };
-    const parsed = ReaderSettingsSchema.parse(legacyRow);
+    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
     expect(parsed.schemaVersion).toBe(1);
     expect(parsed.readingMode).toBe("paginated");
     expect(parsed.rate).toBe(1);
@@ -301,7 +329,7 @@ describe("ReaderSettingsSchema hydrates openAfterAdd for legacy v1..v5 rows (iss
 
   it.each([false, true] as const)("a v6 row carries the explicit choice %s", (choice) => {
     const parsed = ReaderSettingsSchema.parse(validSettings({ openAfterAdd: choice }));
-    expect(parsed.schemaVersion).toBe(9);
+    expect(parsed.schemaVersion).toBe(10);
     expect(parsed.openAfterAdd).toBe(choice);
   });
 
@@ -338,7 +366,7 @@ describe("ReaderSettingsSchema hydrates the highlight slots for legacy v1..v6 ro
       librarySort: "recently-added",
       openAfterAdd: true,
     };
-    const parsed = ReaderSettingsSchema.parse(legacyRow);
+    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
     expect(parsed.schemaVersion).toBe(6); // schemaVersion is NOT mutated by parse
     expect(parsed.highlightSlots).toEqual(defaultHighlightSlots()); // .default fires
     expect(parsed.defaultHighlightSlotId).toBe("slot-1");
@@ -437,7 +465,7 @@ describe("ReaderSettingsSchema hydrates librarySort for legacy v1..v3 rows (issu
       readingMode: "paginated",
       rate: 1,
     };
-    const parsed = ReaderSettingsSchema.parse(legacyRow);
+    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
     expect(parsed.schemaVersion).toBe(3); // schemaVersion is NOT mutated by parse
     expect(parsed.librarySort).toBe("recently-added"); // .default fires
   });
@@ -451,7 +479,7 @@ describe("ReaderSettingsSchema hydrates librarySort for legacy v1..v3 rows (issu
       spacing: "comfortable",
       theme: "sepia",
     };
-    const parsed = ReaderSettingsSchema.parse(legacyRow);
+    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
     expect(parsed.schemaVersion).toBe(1);
     expect(parsed.readingMode).toBe("paginated");
     expect(parsed.rate).toBe(1);
@@ -487,7 +515,7 @@ describe("ReaderSettingsSchema hydrates read-aloud prefs for legacy v1/v2 rows (
       spacing: "comfortable",
       theme: "sepia",
     };
-    const parsed = ReaderSettingsSchema.parse(legacyRow);
+    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
     expect(parsed.schemaVersion).toBe(1); // schemaVersion is NOT mutated by parse
     expect(parsed.voice).toBeUndefined();
     expect(parsed.rate).toBe(1);
@@ -623,9 +651,10 @@ describe("measure closed-set agreement (tokens ↔ schema ↔ Constraints)", () 
 
 describe("applyTheme writes :root tokens from validated settings", () => {
   it("applies the D-07 default baseline to documentElement", () => {
-    applyTheme(DEFAULT_SETTINGS);
+    applyTheme(DEFAULT_SETTINGS, "light");
     const root = document.documentElement;
     expect(root.dataset.theme).toBe("light");
+    expect(root.dataset.appearance).toBe("light");
     expect(root.style.getPropertyValue("--font-body")).toContain("Literata");
     expect(root.style.getPropertyValue("--font-size")).toBe("18px");
     expect(root.style.getPropertyValue("--line-height")).toBe("1.6");
@@ -635,24 +664,28 @@ describe("applyTheme writes :root tokens from validated settings", () => {
   });
 
   it("swaps every token when given a non-default validated record", () => {
-    applyTheme({
-      schemaVersion: 2,
-      font: "sans",
-      size: 22,
-      // D21-01 (POLISH-09): 58 — a valid non-default step (72 left the union).
-      measure: 58,
-      spacing: "spacious",
-      theme: "dark",
-      readingMode: "paginated",
-      rate: 1,
-      librarySort: "recently-added",
-      openAfterAdd: true,
-      showMarginNotes: true, // issue #127
-      showReadAloud: true,
-      speechNoticeDismissed: false, // issue #163 — the remembered add-dialog checkbox
-      highlightSlots: defaultHighlightSlots(), // issue #195 — the five slots
-      defaultHighlightSlotId: "slot-1",
-    });
+    applyTheme(
+      {
+        schemaVersion: 2,
+        font: "sans",
+        size: 22,
+        // D21-01 (POLISH-09): 58 — a valid non-default step (72 left the union).
+        measure: 58,
+        spacing: "spacious",
+        theme: "reading-room",
+        appearance: "dark",
+        readingMode: "paginated",
+        rate: 1,
+        librarySort: "recently-added",
+        openAfterAdd: true,
+        showMarginNotes: true, // issue #127
+        showReadAloud: true,
+        speechNoticeDismissed: false, // issue #163 — the remembered add-dialog checkbox
+        highlightSlots: defaultHighlightSlots(), // issue #195 — the five slots
+        defaultHighlightSlotId: "slot-1",
+      },
+      "dark",
+    );
     const root = document.documentElement;
     expect(root.dataset.theme).toBe("dark");
     expect(root.style.getPropertyValue("--font-body")).toContain("system-ui");
@@ -671,7 +704,7 @@ describe("ReaderSettingsSchema hydrates showMarginNotes (issue #127)", () => {
     delete row.showMarginNotes;
     const parsed = ReaderSettingsSchema.parse(row);
     expect(parsed.showMarginNotes).toBe(true);
-    expect(parsed.schemaVersion).toBe(9);
+    expect(parsed.schemaVersion).toBe(10);
   });
 
   it("keeps the reader's choice", () => {

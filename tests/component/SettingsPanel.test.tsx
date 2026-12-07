@@ -88,17 +88,24 @@ describe("SettingsPanel — structure + aria (D2-01)", () => {
     for (const name of ["Compact", "Comfortable", "Spacious"]) {
       expect(screen.getByRole("radio", { name })).not.toBeNull();
     }
-    // Issue #120 — the theme group carries the three presets PLUS the two
-    // independently saved custom slots (no single "Custom" radio anymore).
-    for (const name of ["Daylight", "Warm paper", "Night", "Custom light", "Custom dark"]) {
-      expect(screen.getByRole("radio", { name })).not.toBeNull();
-    }
-    // Issue #120 — no single "Custom" THEME radio (the two saved slots
-    // replaced it). Issue #196 — the HIGHLIGHT SLOT editors each carry a
-    // per-slot "Custom" color radio of their own; the theme group itself
-    // still has none, so the claim is scoped to the theme group.
+    // Issue #169 — the theme group lists theme FAMILIES (one radio group);
+    // the Light / Dark / Match system appearance is its own group.
     const themeGroup = screen.getByRole("group", { name: /^Theme/ });
-    expect(within(themeGroup).queryByRole("radio", { name: "Custom" })).toBeNull();
+    expect(
+      within(themeGroup)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Reading Room", "Paper", "Marxism", "Custom"]);
+    const appearanceGroup = screen.getByRole("group", { name: /^Light or dark/ });
+    expect(
+      within(appearanceGroup)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Light", "Dark", "Match system"]);
+    // A brand-new reader matches the system.
+    expect(appearanceRadio("Match system")).toBeChecked();
+    // The retired pride themes are gone from the picker (ADR 0022).
+    expect(screen.queryByRole("radio", { name: /pride/i })).toBeNull();
   });
 
   it("renders the size and reading-width ranges with the default readouts", () => {
@@ -119,34 +126,34 @@ describe("SettingsPanel — structure + aria (D2-01)", () => {
   });
 });
 
-// ── Issue #164 — pairing is presentation ────────────────────────────────────
-// Complementary light/dark themes share one visual container (.theme-pair);
-// unpaired themes remain standalone rows. Pairing never splits the native
-// radio group, and no theme gains a variant to complete a pair.
-describe("SettingsPanel — theme shelf pairing (#164)", () => {
-  it("complementary themes share a .theme-pair container; unpaired themes stand alone", () => {
+// ── Issue #169 — theme and appearance are independent choices ──────────────
+describe("SettingsPanel — theme × appearance (issue #169)", () => {
+  it("choosing a theme keeps the appearance; choosing an appearance keeps the theme", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    const pairs = Array.from(document.querySelectorAll(".theme-pair"));
-    const expectedPairs = [
-      ["Daylight", "Night"],
-      ["In Defense of Marxism", "In Defense of Marxism (Night)"],
-      ["Custom light", "Custom dark"],
-    ];
-    expect(pairs).toHaveLength(expectedPairs.length);
-    const namesIn = (el: Element) =>
-      Array.from(el.querySelectorAll('input[name="theme"]')).map(
-        (i) => i.closest("label")?.textContent ?? "",
-      );
-    expectedPairs.forEach((names, i) => {
-      expect(namesIn(pairs[i]!)).toEqual(names);
+    act(() => {
+      fireEvent.click(appearanceRadio("Dark"));
     });
-    // The unpaired themes never ride inside a pair container.
-    for (const name of ["Warm paper", "Trans pride", "Bi pride"]) {
-      const radio = screen.getByRole("radio", { name });
-      expect(radio.closest(".theme-pair")).toBeNull();
-    }
-    // The nine radios remain ONE native group (arrow-key walk intact).
-    expect(document.querySelectorAll('input[name="theme"]')).toHaveLength(9);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    act(() => {
+      fireEvent.click(themeRadio("Marxism"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("marxism-dark");
+    expect(appearanceRadio("Dark")).toBeChecked();
+    act(() => {
+      fireEvent.click(appearanceRadio("Light"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("marxism-light");
+    expect(themeRadio("Marxism")).toBeChecked();
+  });
+
+  it("Paper + Dark shows Reading Room Dark for now, and says so (#170 authors Paper Dark)", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    act(() => {
+      fireEvent.click(themeRadio("Paper"));
+      fireEvent.click(appearanceRadio("Dark"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(screen.getByText(/Paper's Dark version is still being made/)).not.toBeNull();
   });
 });
 
@@ -216,6 +223,16 @@ describe("SettingsPanel — backdrop scrim dismissal (260908-o0w)", () => {
 // module source as a string at import time.
 import settingsPanelSource from "../../src/reader/SettingsPanel.tsx?raw";
 
+/** Issue #169 — a theme-family radio, scoped to the Theme group (the
+ * progress ribbon also has a "Custom" radio). */
+function themeRadio(name: string) {
+  return within(screen.getByRole("group", { name: /^Theme/ })).getByRole("radio", { name });
+}
+/** A Light / Dark / Match system radio. */
+function appearanceRadio(name: string) {
+  return within(screen.getByRole("group", { name: /^Light or dark/ })).getByRole("radio", { name });
+}
+
 describe("SettingsPanel — focus-restore call site (Pitfall 1)", () => {
   it("contains `triggerRef.current?.focus()` in the close listener", () => {
     expect(settingsPanelSource).toContain("triggerRef.current?.focus()");
@@ -242,7 +259,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("activating Custom light seeds from its MATCHING preset and mounts the builder", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     expect(document.documentElement.dataset.theme).toBe("custom-light");
     // Seeded from the LIGHT preset (issue #120: a slot seeds from its
@@ -265,7 +283,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("activating Custom dark seeds from its MATCHING preset (the slots never share a record)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(document.documentElement.dataset.theme).toBe("custom-dark");
     expect(inlineToken("--surface")).toBe("#141a17");
@@ -277,7 +296,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("every color picker and hex field carries an accessible name", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     for (const label of ["Surface", "Raised surface", "Text", "Accent", "Hairline"]) {
       expect(await screen.findByLabelText(`${label} color`)).not.toBeNull();
@@ -292,7 +312,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("groups the four chrome rows under a 'Frame' fieldset (#146, #164)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     await screen.findByText("Customize colors");
     const group = document.querySelector("fieldset.custom-theme-group");
@@ -314,11 +335,13 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("shows no contrast numbers or room terminology, and stays silent while colors are fine (#164)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     await screen.findByText("Customize colors");
     const panel = document.querySelector("dialog.settings-panel");
-    expect(panel?.textContent).not.toMatch(/room|lit board|brass|\bband\b/i);
+    // "Reading Room" is a theme NAME (#169), not the builder's room metaphor.
+    expect(panel?.textContent).not.toMatch(/(?<!reading )room|lit board|brass|\bband\b/i);
     expect(panel?.textContent).not.toMatch(/\d:\d/);
     // Healthy seed colors: no message and no correction affordance —
     // correction happens only when the reader asks for it.
@@ -329,7 +352,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("an untouched chrome row shows its DERIVED value; editing stores it (#146 derive-until-edited)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     // The derived band (resolved from the light seeds, not the :root literal).
     const band = (await screen.findByLabelText("Header background hex value")) as HTMLInputElement;
@@ -346,7 +370,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("a non-green accent repaints the band inline — never the preset enamel (#146)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     const before = inlineToken("--board");
     const accent = (await screen.findByLabelText("Accent hex value")) as HTMLInputElement;
@@ -363,7 +388,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("warns when colors need attention and Improve readability moves only the metal (#164)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     const raised = await screen.findByLabelText("Raised surface hex value");
     const brass = await screen.findByLabelText("Borders and focus hex value");
@@ -392,7 +418,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("a hard-to-read band pair warns and Improve readability moves the band only (#146, #164)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     // Break EXACTLY the band pair: a near-white band under the derived
     // near-white band text.
@@ -423,7 +450,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("a valid hex commit applies the token inline and snaps the field", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     const hex = (await screen.findByLabelText("Text hex value")) as HTMLInputElement;
     act(() => {
@@ -436,7 +464,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("an invalid (incomplete) hex leaves the stored token unchanged and keeps the draft", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     const hex = (await screen.findByLabelText("Text hex value")) as HTMLInputElement;
     act(() => {
@@ -449,7 +478,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("switching to a preset and back RESUMES that slot's stored record", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     const hex = await screen.findByLabelText("Text hex value");
     act(() => {
@@ -458,7 +488,7 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     // To a preset: data-theme flips, the inline palette is REMOVED (the CSS
     // block owns the preset again), the builder unmounts.
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Daylight" }));
+      fireEvent.click(themeRadio("Reading Room"));
     });
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(inlineToken("--ink")).toBe("");
@@ -466,7 +496,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     // Back to Custom light: the STORED record resumes (edit intact) — not a
     // re-seed.
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     expect(document.documentElement.dataset.theme).toBe("custom-light");
     expect(inlineToken("--ink")).toBe("#123456");
@@ -477,7 +508,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     // Edit the light slot.
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     let hex = await screen.findByLabelText("Text hex value");
     act(() => {
@@ -486,7 +518,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     // Switch to the dark slot: it seeds from the DARK preset (the light
     // slot's edit does not bleed in).
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(document.documentElement.dataset.theme).toBe("custom-dark");
     expect(inlineToken("--ink")).toBe("#e6e9e4");
@@ -499,7 +532,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     expect(inlineToken("--ink")).toBe("#654321");
     // Back to the light slot: ITS edit resumes untouched.
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     expect(inlineToken("--ink")).toBe("#123456");
     expect(inlineToken("--surface")).toBe("#f7f7f5");
@@ -508,7 +542,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("the builder warns when colors need attention and Improve readability restores the offending pair only (#164)", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     // Break EXACTLY ONE policed pair: ink = the surface color (text on
     // surface 1:1). The accent pair still clears AA on the untouched
@@ -541,7 +576,8 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("Reset to base colors restores the slot's seed tokens while staying custom", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     const hex = await screen.findByLabelText("Text hex value");
     act(() => {
@@ -558,14 +594,16 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   it("the panel-wide Reset drops BOTH slots; each re-activation re-seeds fresh", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     let hex = await screen.findByLabelText("Text hex value");
     act(() => {
       fireEvent.change(hex, { target: { value: "#123456" } });
     });
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     hex = await screen.findByLabelText("Text hex value");
     act(() => {
@@ -580,12 +618,14 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     // records were dropped — decision #73: wholesale Reset, re-seed on next
     // activation).
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Light"));
     });
     expect(inlineToken("--ink")).toBe("#1c1f1d");
     expect(inlineToken("--surface")).toBe("#f7f7f5");
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
+      fireEvent.click(themeRadio("Custom"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(inlineToken("--ink")).toBe("#e6e9e4");
     expect(inlineToken("--surface")).toBe("#141a17");
@@ -595,11 +635,11 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
 // Verify the SettingsContext integration — a radio change rewrites the token.
 // (Live-apply logic lives in SettingsContext; this asserts the wiring.)
 describe("SettingsPanel — live-apply wiring (D2-03)", () => {
-  it("selecting the 'Dark' radio writes data-theme='dark' on <html>", () => {
+  it("selecting the 'Dark' appearance writes data-theme='dark' (Reading Room Dark) on <html>", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    const dark = screen.getByRole("radio", { name: "Night" });
     act(() => {
-      fireEvent.click(dark);
+      fireEvent.click(themeRadio("Reading Room"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
@@ -608,7 +648,8 @@ describe("SettingsPanel — live-apply wiring (D2-03)", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     // Perturb state first.
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Night" }));
+      fireEvent.click(themeRadio("Reading Room"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
     act(() => {

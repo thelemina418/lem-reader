@@ -93,7 +93,8 @@ function samplePreferences() {
     size: 18 as const,
     measure: 64 as const,
     spacing: "comfortable" as const,
-    theme: "sepia" as const,
+    theme: "paper" as const,
+    appearance: "light" as const,
     readingMode: "paginated" as const,
   };
 }
@@ -267,7 +268,7 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
     if (result.success) expect(result.data.articles[0]!.blocks.at(-1)).toEqual(card);
   });
 
-  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 15", () => {
+  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 16", () => {
     const bad = ExportBundleSchema.safeParse({
       ...sampleBundle(),
       schemaVersion: 12,
@@ -275,19 +276,20 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
       corrections: [{ ...correctionsRecord(), corrections: [{ kind: "rewrite" }] }],
     });
     expect(bad.success).toBe(false);
-    const v15 = ExportBundleSchema.safeParse({
+    const v16 = ExportBundleSchema.safeParse({
       ...sampleBundle(),
-      schemaVersion: 15,
+      schemaVersion: 16,
       starterRemoved: true,
     });
-    expect(v15.success).toBe(false);
+    expect(v16.success).toBe(false);
   });
 
   // Issue #144 — records gain an optional textId an older build would strip
   // at parse (breaking its manifest recompute), so writers emit 14 and older
   // builds refuse calmly as "made by a newer version".
-  it("writes v14 and keeps a record's textId through the parse", () => {
-    expect(BUNDLE_WRITER_VERSION).toBe(14);
+  // Issue #169 moved the writer version to 15 (theme families).
+  it("writes v15 and keeps a record's textId through the parse", () => {
+    expect(BUNDLE_WRITER_VERSION).toBe(15);
     const bundle = sampleBundle();
     const result = ExportBundleSchema.safeParse({
       ...bundle,

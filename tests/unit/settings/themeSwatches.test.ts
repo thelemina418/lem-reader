@@ -23,16 +23,14 @@ function cssToken(css: string, from: number, to: number, prop: string): string {
 describe("PRESET_SWATCHES byte-match src/app.css (drift guard)", () => {
   const css = readFileSync(resolve(process.cwd(), "src/app.css"), "utf-8");
 
-  // Block order in app.css: sepia → light → dark → trans-light → bi-dark →
-  // marxism-light → marxism-dark, then the combined .shell-nav selectors
-  // reuse [data-theme=…]. indexOf() lands on each BLOCK (the first
-  // occurrence of each literal selector); each block's end is the next
-  // block's start. Keep this map in sync with app.css.
+  // Block order in app.css: sepia → light → dark → marxism-light →
+  // marxism-dark, then the combined .shell-nav selectors reuse
+  // [data-theme=…]. indexOf() lands on each BLOCK (the first occurrence of
+  // each literal selector); each block's end is the next block's start.
+  // Keep this map in sync with app.css.
   const sepiaStart = css.indexOf('[data-theme="sepia"]');
   const lightStart = css.indexOf('[data-theme="light"]');
   const darkStart = css.indexOf('[data-theme="dark"]');
-  const transStart = css.indexOf('[data-theme="trans-light"]');
-  const biStart = css.indexOf('[data-theme="bi-dark"]');
   const marxismLightStart = css.indexOf('[data-theme="marxism-light"]');
   const marxismDarkStart = css.indexOf('[data-theme="marxism-dark"]');
   // The next [data-theme= occurrence after the marxism-dark block is the
@@ -42,18 +40,14 @@ describe("PRESET_SWATCHES byte-match src/app.css (drift guard)", () => {
   expect(sepiaStart).toBeGreaterThan(-1);
   expect(lightStart).toBeGreaterThan(sepiaStart);
   expect(darkStart).toBeGreaterThan(lightStart);
-  expect(transStart).toBeGreaterThan(darkStart);
-  expect(biStart).toBeGreaterThan(transStart);
-  expect(marxismLightStart).toBeGreaterThan(biStart);
+  expect(marxismLightStart).toBeGreaterThan(darkStart);
   expect(marxismDarkStart).toBeGreaterThan(marxismLightStart);
   expect(marxismDarkEnd).toBeGreaterThan(marxismDarkStart);
 
   const blocks = {
     sepia: [sepiaStart, lightStart] as const,
     light: [lightStart, darkStart] as const,
-    dark: [darkStart, transStart] as const,
-    "trans-light": [transStart, biStart] as const,
-    "bi-dark": [biStart, marxismLightStart] as const,
+    dark: [darkStart, marxismLightStart] as const,
     "marxism-light": [marxismLightStart, marxismDarkStart] as const,
     "marxism-dark": [marxismDarkStart, marxismDarkEnd] as const,
   };
@@ -78,7 +72,6 @@ describe("PRESET_SWATCHES byte-match src/app.css (drift guard)", () => {
 // (that contract is customTheme.test.ts's).
 describe("themeSwatch — the custom slots resolve from the stored record", () => {
   const baseSettings = {
-    theme: "custom-light" as const,
     customLightTheme: {
       baseTheme: "light" as const,
       tokens: {
@@ -91,14 +84,29 @@ describe("themeSwatch — the custom slots resolve from the stored record", () =
     },
   };
 
-  it("custom-light paints the STORED surface and accent tokens, not the seed", () => {
-    const swatch = themeSwatch("custom-light", baseSettings);
+  it("Custom (Light) paints the STORED surface and accent tokens, not the seed", () => {
+    const swatch = themeSwatch("custom", baseSettings, "light");
     expect(swatch.surface).toBe("#123456");
     expect(swatch.accent).toBe("#345678");
   });
 
-  it("an empty slot falls back to its seed base (defensive — unrepresentable through the schema)", () => {
-    const swatch = themeSwatch("custom-dark", { theme: "custom-dark" });
+  it("a version without a record shows the preset it will seed from (Custom not yet chosen)", () => {
+    const swatch = themeSwatch("custom", {}, "dark");
     expect(swatch).toEqual(PRESET_SWATCHES.dark);
+  });
+});
+
+// Issue #169 — a theme family's chip shows the version the appearance
+// paints (Paper's Dark borrows Reading Room Dark until #170).
+describe("themeSwatch — theme family × appearance", () => {
+  it.each([
+    ["reading-room", "light", "light"],
+    ["reading-room", "dark", "dark"],
+    ["paper", "light", "sepia"],
+    ["paper", "dark", "dark"],
+    ["marxism", "light", "marxism-light"],
+    ["marxism", "dark", "marxism-dark"],
+  ] as const)("%s × %s shows the %s palette", (theme, appearance, palette) => {
+    expect(themeSwatch(theme, {}, appearance)).toEqual(PRESET_SWATCHES[palette]);
   });
 });

@@ -61,15 +61,15 @@ function RibbonSwatch({
 }
 
 export function ProgressRibbonSettings() {
-  const { settings, update } = useSettings();
-  const ribbon = resolveProgressRibbon(settings);
+  const { settings, resolvedAppearance, update } = useSettings();
+  const ribbon = resolveProgressRibbon(settings, resolvedAppearance);
   const color: ProgressRibbonColor = settings.progressRibbonColor ?? "theme";
   const storedCustom = settings.progressRibbonCustomColor;
   const { colorDraft, trackColorTick, cancelColorDraft } = useColorDraft({
     committed: storedCustom,
     onPatch: ({ customColor }) => update({ progressRibbonCustomColor: customColor }),
   });
-  const surface = highlightBases(settings).surface;
+  const surface = highlightBases(settings, resolvedAppearance).surface;
   // Swatches show the BOLD height so the colors are legible whatever the
   // chosen thickness (the thickness rows carry their own samples).
   const swatchPx = PROGRESS_RIBBON_THICKNESS_PX.bold;

@@ -129,18 +129,24 @@ test("collapsed rows point right, the expanded row points down — the native <d
   expect((await caretFacts(toggle)).listStyleType).toBe(closedType);
 });
 
-test("the caret follows the row's ink in built-in, pride, and custom themes", async ({ page }) => {
+test("the caret follows the row's ink in built-in, Marxism, and custom themes", async ({
+  page,
+}) => {
   const settings = await openHighlights(page);
   await expandSettingsGroup(page, "Appearance");
-  for (const { name, value } of [
-    { name: "Night", value: "dark" },
-    { name: "Bi pride", value: "bi-dark" },
-    { name: "Custom light", value: "custom-light" },
+  const themes = settings.getByRole("group", { name: /^Theme/ });
+  const versions = settings.getByRole("group", { name: /^Light or dark/ });
+  // Issue #169 — a theme is a family; Light/Dark picks the version.
+  for (const { theme, appearance, palette } of [
+    { theme: "Reading Room", appearance: "Dark", palette: "dark" },
+    { theme: "Marxism", appearance: "Dark", palette: "marxism-dark" },
+    { theme: "Custom", appearance: "Light", palette: "custom-light" },
   ]) {
-    await settings.getByRole("radio", { name, exact: true }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", value);
+    await themes.getByRole("radio", { name: theme, exact: true }).click();
+    await versions.getByRole("radio", { name: appearance, exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", palette);
     const facts = await caretFacts(slotToggle(settings, 1));
-    expect(facts.color, `${name}: caret colour`).toBe(facts.rowColor);
+    expect(facts.color, `${palette}: caret colour`).toBe(facts.rowColor);
     expect(facts.color).not.toBe("rgba(0, 0, 0, 0)");
     expect(facts.fontSize).toBe(facts.summaryFontSize);
   }

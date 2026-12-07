@@ -306,7 +306,9 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
       librarySort: "title",
       showReadAloud: false,
       speechNoticeDismissed: true,
-      theme: "custom-light",
+      // Issue #169 — the flat "custom-light" travels as Custom / Light.
+      theme: "custom",
+      appearance: "light",
       customLightTheme: CUSTOM_LIGHT,
       customDarkTheme: CUSTOM_DARK,
     });

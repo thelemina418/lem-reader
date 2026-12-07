@@ -95,8 +95,9 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
     // the 13px glyph — assert the label box, not input.boundingBox.
     // {name, value} pairs: accessible names and input values part ways for
     // "Dyslexia-friendly" (value dyslexic) and the #120 custom slots
-    // (custom-light / custom-dark), and exact matching keeps "Light" from
-    // also resolving "Custom light" (strict-mode).
+    // and the #169 theme families, and exact matching keeps "Custom" from
+    // also resolving the progress ribbon's "Custom" color (strict-mode is
+    // sidestepped with .first() — the theme row comes first).
     for (const { name, value } of [
       // Typeface
       { name: "Serif", value: "serif" },
@@ -106,18 +107,17 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       { name: "Compact", value: "compact" },
       { name: "Comfortable", value: "comfortable" },
       { name: "Spacious", value: "spacious" },
-      // Theme
-      { name: "Daylight", value: "light" },
-      { name: "Warm paper", value: "sepia" },
-      { name: "Night", value: "dark" },
-      { name: "Trans pride", value: "trans-light" },
-      { name: "Bi pride", value: "bi-dark" },
-      { name: "In Defense of Marxism", value: "marxism-light" },
-      { name: "In Defense of Marxism (Night)", value: "marxism-dark" },
-      { name: "Custom light", value: "custom-light" },
-      { name: "Custom dark", value: "custom-dark" },
+      // Theme families (#169)
+      { name: "Reading Room", value: "reading-room" },
+      { name: "Paper", value: "paper" },
+      { name: "Marxism", value: "marxism" },
+      { name: "Custom", value: "custom" },
+      // Light or dark (#169)
+      { name: "Light", value: "light" },
+      { name: "Dark", value: "dark" },
+      { name: "Match system", value: "system" },
     ]) {
-      const radio = page.getByRole("radio", { name, exact: true });
+      const radio = page.getByRole("radio", { name, exact: true }).first();
       // The label row carries the hit area (the input itself is the 13px
       // glyph); the value pins the row even when names share substrings.
       const lbl = page.locator(`label.settings-row:has(input[type='radio'][value='${value}'])`);

@@ -319,7 +319,7 @@ describe("annotation panel slot pills (issue #222)", () => {
   });
 
   it("a pill paints its ACTIVE source: the derived tint while active, the named fill while dormant", async () => {
-    const bases = highlightBases({ theme: "sepia" });
+    const bases = highlightBases({ theme: "paper" }, "light");
     renderControls(bases);
     const surface = await findSurface();
 

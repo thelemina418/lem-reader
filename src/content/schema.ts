@@ -951,15 +951,21 @@ const ReaderSettingsObjectSchema = z.object({
   // an ordered 1..10 list with stable identities and the default became an
   // identity (defaultHighlightSlotId) instead of a position index (the
   // pre-#41 shape migrates pre-parse — src/settings/settingsMigration.ts).
-  // The union accepts ALL NINE literals so that an existing v1 row (no
+  // Issue #169 bumps the canonical write version 9 → 10 when the flat theme
+  // list split into a theme FAMILY plus a REQUIRED appearance — a
+  // non-additive change (old theme values left the enum), so an older build
+  // must refuse a v10 row rather than half-read it (the #120 precedent; the
+  // legacy values migrate pre-parse — src/settings/settingsMigration.ts).
+  // The union accepts ALL TEN literals so that an existing v1 row (no
   // readingMode field), a v2 row (no voice/rate fields), a v3 row (no
   // librarySort field), a v4 row (the pre-#120 custom-theme shape), a
   // v5 row (no openAfterAdd field), a v6 row (no highlightSlots /
   // defaultHighlightSlot fields), and a v7 row (slots without
   // customColorActive — migrated pre-parse), and a v8 row (id-less slots +
-  // a default index — migrated pre-parse) hydrate on read — Pitfall 9 (NO
+  // a default index — migrated pre-parse), and a v9 row (a flat pre-#169
+  // theme — migrated pre-parse) hydrate on read — Pitfall 9 (NO
   // Dexie store change; the settings store is key-value, Dexie is opaque to
-  // the value shape). v10 and above forward-reject (V5 boundary discipline
+  // the value shape). v11 and above forward-reject (V5 boundary discipline
   // preserved).
   schemaVersion: z.union([
     z.literal(1),
@@ -971,6 +977,7 @@ const ReaderSettingsObjectSchema = z.object({
     z.literal(7),
     z.literal(8),
     z.literal(9),
+    z.literal(10),
   ]),
   font: z.enum(["serif", "sans", "dyslexic"]),
   size: z.union([z.literal(16), z.literal(18), z.literal(20), z.literal(22), z.literal(24)]),
@@ -995,35 +1002,27 @@ const ReaderSettingsObjectSchema = z.object({
     z.literal(88),
   ]),
   spacing: z.enum(["compact", "comfortable", "spacious"]),
-  // Issue #86 (decision #73) — the enum widened ADDITIVELY with "custom" (no
-  // schemaVersion bump; the readingMode/voice .default() hydration
-  // discipline: a v3 row parses unchanged). "custom" without a valid
-  // customTheme fails the superRefine below → the existing honest corrupt
-  // routing — never a silent fallback to a preset.
-  // Issue #120 — "custom" SPLITS into the two independently saved, manually
-  // selected slots "custom-light" and "custom-dark" (each seeds/resets from
-  // its MATCHING preset — light/dark — so a slot's disposition is coherent
-  // by construction; there is still NO automatic system-theme switching).
-  // The legacy "custom" literal left the enum: rows carrying it are mapped
-  // pre-parse by migrateReaderSettings at every settings-entry seam (see
-  // above), so the honest corrupt routing only ever sees canonical shapes.
-  // The specialty presets ("trans-light" / "bi-dark" — ADR 0006, and
-  // "marxism-light" / "marxism-dark" — ADR 0007) widen the enum ADDITIVELY
-  // too (the same no-bump discipline): hand-authored [data-theme]
-  // palettes in app.css — no stored token record, no superRefine rule (a
-  // preset needs nothing beyond its name).
-  theme: z.enum([
-    "sepia",
-    "light",
-    "dark",
-    "trans-light",
-    "bi-dark",
-    "marxism-light",
-    "marxism-dark",
-    "custom-light",
-    "custom-dark",
-  ]),
-  // Issue #120 — the TWO custom slots. Each is the SAME record shape issue
+  // Issue #169 (ADR 0022) — `theme` is a FAMILY that ships a Light and a
+  // Dark version; `appearance` (below) picks which one shows. The flat
+  // pre-#169 palette list ("sepia" / "light" / "dark" / "trans-light" /
+  // "bi-dark" / "marxism-light" / "marxism-dark" / "custom-light" /
+  // "custom-dark" — and the pre-#120 "custom") left the enum: rows carrying
+  // them are mapped pre-parse by migrateReaderSettings at every
+  // settings-entry seam (src/settings/settingsMigration.ts), so the honest
+  // corrupt routing only ever sees canonical shapes. The family → palette
+  // resolution lives in ONE place (src/settings/themeResolution.ts).
+  // Reading Room is the old Daylight/Night pair, Paper the old Warm paper.
+  // Trans / Bi pride (ADR 0006) are retired for now (see retiredThemeNotice).
+  theme: z.enum(["reading-room", "paper", "marxism", "custom"]),
+  // Issue #169 — Light / Dark / Match system ("system" follows the
+  // device's prefers-color-scheme live). REQUIRED, no hydration default: a
+  // migrated pre-#169 row arrives with its old version PINNED (never
+  // "system"); only DEFAULT_SETTINGS (a brand-new reader) starts on
+  // "system". Kept beside theme so the two read as one choice.
+  appearance: z.enum(["light", "dark", "system"]),
+  // Issue #120 — the TWO custom slots. Issue #169: they are Custom's Light
+  // and Dark versions (theme "custom" + the resolved appearance picks one;
+  // issue #171 restructures them into named custom themes). Each is the SAME record shape issue
   // #86 stored (baseTheme names the preset the slot was seeded from / resets
   // to; the FIVE reader-editable tokens). Everything else in the palette is
   // DERIVED at apply time (src/settings/customTheme.ts) and never stored.
@@ -1149,6 +1148,13 @@ const ReaderSettingsObjectSchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
   progressRibbonVisible: z.boolean().optional(),
+  // Issue #169 — a reader whose stored theme was a retired one (Trans pride
+  // "trans-light" / Bi pride "bi-dark", ADR 0006 superseded for now by ADR
+  // 0022) is migrated to Reading Room Light / Dark and sees ONE calm notice
+  // saying so. Set ONLY by migrateReaderSettings; dismissing the notice
+  // deletes the key, and the next save persists that it has been seen.
+  // Optional, no default: absent means "nothing to tell".
+  retiredThemeNotice: z.enum(["trans-light", "bi-dark"]).optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1158,11 +1164,10 @@ export type ProgressRibbonThickness = (typeof PROGRESS_RIBBON_THICKNESSES)[numbe
  * "custom"). */
 export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;
 
-// Issue #86 (decision #73), extended by issue #120 — the cross-field rules:
-// an active custom slot REQUIRES its record (the record schema above already
-// rejects invalid hex / base themes). A "custom-light" row without
-// customLightTheme — or a "custom-dark" row without customDarkTheme — is
-// treated as corrupt at every read seam (settingsStore / settingsMirror /
+// Issue #86 (decision #73), extended by issues #120/#169 — the cross-field
+// rules: an active Custom theme REQUIRES both its records (the record schema
+// above already rejects invalid hex / base themes). A "custom" row missing
+// either record is treated as corrupt at every read seam (settingsStore / settingsMirror /
 // the bundle's preferences block) — the honest routing, never a silent
 // preset fallback. The wrap is ZodEffects: every existing import site
 // safeParses THIS name (the object schema stays module-private — unexported
@@ -1194,23 +1199,27 @@ export const ReaderSettingsSchema = ReaderSettingsObjectSchema.superRefine((s, c
       message: 'progressRibbonColor "custom" requires a progressRibbonCustomColor',
     });
   }
-  if (s.theme === "custom-light" && s.customLightTheme === undefined) {
+  // Issue #169 — Custom shows BOTH versions (the appearance can flip, or
+  // follow the system, at any moment), so an active Custom theme requires
+  // both records.
+  if (s.theme === "custom" && s.customLightTheme === undefined) {
     ctx.addIssue({
       code: "custom",
       path: ["customLightTheme"],
-      message: 'theme "custom-light" requires a valid customLightTheme record',
+      message: 'theme "custom" requires a valid customLightTheme record',
     });
   }
-  if (s.theme === "custom-dark" && s.customDarkTheme === undefined) {
+  if (s.theme === "custom" && s.customDarkTheme === undefined) {
     ctx.addIssue({
       code: "custom",
       path: ["customDarkTheme"],
-      message: 'theme "custom-dark" requires a valid customDarkTheme record',
+      message: 'theme "custom" requires a valid customDarkTheme record',
     });
   }
 });
 export type ReaderSettings = z.infer<typeof ReaderSettingsSchema>;
-/** The two independently saved custom slots (issue #120). */
+/** The two independently saved custom slots (issue #120) — since issue
+ * #169, Custom's Light and Dark palettes. */
 export type CustomThemeSlot = "custom-light" | "custom-dark";
 export type CustomTheme = z.infer<typeof CustomThemeRecordSchema>;
 export type CustomThemeTokens = CustomTheme["tokens"];

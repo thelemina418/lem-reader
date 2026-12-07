@@ -4,9 +4,11 @@
 // customTheme.ts (readableHighlightTint — the ONE derivation both the slot
 // editor's preview and every render surface call); this module answers
 // "which surface and ink is the reader's theme currently made of" from the
-// settings record alone — no DOM reads, jsdom-safe, deterministic.
+// settings record plus the RESOLVED appearance (issue #169 — "Match
+// system" is resolved by the caller, so this stays deterministic) — no DOM
+// reads, jsdom-safe.
 //
-//   - STATIC_THEME_HIGHLIGHT_BASES mirrors the seven hand-authored
+//   - STATIC_THEME_HIGHLIGHT_BASES mirrors the five hand-authored
 //     [data-theme] palette blocks in src/app.css byte-for-byte (the
 //     PRESET_SEEDS extraction-anchor discipline: a CSS token change that
 //     forgets this map fails the pin test in
@@ -21,7 +23,9 @@
 // plain hex string under the custom property name the CSS consumes.
 import type { CSSProperties } from "react";
 import type { HighlightSlot, ReaderSettings } from "../content/schema";
-import { readableHighlightTint, resolveCustomTheme } from "./customTheme";
+import { activeSlotTheme, readableHighlightTint, resolveCustomTheme } from "./customTheme";
+import { isCustomPalette, resolvePalette } from "./themeResolution";
+import type { ResolvedAppearance, StaticPaletteId } from "./themeResolution";
 
 /** The surface + ink pair a highlight tint is derived against. */
 export interface HighlightTintBases {
@@ -30,44 +34,42 @@ export interface HighlightTintBases {
 }
 
 /**
- * The seven STATIC themes' surface + ink literals (issue #196) — byte-matching
+ * The STATIC palettes' surface + ink literals (issue #196) — byte-matching
  * the [data-theme] blocks in src/app.css. The custom slots are absent here
  * deliberately: their palette is DERIVED (resolveCustomTheme), never literal.
  */
-export const STATIC_THEME_HIGHLIGHT_BASES: Record<
-  Exclude<ReaderSettings["theme"], "custom-light" | "custom-dark">,
-  HighlightTintBases
-> = {
+export const STATIC_THEME_HIGHLIGHT_BASES: Record<StaticPaletteId, HighlightTintBases> = {
   sepia: { surface: "#f0e8d5", ink: "#241f16" },
   light: { surface: "#f7f7f5", ink: "#1c1f1d" },
   dark: { surface: "#141a17", ink: "#e6e9e4" },
-  "trans-light": { surface: "#f2f8fb", ink: "#16232e" },
-  "bi-dark": { surface: "#171122", ink: "#ece4f4" },
   "marxism-light": { surface: "#f8f3f1", ink: "#241a17" },
   "marxism-dark": { surface: "#1b1d1f", ink: "#eceeee" },
 };
 
 /**
- * The ACTIVE theme's base pair (issue #196). A custom slot resolves through
- * the SAME derivation applyTheme writes inline (preview = live document);
- * every static theme reads its pinned literal. Accepts the narrow settings
- * slice the derivation needs so callers can pass a context value directly.
+ * The ACTIVE theme's base pair (issue #196) in the resolved appearance
+ * (issue #169). A custom version resolves through the SAME derivation
+ * applyTheme writes inline (preview = live document); every static palette
+ * reads its pinned literal. Accepts the narrow settings slice the derivation
+ * needs so callers can pass a context value directly.
  */
 export function highlightBases(
   s: Pick<ReaderSettings, "theme" | "customLightTheme" | "customDarkTheme">,
+  appearance: ResolvedAppearance,
 ): HighlightTintBases {
-  if (s.theme === "custom-light" || s.theme === "custom-dark") {
-    const active = s.theme === "custom-light" ? s.customLightTheme : s.customDarkTheme;
-    // The schema's superRefine makes "active slot without its record"
-    // unrepresentable; defence in depth falls back to the daylight default
-    // palette (never a crash — the tint still derives compliantly).
+  const palette = resolvePalette(s.theme, appearance);
+  if (isCustomPalette(palette)) {
+    const active = activeSlotTheme(s, palette);
+    // The schema's superRefine makes "Custom without its records"
+    // unrepresentable; defence in depth falls back to Reading Room's
+    // matching version (never a crash — the tint still derives compliantly).
     if (active) {
       const resolved = resolveCustomTheme(active.tokens);
       return { surface: resolved["--surface"], ink: resolved["--ink"] };
     }
-    return STATIC_THEME_HIGHLIGHT_BASES.light;
+    return STATIC_THEME_HIGHLIGHT_BASES[appearance];
   }
-  return STATIC_THEME_HIGHLIGHT_BASES[s.theme];
+  return STATIC_THEME_HIGHLIGHT_BASES[palette];
 }
 
 /**

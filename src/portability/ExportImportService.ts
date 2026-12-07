@@ -56,7 +56,7 @@ import { loadAllCorrectionRecords } from "../persistence/correctionsStore";
 import { loadSettings } from "../persistence/settingsStore";
 import { MAX_ARTICLE_ASSET_BYTES, MAX_ASSET_BYTES } from "../ingestion/types";
 import { DEFAULT_SETTINGS } from "../settings/defaults";
-import { migrateReaderSettings } from "../settings/settingsMigration";
+import { hasLegacyTheme, migrateReaderSettings } from "../settings/settingsMigration";
 import { BUNDLE_WRITER_VERSION, ExportBundleSchema } from "./bundle";
 // Issue #45 — the build identity (version + commit) lives with the channel.
 import { resolveAppVersion } from "../channel/channel";
@@ -398,7 +398,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (14 — text-identity-capable, #144); v15+ refuses.
+  //    BUNDLE_WRITER_VERSION (15 — theme families, #169); v16+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -427,7 +427,11 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //       maps into the two-slot shape (dark-seeded → custom-dark,
   //       otherwise custom-light; the other slot seeded from its matching
   //       preset) so an old bundle re-imports instead of failing the theme
-  //       enum.
+  //       enum;
+  //     - issue #169: a pre-#169 flat theme value splits into family +
+  //       pinned appearance (the retired Trans/Bi pride themes land on
+  //       Reading Room with the one-time notice armed), so every older
+  //       bundle keeps importing.
   //     Bounded transforms: anything else passes through untouched so
   //     garbage still fails parse → the invalid refusal below (STATE-04 /
   //     V5 / T-21-01). Both flags also gate the manifest legacy-shape
@@ -473,9 +477,15 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     (Object.hasOwn(rawPrefs, "defaultHighlightSlot") ||
       (Array.isArray(rawPrefs.highlightSlots) &&
         rawPrefs.highlightSlots.some((slot) => isRecord(slot) && !Object.hasOwn(slot, "id"))));
+  // Issue #169 — every pre-v10 preferences block carries a flat theme (a
+  // pre-#120 "custom" one reaches the split through the #120 mapping).
+  const legacyThemeApplied =
+    isRecord(rawPrefs) &&
+    !Object.hasOwn(rawPrefs, "appearance") &&
+    (hasLegacyTheme(rawPrefs) || legacyCustomApplied);
   if (
     isRecord(rawPrefs) &&
-    (legacyMeasureApplied || legacyCustomApplied || legacySlotIdentityApplied)
+    (legacyMeasureApplied || legacyCustomApplied || legacySlotIdentityApplied || legacyThemeApplied)
   ) {
     raw = {
       ...(raw as object),
@@ -574,6 +584,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   if (
     (legacyMeasureApplied ||
       legacyCustomApplied ||
+      legacyThemeApplied ||
       legacyOpenAfterAddAbsent ||
       legacySlotFieldsAbsent ||
       legacySlotIdentityApplied ||
@@ -588,7 +599,10 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       size: p.size,
       measure: legacyMeasureApplied ? 72 : p.measure,
       spacing: p.spacing,
-      theme: legacyCustomApplied ? rawPrefs.theme : p.theme,
+      // Issue #169 — the export-era flat theme (no appearance key, no
+      // retired-theme notice, no Custom version the migration seeded).
+      theme: legacyCustomApplied || legacyThemeApplied ? rawPrefs.theme : p.theme,
+      ...(legacyThemeApplied ? {} : { appearance: p.appearance }),
       ...(legacyCustomApplied
         ? {
             customTheme:
@@ -597,8 +611,14 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
                 : p.customLightTheme,
           }
         : {
-            customLightTheme: p.customLightTheme,
-            customDarkTheme: p.customDarkTheme,
+            customLightTheme:
+              legacyThemeApplied && rawPrefs.customLightTheme === undefined
+                ? undefined
+                : p.customLightTheme,
+            customDarkTheme:
+              legacyThemeApplied && rawPrefs.customDarkTheme === undefined
+                ? undefined
+                : p.customDarkTheme,
           }),
       animatePageTurns: p.animatePageTurns,
       readingMode: p.readingMode,
@@ -635,6 +655,13 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
               : { defaultHighlightSlotId: p.defaultHighlightSlotId }),
           }),
       ...(legacyMarginNotesAbsent ? {} : { showMarginNotes: p.showMarginNotes }),
+      // Issue #168 — the ribbon fields are additive optionals: present in
+      // the export-era block only when the export carried them.
+      progressRibbonThickness: p.progressRibbonThickness,
+      progressRibbonColor: p.progressRibbonColor,
+      progressRibbonCustomColor: p.progressRibbonCustomColor,
+      progressRibbonVisible: p.progressRibbonVisible,
+      ...(legacyThemeApplied ? {} : { retiredThemeNotice: p.retiredThemeNotice }),
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

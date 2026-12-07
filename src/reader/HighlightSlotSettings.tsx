@@ -546,13 +546,16 @@ function HighlightSlotEditor({
  * undefined-valued customColor so the stored row stays JSON-clean).
  */
 export function HighlightSlotSettings(): React.ReactElement {
-  const { settings, update } = useSettings();
+  const { settings, resolvedAppearance, update } = useSettings();
   const slots = settings.highlightSlots;
   const defaultId = settings.defaultHighlightSlotId;
   // Issue #196 — the preview + swatch derivation bases (the SAME resolver
   // ArticleView feeds its render surfaces — preview = render by
   // construction, in every theme including the derived custom slots).
-  const bases = useMemo(() => highlightBases(settings), [settings]);
+  const bases = useMemo(
+    () => highlightBases(settings, resolvedAppearance),
+    [settings, resolvedAppearance],
+  );
   // Issue #222 — the ONE expanded editor (null = all collapsed; the calm
   // first paint is a collapsed list). Issue #41 — named by IDENTITY, so the
   // open editor travels with its slot when it moves.

@@ -62,9 +62,24 @@ async function openSettings(page: Page): Promise<void> {
   await expect(page.locator("dialog.settings-panel")).toBeVisible();
 }
 
-/** Activate a custom slot by radio name and wait for the builder. */
+/** The theme-family radios (#169 — scoped: the progress ribbon has its own
+ * "Custom" radio). */
+function themeRadio(page: Page, name: string) {
+  return page.getByRole("group", { name: /^Theme/ }).getByRole("radio", { name, exact: true });
+}
+
+/** The Light / Dark / Match system radios (#169). */
+function appearanceRadio(page: Page, name: string) {
+  return page
+    .getByRole("group", { name: /^Light or dark/ })
+    .getByRole("radio", { name, exact: true });
+}
+
+/** Activate a custom slot — the Custom theme in its Light or Dark version
+ * (#169) — and wait for the builder. */
 async function activateSlot(page: Page, name: "Custom light" | "Custom dark"): Promise<void> {
-  await page.getByRole("radio", { name }).click();
+  await themeRadio(page, "Custom").click();
+  await appearanceRadio(page, name === "Custom light" ? "Light" : "Dark").click();
   await expect(page.locator("details.custom-theme-builder")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute(
     "data-theme",
@@ -144,31 +159,32 @@ test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens eac
     test.setTimeout(60_000);
     await openSettings(page);
 
-    // The radios are reachable: focus the group's first radio and walk down
-    // with arrow keys (Daylight → Night → Warm paper → Trans pride →
-    // Bi pride → In Defense of Marxism → In Defense of Marxism (Night) →
-    // Custom light → Custom dark — ADR 0006 added the two pride presets and
-    // ADR 0007 the two Marxism rooms between Night and the custom slots;
-    // #164 pairs Daylight with Night visually. The SettingsPanel's visual
-    // shelves and pair containers never split the radio group, so the
-    // native arrow walk crosses all nine in DOM order).
-    const daylight = page.getByRole("radio", { name: "Daylight" });
-    await daylight.focus();
-    await expect(daylight).toBeFocused();
-    for (let i = 0; i < 7; i++) {
+    // The radios are reachable: focus the theme group's first radio and walk
+    // down with arrow keys (Reading Room → Paper → Marxism → Custom — #169
+    // lists theme FAMILIES; the Light / Dark / Match system appearance is its
+    // own native radio group).
+    const readingRoom = themeRadio(page, "Reading Room");
+    await readingRoom.focus();
+    await expect(readingRoom).toBeFocused();
+    for (let i = 0; i < 3; i++) {
       await page.keyboard.press("ArrowDown");
     }
-    await expect(page.getByRole("radio", { name: "Custom light" })).toBeChecked();
+    await expect(themeRadio(page, "Custom")).toBeChecked();
     await expect(page.locator("details.custom-theme-builder")).toBeVisible();
+    // A new reader matches the system; the Playwright context is light.
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-light");
 
-    // One more arrow reaches the second slot; arrowing back returns to the
-    // first (each keeps its own record — CT-07 covers the independence).
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("radio", { name: "Custom dark" })).toBeChecked();
+    // The appearance group reaches the Dark version and back (each version
+    // keeps its own record — CT-07 covers the independence).
+    const matchSystem = appearanceRadio(page, "Match system");
+    await expect(matchSystem).toBeChecked();
+    await matchSystem.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(appearanceRadio(page, "Dark")).toBeChecked();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
     await page.keyboard.press("ArrowUp");
-    await expect(page.getByRole("radio", { name: "Custom light" })).toBeChecked();
+    await expect(appearanceRadio(page, "Light")).toBeChecked();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-light");
 
     // The disclosure toggles from the keyboard (native <details> semantics).
     // The direct-child selector targets the SURFACE row group (#146 added a
@@ -221,30 +237,19 @@ test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens eac
     // healthy seed colors render neither a warning nor a correction
     // affordance (conditional messaging; correction is never automatic).
     const panelText = await page.locator("dialog.settings-panel").textContent();
-    expect(panelText).not.toMatch(/room|lit board|brass|\bband\b/i);
+    // ("Reading Room" is a theme NAME since #169, not the room metaphor.)
+    expect(panelText).not.toMatch(/(?<!reading )room|lit board|brass|\bband\b/i);
     expect(panelText).not.toMatch(/\d:\d/);
     await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Improve readability" })).toHaveCount(0);
 
-    // #164 — pair presentation in the real browser: three pair containers,
-    // each grouping exactly its two complementary radios; the unpaired
-    // themes sit outside every container.
-    const pairs = page.locator(".theme-pair");
-    await expect(pairs).toHaveCount(3);
-    await expect(pairs.nth(0).getByRole("radio")).toHaveCount(2);
-    await expect(pairs.nth(0).getByRole("radio", { name: "Daylight" })).toBeAttached();
-    await expect(pairs.nth(0).getByRole("radio", { name: "Night" })).toBeAttached();
-    await expect(pairs.nth(2).getByRole("radio", { name: "Custom light" })).toBeAttached();
-    await expect(pairs.nth(2).getByRole("radio", { name: "Custom dark" })).toBeAttached();
+    // #169 — the picker lists the four theme families in one radio group;
+    // the retired pride themes are gone.
+    await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(4);
     await expect(
-      pairs.nth(1).getByRole("radio", { name: "In Defense of Marxism", exact: true }),
-    ).toBeAttached();
-    await expect(
-      pairs.nth(1).getByRole("radio", { name: "In Defense of Marxism (Night)" }),
-    ).toBeAttached();
-    await expect(pairs.getByRole("radio", { name: "Warm paper" })).toHaveCount(0);
-    await expect(pairs.getByRole("radio", { name: "Trans pride" })).toHaveCount(0);
-    await expect(pairs.getByRole("radio", { name: "Bi pride" })).toHaveCount(0);
+      page.getByRole("group", { name: /^Light or dark/ }).getByRole("radio"),
+    ).toHaveCount(3);
+    await expect(page.getByRole("radio", { name: /pride/i })).toHaveCount(0);
 
     // The hex fields commit from the keyboard too (the live-apply proof of
     // the fill lives in CT-02).
@@ -436,8 +441,7 @@ test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens eac
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.locator("details.custom-theme-builder")).toHaveCount(0);
 
-    await page.getByRole("radio", { name: "Custom light" }).click();
-    await expect(page.locator("details.custom-theme-builder")).toBeVisible();
+    await activateSlot(page, "Custom light");
     const reseeded = await page.evaluate(() =>
       document.documentElement.style.getPropertyValue("--ink"),
     );
@@ -548,7 +552,8 @@ test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens eac
     await page.getByRole("button", { name: "Reading settings" }).click();
     await expandSettingsGroup(page, "Appearance");
     await expect(page.locator("dialog.settings-panel")).toBeVisible();
-    await expect(page.getByRole("radio", { name: "Custom dark" })).toBeChecked();
+    await expect(themeRadio(page, "Custom")).toBeChecked();
+    await expect(appearanceRadio(page, "Dark")).toBeChecked();
     await expect(page.getByLabel("Text hex value", { exact: true })).toHaveValue("#EDE6D9");
 
     await activateSlot(page, "Custom light");

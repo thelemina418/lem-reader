@@ -1,6 +1,10 @@
-// tests/unit/settings/prideThemes.test.ts
-// ADR 0006 — the specialty themes ("trans-light" / "bi-dark"), extended by
-// ADR 0007 with the pamphlet rooms ("marxism-light" / "marxism-dark").
+// tests/unit/settings/themePalettes.test.ts
+// Issue #169 (ADR 0022) — every theme × appearance that remains resolves to
+// a hand-authored palette (or Custom's derived one), and every hand-authored
+// palette holds the policed pairs. Formerly prideThemes.test.ts (ADR 0006's
+// Trans / Bi pride rooms are retired for now; their blocks are gone). The
+// audit now covers every static palette: Reading Room Light / Dark ("light"
+// / "dark"), Paper Light ("sepia"), and Marxism Light / Dark (ADR 0007).
 //
 // Hand-authored [data-theme] blocks in src/app.css (NOT custom-slot
 // derivations — there is no stored token record), so their palette contract
@@ -19,15 +23,16 @@
 //   rules  ≥ 3:1   — focus-ring/surface, brass on BOTH paper grounds,
 //                    brass-bright/board
 // Plus the lit board must stay DISTINGUISHABLE from the band (the One Lit
-// Board rule cannot survive a lit fill identical to its ground) and the
-// --flag-ribbon hook must be present with --progress-fill riding it (the
-// ADR 0006 ribbon contract).
+// Board rule cannot survive a lit fill identical to its ground), and
+// Marxism's banner wash rides --progress-fill (ADR 0006/0007).
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { AA_TEXT_RATIO, contrastRatio } from "../../../src/settings/customTheme";
 
 import { presetPaletteBlocks } from "./presetPalette";
+import { THEME_PALETTES, resolvePalette } from "../../../src/settings/themeResolution";
+import { ReaderSettingsSchema } from "../../../src/content/schema";
 
 const AA_NON_TEXT = 3;
 
@@ -39,12 +44,56 @@ function cssToken(css: string, from: number, to: number, prop: string): string {
   return m[1];
 }
 
-describe("specialty themes — the palette contract (ADR 0006/0007)", () => {
-  const css = readFileSync(resolve(process.cwd(), "src/app.css"), "utf-8");
+const css = readFileSync(resolve(process.cwd(), "src/app.css"), "utf-8");
+
+describe("every theme × appearance resolves to an authored palette (issue #169)", () => {
+  const families = ReaderSettingsSchema.shape.theme.options;
+  const staticBlocks = presetPaletteBlocks(css);
+
+  it("the resolution table covers every theme family, both versions", () => {
+    expect(Object.keys(THEME_PALETTES).sort()).toEqual([...families].sort());
+  });
+
+  for (const theme of families) {
+    for (const appearance of ["light", "dark"] as const) {
+      it(`${theme} × ${appearance} paints a palette that exists`, () => {
+        const palette = resolvePalette(theme, appearance);
+        if (palette === "custom-light" || palette === "custom-dark") {
+          // Custom paints its stored records inline (customTheme.test.ts
+          // pins those derivations); it has no CSS block by design.
+          expect(theme).toBe("custom");
+          return;
+        }
+        expect(Object.hasOwn(staticBlocks, palette), `${palette} block`).toBe(true);
+      });
+    }
+  }
+
+  it("a Dark version resolves to a dark palette and a Light version to a light one", () => {
+    for (const theme of families) {
+      if (theme === "custom") continue;
+      for (const appearance of ["light", "dark"] as const) {
+        const [from, to] = staticBlocks[resolvePalette(theme, appearance)]!;
+        const surface = cssToken(css, from, to, "surface");
+        const ink = cssToken(css, from, to, "ink");
+        // Dark version: ink brighter than surface; Light: the reverse.
+        const inkBrighter = contrastRatio(ink, "#000000") > contrastRatio(surface, "#000000");
+        expect(inkBrighter, `${theme} × ${appearance}`).toBe(appearance === "dark");
+      }
+    }
+  });
+
+  it("the retired pride palettes are gone (ADR 0006 superseded for now by ADR 0022)", () => {
+    expect(css).not.toContain('[data-theme="trans-light"]');
+    expect(css).not.toContain('[data-theme="bi-dark"]');
+  });
+});
+
+describe("hand-authored palettes — the policed pairs", () => {
+  // The :root block re-states Reading Room Light ("light"); every settings
+  // palette is audited by its own [data-theme] block.
   const blocks = Object.fromEntries(
-    Object.entries(presetPaletteBlocks(css)).filter(([theme]) =>
-      ["trans-light", "bi-dark", "marxism-light", "marxism-dark"].includes(theme),
-    ),
+    Object.entries(presetPaletteBlocks(css)).filter(([theme]) => theme !== "daylight"),
   );
 
   for (const [theme, [from, to]] of Object.entries(blocks)) {
@@ -126,14 +175,16 @@ describe("specialty themes — the palette contract (ADR 0006/0007)", () => {
       });
     }
 
-    it(`${theme}: the wash contract — one flag material, progress and underline ride it`, () => {
-      const block = css.slice(from, to);
-      expect(block).toMatch(/--flag-wash:\s*linear-gradient\(/);
-      expect(block).toMatch(/--progress-fill:\s*var\(--flag-wash\)/);
-      // The crisp hard-stop ribbon is gone (chunky color blocks at ribbon
-      // scale, aliasing under scaleX compression) — the wash is the ONLY
-      // flag material (ADR 0006).
-      expect(block).not.toMatch(/--flag-ribbon/);
-    });
+    if (theme.startsWith("marxism")) {
+      it(`${theme}: the wash contract — one banner material, progress and underline ride it`, () => {
+        const block = css.slice(from, to);
+        expect(block).toMatch(/--flag-wash:\s*linear-gradient\(/);
+        expect(block).toMatch(/--progress-fill:\s*var\(--flag-wash\)/);
+        // The crisp hard-stop ribbon is gone (chunky color blocks at ribbon
+        // scale, aliasing under scaleX compression) — the wash is the ONLY
+        // banner material (ADR 0006).
+        expect(block).not.toMatch(/--flag-ribbon/);
+      });
+    }
   }
 });

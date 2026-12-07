@@ -10,8 +10,8 @@
 // Slots (issue #120): each slot's matching PRESET names its disposition —
 // Custom light seeds/resets from the light preset, Custom dark from the
 // dark preset — so a slot's light/dark coherence holds by construction.
-// There is NO automatic system-theme switching: both slots are selected
-// manually, exactly like the three presets. The pre-#120 ONE-slot record
+// Issue #169: the slots are now the Light and Dark versions of the Custom
+// theme — the appearance setting (which may follow the system) picks one. The pre-#120 ONE-slot record
 // migrates at the settings-entry seams (src/settings/settingsMigration.ts).
 //
 // Derivation contract (decision #73, from the #86 build ticket):
@@ -89,6 +89,7 @@ import type {
   HighlightColor,
   ReaderSettings,
 } from "../content/schema";
+import type { PaletteId } from "./themeResolution";
 
 /** The three preset themes a custom theme can be seeded from / reset to. */
 export type CustomBaseTheme = CustomTheme["baseTheme"];
@@ -100,26 +101,28 @@ export const SLOT_BASE_THEME: Record<CustomThemeSlot, CustomBaseTheme> = {
   "custom-dark": "dark",
 };
 
-/** Issue #120 — the theme literal of an active custom slot, or undefined
- * for a preset theme (the ONE switch over the two slots; every consumer
- * derives from here). */
-export function activeSlotOf(theme: ReaderSettings["theme"]): CustomThemeSlot | undefined {
-  return theme === "custom-light"
+/** Issue #120 — the custom slot a palette paints from, or undefined for a
+ * hand-authored palette (the ONE switch over the two slots; every consumer
+ * derives from here). Issue #169: the palette is the RESOLVED one
+ * (src/settings/themeResolution.ts — theme "custom" × appearance). */
+export function activeSlotOf(palette: PaletteId): CustomThemeSlot | undefined {
+  return palette === "custom-light"
     ? "custom-light"
-    : theme === "custom-dark"
+    : palette === "custom-dark"
       ? "custom-dark"
       : undefined;
 }
 
-/** The slot record currently ACTIVE in `s` (undefined for a preset theme —
- * or for a slot that carries no record, which the schema's superRefine
- * makes unrepresentable while active). */
+/** The custom record that paints `palette` (undefined for a hand-authored
+ * palette — or for a slot that carries no record, which the schema's
+ * superRefine makes unrepresentable while Custom is the theme). */
 export function activeSlotTheme(
-  s: Pick<ReaderSettings, "theme" | "customLightTheme" | "customDarkTheme">,
+  s: Pick<ReaderSettings, "customLightTheme" | "customDarkTheme">,
+  palette: PaletteId,
 ): CustomTheme | undefined {
-  return s.theme === "custom-light"
+  return palette === "custom-light"
     ? s.customLightTheme
-    : s.theme === "custom-dark"
+    : palette === "custom-dark"
       ? s.customDarkTheme
       : undefined;
 }
@@ -131,6 +134,18 @@ export function slotThemePatch(
   record: CustomTheme,
 ): Partial<ReaderSettings> {
   return slot === "custom-light" ? { customLightTheme: record } : { customDarkTheme: record };
+}
+
+/** Issue #169 — the patch that makes Custom selectable: both versions
+ * exist (a stored record resumes; a missing one seeds from its MATCHING
+ * preset, SLOT_BASE_THEME), since the appearance can show either. */
+export function customRecordsPatch(
+  s: Pick<ReaderSettings, "customLightTheme" | "customDarkTheme">,
+): Pick<ReaderSettings, "customLightTheme" | "customDarkTheme"> {
+  return {
+    customLightTheme: s.customLightTheme ?? seedCustomTheme(SLOT_BASE_THEME["custom-light"]),
+    customDarkTheme: s.customDarkTheme ?? seedCustomTheme(SLOT_BASE_THEME["custom-dark"]),
+  };
 }
 
 /** The CSS custom properties applyTheme owns while a custom slot is active

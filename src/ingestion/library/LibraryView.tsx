@@ -89,6 +89,7 @@ import { useLibrarySnapshot } from "./useLibrarySnapshot";
 import { onLegacyDomain } from "../../channel/channel";
 import { holdsReaderContent } from "./readerContent";
 import { LegacyDomainNotice } from "./LegacyDomainNotice";
+import { RetiredThemeNotice } from "./RetiredThemeNotice";
 import { dismissLegacyNotice, isLegacyNoticeDismissed } from "./legacyNoticeDismissal";
 // Issue #245 — the affected-collections disclosure feed: the delete-time
 // reference query + the complete book-deletion shape, asked BEFORE either
@@ -793,6 +794,19 @@ export function LibraryView({
           onDismiss={() => {
             dismissLegacyNotice();
             setLegacyNoticeDismissed(true);
+            h1Ref.current?.focus();
+          }}
+        />
+      )}
+      {/* Issue #169 — the one-time retired-theme notice (Trans / Bi pride
+          moved to Reading Room): same place and register as the
+          Legacy-domain notice. Dismiss clears the settings flag (persisted
+          with the next save) and moves focus to the h1. */}
+      {settings.retiredThemeNotice !== undefined && (
+        <RetiredThemeNotice
+          retired={settings.retiredThemeNotice}
+          onDismiss={() => {
+            update({ retiredThemeNotice: undefined });
             h1Ref.current?.focus();
           }}
         />

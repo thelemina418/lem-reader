@@ -31,9 +31,16 @@ import {
 } from "../../../src/settings/progressRibbon";
 import { applyTheme } from "../../../src/settings/applyTheme";
 
-const STATIC_THEMES = Object.keys(STATIC_THEME_HIGHLIGHT_BASES) as Array<
-  keyof typeof STATIC_THEME_HIGHLIGHT_BASES
->;
+// Issue #169 — every hand-authored theme × appearance (and the palette it
+// paints). Paper's Dark borrows Reading Room Dark until #170.
+const STATIC_VERSIONS = [
+  ["reading-room", "light", "light"],
+  ["reading-room", "dark", "dark"],
+  ["paper", "light", "sepia"],
+  ["paper", "dark", "dark"],
+  ["marxism", "light", "marxism-light"],
+  ["marxism", "dark", "marxism-dark"],
+] as const;
 
 function settings(patch: Partial<ReaderSettings>): ReaderSettings {
   return { ...DEFAULT_SETTINGS, ...patch };
@@ -94,7 +101,7 @@ describe("progress ribbon settings schema (additive, no version bump)", () => {
 
 describe("resolveProgressRibbon", () => {
   it("absence reads as Medium, Theme default, shown", () => {
-    expect(resolveProgressRibbon(DEFAULT_SETTINGS)).toEqual({
+    expect(resolveProgressRibbon(DEFAULT_SETTINGS, "light")).toEqual({
       visible: true,
       thickness: "medium",
       heightPx: 4,
@@ -107,14 +114,15 @@ describe("resolveProgressRibbon", () => {
     ["medium", 4],
     ["bold", 6],
   ] as const)("%s is %ipx", (thickness, px) => {
-    expect(resolveProgressRibbon(settings({ progressRibbonThickness: thickness })).heightPx).toBe(
-      px,
-    );
+    expect(
+      resolveProgressRibbon(settings({ progressRibbonThickness: thickness }), "light").heightPx,
+    ).toBe(px);
   });
 
   it("hidden removes the space whatever the thickness", () => {
     const r = resolveProgressRibbon(
       settings({ progressRibbonVisible: false, progressRibbonThickness: "bold" }),
+      "light",
     );
     expect(r.visible).toBe(false);
     expect(r.heightPx).toBe(0);
@@ -131,14 +139,14 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
     })),
   ];
 
-  for (const theme of STATIC_THEMES) {
-    it(`every pick clears 3:1 on the ${theme} surface`, () => {
+  for (const [theme, appearance, palette] of STATIC_VERSIONS) {
+    it(`every pick clears 3:1 on the ${theme} ${appearance} surface`, () => {
       for (const pick of PICKS) {
         const s = settings({ theme, ...pick });
-        const fill = resolveProgressRibbon(s).fill;
+        const fill = resolveProgressRibbon(s, appearance).fill;
         expect(fill).toMatch(/^#[0-9a-f]{6}$/);
-        const ratio = contrastRatio(fill!, STATIC_THEME_HIGHLIGHT_BASES[theme].surface);
-        expect(ratio, `${JSON.stringify(pick)} on ${theme}`).toBeGreaterThanOrEqual(
+        const ratio = contrastRatio(fill!, STATIC_THEME_HIGHLIGHT_BASES[palette].surface);
+        expect(ratio, `${JSON.stringify(pick)} on ${theme} ${appearance}`).toBeGreaterThanOrEqual(
           AA_NON_TEXT_RATIO,
         );
       }
@@ -147,24 +155,25 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
 
   it("walks against a custom slot's derived surface", () => {
     const s = settings({
-      theme: "custom-dark",
+      theme: "custom",
+      customLightTheme: seedCustomTheme("light"),
       customDarkTheme: seedCustomTheme("dark"),
       progressRibbonColor: "custom",
       progressRibbonCustomColor: "#202020",
     });
-    const fill = resolveProgressRibbon(s).fill!;
-    expect(contrastRatio(fill, highlightBases(s).surface)).toBeGreaterThanOrEqual(
+    const fill = resolveProgressRibbon(s, "dark").fill!;
+    expect(contrastRatio(fill, highlightBases(s, "dark").surface)).toBeGreaterThanOrEqual(
       AA_NON_TEXT_RATIO,
     );
   });
 
   it("keeps a custom hex that already passes exactly (stored once, walked only when needed)", () => {
     const s = settings({
-      theme: "light",
+      theme: "reading-room",
       progressRibbonColor: "custom",
       progressRibbonCustomColor: "#1A4D8F",
     });
-    expect(resolveProgressRibbon(s).fill).toBe("#1a4d8f");
+    expect(resolveProgressRibbon(s, "light").fill).toBe("#1a4d8f");
   });
 
   it("one stored hex walks differently per appearance", () => {
@@ -184,14 +193,14 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
     expect(ribbonFillOn(settings({ progressRibbonColor: "theme" }), "#ffffff")).toBeUndefined();
   });
 
-  it("previews a light and a dark surface from either appearance", () => {
-    expect(ribbonPreviewSurfaces(settings({ theme: "sepia" }))).toEqual({
+  it("previews the theme's own Light and Dark versions (issue #169)", () => {
+    expect(ribbonPreviewSurfaces(settings({ theme: "paper" }))).toEqual({
       light: STATIC_THEME_HIGHLIGHT_BASES.sepia.surface,
       dark: STATIC_THEME_HIGHLIGHT_BASES.dark.surface,
     });
-    expect(ribbonPreviewSurfaces(settings({ theme: "bi-dark" }))).toEqual({
-      light: STATIC_THEME_HIGHLIGHT_BASES.light.surface,
-      dark: STATIC_THEME_HIGHLIGHT_BASES["bi-dark"].surface,
+    expect(ribbonPreviewSurfaces(settings({ theme: "marxism" }))).toEqual({
+      light: STATIC_THEME_HIGHLIGHT_BASES["marxism-light"].surface,
+      dark: STATIC_THEME_HIGHLIGHT_BASES["marxism-dark"].surface,
     });
   });
 });
@@ -199,17 +208,17 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
 describe("applyTheme writes the ribbon", () => {
   it("writes height, fill, and the hidden flag; the theme fill removes the override", () => {
     const root = document.documentElement;
-    applyTheme(settings({ progressRibbonThickness: "bold", progressRibbonColor: "blue" }));
+    applyTheme(settings({ progressRibbonThickness: "bold", progressRibbonColor: "blue" }), "light");
     expect(root.style.getPropertyValue("--ribbon-height")).toBe("6px");
     expect(root.style.getPropertyValue("--ribbon-fill")).toMatch(/^#[0-9a-f]{6}$/);
     expect(root.dataset.progressRibbon).toBe("shown");
 
-    applyTheme(settings({ progressRibbonVisible: false }));
+    applyTheme(settings({ progressRibbonVisible: false }), "light");
     expect(root.style.getPropertyValue("--ribbon-height")).toBe("0px");
     expect(root.style.getPropertyValue("--ribbon-fill")).toBe("");
     expect(root.dataset.progressRibbon).toBe("hidden");
 
-    applyTheme(DEFAULT_SETTINGS);
+    applyTheme(DEFAULT_SETTINGS, "light");
     expect(root.style.getPropertyValue("--ribbon-height")).toBe("4px");
     expect(root.dataset.progressRibbon).toBe("shown");
   });

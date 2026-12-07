@@ -290,8 +290,11 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     // because machine B had no reader-prefs row).
     const prefsRow = await readRow(pageB, "settings", "reader-prefs");
     expect(prefsRow).not.toBeNull();
+    // Issue #169 — the seeded flat "dark" left machine A as the Reading
+    // Room family with its appearance pinned Dark.
     expect(prefsRow!.value).toMatchObject({
-      theme: "dark",
+      theme: "reading-room",
+      appearance: "dark",
       showReadAloud: true,
       speechNoticeDismissed: false,
     });
@@ -320,7 +323,12 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     // never write the pre-import in-memory one back over it.
     await expect
       .poll(async () => (await readRow(pageB, "settings", "reader-prefs"))?.value)
-      .toMatchObject({ theme: "dark", readingMode: "scrolling", showReadAloud: true });
+      .toMatchObject({
+        theme: "reading-room",
+        appearance: "dark",
+        readingMode: "scrolling",
+        showReadAloud: true,
+      });
     await expect(
       pageB.locator('mark.highlight[data-highlight-id="hl-rt-fixture"]'),
       "the fixture-backed highlight must render a visible mark on machine B",

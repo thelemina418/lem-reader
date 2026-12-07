@@ -42,6 +42,7 @@ vi.mock("../../../src/persistence/db", () => {
   };
 });
 
+import { migrateReaderSettings } from "../../../src/settings/settingsMigration";
 import { clampLegacyMeasure, LEGACY_MEASURE } from "../../../src/settings/legacyMeasure";
 import { readSettingsMirror, SETTINGS_MIRROR_KEY } from "../../../src/settings/settingsMirror";
 import { loadSettings } from "../../../src/persistence/settingsStore";
@@ -77,6 +78,9 @@ const LEGACY_MAX_RECORD = {
 const CLAMPED_RECORD = { ...LEGACY_MAX_RECORD, measure: 70 };
 const CLAMPED_RECORD_PARSED = {
   ...CLAMPED_RECORD,
+  // Issue #169 — the seams also split the flat theme (Dark pinned).
+  theme: "reading-room",
+  appearance: "dark",
   rate: 1,
   librarySort: "recently-added",
   openAfterAdd: true,
@@ -261,7 +265,10 @@ async function legacyBundle(manifestPreferencesOverride?: Manifest["blocks"]) {
   // What the CURRENT writer would have produced (clamped preferences) —
   // used to build the full manifest, then the preferences hash is swapped
   // for the v2.1-era (legacy-value) hash below.
-  const clampedForParse = { ...rawBundle, preferences: { ...CLAMPED_RECORD } };
+  const clampedForParse = {
+    ...rawBundle,
+    preferences: migrateReaderSettings({ ...CLAMPED_RECORD }) as typeof CLAMPED_RECORD,
+  };
   const parsed = ExportBundleSchema.parse(clampedForParse);
   const manifest = await computeManifest(parsed);
   // The v2.1-era (pre-#18) exporter's parse could emit NEITHER the clamped
@@ -276,6 +283,7 @@ async function legacyBundle(manifestPreferencesOverride?: Manifest["blocks"]) {
     highlightSlots: _slotsAbsent,
     defaultHighlightSlotId: _defaultSlotAbsent,
     showMarginNotes: _marginNotesAbsent,
+    appearance: _appearanceAbsent, // issue #169
     ...exportEraPrefs
   } = parsed.preferences;
   const legacyManifest: Manifest = {
@@ -287,7 +295,7 @@ async function legacyBundle(manifestPreferencesOverride?: Manifest["blocks"]) {
       // emitted 72 and predated #163).
       preferences: await computeManifest({
         ...parsed,
-        preferences: { ...exportEraPrefs, measure: 72 },
+        preferences: { ...exportEraPrefs, measure: 72, theme: LEGACY_MAX_RECORD.theme },
       } as unknown as ExportBundle).then((m) => m.blocks.preferences),
     },
   };
@@ -316,7 +324,8 @@ describe("validateBundle clamps the legacy maximum calmly (D21-03 seam 3)", () =
     if (result.ok) {
       expect(result.bundle.preferences.measure).toBe(70);
       expect(result.bundle.preferences.font).toBe("sans");
-      expect(result.bundle.preferences.theme).toBe("dark");
+      expect(result.bundle.preferences.theme).toBe("reading-room"); // issue #169
+      expect(result.bundle.preferences.appearance).toBe("dark");
     }
   });
 
@@ -418,7 +427,9 @@ describe("index.html paint-hint legacy map sync check", () => {
 describe("the clamped record parses through ReaderSettingsSchema", () => {
   it("CLAMPED_RECORD is a valid ReaderSettings (compile + runtime)", async () => {
     const { ReaderSettingsSchema } = await import("../../../src/content/schema");
-    const parsed = ReaderSettingsSchema.parse(CLAMPED_RECORD) as ReaderSettings;
+    const parsed = ReaderSettingsSchema.parse(
+      migrateReaderSettings(CLAMPED_RECORD),
+    ) as ReaderSettings;
     expect(parsed.measure).toBe(70);
   });
 });

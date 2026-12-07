@@ -159,7 +159,9 @@ _layers onto_ is:
   `role="status"` live region announces "Section: {heading}." on heading change
   (debounced, no flood), and READ-05 (no page-number/percentage identity text).
 - **Keyboard shortcuts** (D4-06 keyboard bundle): **M** (mode toggle), **H**
-  (highlight), and the settings gear all reachable by keyboard.
+  (highlight), **D** (switch between the theme's Light and Dark versions —
+  issue #169; announced "Dark appearance." / "Light appearance."), and the
+  settings gear all reachable by keyboard.
 
 > This protocol does **not** re-prove what those automated specs assert; it adds
 > the screen-reader verification layer on top of verified automated behavior.

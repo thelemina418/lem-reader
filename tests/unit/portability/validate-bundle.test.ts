@@ -84,7 +84,8 @@ function samplePrefs(): ReaderSettings {
     size: 18,
     measure: 64,
     spacing: "comfortable",
-    theme: "sepia",
+    theme: "paper",
+    appearance: "light",
     readingMode: "paginated",
   });
 }
@@ -651,7 +652,8 @@ describe("validateBundle — round trip (09-04 Task 2)", () => {
     const customPrefs = ReaderSettingsSchema.parse({
       ...samplePrefs(),
       schemaVersion: 5,
-      theme: "custom-dark",
+      theme: "custom",
+      appearance: "dark",
       customLightTheme: {
         baseTheme: "light",
         tokens: { ...seedCustomTheme("light").tokens, ink: "#1A1A1A" },
@@ -743,6 +745,9 @@ describe("validateBundle — pre-openAfterAdd export compatibility", () => {
     if (result.ok)
       expect(result.bundle.preferences).toEqual({
         ...preferences,
+        // Issue #169 — the flat theme splits into family + pinned version.
+        theme: customSlots ? "custom" : "paper",
+        appearance: customSlots ? "dark" : "light",
         openAfterAdd: true,
         showReadAloud: true,
         speechNoticeDismissed: false,

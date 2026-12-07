@@ -5,7 +5,7 @@
 // (be3115e) otherwise migrated the band to.
 //
 // Two layers, the established extraction-anchor discipline (the
-// customTheme.test.ts / prideThemes.test.ts pattern — a CSS token change that
+// customTheme.test.ts / themePalettes.test.ts pattern — a CSS token change that
 // breaks a pair fails here, and a test change that forgets the CSS cannot
 // pass because the values are read from the file):
 //

@@ -51,6 +51,20 @@ function v7Row(): Record<string, unknown> {
   };
 }
 
+/** Issue #169 — the same row with its flat "sepia" already split into
+ * family + version, IN PLACE (schema key order kept, so byte-stability
+ * assertions still compare like with like). */
+function withThemeFamily(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (key === "theme") {
+      out.theme = "paper";
+      out.appearance = "light";
+    } else out[key] = value;
+  }
+  return out;
+}
+
 describe("migrateReaderSettings — the #222 dormancy migration", () => {
   it("a pre-#222 slot with a customColor snapshot arrives ACTIVE (hex retained)", () => {
     const out = migrateReaderSettings(v7Row()) as {
@@ -87,7 +101,7 @@ describe("migrateReaderSettings — the #222 dormancy migration", () => {
   });
 
   it("an already-migrated (v9) row passes through UNCHANGED — same reference, idempotent at the seams", () => {
-    const { defaultHighlightSlot: _index, ...v7 } = v7Row();
+    const { defaultHighlightSlot: _index, ...v7 } = withThemeFamily(v7Row());
     const row = {
       ...v7,
       schemaVersion: 9,
@@ -111,14 +125,17 @@ describe("migrateReaderSettings — the #222 dormancy migration", () => {
   });
 
   it("a row WITHOUT highlightSlots passes through UNCHANGED (the .default() hydration owns it)", () => {
-    const row: Record<string, unknown> = { ...v7Row() };
+    const row: Record<string, unknown> = withThemeFamily(v7Row());
     delete row.highlightSlots;
     delete row.defaultHighlightSlot; // a pre-#195 row carries neither slot field
     expect(migrateReaderSettings(row)).toBe(row);
   });
 
   it("a GARBAGE highlightSlots (non-array) rides through untouched — downstream parse fails → the honest corrupt routing", () => {
-    const row: Record<string, unknown> = { ...v7Row(), highlightSlots: "five slots" };
+    const row: Record<string, unknown> = {
+      ...withThemeFamily(v7Row()),
+      highlightSlots: "five slots",
+    };
     delete row.defaultHighlightSlot;
     expect(migrateReaderSettings(row)).toBe(row);
   });
@@ -147,7 +164,7 @@ describe("migrateReaderSettings — the #222 dormancy migration", () => {
 
 describe("ReaderSettingsSchema — the dormancy shape (issue #222)", () => {
   it("an ACTIVE slot (true + hex) parses; the parsed row round-trips BYTE-STABLY", () => {
-    const row = { ...v7Row(), schemaVersion: 9 } as Record<string, unknown>;
+    const row = { ...withThemeFamily(v7Row()), schemaVersion: 10 } as Record<string, unknown>;
     delete row.defaultHighlightSlot; // issue #41 — the default is an identity now
     // Fill the migration by hand (the exact bytes a v9 write emits).
     row.highlightSlots = [
@@ -167,13 +184,13 @@ describe("ReaderSettingsSchema — the dormancy shape (issue #222)", () => {
     row.defaultHighlightSlotId = "slot-3";
     row.showMarginNotes = true; // issue #127 — the last schema key
     const parsed = ReaderSettingsSchema.parse(JSON.parse(JSON.stringify(row)));
-    // Byte-stable: the Dexie/mirror/bundle re-write of a parsed v9 row
+    // Byte-stable: the Dexie/mirror/bundle re-write of a parsed v10 row
     // cannot churn a single byte.
     expect(JSON.stringify(parsed)).toBe(JSON.stringify(row));
   });
 
   it("a DORMANT slot (false + retained hex) parses byte-stably", () => {
-    const row = { ...v7Row(), schemaVersion: 9 } as Record<string, unknown>;
+    const row = { ...withThemeFamily(v7Row()), schemaVersion: 10 } as Record<string, unknown>;
     delete row.defaultHighlightSlot; // issue #41 — the default is an identity now
     row.highlightSlots = [
       { id: "slot-1", name: "Default", color: "default", customColorActive: false, tags: [] },
@@ -222,18 +239,18 @@ describe("ReaderSettingsSchema — the dormancy shape (issue #222)", () => {
     expect(parsed.success).toBe(true);
   });
 
-  it("schemaVersion 10 forward-rejects (the V5 boundary discipline holds — issue #41 made 9 current)", () => {
+  it("schemaVersion 11 forward-rejects (the V5 boundary discipline holds — issue #169 made 10 current)", () => {
     const row = {
       ...(migrateReaderSettings(v7Row()) as Record<string, unknown>),
-      schemaVersion: 10,
+      schemaVersion: 11,
     };
     expect(ReaderSettingsSchema.safeParse(row).success).toBe(false);
   });
 });
 
 describe("the shipped defaults (issue #222)", () => {
-  it("the canonical write version is 9 (issue #41 moved it from #222's 8)", () => {
-    expect(DEFAULT_SETTINGS.schemaVersion).toBe(9);
+  it("the canonical write version is 10 (issue #169 moved it from #41's 9)", () => {
+    expect(DEFAULT_SETTINGS.schemaVersion).toBe(10);
   });
 
   it("every shipped slot starts INACTIVE (no custom colors — the shipped defaults stay named)", () => {

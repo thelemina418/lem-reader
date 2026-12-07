@@ -144,6 +144,7 @@ import { useSelectionToolbar } from "../reader/annotations/useSelectionToolbar";
 // Issue #196 — the active-theme base pair for the custom highlight tints
 // (one resolver; the provider + toolbar + editor preview all share it).
 import { highlightBases } from "../settings/highlightTint";
+import { flippedAppearance } from "../settings/themeResolution";
 // Phase 20 Plan 20-04 (IMG-03/IMG-06): per-article figure-asset resolution.
 // The provider wraps the <article> element so BOTH the visible body
 // (scrolling ArticleBody / paginated page fragments) and the hidden
@@ -1005,13 +1006,16 @@ export function ArticleView({
   // event, so ordinary routes follow the saved default and the visible slot
   // row offers the numbered presets. (Hoisted above the selection-
   // toolbar controller so the hook args can read them.)
-  const { settings, update } = useSettings();
+  const { settings, resolvedAppearance, update } = useSettings();
 
   // Issue #196 — the active theme's surface + ink pair (the ONE
   // highlightBases resolver), fed to the overlay provider + the selection
   // toolbar so every custom-color paint site derives against the SAME bases
   // the settings editor's preview derives against (preview = render).
-  const highlightBasesMemo = useMemo(() => highlightBases(settings), [settings]);
+  const highlightBasesMemo = useMemo(
+    () => highlightBases(settings, resolvedAppearance),
+    [settings, resolvedAppearance],
+  );
   // Issue #41 — the default slot is stored as an IDENTITY; the toolbar and
   // the creation routes speak positions, resolved here per render.
   const defaultSlotPosition = defaultSlotIndex(
@@ -1924,6 +1928,28 @@ export function ArticleView({
       if (event.key === "c" || event.key === "C") {
         handleToggleCorrectionViewRef.current();
       }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [article]);
+  // Issue #169 — the D shortcut flips the appearance between Light and Dark
+  // (keeping the theme). From "Match system" it pins the opposite of what
+  // shows now — the reader asked for the other version. Plain D only, never
+  // from form fields or dialogs (the isFormField contract); colors swap,
+  // nothing reflows, so the reading position holds. Announced politely.
+  const [appearanceAnnouncement, setAppearanceAnnouncement] = useState("");
+  const flipAppearanceRef = useRef(() => {});
+  flipAppearanceRef.current = () => {
+    const next = flippedAppearance(resolvedAppearance);
+    update({ appearance: next });
+    setAppearanceAnnouncement(next === "dark" ? "Dark appearance." : "Light appearance.");
+  };
+  useEffect(() => {
+    if (!article) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isFormField(event.target)) return;
+      if (event.key === "d" || event.key === "D") flipAppearanceRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -3717,13 +3743,13 @@ export function ArticleView({
           readers. Mirrors the skip-link pattern.
         */}
         <p className="visually-hidden">
-          Keyboard shortcuts: M switches reading mode. PageUp and PageDown, ArrowLeft and
-          ArrowRight, and Space and Shift+Space turn pages. To highlight selected text, keyboard
-          users can press H, or N to highlight and open a note. Hold a slot number (1–9, or 0 for
-          slot 10) while selecting with the pointer to save a highlight; use Undo or Escape to
-          remove the new highlight. Screen-reader users: after selecting text, Tab to the
-          "Highlight" toolbar button and press Enter — screen readers reserve single-letter keys
-          like H and N for their own navigation.
+          Keyboard shortcuts: M switches reading mode. D switches between light and dark. PageUp and
+          PageDown, ArrowLeft and ArrowRight, and Space and Shift+Space turn pages. To highlight
+          selected text, keyboard users can press H, or N to highlight and open a note. Hold a slot
+          number (1–9, or 0 for slot 10) while selecting with the pointer to save a highlight; use
+          Undo or Escape to remove the new highlight. Screen-reader users: after selecting text, Tab
+          to the "Highlight" toolbar button and press Enter — screen readers reserve single-letter
+          keys like H and N for their own navigation.
         </p>
         {/* Phase 5 Plan 05-02 (D5-12, A11Y-08): polite live region for
             annotation announces. Concise copy ("Highlight saved." / "Highlight
@@ -3765,6 +3791,10 @@ export function ArticleView({
           notice={embedTranscript.notice}
           onDismiss={embedTranscript.dismiss}
         />
+        {/* Issue #169 — the D shortcut's Light/Dark announce, on its own
+            region (the issue #98 discipline), appended after the established
+            regions so their DOM order holds. */}
+        <StatusRegion className="visually-hidden">{appearanceAnnouncement}</StatusRegion>
         {/* The consequences dialog for every correction change — from the
             Correction view, and (issue #124) from "Hide this notice" while
             reading. A modal: where it sits in the tree doesn't matter. */}

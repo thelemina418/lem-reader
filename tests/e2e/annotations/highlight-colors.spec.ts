@@ -284,19 +284,22 @@ test.describe("highlight colors in the reader (issue #118 + #175; #222 slot pill
       expect(matches, "mark fill === the theme's --highlight-green token").toBe(true);
     };
 
-    // Night preset via the REAL settings dialog (the radio drives
-    // applyTheme; ADR 0005 renamed the "dark" value's label to "Night").
+    // Reading Room Dark via the REAL settings dialog (the radios drive
+    // applyTheme; #169 — Dark is the appearance, the theme stays Reading Room).
     await page.getByRole("button", { name: "Reading settings" }).click();
     await expandSettingsGroup(page, "Appearance");
     const settings = page.locator("dialog.settings-panel");
     await expect(settings).toBeVisible();
-    await settings.getByRole("radio", { name: "Night", exact: true }).click();
+    await settings.getByRole("radio", { name: "Dark", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await assertFillMatchesToken();
 
     // Custom dark slot (issue #120): the derived palette's inline writes own
     // the tokens.
-    await settings.getByRole("radio", { name: "Custom dark" }).click();
+    await settings
+      .getByRole("group", { name: /^Theme/ })
+      .getByRole("radio", { name: "Custom", exact: true })
+      .click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
     await assertFillMatchesToken();
   });

@@ -5,8 +5,6 @@ export function presetPaletteBlocks(css: string) {
     sepia: '[data-theme="sepia"]',
     light: '[data-theme="light"]',
     dark: '[data-theme="dark"]',
-    "trans-light": '[data-theme="trans-light"]',
-    "bi-dark": '[data-theme="bi-dark"]',
     "marxism-light": '[data-theme="marxism-light"]',
     "marxism-dark": '[data-theme="marxism-dark"]',
   };

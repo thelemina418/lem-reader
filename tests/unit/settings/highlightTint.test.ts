@@ -78,7 +78,7 @@ describe("STATIC_THEME_HIGHLIGHT_BASES pins app.css (issue #196)", () => {
     for (const [theme, [from, to]] of Object.entries(blocks)) {
       // The :root "daylight" block is the pre-hydration default palette, not
       // a settings literal (every reader theme is set by applyTheme) — the
-      // pin covers exactly the seven settings-owned themes.
+      // pin covers exactly the settings-owned palettes.
       if (theme === "daylight") continue;
       const block = css.slice(from, to);
       const surface = /--surface:\s*(#[0-9a-fA-F]{6})\s*;/.exec(block)?.[1];
@@ -93,10 +93,23 @@ describe("STATIC_THEME_HIGHLIGHT_BASES pins app.css (issue #196)", () => {
     }
   });
 
-  it("covers exactly the seven static themes (the custom slots are derived, never literal)", () => {
+  it("covers exactly the five static palettes (the custom slots are derived, never literal)", () => {
     expect(Object.keys(STATIC_THEME_HIGHLIGHT_BASES).sort()).toEqual(
-      ["bi-dark", "dark", "light", "marxism-dark", "marxism-light", "sepia", "trans-light"].sort(),
+      ["dark", "light", "marxism-dark", "marxism-light", "sepia"].sort(),
     );
+  });
+
+  // Issue #169 — every theme × appearance resolves to bases the reader
+  // actually sees (Paper's Dark borrows Reading Room Dark until #170).
+  it.each([
+    ["reading-room", "light", "light"],
+    ["reading-room", "dark", "dark"],
+    ["paper", "light", "sepia"],
+    ["paper", "dark", "dark"],
+    ["marxism", "light", "marxism-light"],
+    ["marxism", "dark", "marxism-dark"],
+  ] as const)("%s × %s reads the %s palette's bases", (theme, appearance, palette) => {
+    expect(highlightBases({ theme }, appearance)).toEqual(STATIC_THEME_HIGHLIGHT_BASES[palette]);
   });
 });
 
@@ -110,42 +123,51 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
     // writes inline, across the seed families the named-fill audit uses.
     ...Object.entries(PRESET_SEEDS).map(([label, tokens]) => ({
       label: `custom-slot ${label} seed`,
-      bases: highlightBases({
-        theme: "custom-light",
-        customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
-      }),
+      bases: highlightBases(
+        {
+          theme: "custom",
+          customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
+        },
+        "light",
+      ),
     })),
     {
       label: "custom-slot saturated seed",
-      bases: highlightBases({
-        theme: "custom-dark",
-        customDarkTheme: {
-          baseTheme: "dark",
-          tokens: {
-            surface: "#7a1f5c",
-            surfaceRaised: "#8a2f6c",
-            ink: "#ffffff",
-            accent: "#ff0000",
-            hairline: "#b06a9a",
+      bases: highlightBases(
+        {
+          theme: "custom",
+          customDarkTheme: {
+            baseTheme: "dark",
+            tokens: {
+              surface: "#7a1f5c",
+              surfaceRaised: "#8a2f6c",
+              ink: "#ffffff",
+              accent: "#ff0000",
+              hairline: "#b06a9a",
+            },
           },
         },
-      }),
+        "dark",
+      ),
     },
     {
       label: "custom-slot degenerate broken ink/surface pair",
-      bases: highlightBases({
-        theme: "custom-light",
-        customLightTheme: {
-          baseTheme: "light",
-          tokens: {
-            surface: "#555555",
-            surfaceRaised: "#666666",
-            ink: "#444444",
-            accent: "#556677",
-            hairline: "#888888",
+      bases: highlightBases(
+        {
+          theme: "custom",
+          customLightTheme: {
+            baseTheme: "light",
+            tokens: {
+              surface: "#555555",
+              surfaceRaised: "#666666",
+              ink: "#444444",
+              accent: "#556677",
+              hairline: "#888888",
+            },
           },
         },
-      }),
+        "light",
+      ),
     },
   ];
 
@@ -173,10 +195,13 @@ describe("custom color fidelity and unchanged named chroma (ADR 0008 amended 202
     })),
     ...Object.entries(PRESET_SEEDS).map(([label, tokens]) => ({
       label: `custom-slot ${label} seed`,
-      bases: highlightBases({
-        theme: "custom-light",
-        customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
-      }),
+      bases: highlightBases(
+        {
+          theme: "custom",
+          customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
+        },
+        "light",
+      ),
     })),
   ];
 
@@ -259,17 +284,20 @@ describe("readableHighlightTint contract (issue #196)", () => {
     // editor preview and the live document cannot disagree.
     const tokens = PRESET_SEEDS.dark;
     const resolved = resolveCustomTheme(tokens);
-    const bases = highlightBases({
-      theme: "custom-dark",
-      customDarkTheme: { baseTheme: "dark", tokens },
-    });
+    const bases = highlightBases(
+      { theme: "custom", customDarkTheme: { baseTheme: "dark", tokens } },
+      "dark",
+    );
     expect(bases.surface).toBe(resolved["--surface"]);
     expect(bases.ink).toBe(resolved["--ink"]);
   });
 
   it("falls back to the light palette when an active custom slot carries no record (defence in depth — the schema makes this unrepresentable)", () => {
-    expect(highlightBases({ theme: "custom-light", customLightTheme: undefined })).toEqual(
+    expect(highlightBases({ theme: "custom", customLightTheme: undefined }, "light")).toEqual(
       STATIC_THEME_HIGHLIGHT_BASES.light,
+    );
+    expect(highlightBases({ theme: "custom", customDarkTheme: undefined }, "dark")).toEqual(
+      STATIC_THEME_HIGHLIGHT_BASES.dark,
     );
   });
 
