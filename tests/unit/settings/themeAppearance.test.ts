@@ -32,7 +32,6 @@ import {
 import { PRESET_SEEDS, seedCustomTheme } from "../../../src/settings/customTheme";
 import {
   THEME_PALETTES,
-  darkVersionBorrowed,
   flippedAppearance,
   resolveAppearance,
   resolvePalette,
@@ -99,19 +98,20 @@ describe("theme resolution (issue #169)", () => {
     ["reading-room", "light", "light"],
     ["reading-room", "dark", "dark"],
     ["paper", "light", "sepia"],
-    ["paper", "dark", "dark"],
+    ["paper", "dark", "paper-dark"],
     ["marxism", "light", "marxism-light"],
     ["marxism", "dark", "marxism-dark"],
+    ["high-contrast", "light", "high-contrast-light"],
+    ["high-contrast", "dark", "high-contrast-dark"],
     ["custom", "light", "custom-light"],
     ["custom", "dark", "custom-dark"],
   ] as const)("%s × %s → palette %s", (theme, appearance, palette) => {
     expect(resolvePalette(theme, appearance)).toBe(palette);
   });
 
-  it("Paper's Dark borrows Reading Room Dark until #170 (and says so)", () => {
-    expect(THEME_PALETTES.paper.dark).toBe(THEME_PALETTES["reading-room"].dark);
-    expect(darkVersionBorrowed("paper")).toBe(true);
-    expect(darkVersionBorrowed("marxism")).toBe(false);
+  it("no theme borrows another theme's version (issue #170 authored Paper Dark)", () => {
+    const palettes = Object.values(THEME_PALETTES).flatMap((v) => [v.light, v.dark]);
+    expect(new Set(palettes).size).toBe(palettes.length);
   });
 
   it("the D shortcut flips the shown version", () => {

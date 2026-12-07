@@ -8,7 +8,8 @@
 //   - a highlight-color or custom choice is lightness-walked to 3:1 against
 //     the ACTIVE theme's surface (nonTextColorOn — the focus-ring walk), so
 //     the reader's pick stays the stored value and every theme and
-//     appearance gets a visible version of it;
+//     appearance gets a visible version of it; High Contrast walks it to
+//     4.5:1 instead (issue #170 — the palette's non-text target);
 //   - "theme" paints nothing here: the theme's own --progress-fill owns the
 //     fill (the Marxism banner wash included).
 //
@@ -21,6 +22,7 @@ import type {
 } from "../content/schema";
 import { namedRibbonSeed, nonTextColorOn } from "./customTheme";
 import { highlightBases } from "./highlightTint";
+import type { HighlightTintBases } from "./highlightTint";
 import type { ResolvedAppearance } from "./themeResolution";
 import { PROGRESS_RIBBON_THICKNESS_PX } from "./tokens";
 
@@ -60,11 +62,18 @@ function ribbonSeed(s: RibbonSettings): string | undefined {
   return namedRibbonSeed(color);
 }
 
-/** The ribbon's fill for one surface: the pick walked to 3:1, or undefined
- * for the theme fill. */
-export function ribbonFillOn(s: RibbonSettings, surfaceHex: string): string | undefined {
+/** The ground a ribbon paints on: the theme's surface and, when it holds a
+ * stricter non-text target (High Contrast, issue #170), that target. */
+export type RibbonGround = Pick<HighlightTintBases, "surface" | "targets">;
+
+/** The ribbon's fill for one ground: the pick walked to the ground's
+ * non-text target (3:1, or 4.5:1 under High Contrast), or undefined for the
+ * theme fill. */
+export function ribbonFillOn(s: RibbonSettings, ground: RibbonGround): string | undefined {
   const seed = ribbonSeed(s);
-  return seed === undefined ? undefined : nonTextColorOn(seed, surfaceHex);
+  return seed === undefined
+    ? undefined
+    : nonTextColorOn(seed, ground.surface, ground.targets?.nonText);
 }
 
 /** The settings' ribbon, resolved against the active theme's surface in the
@@ -79,16 +88,20 @@ export function resolveProgressRibbon(
     visible,
     thickness,
     heightPx: visible ? PROGRESS_RIBBON_THICKNESS_PX[thickness] : 0,
-    fill: ribbonFillOn(s, highlightBases(s, appearance).surface),
+    fill: ribbonFillOn(s, highlightBases(s, appearance)),
   };
 }
 
 /** The two preview surfaces the color picker shows: the active theme's
  * Light and Dark versions (issue #169 — every theme ships both), so the
  * reader sees the pick on both a light and a dark page of their own theme. */
-export function ribbonPreviewSurfaces(s: RibbonSettings): { light: string; dark: string } {
-  return {
-    light: highlightBases(s, "light").surface,
-    dark: highlightBases(s, "dark").surface,
+export function ribbonPreviewSurfaces(s: RibbonSettings): {
+  light: RibbonGround;
+  dark: RibbonGround;
+} {
+  const ground = (appearance: ResolvedAppearance): RibbonGround => {
+    const { surface, targets } = highlightBases(s, appearance);
+    return { surface, targets };
   };
+  return { light: ground("light"), dark: ground("dark") };
 }

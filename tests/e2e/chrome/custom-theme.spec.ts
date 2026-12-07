@@ -160,13 +160,13 @@ test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens eac
     await openSettings(page);
 
     // The radios are reachable: focus the theme group's first radio and walk
-    // down with arrow keys (Reading Room → Paper → Marxism → Custom — #169
-    // lists theme FAMILIES; the Light / Dark / Match system appearance is its
-    // own native radio group).
+    // down with arrow keys (Reading Room → Paper → Marxism → High Contrast →
+    // Custom — #169 lists theme FAMILIES, #170 adds High Contrast; the
+    // Light / Dark / Match system appearance is its own native radio group).
     const readingRoom = themeRadio(page, "Reading Room");
     await readingRoom.focus();
     await expect(readingRoom).toBeFocused();
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       await page.keyboard.press("ArrowDown");
     }
     await expect(themeRadio(page, "Custom")).toBeChecked();
@@ -243,9 +243,9 @@ test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens eac
     await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Improve readability" })).toHaveCount(0);
 
-    // #169 — the picker lists the four theme families in one radio group;
-    // the retired pride themes are gone.
-    await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(4);
+    // #169 — the picker lists the theme families in one radio group (five
+    // since #170 added High Contrast); the retired pride themes are gone.
+    await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(5);
     await expect(
       page.getByRole("group", { name: /^Light or dark/ }).getByRole("radio"),
     ).toHaveCount(3);

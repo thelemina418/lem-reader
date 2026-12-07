@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PRESET_SWATCHES, themeSwatch } from "../../../src/settings/themeSwatches";
+import { presetPaletteBlocks } from "./presetPalette";
 
 /** Pull a `--token: <value>;` declaration out of a CSS block substring. */
 function cssToken(css: string, from: number, to: number, prop: string): string {
@@ -23,34 +24,15 @@ function cssToken(css: string, from: number, to: number, prop: string): string {
 describe("PRESET_SWATCHES byte-match src/app.css (drift guard)", () => {
   const css = readFileSync(resolve(process.cwd(), "src/app.css"), "utf-8");
 
-  // Block order in app.css: sepia → light → dark → marxism-light →
-  // marxism-dark, then the combined .shell-nav selectors reuse
-  // [data-theme=…]. indexOf() lands on each BLOCK (the first occurrence of
-  // each literal selector); each block's end is the next block's start.
-  // Keep this map in sync with app.css.
-  const sepiaStart = css.indexOf('[data-theme="sepia"]');
-  const lightStart = css.indexOf('[data-theme="light"]');
-  const darkStart = css.indexOf('[data-theme="dark"]');
-  const marxismLightStart = css.indexOf('[data-theme="marxism-light"]');
-  const marxismDarkStart = css.indexOf('[data-theme="marxism-dark"]');
-  // The next [data-theme= occurrence after the marxism-dark block is the
-  // combined rule set — safely past the block's own declarations.
-  const marxismDarkEnd = css.indexOf("[data-theme=", marxismDarkStart + 12);
+  // Every settings palette's own [data-theme] block (the :root block is
+  // the pre-hydration default, not a settings palette).
+  const blocks = Object.fromEntries(
+    Object.entries(presetPaletteBlocks(css)).filter(([theme]) => theme !== "daylight"),
+  );
 
-  expect(sepiaStart).toBeGreaterThan(-1);
-  expect(lightStart).toBeGreaterThan(sepiaStart);
-  expect(darkStart).toBeGreaterThan(lightStart);
-  expect(marxismLightStart).toBeGreaterThan(darkStart);
-  expect(marxismDarkStart).toBeGreaterThan(marxismLightStart);
-  expect(marxismDarkEnd).toBeGreaterThan(marxismDarkStart);
-
-  const blocks = {
-    sepia: [sepiaStart, lightStart] as const,
-    light: [lightStart, darkStart] as const,
-    dark: [darkStart, marxismLightStart] as const,
-    "marxism-light": [marxismLightStart, marxismDarkStart] as const,
-    "marxism-dark": [marxismDarkStart, marxismDarkEnd] as const,
-  };
+  it("covers exactly the static palettes", () => {
+    expect(Object.keys(blocks).sort()).toEqual(Object.keys(PRESET_SWATCHES).sort());
+  });
 
   for (const [theme, [from, to]] of Object.entries(blocks)) {
     it(`swatch "${theme}" matches its app.css block for all 4 palette tokens`, () => {
@@ -97,15 +79,17 @@ describe("themeSwatch — the custom slots resolve from the stored record", () =
 });
 
 // Issue #169 — a theme family's chip shows the version the appearance
-// paints (Paper's Dark borrows Reading Room Dark until #170).
+// paints (issue #170 adds Paper Dark and High Contrast).
 describe("themeSwatch — theme family × appearance", () => {
   it.each([
     ["reading-room", "light", "light"],
     ["reading-room", "dark", "dark"],
     ["paper", "light", "sepia"],
-    ["paper", "dark", "dark"],
+    ["paper", "dark", "paper-dark"],
     ["marxism", "light", "marxism-light"],
     ["marxism", "dark", "marxism-dark"],
+    ["high-contrast", "light", "high-contrast-light"],
+    ["high-contrast", "dark", "high-contrast-dark"],
   ] as const)("%s × %s shows the %s palette", (theme, appearance, palette) => {
     expect(themeSwatch(theme, {}, appearance)).toEqual(PRESET_SWATCHES[palette]);
   });

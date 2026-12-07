@@ -4,7 +4,10 @@
 // palette holds the policed pairs. Formerly prideThemes.test.ts (ADR 0006's
 // Trans / Bi pride rooms are retired for now; their blocks are gone). The
 // audit now covers every static palette: Reading Room Light / Dark ("light"
-// / "dark"), Paper Light ("sepia"), and Marxism Light / Dark (ADR 0007).
+// / "dark"), Paper Light / Dark ("sepia" / "paper-dark", issue #170),
+// Marxism Light / Dark (ADR 0007), and High Contrast Light / Dark
+// ("high-contrast-light" / "-dark", issue #170 — held to the stricter
+// targets below).
 //
 // Hand-authored [data-theme] blocks in src/app.css (NOT custom-slot
 // derivations — there is no stored token record), so their palette contract
@@ -25,13 +28,22 @@
 // Plus the lit board must stay DISTINGUISHABLE from the band (the One Lit
 // Board rule cannot survive a lit fill identical to its ground), and
 // Marxism's banner wash rides --progress-fill (ADR 0006/0007).
+//
+// High Contrast (issue #170): every text pair above ≥ 7:1 (AAA), and every
+// non-text pair ≥ 4.5:1 — focus ring and brass on both paper grounds,
+// brass-bright (the band edge) on the band, the hairline borders on both
+// grounds, and the theme ribbon (--progress-fill = --accent) on the page.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { AA_TEXT_RATIO, contrastRatio } from "../../../src/settings/customTheme";
 
 import { presetPaletteBlocks } from "./presetPalette";
-import { THEME_PALETTES, resolvePalette } from "../../../src/settings/themeResolution";
+import {
+  HIGH_CONTRAST,
+  THEME_PALETTES,
+  resolvePalette,
+} from "../../../src/settings/themeResolution";
 import { ReaderSettingsSchema } from "../../../src/content/schema";
 
 const AA_NON_TEXT = 3;
@@ -187,4 +199,115 @@ describe("hand-authored palettes — the policed pairs", () => {
       });
     }
   }
+});
+
+/** Every token the policed pairs read, extracted from one block. */
+function paletteTokens(from: number, to: number) {
+  const tok = (prop: string) => cssToken(css, from, to, prop);
+  return {
+    surface: tok("surface"),
+    surfaceRaised: tok("surface-raised"),
+    ink: tok("ink"),
+    inkSoft: tok("ink-soft"),
+    accent: tok("accent"),
+    accentHover: tok("accent-hover"),
+    accentStrong: tok("accent-strong"),
+    focusRing: tok("focus-ring"),
+    destructive: tok("destructive"),
+    hairline: tok("hairline"),
+    board: tok("board"),
+    boardText: tok("board-text"),
+    boardSoft: tok("board-soft"),
+    lit: tok("lit"),
+    litText: tok("lit-text"),
+    brass: tok("brass"),
+    brassBright: tok("brass-bright"),
+    fills: {
+      highlight: tok("highlight"),
+      "highlight-yellow": tok("highlight-yellow"),
+      "highlight-green": tok("highlight-green"),
+      "highlight-blue": tok("highlight-blue"),
+      "highlight-pink": tok("highlight-pink"),
+      "spoken-highlight": tok("spoken-highlight"),
+    },
+  };
+}
+
+describe("High Contrast — the stricter targets (issue #170)", () => {
+  const blocks = presetPaletteBlocks(css);
+
+  for (const palette of ["high-contrast-light", "high-contrast-dark"] as const) {
+    const [from, to] = blocks[palette]!;
+    const t = paletteTokens(from, to);
+
+    it(`${palette}: every text pair ≥ ${HIGH_CONTRAST.text}:1`, () => {
+      const pairs: Array<[string, string, string]> = [
+        [t.ink, t.surface, "ink/surface"],
+        [t.ink, t.surfaceRaised, "ink/surface-raised"],
+        [t.inkSoft, t.surface, "ink-soft/surface"],
+        [t.inkSoft, t.surfaceRaised, "ink-soft/surface-raised"],
+        [t.accent, t.surface, "accent/surface"],
+        [t.accent, t.surfaceRaised, "accent/surface-raised"],
+        [t.accentHover, t.surface, "accent-hover/surface"],
+        [t.destructive, t.surface, "destructive/surface"],
+        [t.boardText, t.board, "board-text/board"],
+        [t.litText, t.lit, "lit-text/lit"],
+        [t.boardSoft, t.board, "board-soft/board"],
+        [t.boardText, t.accentStrong, "board-text/accent-strong"],
+        ...Object.entries(t.fills).map(
+          ([name, fill]) => [t.ink, fill, `ink/${name}`] as [string, string, string],
+        ),
+      ];
+      for (const [fg, bg, label] of pairs) {
+        expect(contrastRatio(fg, bg), `${palette} ${label}`).toBeGreaterThanOrEqual(
+          HIGH_CONTRAST.text,
+        );
+      }
+    });
+
+    it(`${palette}: every non-text mark ≥ ${HIGH_CONTRAST.nonText}:1`, () => {
+      const pairs: Array<[string, string, string]> = [
+        [t.focusRing, t.surface, "focus-ring/surface"],
+        [t.focusRing, t.surfaceRaised, "focus-ring/surface-raised"],
+        [t.brass, t.surface, "brass/surface"],
+        [t.brass, t.surfaceRaised, "brass/surface-raised"],
+        [t.brassBright, t.board, "brass-bright (band edge)/board"],
+        [t.hairline, t.surface, "hairline/surface"],
+        [t.hairline, t.surfaceRaised, "hairline/surface-raised"],
+        // The theme ribbon: --progress-fill defaults to --accent.
+        [t.accent, t.surface, "progress-fill (accent)/surface"],
+      ];
+      for (const [fg, bg, label] of pairs) {
+        expect(contrastRatio(fg, bg), `${palette} ${label}`).toBeGreaterThanOrEqual(
+          HIGH_CONTRAST.nonText,
+        );
+      }
+    });
+
+    it(`${palette}: the theme ribbon is the solid accent (no wash override)`, () => {
+      expect(css.slice(from, to)).not.toMatch(/--progress-fill|--flag-wash/);
+    });
+  }
+});
+
+describe("dark versions keep the band below the article (issue #170)", () => {
+  const blocks = presetPaletteBlocks(css);
+  for (const palette of ["paper-dark", "high-contrast-dark"] as const) {
+    it(`${palette}: the enamel band sits darker than the article ground`, () => {
+      const [from, to] = blocks[palette]!;
+      const t = paletteTokens(from, to);
+      expect(contrastRatio(t.surface, "#000000")).toBeGreaterThan(
+        contrastRatio(t.board, "#000000"),
+      );
+    });
+  }
+
+  it("paper-dark keeps Paper's warmth (a warm, not green-grey, ground)", () => {
+    const [from, to] = blocks["paper-dark"]!;
+    const surface = cssToken(css, from, to, "surface");
+    const n = Number.parseInt(surface.slice(1), 16);
+    const [r, g, b] = [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b);
+  });
 });

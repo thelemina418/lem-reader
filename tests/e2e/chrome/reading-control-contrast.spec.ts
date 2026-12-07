@@ -42,7 +42,8 @@ const PARAGRAPH =
  * a resting (unhovered) control color must be observed. */
 const headerClearY = 200;
 
-/** The five static palettes a (theme, Light/Dark) pick reaches (#169);
+/** The eight static palettes a (theme, Light/Dark) pick reaches (#169,
+ * #170);
  * :root rides the same literals as the default Reading Room Light. Computed colors as rgb() — the
  * serialized form getComputedStyle returns in every engine. */
 const ROOMS = [
@@ -90,6 +91,33 @@ const ROOMS = [
     boardSoft: "rgb(230, 195, 191)", // #e6c3bf
     boardText: "rgb(248, 239, 236)", // #f8efec
     brassBright: "rgb(232, 164, 155)", // #e8a49b
+  },
+  {
+    name: "Paper Dark",
+    theme: "Paper",
+    appearance: "Dark",
+    literal: "paper-dark",
+    boardSoft: "rgb(185, 191, 168)", // #b9bfa8
+    boardText: "rgb(241, 236, 224)", // #f1ece0
+    brassBright: "rgb(220, 184, 102)", // #dcb866
+  },
+  {
+    name: "High Contrast Light",
+    theme: "High Contrast",
+    appearance: "Light",
+    literal: "high-contrast-light",
+    boardSoft: "rgb(211, 221, 214)", // #d3ddd6
+    boardText: "rgb(255, 255, 255)", // #ffffff
+    brassBright: "rgb(224, 189, 106)", // #e0bd6a
+  },
+  {
+    name: "High Contrast Dark",
+    theme: "High Contrast",
+    appearance: "Dark",
+    literal: "high-contrast-dark",
+    boardSoft: "rgb(195, 206, 198)", // #c3cec6
+    boardText: "rgb(255, 255, 255)", // #ffffff
+    brassBright: "rgb(236, 201, 118)", // #ecc976
   },
 ] as const;
 

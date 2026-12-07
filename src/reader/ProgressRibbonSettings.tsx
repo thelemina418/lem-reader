@@ -69,7 +69,7 @@ export function ProgressRibbonSettings() {
     committed: storedCustom,
     onPatch: ({ customColor }) => update({ progressRibbonCustomColor: customColor }),
   });
-  const surface = highlightBases(settings, resolvedAppearance).surface;
+  const ground = highlightBases(settings, resolvedAppearance);
   // Swatches show the BOLD height so the colors are legible whatever the
   // chosen thickness (the thickness rows carry their own samples).
   const swatchPx = PROGRESS_RIBBON_THICKNESS_PX.bold;
@@ -153,7 +153,7 @@ export function ProgressRibbonSettings() {
                 />
                 <span>{choice.label}</span>
                 <RibbonSwatch
-                  fill={ribbonFillOn({ ...settings, progressRibbonColor: choice.id }, surface)}
+                  fill={ribbonFillOn({ ...settings, progressRibbonColor: choice.id }, ground)}
                   heightPx={swatchPx}
                 />
               </label>
@@ -167,7 +167,7 @@ export function ProgressRibbonSettings() {
                 onChange={() => onColor("custom")}
               />
               <span>Custom</span>
-              <RibbonSwatch fill={ribbonFillOn(customView, surface)} heightPx={swatchPx} />
+              <RibbonSwatch fill={ribbonFillOn(customView, ground)} heightPx={swatchPx} />
             </label>
             {color === "custom" && (
               <div className="highlight-slot-custom-row">
@@ -180,14 +180,15 @@ export function ProgressRibbonSettings() {
                     onChange={(e) => trackColorTick(e.currentTarget.value)}
                   />
                 </label>
-                {/* Both appearances: the one hex, walked to 3:1 on a light
+                {/* Both appearances: the one hex, walked to the theme's non-text
+                    target (3:1; 4.5:1 under High Contrast) on a light
                     and on a dark page. */}
                 <div className="ribbon-previews">
                   <span className="ribbon-preview">
                     <span>Light</span>
                     <RibbonSwatch
                       fill={ribbonFillOn(customView, previewSurfaces.light)}
-                      surface={previewSurfaces.light}
+                      surface={previewSurfaces.light.surface}
                       heightPx={swatchPx}
                     />
                   </span>
@@ -195,7 +196,7 @@ export function ProgressRibbonSettings() {
                     <span>Dark</span>
                     <RibbonSwatch
                       fill={ribbonFillOn(customView, previewSurfaces.dark)}
-                      surface={previewSurfaces.dark}
+                      surface={previewSurfaces.dark.surface}
                       heightPx={swatchPx}
                     />
                   </span>

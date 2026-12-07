@@ -349,7 +349,10 @@ export const AA_NON_TEXT_RATIO = 3;
  * action, #164): a hair over AA so engine rounding on computed colors
  * cannot re-land the pair under it. */
 const FIX_TARGET_RATIO = 4.8;
-const FOCUS_TARGET_RATIO = 3.3;
+/** The focus ring's walk margin over its 3:1 floor (3.3:1); issue #170's
+ * stricter non-text walks keep the same margin over their floor. */
+const NON_TEXT_TARGET_MARGIN = 1.1;
+const FOCUS_TARGET_RATIO = AA_NON_TEXT_RATIO * NON_TEXT_TARGET_MARGIN;
 /** Ink-soft target: the preset ink-soft band (7.02/7.26/8.06:1 — POLISH-11's
  * placeholder pair); the walk stops before AA can be undercut. */
 const INK_SOFT_TARGET = 6.5;
@@ -494,10 +497,21 @@ function walkAwayFrom(hex: string, againstHex: string, target: number): string {
  * Issue #168 — a reader-chosen non-text color made visible on one surface:
  * the SAME walk the focus ring takes (hue and chroma kept, lightness walked
  * away from the surface until it clears 3:1 with the focus ring's margin).
- * The original hex returns unchanged when it already passes. Lowercase out.
+ * Issue #170: `minimum` is the palette's non-text floor (High Contrast
+ * passes 4.5); the walk keeps the same 10% margin over it. The original hex
+ * returns unchanged when it already clears the margined target. Lowercase
+ * out.
  */
-export function nonTextColorOn(hex: string, surfaceHex: string): string {
-  return walkAwayFrom(hex.toLowerCase(), surfaceHex.toLowerCase(), FOCUS_TARGET_RATIO);
+export function nonTextColorOn(
+  hex: string,
+  surfaceHex: string,
+  minimum: number = AA_NON_TEXT_RATIO,
+): string {
+  return walkAwayFrom(
+    hex.toLowerCase(),
+    surfaceHex.toLowerCase(),
+    minimum * NON_TEXT_TARGET_MARGIN,
+  );
 }
 
 /** Issue #168 — the progress ribbon's seed for a named highlight color: the
@@ -601,7 +615,8 @@ function markerLightnessPair(
 
 /**
  * Issue #196 — the custom highlight color's READABLE rendering in one theme.
- * Preserve the source hex exactly when ink contrast clears AA. Otherwise
+ * Preserve the source hex exactly when ink contrast clears `minimum` (AA,
+ * or 7:1 under High Contrast — issue #170). Otherwise
  * seek the nearest readable lightness, preserving hue and reducing chroma
  * only to fit sRGB. Named markers retain their separate calm banding.
  *
@@ -615,14 +630,15 @@ export function readableHighlightTint(
   chosenHex: string,
   surfaceHex: string,
   inkHex: string,
+  minimum: number = AA_TEXT_RATIO,
 ): string {
   // The source color is authoritative whenever it is already readable.
   // Surface remains in the public signature for the shared theme adapter;
   // unlike named markers, custom colors no longer normalize against it.
   void surfaceHex;
-  if (contrastRatio(chosenHex, inkHex) >= AA_TEXT_RATIO) return chosenHex.toLowerCase();
+  if (contrastRatio(chosenHex, inkHex) >= minimum) return chosenHex.toLowerCase();
   const chosen = hexToOkLch(chosenHex);
-  const target = AA_TEXT_RATIO * 1.02;
+  const target = minimum * 1.02;
   const candidate = (L: number): string => {
     const inGamut = (C: number) =>
       okLabToLinear({ L, a: C * Math.cos(chosen.h), b: C * Math.sin(chosen.h) }).every(
@@ -667,7 +683,9 @@ export function readableHighlightTint(
   if (lighter && darker) return lighter.travel <= darker.travel ? lighter.hex : darker.hex;
   if (lighter) return lighter.hex;
   if (darker) return darker.hex;
-  // At least one neutral extreme always clears AA for any sRGB ink.
+  // At least one neutral extreme always clears AA for any sRGB ink; a
+  // stricter `minimum` an ink cannot reach gets the better extreme (best
+  // effort — High Contrast's inks sit near the lightness ends, so 7:1 holds).
   return contrastRatio("#ffffff", inkHex) >= contrastRatio("#000000", inkHex)
     ? "#ffffff"
     : "#000000";

@@ -111,6 +111,7 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       { name: "Reading Room", value: "reading-room" },
       { name: "Paper", value: "paper" },
       { name: "Marxism", value: "marxism" },
+      { name: "High Contrast", value: "high-contrast" },
       { name: "Custom", value: "custom" },
       // Light or dark (#169)
       { name: "Light", value: "light" },

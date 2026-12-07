@@ -28,29 +28,52 @@ export type ResolvedAppearance = "light" | "dark";
  * are [data-theme] blocks in src/app.css; the two custom ones carry no CSS
  * block — applyTheme writes their resolved tokens inline. */
 export type PaletteId =
-  "light" | "dark" | "sepia" | "marxism-light" | "marxism-dark" | "custom-light" | "custom-dark";
+  | "light"
+  | "dark"
+  | "sepia"
+  | "paper-dark"
+  | "marxism-light"
+  | "marxism-dark"
+  | "high-contrast-light"
+  | "high-contrast-dark"
+  | "custom-light"
+  | "custom-dark";
 /** The hand-authored palettes (a [data-theme] block each). */
 export type StaticPaletteId = Exclude<PaletteId, "custom-light" | "custom-dark">;
 
 /**
  * THE resolution table: theme family × resolved appearance → palette.
- *
- * Paper has no Dark version yet — issue #170 authors it. Until then Paper's
- * Dark resolves to Reading Room Dark ("dark"); #170 replaces that one entry
- * with its own palette id. Every other family ships both versions.
+ * Every family ships both versions (issue #170 authored Paper's Dark and
+ * the High Contrast pair).
  */
 export const THEME_PALETTES: Record<ThemeFamily, Record<ResolvedAppearance, PaletteId>> = {
   "reading-room": { light: "light", dark: "dark" },
-  // Issue #170 replaces `dark` here with Paper's own Dark palette.
-  paper: { light: "sepia", dark: "dark" },
+  paper: { light: "sepia", dark: "paper-dark" },
   marxism: { light: "marxism-light", dark: "marxism-dark" },
+  "high-contrast": { light: "high-contrast-light", dark: "high-contrast-dark" },
   custom: { light: "custom-light", dark: "custom-dark" },
 };
 
-/** Issue #170 hook — true while a family's Dark version falls back to
- * another theme's palette (the settings panel says so plainly). */
-export function darkVersionBorrowed(theme: ThemeFamily): boolean {
-  return theme === "paper" && THEME_PALETTES.paper.dark === THEME_PALETTES["reading-room"].dark;
+/** The minimum contrast a palette promises, which the walks that fit a
+ * reader's own colors into it (custom highlight tints, the progress-ribbon
+ * color) target: `text` for ink on a marker fill, `nonText` for marks and
+ * rules (WCAG 1.4.11). */
+export interface ContrastTargets {
+  text: number;
+  nonText: number;
+}
+
+/** WCAG AA — every palette's floor (decision #73, WCAG 1.4.11). */
+export const STANDARD_CONTRAST: ContrastTargets = { text: 4.5, nonText: 3 };
+/** Issue #170 — High Contrast's stricter targets: AAA text (7:1) and
+ * 4.5:1 for non-text marks. */
+export const HIGH_CONTRAST: ContrastTargets = { text: 7, nonText: 4.5 };
+
+/** The targets a palette's reader-chosen colors are walked to. */
+export function paletteContrast(palette: PaletteId): ContrastTargets {
+  return palette === "high-contrast-light" || palette === "high-contrast-dark"
+    ? HIGH_CONTRAST
+    : STANDARD_CONTRAST;
 }
 
 /** The system color-scheme query "Match system" follows. */

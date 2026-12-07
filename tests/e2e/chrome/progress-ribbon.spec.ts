@@ -6,7 +6,8 @@
 //      surface 2px shorter WITHOUT moving the reading position.
 //   3. Hidden removes the space, not just the paint: the ribbon is gone and
 //      the page surface gains its height back — position unchanged again.
-//   4. A non-theme color paints the ribbon at ≥ 3:1 against the page.
+//   4. A non-theme color paints the ribbon at ≥ 3:1 against the page —
+//      and at ≥ 4.5:1 under High Contrast (issue #170).
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
 import { expandSettingsGroup, openSettingsPanel } from "../settings";
@@ -137,4 +138,37 @@ test.describe("progress ribbon (issue #168)", () => {
     const [hi, lo] = [luminance(fill), luminance(surface)].sort((a, b) => b - a);
     expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(3);
   });
+
+  for (const appearance of ["Light", "Dark"] as const) {
+    test(`High Contrast ${appearance} walks a highlight-color ribbon to 4.5:1 (issue #170)`, async ({
+      page,
+    }) => {
+      await page.goto(`${BASE}/#/article/${FIXTURE}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const dlg = await openRibbonSettings(page);
+      await dlg
+        .getByRole("group", { name: /^Theme/ })
+        .getByRole("radio", { name: "High Contrast", exact: true })
+        .check();
+      await dlg
+        .getByRole("group", { name: /^Light or dark/ })
+        .getByRole("radio", { name: appearance, exact: true })
+        .check();
+      await dlg
+        .getByRole("group", { name: "Ribbon color" })
+        .getByRole("radio", { name: "Yellow" })
+        .check();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-theme",
+        `high-contrast-${appearance.toLowerCase()}`,
+      );
+      const fill = await ribbon(page)
+        .locator(".progress-hairline-fill")
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+      const surface = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      const [hi, lo] = [luminance(fill), luminance(surface)].sort((a, b) => b - a);
+      expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 });

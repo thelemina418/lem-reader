@@ -84,7 +84,6 @@ import { StatusRegion } from "../ui/StatusRegion";
 // Issue #101 — the builder is a lazy chunk: it renders ONLY while the custom
 // theme is active, so its module stays off the every-load critical path.
 import { customRecordsPatch } from "../settings/customTheme";
-import { darkVersionBorrowed } from "../settings/themeResolution";
 import type { ResolvedAppearance } from "../settings/themeResolution";
 // The theme picker: the swatch palette behind each theme's chip — presets
 // from the byte-matched map, Custom resolved live from the stored record.
@@ -140,14 +139,15 @@ interface ThemeOption {
  * Issue #169 (ADR 0022) — the Theme picker lists theme FAMILIES, each of
  * which ships a Light and a Dark version; the Appearance control below picks
  * the version. One native radio group (`name="theme"`). Labels are verbatim
- * (the component + e2e suites pin them by exact name). Issue #170 adds High
- * Contrast after Marxism; issue #171 lists named custom themes in place of
- * the single Custom entry.
+ * (the component + e2e suites pin them by exact name). Launch order (issue
+ * #170): Reading Room, Paper, Marxism, High Contrast, then custom themes —
+ * issue #171 lists named custom themes in place of the single Custom entry.
  */
 const THEME_OPTIONS: ReadonlyArray<ThemeOption> = [
   { value: "reading-room", label: "Reading Room" },
   { value: "paper", label: "Paper" },
   { value: "marxism", label: "Marxism" },
+  { value: "high-contrast", label: "High Contrast" },
   { value: "custom", label: "Custom" },
 ];
 
@@ -789,9 +789,6 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               ))}
               <p id="appearance-help" className="settings-help">
                 Every theme has a Light and a Dark version. Press D while reading to switch.
-                {settings.theme === "paper" && darkVersionBorrowed("paper")
-                  ? " Paper's Dark version is still being made, so it shows Reading Room Dark for now."
-                  : ""}
               </p>
             </fieldset>
 

@@ -4,8 +4,8 @@
 // in the real browser (jsdom owns no layout/color truth):
 //
 //   TA-01 — switching: theme and appearance are independent radio groups;
-//           each (theme, appearance) pick writes its palette to data-theme,
-//           Paper + Dark borrows Reading Room Dark (until #170).
+//           each (theme, appearance) pick writes its palette to data-theme;
+//           Paper + Dark paints Paper's own Dark version (#170).
 //   TA-02 — Match system follows prefers-color-scheme LIVE
 //           (page.emulateMedia); a pinned Light/Dark ignores the system.
 //   TA-03 — the D shortcut flips the version from the reader without moving
@@ -16,6 +16,10 @@
 //           appearance) — including Match system — before React mounts.
 //   TA-06 — Marxism (ADR 0007) keeps its banner wash in both versions, and
 //           the wash never leaks into the flat themes.
+//   TA-07 — issue #170: Paper Dark and High Contrast (Light + Dark) apply,
+//           and their COMPUTED colors hold the policed contrast in-browser
+//           (High Contrast: text ≥ 7:1, focus ring / hairline / ribbon
+//           ≥ 4.5:1; the custom-ribbon walk is progress-ribbon.spec's).
 //
 // Harness reuse (REUSE-DO-NOT-FORK): BASE + wipeDatabase from
 // ../annotations/_fixtures; the pagination DEV-hook readers from
@@ -81,9 +85,9 @@ test("TA-01 theme and appearance are independent choices", async ({ page }) => {
     { theme: "Marxism", appearance: "Dark", palette: "marxism-dark" },
     { theme: "Marxism", appearance: "Light", palette: "marxism-light" },
     { theme: "Paper", appearance: "Light", palette: "sepia" },
-    // Paper has no Dark version yet (#170) — it borrows Reading Room Dark,
-    // and the panel says so plainly.
-    { theme: "Paper", appearance: "Dark", palette: "dark" },
+    { theme: "Paper", appearance: "Dark", palette: "paper-dark" },
+    { theme: "High Contrast", appearance: "Light", palette: "high-contrast-light" },
+    { theme: "High Contrast", appearance: "Dark", palette: "high-contrast-dark" },
     { theme: "Custom", appearance: "Light", palette: "custom-light" },
     { theme: "Custom", appearance: "Dark", palette: "custom-dark" },
   ]) {
@@ -94,8 +98,9 @@ test("TA-01 theme and appearance are independent choices", async ({ page }) => {
     await expect(themeRadio(page, theme)).toBeChecked();
     await expect(appearanceRadio(page, appearance)).toBeChecked();
   }
+  // Every theme ships its own Dark version — no borrowed-version note.
   await pick(page, "Paper", "Dark");
-  await expect(page.getByText(/Paper's Dark version is still being made/)).toBeVisible();
+  await expect(page.getByText(/still being made/)).toHaveCount(0);
   // The retired pride themes are not offered.
   await expect(page.getByRole("radio", { name: /pride/i })).toHaveCount(0);
 });
@@ -242,7 +247,12 @@ test("TA-05 the pre-paint hint resolves theme × appearance before React mounts"
       scheme: "light",
       palette: "marxism-light",
     },
-    { mirror: { theme: "paper", appearance: "dark" }, scheme: "light", palette: "dark" },
+    { mirror: { theme: "paper", appearance: "dark" }, scheme: "light", palette: "paper-dark" },
+    {
+      mirror: { theme: "high-contrast", appearance: "system" },
+      scheme: "dark",
+      palette: "high-contrast-dark",
+    },
     { mirror: { theme: "reading-room", appearance: "light" }, scheme: "dark", palette: "light" },
     // A pre-#169 mirror (first load after upgrading) paints its old palette;
     // a retired pride mirror paints the Reading Room version it lands on.
@@ -315,3 +325,112 @@ test("TA-06 leaving Marxism restores the flat enamel (no wash leak)", async ({ p
     "rgb(34, 96, 74)", // #22604a — the Reading Room Light bottle green
   );
 });
+
+/** WCAG 2.x contrast between two computed `rgb(r, g, b)` colors. */
+function contrastOf(a: string, b: string): number {
+  const lum = (rgb: string) => {
+    const [r, g, bl] = (rgb.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((c) => {
+      const v = Number(c) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** The palette's computed tokens, read off the document root as the
+ * engine resolves them (custom properties → a probe's computed color). */
+async function computedTokens(page: Page, props: readonly string[]) {
+  return page.evaluate((props) => {
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    const out: Record<string, string> = {};
+    for (const prop of props) {
+      probe.style.color = `var(${prop})`;
+      out[prop] = getComputedStyle(probe).color;
+    }
+    probe.remove();
+    return out;
+  }, props);
+}
+
+const NEW_VERSIONS = [
+  { theme: "Paper", appearance: "Dark", palette: "paper-dark", text: 4.5, nonText: 3 },
+  {
+    theme: "High Contrast",
+    appearance: "Light",
+    palette: "high-contrast-light",
+    text: 7,
+    nonText: 4.5,
+  },
+  {
+    theme: "High Contrast",
+    appearance: "Dark",
+    palette: "high-contrast-dark",
+    text: 7,
+    nonText: 4.5,
+  },
+] as const;
+
+for (const version of NEW_VERSIONS) {
+  test(`TA-07 ${version.theme} ${version.appearance} applies and holds its contrast in-browser`, async ({
+    page,
+  }) => {
+    await openSettings(page);
+    await pick(page, version.theme, version.appearance);
+    await expect(html(page)).toHaveAttribute("data-theme", version.palette);
+    await page.keyboard.press("Escape");
+    await page.goto(`${BASE}/#/article/getting-started`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+    const t = await computedTokens(page, [
+      "--surface",
+      "--surface-raised",
+      "--ink",
+      "--ink-soft",
+      "--accent",
+      "--board",
+      "--board-text",
+      "--focus-ring",
+      "--hairline",
+      "--highlight",
+    ]);
+    // The painted page really is the palette (not a stale :root default).
+    const body = await page.locator("body").evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { bg: cs.backgroundColor, fg: cs.color };
+    });
+    expect(body.bg).toBe(t["--surface"]);
+    expect(body.fg).toBe(t["--ink"]);
+
+    for (const [fg, bg] of [
+      ["--ink", "--surface"],
+      ["--ink", "--surface-raised"],
+      ["--ink-soft", "--surface"],
+      ["--accent", "--surface"],
+      ["--board-text", "--board"],
+      ["--ink", "--highlight"],
+    ] as const) {
+      expect(contrastOf(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(version.text);
+    }
+    for (const [fg, bg] of [
+      ["--focus-ring", "--surface"],
+      ["--accent", "--surface"], // the theme ribbon fill
+    ] as const) {
+      expect(contrastOf(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(version.nonText);
+    }
+    if (version.nonText > 3) {
+      expect(
+        contrastOf(t["--hairline"]!, t["--surface"]!),
+        "hairline border",
+      ).toBeGreaterThanOrEqual(version.nonText);
+    }
+
+    // The ribbon fill the reader sees on the page.
+    const ribbon = await viewportFill(page).evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(contrastOf(ribbon, t["--surface"]!), "theme ribbon").toBeGreaterThanOrEqual(
+      version.nonText,
+    );
+  });
+}

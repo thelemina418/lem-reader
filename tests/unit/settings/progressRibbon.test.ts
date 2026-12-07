@@ -7,8 +7,9 @@
 //   2. Resolution: absence reads as Medium / Theme default / shown; hidden
 //      gives the space back (height 0).
 //   3. The contrast walk: every non-theme color clears 3:1 non-text against
-//      every static theme surface (and a derived custom-slot surface); a pick
-//      that already passes is kept exactly.
+//      every static theme surface (and a derived custom-slot surface) — and
+//      4.5:1 under High Contrast (issue #170); a pick that already passes is
+//      kept exactly.
 //   4. applyTheme writes --ribbon-height / --ribbon-fill / the hidden flag.
 import { describe, expect, it } from "vitest";
 import {
@@ -32,14 +33,16 @@ import {
 import { applyTheme } from "../../../src/settings/applyTheme";
 
 // Issue #169 — every hand-authored theme × appearance (and the palette it
-// paints). Paper's Dark borrows Reading Room Dark until #170.
+// paints), with the non-text floor the ribbon walk holds there (#170).
 const STATIC_VERSIONS = [
-  ["reading-room", "light", "light"],
-  ["reading-room", "dark", "dark"],
-  ["paper", "light", "sepia"],
-  ["paper", "dark", "dark"],
-  ["marxism", "light", "marxism-light"],
-  ["marxism", "dark", "marxism-dark"],
+  ["reading-room", "light", "light", AA_NON_TEXT_RATIO],
+  ["reading-room", "dark", "dark", AA_NON_TEXT_RATIO],
+  ["paper", "light", "sepia", AA_NON_TEXT_RATIO],
+  ["paper", "dark", "paper-dark", AA_NON_TEXT_RATIO],
+  ["marxism", "light", "marxism-light", AA_NON_TEXT_RATIO],
+  ["marxism", "dark", "marxism-dark", AA_NON_TEXT_RATIO],
+  ["high-contrast", "light", "high-contrast-light", 4.5],
+  ["high-contrast", "dark", "high-contrast-dark", 4.5],
 ] as const;
 
 function settings(patch: Partial<ReaderSettings>): ReaderSettings {
@@ -139,15 +142,15 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
     })),
   ];
 
-  for (const [theme, appearance, palette] of STATIC_VERSIONS) {
-    it(`every pick clears 3:1 on the ${theme} ${appearance} surface`, () => {
+  for (const [theme, appearance, palette, floor] of STATIC_VERSIONS) {
+    it(`every pick clears ${floor}:1 on the ${theme} ${appearance} surface`, () => {
       for (const pick of PICKS) {
         const s = settings({ theme, ...pick });
         const fill = resolveProgressRibbon(s, appearance).fill;
         expect(fill).toMatch(/^#[0-9a-f]{6}$/);
         const ratio = contrastRatio(fill!, STATIC_THEME_HIGHLIGHT_BASES[palette].surface);
         expect(ratio, `${JSON.stringify(pick)} on ${theme} ${appearance}`).toBeGreaterThanOrEqual(
-          AA_NON_TEXT_RATIO,
+          floor,
         );
       }
     });
@@ -178,8 +181,8 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
 
   it("one stored hex walks differently per appearance", () => {
     const pick = { progressRibbonColor: "custom" as const, progressRibbonCustomColor: "#1a4d8f" };
-    const light = ribbonFillOn(settings(pick), STATIC_THEME_HIGHLIGHT_BASES.light.surface)!;
-    const dark = ribbonFillOn(settings(pick), STATIC_THEME_HIGHLIGHT_BASES.dark.surface)!;
+    const light = ribbonFillOn(settings(pick), STATIC_THEME_HIGHLIGHT_BASES.light)!;
+    const dark = ribbonFillOn(settings(pick), STATIC_THEME_HIGHLIGHT_BASES.dark)!;
     expect(light).not.toBe(dark);
     expect(contrastRatio(light, STATIC_THEME_HIGHLIGHT_BASES.light.surface)).toBeGreaterThanOrEqual(
       3,
@@ -190,18 +193,59 @@ describe("ribbon color contrast walk (3:1 non-text)", () => {
   });
 
   it("the theme default paints no override", () => {
-    expect(ribbonFillOn(settings({ progressRibbonColor: "theme" }), "#ffffff")).toBeUndefined();
+    expect(
+      ribbonFillOn(settings({ progressRibbonColor: "theme" }), { surface: "#ffffff" }),
+    ).toBeUndefined();
   });
 
   it("previews the theme's own Light and Dark versions (issue #169)", () => {
-    expect(ribbonPreviewSurfaces(settings({ theme: "paper" }))).toEqual({
+    const surfaces = (theme: ReaderSettings["theme"]) => {
+      const p = ribbonPreviewSurfaces(settings({ theme }));
+      return { light: p.light.surface, dark: p.dark.surface };
+    };
+    expect(surfaces("paper")).toEqual({
       light: STATIC_THEME_HIGHLIGHT_BASES.sepia.surface,
-      dark: STATIC_THEME_HIGHLIGHT_BASES.dark.surface,
+      dark: STATIC_THEME_HIGHLIGHT_BASES["paper-dark"].surface,
     });
-    expect(ribbonPreviewSurfaces(settings({ theme: "marxism" }))).toEqual({
+    expect(surfaces("marxism")).toEqual({
       light: STATIC_THEME_HIGHLIGHT_BASES["marxism-light"].surface,
       dark: STATIC_THEME_HIGHLIGHT_BASES["marxism-dark"].surface,
     });
+    expect(surfaces("high-contrast")).toEqual({
+      light: STATIC_THEME_HIGHLIGHT_BASES["high-contrast-light"].surface,
+      dark: STATIC_THEME_HIGHLIGHT_BASES["high-contrast-dark"].surface,
+    });
+  });
+
+  it("High Contrast previews carry the stricter target (issue #170)", () => {
+    const pick = settings({
+      theme: "high-contrast",
+      progressRibbonColor: "custom",
+      progressRibbonCustomColor: "#808080",
+    });
+    const { light, dark } = ribbonPreviewSurfaces(pick);
+    expect(light.targets?.nonText).toBe(4.5);
+    for (const ground of [light, dark]) {
+      expect(contrastRatio(ribbonFillOn(pick, ground)!, ground.surface)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    }
+  });
+
+  it("the same pick walks further under High Contrast than on a standard ground", () => {
+    // One light ground, two targets: a mid pick that clears 3:1 can still
+    // fall short of 4.5:1, and the stricter walk carries it on.
+    const pick = settings({
+      progressRibbonColor: "custom",
+      progressRibbonCustomColor: "#8a8a8a",
+    });
+    const standard = ribbonFillOn(pick, { surface: "#fcfbf8" })!;
+    const strict = ribbonFillOn(pick, {
+      surface: "#fcfbf8",
+      targets: { text: 7, nonText: 4.5 },
+    })!;
+    expect(contrastRatio(standard, "#fcfbf8")).toBeLessThan(4.5);
+    expect(contrastRatio(strict, "#fcfbf8")).toBeGreaterThanOrEqual(4.5);
   });
 });
 

@@ -91,7 +91,7 @@ The reading voice is deliberately separate from the signage voice. Literata — 
 - Brass (never gray) edges every board and quotation
 - The current location is the _lit_ board — brighter fill, brass underline
 - Layout geometry is pinned: 48px band, centered 64ch measure, no shadows outside dialogs
-- Themes are families with a Light and a Dark version (ADR 0022): Reading Room (default — Daylight / Night, lit signage on dark walls), Paper (manila; its Dark version is #170), and the hand-authored Marxism theme (ADR 0007)
+- Themes are families with a Light and a Dark version (ADR 0022): Reading Room (default — Daylight / Night, lit signage on dark walls), Paper (manila by day, warm umber by night), the hand-authored Marxism theme (ADR 0007), and High Contrast (issue #170 — the same world held to AAA text)
 
 ## Colors
 
@@ -113,7 +113,7 @@ A restrained paper world with one committed chrome color: neutral gallery paper 
 - **Mat Board** (#eceded): raised cards, quiet buttons, inputs, dialogs.
 - **Graphite Green** (#1c1f1d): body ink. **Pencil Gray** (#525a54): secondary text, placeholders, meta.
 - **Board White** (#f2f4f1) / **Board Soft** (#b9c6bd): text on enamel — caps labels and secondary labels on the band.
-- **Manila** (#f0e8d5) / **Night Wall** (#141a17): the Warm paper and Night scene grounds.
+- **Manila** (#f0e8d5) / **Night Wall** (#141a17): the Paper Light and Reading Room Dark (Night) scene grounds. **Umber Wall** (#1e1a14): Paper Dark's ground — the manila room after close, parchment ink (#ebe2cf), the bottle-green band below the article in luminance.
 
 ### Named Rules
 
@@ -206,6 +206,10 @@ The two custom slots (Custom light / Custom dark) let the reader repaint the roo
 ### Specialty Themes (the flag rooms, ADR 0006/0007)
 
 Hand-authored presets fly their identity on the chrome: **Marxism** (ADR 0007) in its Light and Dark versions (light — the pamphlet room: warm newsprint paper, deep oxblood-red enamel band, crimson links, red-brown metal; night — dark grey walls, deep-red enamel band, red links, lit-red metal). The Wayfinding grammar holds intact; ONE gradient material — the **soft wash** (`--flag-wash`, in the Marxism theme, the single-hue banner blend; the retired Trans and Bi pride themes, ADR 0006, return later as a Pride theme set) — paints exactly two moments: the dynamic progress hairline (whose `scaleX` compression would fragment hard stripes) and the lit current-location underline. Hard-stop flag geometry is refused: it read as chunky confetti chips at board scale and aliasing fragments under compression. The band's bottom edge stays the **basic lit metal** — a flag line there sat 1px above the wash and read as a clashing double-flag. The hooks default to the solid materials in `:root`, so every other preset and both custom rooms stay flat. The flag is identity, never meaning: the solid mark stays painted beneath the underline's `border-image`, forced colors strip it, and the article measure is never repainted. All palettes pass the full preset contrast audit (test-enforced in `themePalettes.test.ts`).
+
+### High Contrast (issue #170)
+
+The accessibility theme keeps the Wayfinder grammar — enamel band, white caps, one lit board, brass marking what is lit — and raises every bar: text pairs ≥ 7:1 (ink, secondary ink, links, destructive, board text, and ink on every marker fill), non-text marks ≥ 4.5:1 (focus ring and brass on both paper grounds, the band edge on the band, hairline borders, the ribbon). Calm rather than garish: off-white (#fcfbf8) and near-black (#0c0e0d) grounds, deep bottle green and deep brass instead of pure hues, and the hairline darkened into a real border. A reader's own colors still apply under it — custom highlight tints walk to ink-on-fill ≥ 7:1 and the ribbon color to ≥ 4.5:1, through the same walks every theme runs at AA (`paletteContrast` in `src/settings/themeResolution.ts`). Forced colors still override everything. Pinned in `themePalettes.test.ts`.
 
 ### Dialogs
 

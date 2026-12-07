@@ -188,7 +188,7 @@
    src/settings/themeResolution.ts): "light" re-states Reading Room Light
    explicitly; "dark" is Reading Room Dark — the library after close: walls
    go dark, boards stay lit; [data-theme="sepia"] is Paper Light, the manila
-   reading room (Paper's Dark shows "dark" until issue #170 authors it).
+   reading room, and "paper-dark" its Dark version (issue #170).
    data-theme is written by applyTheme(); preset blocks override ONLY color
    tokens. The four-block order below (root → sepia → light → dark) is the
    extraction map tests/unit/annotations/highlight-color-contrast.test.ts
@@ -276,6 +276,41 @@
   /* Issue #42: spoken-word marker fill (dark theme — deeper than the
       annotation fill, reads as a shadow under the voice). */
   --spoken-highlight: #3f3417;
+}
+
+/* Issue #170 — Paper Dark: the manila reading room after close. Warm umber
+   walls (#1e1a14) and parchment ink instead of Night's green-grey, so the
+   Paper theme keeps its warmth in both versions; the Wayfinder grammar is
+   unchanged — the bottle-green enamel band sits BELOW the article in
+   luminance, the lit board steps up from it, the metal is lit brass, and
+   links carry Paper's bottle green lightened for dark-surface AA. The
+   marker fills are deep hue-true companions carrying the LIGHT ink (the
+   Night highlights contract). Every text pair ≥ 4.5:1 and every rule
+   ≥ 3:1 (pinned by tests/unit/settings/themePalettes.test.ts). */
+[data-theme="paper-dark"] {
+  --surface: #1e1a14;
+  --surface-raised: #28231b;
+  --ink: #ebe2cf;
+  --ink-soft: #b3a78e;
+  --accent: #8cc6a2; /* Paper's bottle green, lightened for dark-surface links */
+  --accent-hover: #a3d3b5;
+  --accent-strong: #1f4433; /* solid fills stay dark for board-text */
+  --focus-ring: #d0a85a;
+  --destructive: #e08a80;
+  --hairline: #3a3328;
+  --board: #121810; /* the band: deep enamel, below the article luminance */
+  --board-text: #f1ece0;
+  --board-soft: #b9bfa8;
+  --lit: #263a2d; /* the lit board — current location */
+  --lit-text: #f1ece0;
+  --brass: #d0a85a;
+  --brass-bright: #dcb866;
+  --highlight: #534519;
+  --highlight-yellow: #5c4a10;
+  --highlight-green: #2c4228;
+  --highlight-blue: #2b3b4b;
+  --highlight-pink: #513035;
+  --spoken-highlight: #44361a;
 }
 
 /* ── Specialty themes (ADR 0007, riding the ADR 0006 wash hooks) ───────── */
@@ -396,6 +431,70 @@
   [data-theme="marxism-dark"] .shell-nav a[aria-current="page"] {
     border-image: none;
   }
+}
+
+/* ── High Contrast (issue #170, ADR 0022) ─────────────────────────────── */
+/* The accessibility theme: the same Wayfinder world — enamel band, white
+   spaced caps, one lit board, brass marking what is lit — held to stricter
+   targets: every text pair ≥ 7:1 (WCAG AAA), every non-text mark (focus
+   ring, hairline borders, brass rules, ribbon) ≥ 4.5:1, and ink on every
+   marker fill ≥ 7:1. Calm, not garish: off-white / near-black grounds, no
+   pure-saturated hues, the hairline darkened into a real border rather
+   than every surface boxed in black. Reader-chosen highlight colors and
+   the progress-ribbon color are walked to the same stricter targets
+   (src/settings/themeResolution.ts PALETTE_CONTRAST). Pinned by
+   tests/unit/settings/themePalettes.test.ts. Forced colors still override
+   everything. */
+[data-theme="high-contrast-light"] {
+  --surface: #fcfbf8;
+  --surface-raised: #f1f0ec;
+  --ink: #0e100f;
+  --ink-soft: #2e3431;
+  --accent: #0d4a34; /* deep bottle green — AAA links */
+  --accent-hover: #07311f;
+  --accent-strong: #0d4a34;
+  --focus-ring: #5c4310; /* deep brass — ≥ 4.5:1 on both grounds */
+  --destructive: #8c2216;
+  --hairline: #636963; /* a real border (≥ 4.5:1), not a whisper */
+  --board: #0f1f17;
+  --board-text: #ffffff;
+  --board-soft: #d3ddd6;
+  --lit: #23402f;
+  --lit-text: #ffffff;
+  --brass: #5c4310;
+  --brass-bright: #e0bd6a;
+  --highlight: #f3e7bd;
+  --highlight-yellow: #f2e199;
+  --highlight-green: #dcead0;
+  --highlight-blue: #d3e2eb;
+  --highlight-pink: #efd8d5;
+  --spoken-highlight: #e8e0cb;
+}
+
+[data-theme="high-contrast-dark"] {
+  --surface: #0c0e0d;
+  --surface-raised: #171a18;
+  --ink: #f4f6f2;
+  --ink-soft: #c9d0ca;
+  --accent: #9ee0bb; /* bottle green lit for AAA on the dark ground */
+  --accent-hover: #b7ebcd;
+  --accent-strong: #174a33; /* solid fills stay dark for board-text */
+  --focus-ring: #e3bf68;
+  --destructive: #f2a79e;
+  --hairline: #8a948c;
+  --board: #050806; /* the band stays below the article luminance */
+  --board-text: #ffffff;
+  --board-soft: #c3cec6;
+  --lit: #1f3328;
+  --lit-text: #ffffff;
+  --brass: #e3bf68;
+  --brass-bright: #ecc976;
+  --highlight: #4a3f17;
+  --highlight-yellow: #504310;
+  --highlight-green: #1f3a24;
+  --highlight-blue: #1f3347;
+  --highlight-pink: #462630;
+  --spoken-highlight: #3d3214;
 }
 
 body {

@@ -95,7 +95,7 @@ describe("SettingsPanel — structure + aria (D2-01)", () => {
       within(themeGroup)
         .getAllByRole("radio")
         .map((r) => r.closest("label")?.textContent),
-    ).toEqual(["Reading Room", "Paper", "Marxism", "Custom"]);
+    ).toEqual(["Reading Room", "Paper", "Marxism", "High Contrast", "Custom"]);
     const appearanceGroup = screen.getByRole("group", { name: /^Light or dark/ });
     expect(
       within(appearanceGroup)
@@ -146,14 +146,28 @@ describe("SettingsPanel — theme × appearance (issue #169)", () => {
     expect(themeRadio("Marxism")).toBeChecked();
   });
 
-  it("Paper + Dark shows Reading Room Dark for now, and says so (#170 authors Paper Dark)", () => {
+  it("Paper + Dark paints Paper's own Dark version, with no borrowed-version note (#170)", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
       fireEvent.click(themeRadio("Paper"));
       fireEvent.click(appearanceRadio("Dark"));
     });
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(screen.getByText(/Paper's Dark version is still being made/)).not.toBeNull();
+    expect(document.documentElement.dataset.theme).toBe("paper-dark");
+    expect(screen.queryByText(/still being made/)).toBeNull();
+  });
+
+  it("High Contrast follows the appearance like every other theme (#170)", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    act(() => {
+      fireEvent.click(themeRadio("High Contrast"));
+      fireEvent.click(appearanceRadio("Light"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("high-contrast-light");
+    act(() => {
+      fireEvent.click(appearanceRadio("Dark"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("high-contrast-dark");
+    expect(themeRadio("High Contrast")).toBeChecked();
   });
 });
 

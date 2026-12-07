@@ -6,9 +6,12 @@
 // "which surface and ink is the reader's theme currently made of" from the
 // settings record plus the RESOLVED appearance (issue #169 — "Match
 // system" is resolved by the caller, so this stays deterministic) — no DOM
-// reads, jsdom-safe.
+// reads, jsdom-safe. Issue #170: the answer also carries the palette's
+// contrast targets (themeResolution.ts paletteContrast), so High Contrast
+// walks a reader's custom tint to ink-on-fill ≥ 7:1 and the ribbon color to
+// ≥ 4.5:1 through the same walks every other palette runs at AA.
 //
-//   - STATIC_THEME_HIGHLIGHT_BASES mirrors the five hand-authored
+//   - STATIC_THEME_HIGHLIGHT_BASES mirrors the eight hand-authored
 //     [data-theme] palette blocks in src/app.css byte-for-byte (the
 //     PRESET_SEEDS extraction-anchor discipline: a CSS token change that
 //     forgets this map fails the pin test in
@@ -24,26 +27,40 @@
 import type { CSSProperties } from "react";
 import type { HighlightSlot, ReaderSettings } from "../content/schema";
 import { activeSlotTheme, readableHighlightTint, resolveCustomTheme } from "./customTheme";
-import { isCustomPalette, resolvePalette } from "./themeResolution";
-import type { ResolvedAppearance, StaticPaletteId } from "./themeResolution";
+import {
+  STANDARD_CONTRAST,
+  isCustomPalette,
+  paletteContrast,
+  resolvePalette,
+} from "./themeResolution";
+import type { ContrastTargets, ResolvedAppearance, StaticPaletteId } from "./themeResolution";
 
 /** The surface + ink pair a highlight tint is derived against. */
 export interface HighlightTintBases {
   surface: string;
   ink: string;
+  /** Issue #170 — the contrast the reader's own colors are walked to in
+   * this palette. Absent reads as AA (STANDARD_CONTRAST). */
+  targets?: ContrastTargets;
 }
+
+/** The surface + ink literals of one hand-authored palette. */
+type StaticBases = Pick<HighlightTintBases, "surface" | "ink">;
 
 /**
  * The STATIC palettes' surface + ink literals (issue #196) — byte-matching
  * the [data-theme] blocks in src/app.css. The custom slots are absent here
  * deliberately: their palette is DERIVED (resolveCustomTheme), never literal.
  */
-export const STATIC_THEME_HIGHLIGHT_BASES: Record<StaticPaletteId, HighlightTintBases> = {
+export const STATIC_THEME_HIGHLIGHT_BASES: Record<StaticPaletteId, StaticBases> = {
   sepia: { surface: "#f0e8d5", ink: "#241f16" },
+  "paper-dark": { surface: "#1e1a14", ink: "#ebe2cf" },
   light: { surface: "#f7f7f5", ink: "#1c1f1d" },
   dark: { surface: "#141a17", ink: "#e6e9e4" },
   "marxism-light": { surface: "#f8f3f1", ink: "#241a17" },
   "marxism-dark": { surface: "#1b1d1f", ink: "#eceeee" },
+  "high-contrast-light": { surface: "#fcfbf8", ink: "#0e100f" },
+  "high-contrast-dark": { surface: "#0c0e0d", ink: "#f4f6f2" },
 };
 
 /**
@@ -65,11 +82,11 @@ export function highlightBases(
     // matching version (never a crash — the tint still derives compliantly).
     if (active) {
       const resolved = resolveCustomTheme(active.tokens);
-      return { surface: resolved["--surface"], ink: resolved["--ink"] };
+      return { surface: resolved["--surface"], ink: resolved["--ink"], targets: STANDARD_CONTRAST };
     }
-    return STATIC_THEME_HIGHLIGHT_BASES[appearance];
+    return { ...STATIC_THEME_HIGHLIGHT_BASES[appearance], targets: STANDARD_CONTRAST };
   }
-  return STATIC_THEME_HIGHLIGHT_BASES[palette];
+  return { ...STATIC_THEME_HIGHLIGHT_BASES[palette], targets: paletteContrast(palette) };
 }
 
 /**
@@ -84,7 +101,7 @@ export function customHighlightTint(
   bases: HighlightTintBases | undefined,
 ): string | undefined {
   if (customColor === undefined || bases === undefined) return undefined;
-  return readableHighlightTint(customColor, bases.surface, bases.ink);
+  return readableHighlightTint(customColor, bases.surface, bases.ink, bases.targets?.text);
 }
 
 /**
@@ -152,6 +169,6 @@ export function customSnapshotFields(
     tint:
       bases === undefined
         ? undefined
-        : readableHighlightTint(customColor, bases.surface, bases.ink),
+        : readableHighlightTint(customColor, bases.surface, bases.ink, bases.targets?.text),
   };
 }

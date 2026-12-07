@@ -233,14 +233,16 @@ describe("index.html inline script sync checks", () => {
   }
 
   // Issue #169 — the hint resolves theme family × appearance exactly as
-  // applyTheme does (Paper's Dark borrows Reading Room Dark until #170).
+  // applyTheme does (issue #170 adds Paper Dark and High Contrast).
   it.each([
     ["reading-room", "light", "light"],
     ["reading-room", "dark", "dark"],
     ["paper", "light", "sepia"],
-    ["paper", "dark", "dark"],
+    ["paper", "dark", "paper-dark"],
     ["marxism", "light", "marxism-light"],
     ["marxism", "dark", "marxism-dark"],
+    ["high-contrast", "light", "high-contrast-light"],
+    ["high-contrast", "dark", "high-contrast-dark"],
   ])(
     "restores saved %s × %s (the %s palette) before React executes",
     (theme, appearance, palette) => {

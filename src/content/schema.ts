@@ -1013,7 +1013,9 @@ const ReaderSettingsObjectSchema = z.object({
   // resolution lives in ONE place (src/settings/themeResolution.ts).
   // Reading Room is the old Daylight/Night pair, Paper the old Warm paper.
   // Trans / Bi pride (ADR 0006) are retired for now (see retiredThemeNotice).
-  theme: z.enum(["reading-room", "paper", "marxism", "custom"]),
+  // Issue #170 adds High Contrast — an additive widening (no stored row
+  // carried it before, so no migration seam changes).
+  theme: z.enum(["reading-room", "paper", "marxism", "high-contrast", "custom"]),
   // Issue #169 — Light / Dark / Match system ("system" follows the
   // device's prefers-color-scheme live). REQUIRED, no hydration default: a
   // migrated pre-#169 row arrives with its old version PINNED (never

@@ -50,8 +50,21 @@ export const PRESET_SWATCHES: Record<StaticPaletteId, ThemeSwatch> = {
   light: { surface: "#f7f7f5", accent: "#22604a", board: "#1d3128", metal: "#8a6a24" },
   sepia: { surface: "#f0e8d5", accent: "#1f5c44", board: "#1d3128", metal: "#7d5f1e" },
   dark: { surface: "#141a17", accent: "#7cc7a1", board: "#10150f", metal: "#c9a24e" },
+  "paper-dark": { surface: "#1e1a14", accent: "#8cc6a2", board: "#121810", metal: "#d0a85a" },
   "marxism-light": { surface: "#f8f3f1", accent: "#a01c2e", board: "#3f141b", metal: "#8f3d33" },
   "marxism-dark": { surface: "#1b1d1f", accent: "#e57373", board: "#0b0103", metal: "#d98b87" },
+  "high-contrast-light": {
+    surface: "#fcfbf8",
+    accent: "#0d4a34",
+    board: "#0f1f17",
+    metal: "#5c4310",
+  },
+  "high-contrast-dark": {
+    surface: "#0c0e0d",
+    accent: "#9ee0bb",
+    board: "#050806",
+    metal: "#e3bf68",
+  },
 };
 
 /**
