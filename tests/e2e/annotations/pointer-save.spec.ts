@@ -23,13 +23,10 @@ for (const mode of ["paginated", "scrolling"] as const) {
     page,
   }) => {
     await openArticle(page, FIXTURES[0]!);
-    if (!(await modeToggle(page).getAttribute("aria-label"))?.includes(`Reading mode: ${mode}`)) {
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== String(mode === "paginated")) {
       await switchMode(page);
     }
-    await expect(modeToggle(page)).toHaveAttribute(
-      "aria-label",
-      new RegExp(`^Reading mode: ${mode}`),
-    );
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", String(mode === "paginated"));
     const index = await findFirstBlockWithText(page, 24);
     const block = visibleBlock(page, index);
     // A real double-click selects a word and completes a pointer gesture.
@@ -52,7 +49,7 @@ for (const mode of ["paginated", "scrolling"] as const) {
     page,
   }) => {
     await openArticle(page, FIXTURES[0]!);
-    if (!(await modeToggle(page).getAttribute("aria-label"))?.includes(`Reading mode: ${mode}`)) {
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== String(mode === "paginated")) {
       await switchMode(page);
     }
     const index = await findFirstBlockWithText(page, 24);
@@ -80,7 +77,7 @@ for (const mode of ["paginated", "scrolling"] as const) {
     page,
   }) => {
     await openArticle(page, FIXTURES[0]!);
-    if (!(await modeToggle(page).getAttribute("aria-label"))?.includes(`Reading mode: ${mode}`)) {
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== String(mode === "paginated")) {
       await switchMode(page);
     }
     await page.keyboard.down("1");

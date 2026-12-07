@@ -217,7 +217,7 @@ async function expectFocusOnTrigger(page: Page): Promise<void> {
  *  test that positions the page before it lands would capture a stale
  *  offset). */
 async function toggleMode(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /Reading mode:/ }).click();
+  await page.getByRole("button", { name: "Paginated reading" }).click();
   await page.waitForFunction(
     () =>
       !!document.querySelector(

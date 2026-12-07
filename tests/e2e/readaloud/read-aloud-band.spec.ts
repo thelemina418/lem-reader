@@ -90,7 +90,7 @@ test.describe("Issue #90 — the expanded-band reservation", () => {
     await openArticle(page, "word");
     // The default is paginated; flip to scrolling via the shared header
     // toggle (the mode-switch-anchor.spec.ts precedent).
-    await page.getByRole("button", { name: /Reading mode:/ }).click();
+    await page.getByRole("button", { name: "Paginated reading" }).click();
     await expect(page.locator("#main")).not.toHaveClass(/paginated-main/);
 
     // Idle publishes nothing — the quiet entry fits the calm inset.

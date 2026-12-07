@@ -112,12 +112,12 @@ test.describe("ACPT-01 core reading flow (06-02)", () => {
 
       // ── (3) SWITCH MODE ───────────────────────────────────────────────
       // M shortcut (D4-06 keyboard bundle) via the reusable switchMode
-      // helper; the mode-toggle aria-label flips to "Reading mode:
-      // scrolling" (PAGE-01 round-trip). Assert article + blocks survive
+      // helper; the mode-toggle aria-pressed flips to "false" (the
+      // scrolling mode; PAGE-01 round-trip). Assert article + blocks survive
       // the swap (D4-10 anchor — same logical passage; no content loss
       // across the mode boundary).
       await switchMode(page);
-      await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+      await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
       await expect(page.getByRole("article")).toBeVisible();
       const blocksAfterSwitch = await visibleBlocks.count();
       expect(blocksAfterSwitch, `${fixture}: blocks present in scrolling mode`).toBeGreaterThan(0);

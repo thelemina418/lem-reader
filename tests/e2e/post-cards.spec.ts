@@ -33,8 +33,8 @@ const LONG_POST_PARAGRAPHS = (() => {
 })();
 
 async function ensureMode(page: Page, mode: "paginated" | "scrolling"): Promise<void> {
-  const label = await modeToggle(page).getAttribute("aria-label");
-  if (!label?.endsWith(mode)) await switchMode(page);
+  const pressed = await modeToggle(page).getAttribute("aria-pressed");
+  if (pressed !== String(mode === "paginated")) await switchMode(page);
 }
 
 /** The live reading surface's card with this group name (never the hidden

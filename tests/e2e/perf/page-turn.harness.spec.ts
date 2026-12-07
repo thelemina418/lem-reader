@@ -256,10 +256,10 @@ function summarize({ turns, allTasks }: Series) {
 }
 
 async function setMode(page: Page, mode: Probe): Promise<void> {
-  const toggle = page.getByRole("button", { name: /^Reading mode:/ });
-  if (!(await toggle.getAttribute("aria-label"))?.endsWith(mode)) {
+  const toggle = page.getByRole("button", { name: "Paginated reading" });
+  if ((await toggle.getAttribute("aria-pressed")) !== String(mode === "paginated")) {
     await page.keyboard.press("m");
-    await expect(toggle).toHaveAttribute("aria-label", new RegExp(`${mode}$`));
+    await expect(toggle).toHaveAttribute("aria-pressed", String(mode === "paginated"));
   }
 }
 

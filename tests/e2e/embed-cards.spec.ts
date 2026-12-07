@@ -61,8 +61,8 @@ function pageCards(page: Page) {
 }
 
 async function ensureMode(page: Page, mode: "paginated" | "scrolling"): Promise<void> {
-  const label = await modeToggle(page).getAttribute("aria-label");
-  if (!label?.endsWith(mode)) await switchMode(page);
+  const pressed = await modeToggle(page).getAttribute("aria-pressed");
+  if (pressed !== String(mode === "paginated")) await switchMode(page);
 }
 
 test.describe("embed cards (spec #81, issue #83)", () => {

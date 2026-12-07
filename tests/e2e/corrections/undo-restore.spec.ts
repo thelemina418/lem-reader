@@ -143,7 +143,7 @@ test.describe("Undo, redo, the corrections list and Restore original (#76)", () 
   }) => {
     await openReader(page, ARTICLE, "ferry leaves at dawn");
     await switchMode(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
     const original = await readingText(page).innerHTML();
 
     await page.keyboard.press("c");

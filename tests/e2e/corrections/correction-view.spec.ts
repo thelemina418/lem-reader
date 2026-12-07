@@ -107,7 +107,7 @@ async function scrollViewToBlock(page: Page, index: number) {
 test.describe("Correction view (#70)", () => {
   test("enter from paged reading and leave to the same page", async ({ page }) => {
     await openArticle(page, FIXTURE);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     // A middle page (the final page's anchor is the end pin).
     await turnToPage(page, 1);
     await expect.poll(() => firstBlockOnPage(page)).toBeGreaterThan(0);
@@ -126,7 +126,7 @@ test.describe("Correction view (#70)", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Back to paged reading." }),
     ).toHaveCount(1);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => pageHoldsBlock(page, passage)).toBe(true);
   });
 
@@ -147,7 +147,7 @@ test.describe("Correction view (#70)", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Back to scrolling reading." }),
     ).toHaveCount(1);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => topVisibleBlock(page, ".article-body")).toBe(passage);
   });
 
@@ -182,7 +182,7 @@ test.describe("Correction view (#70)", () => {
     // Leaving makes the passage the reading position.
     await expect.poll(() => readLocationOffset(page, FIXTURE)).not.toBe(savedBefore);
     // The persisted reading-mode preference never changed.
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
   });
 
   test("blocks show their boundary and type; keyboard enters, moves block by block, leaves", async ({

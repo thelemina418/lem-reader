@@ -214,7 +214,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
   test("(4) mode toggle renders only in the reader; the gear renders on every destination", async ({
     page,
   }) => {
-    const modeToggle = page.getByRole("button", { name: /Reading mode:/ });
+    const modeToggle = page.getByRole("button", { name: "Paginated reading" });
     const gear = page.getByRole("button", { name: "Reading settings" });
 
     // Count-zero on Library + Highlights, h1-gated (articleMounted gate).

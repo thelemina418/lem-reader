@@ -627,8 +627,10 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
     page,
   }) => {
     await openChapter(page, C1.id);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible();
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible();
     // Flow chapter nav: Previous before the body, Next after it.
     await expect(page.locator("nav.chapter-nav-previous a.chapter-prev")).toBeVisible();
     await expect(page.locator("nav.chapter-nav-next a.chapter-next")).toBeVisible();
