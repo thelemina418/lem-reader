@@ -29,6 +29,7 @@ import {
 import type { TextPositionSelector, TextQuoteSelector } from "../../../src/content/normalizeText";
 import { ExportBundleSchema } from "../../../src/portability/bundle";
 import { computeManifest } from "../../../src/portability/manifest";
+import { migrateReaderSettings } from "../../../src/settings/settingsMigration";
 import { expandSettingsGroup } from "../settings";
 import { clearSettingsMirror } from "../annotations/_fixtures";
 import { BASE } from "../_base";
@@ -400,6 +401,14 @@ export function articleNoteRow(
  * (assets/<articleId>/<assetId> → bytes) merged into the same zipSync call
  * — omitting an entry the bundle's assets meta declares is exactly how the
  * specs craft the dangling-ref vector.
+ * Issues #169/#171 — a fixture's preferences may carry an export-era shape
+ * (a flat theme such as "sepia", the two Custom records): they pass through
+ * migrateReaderSettings first — the SAME pre-parse normalization
+ * validateBundle applies on import — exactly as the parse below already
+ * hydrates every later-added default. The bundle written is therefore what
+ * the current exporter would emit for that library; the export-era manifest
+ * tolerance for genuinely old bundle bytes is unit-tested
+ * (tests/unit/portability/validate-bundle.test.ts).
  * Returns a Buffer for setInputFiles' { name, mimeType, buffer }
  * payload, or callers may write it to disk for the path payload.
  */
@@ -407,7 +416,11 @@ export async function buildBundleZip(
   bundle: unknown,
   assetEntries: Record<string, Uint8Array> = {},
 ): Promise<Buffer> {
-  const parsed = ExportBundleSchema.parse(bundle);
+  const normalized =
+    bundle !== null && typeof bundle === "object" && "preferences" in bundle
+      ? { ...bundle, preferences: migrateReaderSettings(bundle.preferences) }
+      : bundle;
+  const parsed = ExportBundleSchema.parse(normalized);
   const manifest = await computeManifest(parsed);
   return Buffer.from(
     zipSync({

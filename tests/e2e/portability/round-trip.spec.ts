@@ -219,8 +219,12 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
 
     // Preferences always ride (D9-12). Issue #195 — the slot fields hydrate
     // at the export's Zod read boundary (the seeded v2 record predates them).
+    // Issue #169 — the export carries the CURRENT canonical record: the
+    // seeded flat "dark" left the Dexie load as Reading Room pinned Dark.
     expect(bundleJson.preferences).toEqual({
       ...seededPrefs,
+      theme: "reading-room",
+      appearance: "dark",
       showReadAloud: true,
       speechNoticeDismissed: false,
       highlightSlots: defaultHighlightSlots(),

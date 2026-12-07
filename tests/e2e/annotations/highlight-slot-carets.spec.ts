@@ -137,11 +137,16 @@ test("the caret follows the row's ink in built-in, Marxism, and custom themes", 
   const themes = settings.getByRole("group", { name: /^Theme/ });
   const versions = settings.getByRole("group", { name: /^Light or dark/ });
   // Issue #169 — a theme is a family; Light/Dark picks the version.
+  // Issue #171 — a custom theme is a named copy: "Duplicate Marxism" makes
+  // and selects "Marxism copy".
   for (const { theme, appearance, palette } of [
     { theme: "Reading Room", appearance: "Dark", palette: "dark" },
     { theme: "Marxism", appearance: "Dark", palette: "marxism-dark" },
-    { theme: "Custom", appearance: "Light", palette: "custom-light" },
+    { theme: "Marxism copy", appearance: "Light", palette: "custom-light" },
   ]) {
+    if (theme === "Marxism copy") {
+      await settings.getByRole("button", { name: "Duplicate Marxism", exact: true }).click();
+    }
     await themes.getByRole("radio", { name: theme, exact: true }).click();
     await versions.getByRole("radio", { name: appearance, exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", palette);

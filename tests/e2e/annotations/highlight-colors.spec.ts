@@ -294,12 +294,15 @@ test.describe("highlight colors in the reader (issue #118 + #175; #222 slot pill
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await assertFillMatchesToken();
 
-    // Custom dark slot (issue #120): the derived palette's inline writes own
-    // the tokens.
-    await settings
-      .getByRole("group", { name: /^Theme/ })
-      .getByRole("radio", { name: "Custom", exact: true })
-      .click();
+    // A custom theme's Dark version (issues #120/#171): the derived
+    // palette's inline writes own the tokens. #171 — custom themes are named
+    // copies; duplicating the showing theme selects the copy.
+    await settings.getByRole("button", { name: "Duplicate Reading Room", exact: true }).click();
+    await expect(
+      settings
+        .getByRole("group", { name: /^Theme/ })
+        .getByRole("radio", { name: "Reading Room copy", exact: true }),
+    ).toBeChecked();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
     await assertFillMatchesToken();
   });
