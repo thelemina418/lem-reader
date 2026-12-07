@@ -267,16 +267,23 @@ test.describe("Issue #174 — no-note highlights delete immediately (reading mod
     await expect(announcementRegion(page)).toContainText(/Highlight deleted/i);
 
     // Focus restored NEAR the passage: the deleted mark's own block — never
-    // dropped to <body> (the article top).
-    const focus = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      return {
-        isBody: el === document.body,
-        blockIndex: el?.getAttribute?.("data-block-index") ?? null,
-      };
-    });
-    expect(focus.isBody, "focus must not drop to the article top").toBe(false);
-    expect(focus.blockIndex, "focus lands on the passage block").toBe(markBlockIndex);
+    // left on <body> (the article top). Poll: the announcement and the
+    // dialog's asynchronous `close` event (which restores focus) are
+    // independent steps, and the announcement can land a few ms first.
+    const readFocus = () =>
+      page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        return {
+          isBody: el === document.body,
+          blockIndex: el?.getAttribute?.("data-block-index") ?? null,
+        };
+      });
+    await expect
+      .poll(async () => (await readFocus()).isBody, {
+        message: "focus must not drop to the article top",
+      })
+      .toBe(false);
+    expect((await readFocus()).blockIndex, "focus lands on the passage block").toBe(markBlockIndex);
   });
 
   test("a whitespace-only note counts as no note — immediate delete, no confirm", async ({
