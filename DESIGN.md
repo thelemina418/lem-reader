@@ -145,7 +145,7 @@ A restrained paper world with one committed chrome color: neutral gallery paper 
 
 ## Layout
 
-A single calm column system, pinned by contract. The 48px classification band spans full width, edged by a 1px brass-lit rule; geometry is load-bearing (paginated page budgets, progress-hairline and panel offsets all compute from `48px + 2px`) and must never change height. Content sits in a centered measure (default 64ch, reader-adjustable 40–88ch) on the paper ground. Spacing rides a 4px scale (4/8/16/24/32/48/64); every interactive target keeps a 44px minimum hit area. Responsive: single column throughout; below 640px the wordmark collapses out of flow and the reader stages the primary nav out with it — the phone reader band carries reading tools only (keyboard reachability preserved) — furniture is removed, type is never shrunk.
+A single calm column system, pinned by contract. The 48px classification band spans full width, edged by a 1px brass-lit rule; geometry is load-bearing (paginated page budgets, progress-hairline and panel offsets all compute from `48px + 2px`) and must never change height. Content sits in a centered measure (default 64ch, reader-adjustable 40–88ch) on the paper ground. Spacing rides a 4px scale (4/8/16/24/32/48/64); every interactive target keeps a 44px minimum hit area. Responsive: single column throughout; below 800px the destination links fold behind the Menu disclosure (the full Reader row — brand, four destinations, six reading tools — needs about 750px), and below 640px the wordmark collapses out of flow too — the phone reader band carries reading tools only (keyboard reachability preserved) — furniture is removed, type is never shrunk. Long words and URLs break inside the measure rather than spill past it.
 
 ## Elevation & Depth
 
@@ -173,7 +173,7 @@ The signage register: PT Sans 700 caps, +0.05em tracking, 13px, 44px min height,
 
 ### Classification Band (Navigation)
 
-The 48px enamel board: brand mark and destination links as shelf boards. Links render in Board Soft caps on transparent boards; hover brightens to Board White; the current destination sits on the Lit Board with the brass underline (`aria-current`). Band icon triggers follow the icon-button board treatment. Below 640px the wordmark clips out of flow and the reader band stages its nav links out with it — on phones the reader band carries the reading tools alone (wayfinding stays one tap away via Back to library) — all while staying keyboard-reachable with visible focus.
+The 48px enamel board: brand mark and destination links as shelf boards. Links render in Board Soft caps on transparent boards; hover brightens to Board White; the current destination sits on the Lit Board with the brass underline (`aria-current`). Band icon triggers follow the icon-button board treatment. Below 800px the destination links fold behind the Menu disclosure, so the reading tools never lose room to them; below 640px the wordmark clips out of flow as well — on phones the reader band carries the Menu and the reading tools alone (wayfinding stays one tap away via Back to library) — all while staying keyboard-reachable with visible focus.
 
 **The brand mark.** An open book with the unicursal hexagram cut out over its spine, the hexagram's top tip meeting the spine's upper notch: one drawing (`public/brand/lem.svg`, about 4:3), one color, painted as a mask in the band's ink so it follows every room and survives forced colors. The favicon is the same drawing on a warm-paper tile; no second artwork is ever drawn for small sizes.
 

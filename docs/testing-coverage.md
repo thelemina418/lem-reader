@@ -340,6 +340,7 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `chrome/custom-theme.spec.ts`                       | All three  | Preserve browser integration; conservative default.                                                                          |
 | `chrome/dialog-centering.spec.ts`                   | All three  | Preserve browser integration; conservative default.                                                                          |
 | `chrome/header-geometry.spec.ts`                    | All three  | Preserve browser integration; conservative default.                                                                          |
+| `chrome/horizontal-overflow.spec.ts`                | All three  | Geometry, focus, selection and wrapping: engine-dependent by nature.                                                         |
 | `chrome/library-tidy.spec.ts`                       | All three  | Preserve browser integration; conservative default.                                                                          |
 | `chrome/mobile-first-page-chrome.spec.ts`           | All three  | Preserve browser integration; conservative default.                                                                          |
 | `chrome/paginated-quiet-header.spec.ts`             | All three  | Preserve browser integration; conservative default.                                                                          |

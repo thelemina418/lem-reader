@@ -28,6 +28,13 @@ import { test, expect, type Page } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { BASE } from "../_base";
 import { prepareFreshPage, seedRows } from "../portability/_portability";
+import {
+  markPaginationEpoch,
+  readPagination,
+  waitForPaginationSettled,
+  waitForRepagination,
+  waitForTurnAcknowledged,
+} from "../pagination/_harness";
 
 const LONG_URL =
   "https://example.org/archive/2026/12/a-very-long-path-segment-that-never-breaks/" +
@@ -105,29 +112,6 @@ async function openProbe(page: Page, width: number): Promise<void> {
   await page.goto(`${BASE}/#/article/${ARTICLE.id}`);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-}
-
-async function waitForPaginationSettled(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () => {
-      const dev = (window as unknown as Record<string, unknown>).__lemPagination as
-        { status?: string; overflowSettled?: boolean } | undefined;
-      return dev !== undefined && dev.status === "ok" && dev.overflowSettled === true;
-    },
-    undefined,
-    { timeout: 10_000 },
-  );
-}
-
-async function currentPageIdx(page: Page): Promise<number> {
-  return page.evaluate(
-    () =>
-      (
-        (window as unknown as Record<string, unknown>).__lemPagination as {
-          currentPageIdx: number;
-        }
-      ).currentPageIdx,
-  );
 }
 
 /** Scroll offsets + scrollable overflow of every box that could shift the
@@ -249,33 +233,44 @@ function headerGeometry(page: Page) {
 }
 
 test.describe("issue #167 — no horizontal overflow at half-screen widths", () => {
-  for (const width of [700, 800, 960] as const) {
+  for (const width of [640, 700, 800, 960] as const) {
     test(`paginated at ${width}px: page turn, off-page focus, selection drag and mode switch never shift the page sideways`, async ({
       page,
     }) => {
-      test.setTimeout(60_000);
+      test.setTimeout(90_000);
       await openProbe(page, width);
       await waitForPaginationSettled(page);
       await expectNoSideways(page, "open");
       await expectArticleTextInsideMeasure(page, "paginated open");
 
-      // (a) Page turn.
-      const before = await currentPageIdx(page);
-      await page.locator("main#main").click({ position: { x: 5, y: 5 } });
-      await page.keyboard.press("ArrowRight");
-      await expect.poll(() => currentPageIdx(page)).toBe(before + 1);
-      await waitForPaginationSettled(page);
-      await expectNoSideways(page, "after page turn");
+      // (a) Focus moves into the article's links by sequential navigation,
+      //     and every link is scrolled into view at the inline end — the
+      //     scrollIntoView path that could set a clipped root's scrollLeft.
+      const pageLinks = page.locator(".page-fragment a[href]");
+      await expect(pageLinks.first()).toBeAttached();
+      await pageLinks.first().focus();
+      await page.keyboard.press("Tab");
+      await pageLinks.evaluateAll((els) => {
+        for (const el of els) el.scrollIntoView({ block: "end", inline: "end" });
+      });
+      await expectNoSideways(page, "after focus + scrollIntoView on page-1 links");
 
-      // (b) Focus moves to a link that is not on the current page — every
-      //     focusable link in the article, last first, the way sequential
-      //     navigation or a find-in-page jump would land on it.
-      const links = page.locator("main#main a[href]");
-      const count = await links.count();
-      for (let i = count - 1; i >= 0; i--) {
-        await links.nth(i).focus();
+      // (b) Page turns, all the way to the last page. Paginated mode keeps
+      //     one fragment in the DOM, so a link on another page cannot take
+      //     focus until its page is current: "off-page" focus is a turn to
+      //     the far link's page, then focus + scrollIntoView on it.
+      await page.locator("main#main").click({ position: { x: 5, y: 5 } });
+      const farLink = page.locator(`.page-fragment a[href="${FAR_URL}"]`);
+      for (let turns = 0; (await farLink.count()) === 0; turns++) {
+        expect(turns, "the far link's page is reachable by turning").toBeLessThan(40);
+        const before = (await readPagination(page))!;
+        await page.keyboard.press("ArrowRight");
+        await waitForTurnAcknowledged(page, before, "next");
+        await expectNoSideways(page, `after page turn ${turns + 1}`);
       }
-      await expectNoSideways(page, "after focus to off-page links");
+      await farLink.focus();
+      await farLink.evaluate((el) => el.scrollIntoView({ block: "end", inline: "end" }));
+      await expectNoSideways(page, "after focus to the far link");
 
       // (c) Selection drag from body text past the inline end of the window.
       const para = page.locator(".page-fragment p").first();
@@ -289,12 +284,13 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
 
       // (d) Scroll → paginated mode switch.
       const toggle = page.getByRole("button", { name: /^Reading mode/ });
+      await markPaginationEpoch(page);
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await page.mouse.wheel(0, 600);
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "true");
-      await waitForPaginationSettled(page);
+      await waitForRepagination(page);
       await expectNoSideways(page, "after scroll→paginated switch");
     });
   }
@@ -342,4 +338,51 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
       expect(g.controlsRight, `${at}: controls inside the window`).toBeLessThanOrEqual(g.vw + 0.5);
     }
   });
+
+  // Between 640 and 799px the wordmark is visible AND the destinations sit
+  // behind the Menu (the ≤639px clip and the <800px fold are separate
+  // thresholds): the open panel drops under the band, inside the window,
+  // with every destination reachable, and the band never changes.
+  for (const width of [640, 720, 799] as const) {
+    test(`header at ${width}px: the Menu opens a whole panel under the band beside the visible wordmark`, async ({
+      page,
+    }) => {
+      await openProbe(page, width);
+      const nav = page.getByRole("navigation", { name: "Primary" });
+      const menu = nav.getByRole("button", { name: "Menu" });
+      await expect(page.locator(".app-header .app-logo")).toBeVisible();
+      await expect(menu).toBeVisible();
+      await expect(nav.getByRole("link", { name: "Library" })).toBeHidden();
+      await menu.click();
+      await expect(menu).toHaveAttribute("aria-expanded", "true");
+      for (const name of ["Library", "Discover", "Annotations", "Continue reading"]) {
+        await expect(nav.getByRole("link", { name })).toBeVisible();
+      }
+      const geom = await page.evaluate(() => {
+        const header = document.querySelector<HTMLElement>(".app-header")!.getBoundingClientRect();
+        const list = document
+          .querySelector<HTMLElement>(".shell-nav-list")!
+          .getBoundingClientRect();
+        return {
+          headerHeight: header.height,
+          headerBottom: header.bottom,
+          listTop: list.top,
+          listLeft: list.left,
+          listRight: list.right,
+          vw: document.documentElement.clientWidth,
+          docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      expect(geom.headerHeight, "the band stays 48px with the Menu open").toBe(48);
+      expect(geom.listTop, "the panel drops under the band").toBeGreaterThanOrEqual(
+        geom.headerBottom - 0.5,
+      );
+      expect(geom.listLeft).toBeGreaterThanOrEqual(0);
+      expect(geom.listRight, "the panel fits the window").toBeLessThanOrEqual(geom.vw + 0.5);
+      expect(geom.docOverflow, "no page overflow with the Menu open").toBeLessThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await expect(menu).toBeFocused();
+    });
+  }
 });
