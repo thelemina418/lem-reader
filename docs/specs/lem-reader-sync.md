@@ -73,6 +73,7 @@ Let readers carry their **library** to every device they use, through an optiona
 | Reading mode                           |                                      |
 | Margin notes on/off                    |                                      |
 | Read-aloud voice and rate              |                                      |
+| Progress ribbon look and visibility    |                                      |
 
 ### Data-model prerequisites (from the code as of v2.2.0)
 

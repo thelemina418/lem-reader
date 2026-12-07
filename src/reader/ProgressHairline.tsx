@@ -1,4 +1,9 @@
 // src/reader/ProgressHairline.tsx
+// Issue #168: the reader's viewport placement IS the progress ribbon
+// (GLOSSARY "Progress ribbon") — its thickness, color, and visibility are
+// device settings applied through CSS custom properties (applyTheme →
+// --ribbon-height / --ribbon-fill), so this component stays presentational.
+// Library rows keep the thin inline hairline.
 // READ-05 + A11Y-08: a 2px-tall, full-width scroll-progress hairline mounted
 // immediately under the persistent header. Decorative-only — `aria-hidden`
 // because structural progress is conveyed to assistive tech via the

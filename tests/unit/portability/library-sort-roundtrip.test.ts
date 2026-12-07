@@ -23,6 +23,7 @@ import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
 import { Dexie } from "dexie";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 import { ExportBundleSchema } from "../../../src/portability/bundle";
+import { migrateReaderSettings } from "../../../src/settings/settingsMigration";
 
 Dexie.dependencies.indexedDB = fakeIndexedDB;
 Dexie.dependencies.IDBKeyRange = IDBKeyRange;
@@ -92,7 +93,7 @@ describe("librarySort travels in the versioned bundle (issue #115)", () => {
     // bumped 5 → 6; issue #195 bumped 6 → 7 — the pin rides
     // DEFAULT_SETTINGS by construction).
     expect(validation.bundle.preferences.librarySort).toBe("title");
-    expect(validation.bundle.preferences.schemaVersion).toBe(9);
+    expect(validation.bundle.preferences.schemaVersion).toBe(11);
 
     const preview = await detectImportPreview(validation.bundle);
     const plan = await resolveImportPlan(
@@ -110,7 +111,7 @@ describe("librarySort travels in the versioned bundle (issue #115)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.settings.librarySort).toBe("title");
-    expect(result.settings.schemaVersion).toBe(9); // the #41 canonical write version
+    expect(result.settings.schemaVersion).toBe(11); // the #171 canonical write version
   });
 
   it("the preferences block is ALWAYS exported — even on a settings-read failure (D9-12)", async () => {
@@ -141,6 +142,8 @@ describe("a pre-#115 (settings v3) preferences block hydrates at the bundle boun
       readingMode: "paginated",
       rate: 1,
     };
+    // Issue #169 — the flat pre-#169 theme reaches the envelope parse only
+    // through the import seam's pre-parse migration.
     const bundle = ExportBundleSchema.parse({
       schemaVersion: 5,
       exportedAt: "2026-09-10T00:00:00.000Z",
@@ -149,7 +152,7 @@ describe("a pre-#115 (settings v3) preferences block hydrates at the bundle boun
       locations: [],
       highlights: [],
       notes: [],
-      preferences: legacyPreferences,
+      preferences: migrateReaderSettings(legacyPreferences),
       fixtureIds: [],
       books: [],
       assets: [],

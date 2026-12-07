@@ -26,7 +26,7 @@ import type { ReaderSettings } from "../../../src/content/schema";
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /** The fully non-default record the cold-load no-snap e2e also seeds
- * (theme dark, font sans, size 22, readingMode scrolling — the round-trip
+ * (Reading Room Dark, font sans, size 22, readingMode scrolling — the round-trip
  * precedent from round-trip.spec.ts L111-127). */
 const NON_DEFAULT: ReaderSettings = {
   librarySort: "recently-added", // issue #115 — the additive preference
@@ -41,7 +41,8 @@ const NON_DEFAULT: ReaderSettings = {
   size: 22,
   measure: 58, // D21-01 (POLISH-09): 72 left the union — 58 is the non-default step
   spacing: "spacious",
-  theme: "dark",
+  theme: "reading-room",
+  appearance: "dark",
   readingMode: "scrolling",
   rate: 1,
 };
@@ -115,8 +116,8 @@ describe("readSettingsMirror", () => {
     ["wrong value shapes (size as string)", JSON.stringify({ ...NON_DEFAULT, size: "twenty-two" })],
     ["unknown enum value (theme)", JSON.stringify({ ...NON_DEFAULT, theme: "neon" })],
     [
-      "unknown schemaVersion (v10 forward-reject)",
-      JSON.stringify({ ...NON_DEFAULT, schemaVersion: 10 }),
+      "unknown schemaVersion (v12 forward-reject)",
+      JSON.stringify({ ...NON_DEFAULT, schemaVersion: 12 }),
     ],
     ["non-object stored value", '"just a string"'],
   ])("returns null on a stored value that fails ReaderSettingsSchema (%s)", (_label, stored) => {
@@ -215,19 +216,81 @@ function evalMarkedMap(name: string): unknown {
 }
 
 describe("index.html inline script sync checks", () => {
-  it.each(["sepia", "light", "dark", "trans-light", "bi-dark", "marxism-light", "marxism-dark"])(
-    "restores saved %s before React executes",
-    (theme) => {
-      const script = INDEX_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-      expect(script).toBeDefined();
-      const root = { dataset: {} as Record<string, string>, style: { setProperty() {} } };
-      runInNewContext(script!, {
-        document: { documentElement: root },
-        localStorage: { getItem: () => JSON.stringify({ ...NON_DEFAULT, theme }) },
-      });
-      expect(root.dataset.theme).toBe(theme);
+  /** Run the inline hint against a stored mirror (and an optional system
+   * color scheme) and return the root it painted. */
+  function paint(stored: Record<string, unknown>, systemDark?: boolean) {
+    const script = INDEX_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    expect(script).toBeDefined();
+    const root = { dataset: {} as Record<string, string>, style: { setProperty() {} } };
+    runInNewContext(script!, {
+      document: { documentElement: root },
+      localStorage: { getItem: () => JSON.stringify({ ...NON_DEFAULT, ...stored }) },
+      ...(systemDark === undefined
+        ? {}
+        : { window: { matchMedia: () => ({ matches: systemDark }) } }),
+    });
+    return root;
+  }
+
+  // Issue #169 — the hint resolves theme family × appearance exactly as
+  // applyTheme does (issue #170 adds Paper Dark and High Contrast).
+  it.each([
+    ["reading-room", "light", "light"],
+    ["reading-room", "dark", "dark"],
+    ["paper", "light", "sepia"],
+    ["paper", "dark", "paper-dark"],
+    ["marxism", "light", "marxism-light"],
+    ["marxism", "dark", "marxism-dark"],
+    ["high-contrast", "light", "high-contrast-light"],
+    ["high-contrast", "dark", "high-contrast-dark"],
+  ])(
+    "restores saved %s × %s (the %s palette) before React executes",
+    (theme, appearance, palette) => {
+      const root = paint({ theme, appearance });
+      expect(root.dataset.theme).toBe(palette);
+      expect(root.dataset.appearance).toBe(appearance);
     },
   );
+
+  it.each([
+    [true, "marxism-dark", "dark"],
+    [false, "marxism-light", "light"],
+  ])(
+    "Match system follows prefers-color-scheme (dark=%s) on first paint",
+    (dark, palette, appearance) => {
+      const root = paint({ theme: "marxism", appearance: "system" }, dark);
+      expect(root.dataset.theme).toBe(palette);
+      expect(root.dataset.appearance).toBe(appearance);
+    },
+  );
+
+  it("Match system without matchMedia paints Light (as SettingsContext resolves it)", () => {
+    expect(paint({ theme: "reading-room", appearance: "system" }).dataset.theme).toBe("light");
+  });
+
+  it("leaves Custom to applyTheme's inline writes (no CSS block to name)", () => {
+    expect(paint({ theme: "custom", appearance: "dark" }).dataset.theme).toBeUndefined();
+  });
+
+  // A mirror written before issue #169 (the first load after upgrading).
+  it.each([
+    ["sepia", "sepia"],
+    ["light", "light"],
+    ["dark", "dark"],
+    ["marxism-light", "marxism-light"],
+    ["marxism-dark", "marxism-dark"],
+    ["trans-light", "light"],
+    ["bi-dark", "dark"],
+  ])("a pre-#169 mirror on %s paints %s", (theme, palette) => {
+    const stored = { theme } as Record<string, unknown>;
+    const root = paint({ ...stored, appearance: undefined });
+    expect(root.dataset.theme).toBe(palette);
+  });
+
+  it("inline THEME_PALETTES copy equals themeResolution.ts", async () => {
+    const { THEME_PALETTES } = await import("../../../src/settings/themeResolution");
+    expect(evalMarkedMap("THEME_PALETTES")).toEqual(THEME_PALETTES);
+  });
 
   it("appears before the /src/main.tsx module script", () => {
     // The first plain <script> tag in the document is the inline hint.
@@ -267,5 +330,34 @@ describe("index.html inline script sync checks", () => {
     for (const key of keys) {
       expect(inline[key]).toEqual(SPACING_PRESETS[key]);
     }
+  });
+
+  // Issue #168 — the ribbon's height is page budget, so the hint paints it.
+  it("inline PROGRESS_RIBBON_THICKNESS_PX copy equals tokens.ts", async () => {
+    const { PROGRESS_RIBBON_THICKNESS_PX } = await import("../../../src/settings/tokens");
+    expect(evalMarkedMap("PROGRESS_RIBBON_THICKNESS_PX")).toEqual(PROGRESS_RIBBON_THICKNESS_PX);
+  });
+
+  it.each([
+    [{ progressRibbonThickness: "bold" }, "6px", undefined],
+    [{ progressRibbonThickness: "bold", progressRibbonVisible: false }, "0px", "hidden"],
+    [{ progressRibbonThickness: "giant" }, undefined, undefined],
+  ])("paints the ribbon's space before React executes (%j)", (patch, height, flag) => {
+    const script = INDEX_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    const props: Record<string, string> = {};
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: {
+        setProperty(name: string, value: string) {
+          props[name] = value;
+        },
+      },
+    };
+    runInNewContext(script!, {
+      document: { documentElement: root },
+      localStorage: { getItem: () => JSON.stringify({ ...NON_DEFAULT, ...patch }) },
+    });
+    expect(props["--ribbon-height"]).toBe(height);
+    expect(root.dataset.progressRibbon).toBe(flag);
   });
 });

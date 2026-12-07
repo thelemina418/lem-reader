@@ -25,6 +25,13 @@
 //                                        destructive handler (Pitfall 8).
 // Save failures update storageState to the classified reason and NEVER throw
 // to the reader.
+//
+// Issue #169 — "Match system" follows the device's prefers-color-scheme
+// LIVE: a matchMedia change listener tracks the system scheme, and the
+// resolved appearance (pinned Light/Dark, or the system's) feeds applyTheme
+// and every consumer that derives colors (resolvedAppearance on the context
+// value). Only colors swap — no layout token changes — so following the
+// system never moves the reading position.
 import {
   createContext,
   useCallback,
@@ -38,6 +45,8 @@ import type { ReactNode } from "react";
 import type { ReaderSettings } from "../content/schema";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { applyTheme } from "./applyTheme";
+import { SYSTEM_DARK_QUERY, resolveAppearance, systemPrefersDark } from "./themeResolution";
+import type { ResolvedAppearance } from "./themeResolution";
 import { clearSettingsMirror, readSettingsMirror, writeSettingsMirror } from "./settingsMirror";
 import { loadSettings, saveSettings } from "../persistence/settingsStore";
 import { classifyStorageError } from "../persistence/errors";
@@ -46,7 +55,15 @@ export type StorageState = "ok" | "unavailable" | "corrupt" | "unupgradeable";
 
 interface SettingsContextValue {
   settings: ReaderSettings;
-  update: (patch: Partial<ReaderSettings>) => void;
+  /** Issue #169 — the appearance that shows right now: the pinned Light /
+   * Dark, or the system's while settings.appearance is "system". */
+  resolvedAppearance: ResolvedAppearance;
+  /** Apply a patch — or (issue #171) a function of the LATEST settings
+   * returning one, for edits derived from list state (custom themes) that
+   * must not be computed from a stale render. */
+  update: (
+    patch: Partial<ReaderSettings> | ((prev: ReaderSettings) => Partial<ReaderSettings>),
+  ) => void;
   reset: () => void;
   storageState: StorageState;
   /**
@@ -90,6 +107,24 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     () => readSettingsMirror() ?? DEFAULT_SETTINGS,
   );
   const [storageState, setStorageState] = useState<StorageState>("ok");
+  // Issue #169 — the device's color scheme, kept live for "Match system".
+  const [systemDark, setSystemDark] = useState<boolean>(systemPrefersDark);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(SYSTEM_DARK_QUERY);
+    const onChange = () => setSystemDark(mql.matches);
+    // Older WebKit only has the deprecated addListener.
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    }
+    if (typeof mql.addListener === "function") {
+      mql.addListener(onChange);
+      return () => mql.removeListener(onChange);
+    }
+    return undefined;
+  }, []);
+  const resolvedAppearance = resolveAppearance(settings.appearance, systemDark);
 
   // Pending debounced write + the latest settings snapshot for flush-on-hide.
   // The flush listeners (visibilitychange-hidden + pagehide) close over these
@@ -102,8 +137,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   // D-07 default is mirrored to the DOM even before the first user action) and
   // again on every update/reset. The empty-deps variant would miss updates.
   useEffect(() => {
-    applyTheme(settings);
-  }, [settings]);
+    applyTheme(settings, resolvedAppearance);
+  }, [settings, resolvedAppearance]);
 
   // Load on mount: hydrate from Dexie or surface storageState (STATE-05).
   // The cancelled-flag guard mirrors src/routes/ArticleView.tsx lines 31–48
@@ -226,9 +261,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SettingsContextValue>(
     () => ({
       settings,
+      resolvedAppearance,
       update: (patch) =>
         setSettings((prev) => {
-          const next = { ...prev, ...patch };
+          const next = { ...prev, ...(typeof patch === "function" ? patch(prev) : patch) };
           scheduleSave(next);
           return next;
         }),
@@ -290,7 +326,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [settings, storageState, scheduleSave],
+    [settings, resolvedAppearance, storageState, scheduleSave],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

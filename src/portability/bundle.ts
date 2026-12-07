@@ -168,6 +168,29 @@
 //     (src/portability/legacyTextIds.ts). A v15+ bundle forward-rejects, and
 //     writers emit schemaVersion 14.
 //
+//   - Issue #169 (ADR 0022 — theme families with a Light/Dark appearance)
+//     — the FIFTEENTH application: schemaVersion is the 1|..|15 UNION. No
+//     new block: the preferences block carries the theme as a family plus
+//     a required appearance (settings schemaVersion 10). The bump exists
+//     because an older build would reject the new theme values at parse
+//     time; with it, the older build refuses calmly as "made by a newer
+//     version". v1..v14 bundles parse exactly as before — their flat theme
+//     migrates pre-parse (src/settings/settingsMigration.ts); a v16+ bundle
+//     forward-rejects, and writers emit schemaVersion 15.
+//
+//   - Issue #171 (ADR 0022 — named custom themes) — the SIXTEENTH
+//     application: schemaVersion is the 1|..|16 UNION. No new block: the
+//     preferences block carries the reader's named custom themes
+//     (customThemes, each with a Light and a Dark version) and the device's
+//     customThemeId in place of the two customLightTheme / customDarkTheme
+//     records (settings schemaVersion 11). The bump exists because an older
+//     build strips the unknown keys at parse time — losing every custom
+//     theme and failing the manifest recompute; with it, the older build
+//     refuses calmly as "made by a newer version". v1..v15 bundles parse
+//     exactly as before — their two records merge pre-parse into one theme
+//     named "Custom" (src/settings/settingsMigration.ts); a v17+ bundle
+//     forward-rejects, and writers emit schemaVersion 16.
+//
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
 // boundary shared with every Dexie read/write path).
@@ -243,6 +266,8 @@ export const ExportBundleSchema = z
       z.literal(12),
       z.literal(13),
       z.literal(14),
+      z.literal(15),
+      z.literal(16),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -317,7 +342,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 14 as const;
+export const BUNDLE_WRITER_VERSION = 16 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";

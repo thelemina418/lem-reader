@@ -71,7 +71,7 @@ test.describe("READ-05 progress hairline", () => {
         expect(header).not.toBeNull();
         expect(track).not.toBeNull();
         expect(header!.height).toBe(48);
-        expect(track!.height).toBe(2);
+        expect(track!.height).toBe(4); // issue #168 — the Medium ribbon default
         expect(track!.y).toBe(header!.y + header!.height);
       });
     }

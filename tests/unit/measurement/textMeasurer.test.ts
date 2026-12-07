@@ -95,7 +95,8 @@ const baseSettings: ReaderSettings = {
   size: 18,
   measure: 64,
   spacing: "comfortable",
-  theme: "sepia",
+  theme: "paper",
+  appearance: "light",
   readingMode: "paginated",
   rate: 1,
 };

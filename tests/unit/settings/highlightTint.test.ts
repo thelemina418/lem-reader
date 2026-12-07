@@ -3,15 +3,15 @@
 //
 // Three layers of pure-math proof (the highlight-color-contrast.test.ts
 // discipline, extended to reader-chosen colors):
-//   1. THE PIN — STATIC_THEME_HIGHLIGHT_BASES mirrors app.css's seven static
+//   1. THE PIN — STATIC_THEME_HIGHLIGHT_BASES mirrors app.css's eight static
 //      [data-theme] blocks byte-for-byte (surface + ink). A CSS token change
 //      that forgets this map fails here; a map change that forgets the CSS
 //      cannot pass, because the pin reads the file.
 //   2. THE GUARANTEE — readableHighlightTint keeps ink-on-tint ≥ AA (4.5:1)
-//      for every swept chosen color × every theme base family: the seven
+//      for every swept chosen color × every theme base family: the eight
 //      static bases, the derived custom-slot bases (preset seeds, saturated,
 //      and the degenerate broken ink/surface pair), and the defence-in-depth
-//      fallback.
+//      fallback. Issue #170: under High Contrast the same walk holds 7:1.
 //   3. THE CONTRACT — the tint is deterministic, preserves the chosen hue
 //      (recognizability), preserves readable source colors exactly while
 //      the named fills keep their calm 0.10, and highlightBases
@@ -24,18 +24,41 @@ import {
   AA_TEXT_RATIO,
   PRESET_SEEDS,
   contrastRatio,
+  readableHighlightTint,
   resolveCustomTheme,
 } from "../../../src/settings/customTheme";
+import { HIGH_CONTRAST, STANDARD_CONTRAST } from "../../../src/settings/themeResolution";
 import {
   customHighlightTint,
   highlightBases,
   STATIC_THEME_HIGHLIGHT_BASES,
 } from "../../../src/settings/highlightTint";
 import { presetPaletteBlocks } from "./presetPalette";
+import type { CustomThemeVersion, ReaderSettings } from "../../../src/content/schema";
 
 /** Test-side OKLCH probe (the Björn Ottosson reference matrices customTheme
  * implements) — the hue-preservation assertions read the tint's polar
  * coordinates without the module exporting its internal color space. */
+/** Issue #171 — settings showing ONE named custom theme whose both
+ * versions are `version`. */
+function oneCustomTheme(
+  version: CustomThemeVersion,
+): Pick<ReaderSettings, "theme" | "customThemes" | "customThemeId"> {
+  return {
+    theme: "custom",
+    customThemes: [
+      {
+        id: "ct-test",
+        name: "Test",
+        duplicatedFrom: "reading-room",
+        light: version,
+        dark: version,
+      },
+    ],
+    customThemeId: "ct-test",
+  };
+}
+
 function hexToOkLchOk(hex: string): { l: number; c: number; h: number } {
   const n = Number.parseInt(hex.slice(1), 16);
   const srgbToLinear = (c: number) =>
@@ -78,7 +101,7 @@ describe("STATIC_THEME_HIGHLIGHT_BASES pins app.css (issue #196)", () => {
     for (const [theme, [from, to]] of Object.entries(blocks)) {
       // The :root "daylight" block is the pre-hydration default palette, not
       // a settings literal (every reader theme is set by applyTheme) — the
-      // pin covers exactly the seven settings-owned themes.
+      // pin covers exactly the settings-owned palettes.
       if (theme === "daylight") continue;
       const block = css.slice(from, to);
       const surface = /--surface:\s*(#[0-9a-fA-F]{6})\s*;/.exec(block)?.[1];
@@ -93,10 +116,37 @@ describe("STATIC_THEME_HIGHLIGHT_BASES pins app.css (issue #196)", () => {
     }
   });
 
-  it("covers exactly the seven static themes (the custom slots are derived, never literal)", () => {
+  it("covers exactly the eight static palettes (the custom slots are derived, never literal)", () => {
     expect(Object.keys(STATIC_THEME_HIGHLIGHT_BASES).sort()).toEqual(
-      ["bi-dark", "dark", "light", "marxism-dark", "marxism-light", "sepia", "trans-light"].sort(),
+      [
+        "dark",
+        "high-contrast-dark",
+        "high-contrast-light",
+        "light",
+        "marxism-dark",
+        "marxism-light",
+        "paper-dark",
+        "sepia",
+      ].sort(),
     );
+  });
+
+  // Issue #169 — every theme × appearance resolves to bases the reader
+  // actually sees, with the palette's contrast targets (issue #170).
+  it.each([
+    ["reading-room", "light", "light", STANDARD_CONTRAST],
+    ["reading-room", "dark", "dark", STANDARD_CONTRAST],
+    ["paper", "light", "sepia", STANDARD_CONTRAST],
+    ["paper", "dark", "paper-dark", STANDARD_CONTRAST],
+    ["marxism", "light", "marxism-light", STANDARD_CONTRAST],
+    ["marxism", "dark", "marxism-dark", STANDARD_CONTRAST],
+    ["high-contrast", "light", "high-contrast-light", HIGH_CONTRAST],
+    ["high-contrast", "dark", "high-contrast-dark", HIGH_CONTRAST],
+  ] as const)("%s × %s reads the %s palette's bases", (theme, appearance, palette, targets) => {
+    expect(highlightBases({ theme }, appearance)).toEqual({
+      ...STATIC_THEME_HIGHLIGHT_BASES[palette],
+      targets,
+    });
   });
 });
 
@@ -110,42 +160,48 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
     // writes inline, across the seed families the named-fill audit uses.
     ...Object.entries(PRESET_SEEDS).map(([label, tokens]) => ({
       label: `custom-slot ${label} seed`,
-      bases: highlightBases({
-        theme: "custom-light",
-        customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
-      }),
+      bases: highlightBases(
+        {
+          ...oneCustomTheme({ baseTheme: label as keyof typeof PRESET_SEEDS, tokens }),
+        },
+        "light",
+      ),
     })),
     {
       label: "custom-slot saturated seed",
-      bases: highlightBases({
-        theme: "custom-dark",
-        customDarkTheme: {
-          baseTheme: "dark",
-          tokens: {
-            surface: "#7a1f5c",
-            surfaceRaised: "#8a2f6c",
-            ink: "#ffffff",
-            accent: "#ff0000",
-            hairline: "#b06a9a",
-          },
+      bases: highlightBases(
+        {
+          ...oneCustomTheme({
+            baseTheme: "dark",
+            tokens: {
+              surface: "#7a1f5c",
+              surfaceRaised: "#8a2f6c",
+              ink: "#ffffff",
+              accent: "#ff0000",
+              hairline: "#b06a9a",
+            },
+          }),
         },
-      }),
+        "dark",
+      ),
     },
     {
       label: "custom-slot degenerate broken ink/surface pair",
-      bases: highlightBases({
-        theme: "custom-light",
-        customLightTheme: {
-          baseTheme: "light",
-          tokens: {
-            surface: "#555555",
-            surfaceRaised: "#666666",
-            ink: "#444444",
-            accent: "#556677",
-            hairline: "#888888",
-          },
+      bases: highlightBases(
+        {
+          ...oneCustomTheme({
+            baseTheme: "light",
+            tokens: {
+              surface: "#555555",
+              surfaceRaised: "#666666",
+              ink: "#444444",
+              accent: "#556677",
+              hairline: "#888888",
+            },
+          }),
         },
-      }),
+        "light",
+      ),
     },
   ];
 
@@ -156,6 +212,38 @@ describe("readableHighlightTint keeps ink-on-tint ≥ AA in every theme family (
       expect(contrastRatio(bases.ink, tint as string)).toBeGreaterThanOrEqual(AA_TEXT_RATIO);
     });
   }
+});
+
+describe("High Contrast walks custom tints to ink-on-fill ≥ 7:1 (issue #170)", () => {
+  for (const appearance of ["light", "dark"] as const) {
+    const bases = highlightBases({ theme: "high-contrast" }, appearance);
+
+    it.each(CHOSEN_SWEEP)(`high-contrast ${appearance}: ink on the tint of %s ≥ 7:1`, (chosen) => {
+      const tint = customHighlightTint(chosen, bases) as string;
+      expect(contrastRatio(bases.ink, tint)).toBeGreaterThanOrEqual(HIGH_CONTRAST.text);
+    });
+  }
+
+  it("a pick readable at AA but not at 7:1 is kept on a standard ground and walked under High Contrast", () => {
+    // Same ink, two targets: the walk is parameterized, not duplicated.
+    const ink = STATIC_THEME_HIGHLIGHT_BASES["high-contrast-light"].ink;
+    const surface = STATIC_THEME_HIGHLIGHT_BASES["high-contrast-light"].surface;
+    const pick = "#e07a5f"; // terracotta: ~6:1 against near-black ink
+    expect(contrastRatio(pick, ink)).toBeGreaterThanOrEqual(AA_TEXT_RATIO);
+    expect(contrastRatio(pick, ink)).toBeLessThan(HIGH_CONTRAST.text);
+    expect(readableHighlightTint(pick, surface, ink)).toBe(pick);
+    const strict = readableHighlightTint(pick, surface, ink, HIGH_CONTRAST.text);
+    expect(strict).not.toBe(pick);
+    expect(contrastRatio(strict, ink)).toBeGreaterThanOrEqual(HIGH_CONTRAST.text);
+    // The hue survives the stricter walk (the reader's identity color).
+    const dh = Math.abs(((hexToOkLchOk(pick).h - hexToOkLchOk(strict).h + 540) % 360) - 180);
+    expect(dh).toBeLessThanOrEqual(10);
+  });
+
+  it("the stricter walk keeps a pick that already clears 7:1 exactly", () => {
+    const { ink, surface } = STATIC_THEME_HIGHLIGHT_BASES["high-contrast-light"];
+    expect(readableHighlightTint("#FFF3B0", surface, ink, HIGH_CONTRAST.text)).toBe("#fff3b0");
+  });
 });
 
 describe("custom color fidelity and unchanged named chroma (ADR 0008 amended 2026-11-11)", () => {
@@ -173,10 +261,12 @@ describe("custom color fidelity and unchanged named chroma (ADR 0008 amended 202
     })),
     ...Object.entries(PRESET_SEEDS).map(([label, tokens]) => ({
       label: `custom-slot ${label} seed`,
-      bases: highlightBases({
-        theme: "custom-light",
-        customLightTheme: { baseTheme: label as keyof typeof PRESET_SEEDS, tokens },
-      }),
+      bases: highlightBases(
+        {
+          ...oneCustomTheme({ baseTheme: label as keyof typeof PRESET_SEEDS, tokens }),
+        },
+        "light",
+      ),
     })),
   ];
 
@@ -185,11 +275,14 @@ describe("custom color fidelity and unchanged named chroma (ADR 0008 amended 202
       `${label}: preserves readable source %s exactly, otherwise adjusts it`,
       (chosen) => {
         const tint = customHighlightTint(chosen, bases) as string;
-        if (contrastRatio(chosen, bases.ink) >= AA_TEXT_RATIO) {
+        // Issue #171 — a version duplicated from High Contrast keeps its
+        // stricter text target, so "readable" means that target there.
+        const target = (bases as { targets?: { text: number } }).targets?.text ?? AA_TEXT_RATIO;
+        if (contrastRatio(chosen, bases.ink) >= target) {
           expect(tint).toBe(chosen.toLowerCase());
         } else {
           expect(tint).not.toBe(chosen.toLowerCase());
-          expect(contrastRatio(tint, bases.ink)).toBeGreaterThanOrEqual(AA_TEXT_RATIO);
+          expect(contrastRatio(tint, bases.ink)).toBeGreaterThanOrEqual(target);
         }
       },
     );
@@ -259,18 +352,31 @@ describe("readableHighlightTint contract (issue #196)", () => {
     // editor preview and the live document cannot disagree.
     const tokens = PRESET_SEEDS.dark;
     const resolved = resolveCustomTheme(tokens);
-    const bases = highlightBases({
-      theme: "custom-dark",
-      customDarkTheme: { baseTheme: "dark", tokens },
-    });
+    const bases = highlightBases(oneCustomTheme({ baseTheme: "dark", tokens }), "dark");
     expect(bases.surface).toBe(resolved["--surface"]);
     expect(bases.ink).toBe(resolved["--ink"]);
   });
 
-  it("falls back to the light palette when an active custom slot carries no record (defence in depth — the schema makes this unrepresentable)", () => {
-    expect(highlightBases({ theme: "custom-light", customLightTheme: undefined })).toEqual(
-      STATIC_THEME_HIGHLIGHT_BASES.light,
-    );
+  it("a custom version duplicated from High Contrast keeps its stricter targets (#171)", () => {
+    const hc = oneCustomTheme({
+      baseTheme: "high-contrast-light",
+      tokens: PRESET_SEEDS["high-contrast-light"],
+    });
+    expect(highlightBases(hc, "light").targets).toEqual(HIGH_CONTRAST);
+    const plain = oneCustomTheme({ baseTheme: "light", tokens: PRESET_SEEDS.light });
+    expect(highlightBases(plain, "light").targets).toEqual(STANDARD_CONTRAST);
+  });
+
+  it("falls back to Reading Room's matching version when the device's custom theme is missing (defence in depth — the read seams settle it first)", () => {
+    const missing = { theme: "custom" as const, customThemes: [], customThemeId: "ct-gone" };
+    expect(highlightBases(missing, "light")).toEqual({
+      ...STATIC_THEME_HIGHLIGHT_BASES.light,
+      targets: STANDARD_CONTRAST,
+    });
+    expect(highlightBases(missing, "dark")).toEqual({
+      ...STATIC_THEME_HIGHLIGHT_BASES.dark,
+      targets: STANDARD_CONTRAST,
+    });
   });
 
   it("customHighlightTint is undefined-safe (no custom color, or no bases — provider-less tests)", () => {

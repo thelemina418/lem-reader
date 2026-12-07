@@ -95,7 +95,8 @@ function samplePrefs(overrides: Partial<ReaderSettings> = {}): ReaderSettings {
     size: 18,
     measure: 58,
     spacing: "comfortable",
-    theme: "sepia",
+    theme: "paper",
+    appearance: "light",
     readingMode: "paginated",
     ...overrides,
   });
@@ -1016,7 +1017,7 @@ describe("resolveImportPlan — override matrix (09-03 Task 2)", () => {
 
   it("applyPreferences true ⇒ plan carries the bundle preferences", async () => {
     const { detectImportPreview, resolveImportPlan } = await loadConflicts();
-    const prefs = samplePrefs({ theme: "dark" });
+    const prefs = samplePrefs({ appearance: "dark" });
     const bundle = sampleBundle({ preferences: prefs });
 
     const preview = await detectImportPreview(bundle);
@@ -1024,7 +1025,7 @@ describe("resolveImportPlan — override matrix (09-03 Task 2)", () => {
 
     expect(plan.applyPreferences).toBe(true);
     expect(plan.preferences).toEqual(bundle.preferences);
-    expect(plan.preferences?.theme).toBe("dark");
+    expect(plan.preferences?.appearance).toBe("dark");
   });
 
   it("applyPreferences false ⇒ preferences absent and applyPreferences false", async () => {

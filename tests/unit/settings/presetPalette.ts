@@ -5,10 +5,11 @@ export function presetPaletteBlocks(css: string) {
     sepia: '[data-theme="sepia"]',
     light: '[data-theme="light"]',
     dark: '[data-theme="dark"]',
-    "trans-light": '[data-theme="trans-light"]',
-    "bi-dark": '[data-theme="bi-dark"]',
+    "paper-dark": '[data-theme="paper-dark"]',
     "marxism-light": '[data-theme="marxism-light"]',
     "marxism-dark": '[data-theme="marxism-dark"]',
+    "high-contrast-light": '[data-theme="high-contrast-light"]',
+    "high-contrast-dark": '[data-theme="high-contrast-dark"]',
   };
   return Object.fromEntries(
     Object.entries(selectors).map(([theme, selector]) => {

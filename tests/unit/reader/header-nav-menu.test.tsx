@@ -1,4 +1,4 @@
-// Issue #19 — the narrow-width destination menu. Below 640px the shell
+// Issue #19 — the narrow-width destination menu. Below 800px (#167) the shell
 // nav's destinations sit behind ONE disclosure button (CSS owns which
 // presentation shows; e2e owns the geometry). These tests pin the
 // behavior contract at the Header seam: the disclosure's ARIA wiring,

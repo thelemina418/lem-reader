@@ -1,5 +1,7 @@
 # Custom highlight tints derive readability per theme
 
+**Amended (issue #170) — High Contrast raises the target:** under the High Contrast theme the same derivation targets ink-on-fill ≥ 7:1 instead of 4.5:1 (a source color clearing 7:1 still paints exactly as chosen; otherwise the same nearest-lightness walk runs against the stricter target, ×1.02 margin). The target travels with the theme's highlight bases (`paletteContrast`), so preview and every paint site still share one derivation. Every other theme keeps AA.
+
 **Amended 2026-11-11 — custom-color fidelity takes precedence over calm banding:**
 
 This amendment supersedes mandatory custom chroma caps and lightness normalization below. Repeated field feedback shows that even the raised 0.16 cap can produce a dingy result: the picker shows a vivid source color while the derived fill discards its appearance. This is a color-policy problem; a Windows/Chrome-specific rendering defect remains unconfirmed without a matched source-color/theme/revision comparison.

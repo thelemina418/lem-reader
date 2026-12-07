@@ -683,8 +683,11 @@ export function ReviewView({
   // Issue #196 — the active theme's surface + ink pair for every custom
   // tint on this surface (stripe + color dialog): the ONE highlightBases
   // resolver, memoized on the settings record like the reader route does.
-  const { settings } = useSettings();
-  const reviewBases = useMemo(() => highlightBases(settings), [settings]);
+  const { settings, resolvedAppearance } = useSettings();
+  const reviewBases = useMemo(
+    () => highlightBases(settings, resolvedAppearance),
+    [settings, resolvedAppearance],
+  );
   // Render-body aliases over the snapshot (the LibraryView discipline):
   // the old per-field article/highlight/note/tag states are deleted.
   // Spec #68 / #71 — highlights resolve against the article AS READ.

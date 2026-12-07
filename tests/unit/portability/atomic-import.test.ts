@@ -88,7 +88,8 @@ function samplePrefs(overrides: Partial<ReaderSettings> = {}): ReaderSettings {
     size: 18,
     measure: 58,
     spacing: "comfortable",
-    theme: "sepia",
+    theme: "paper",
+    appearance: "light",
     readingMode: "paginated",
     ...overrides,
   });
@@ -266,7 +267,7 @@ describe("applyImport — happy path (09-04 Task 3)", () => {
     const { db } = await loadDb();
     await seedLocalConflictSurface();
 
-    const prefs = samplePrefs({ theme: "dark" });
+    const prefs = samplePrefs({ appearance: "dark" });
     const bundle = sampleBundle({
       articles: [
         sampleArticle({ id: "art-local", revision: 2 }), // revision conflict
@@ -351,7 +352,7 @@ describe("applyImport — happy path (09-04 Task 3)", () => {
       highlights: [sampleHighlight({ id: "hl-new", articleId: "art-new" })],
       notes: [sampleNote({ id: "note-new", highlightId: "hl-new" })],
       locations: [sampleLocation({ articleId: "art-new", revision: 1 })],
-      preferences: samplePrefs({ theme: "dark" }),
+      preferences: samplePrefs({ appearance: "dark" }),
     });
 
     const preview = await detectImportPreview(bundle);
@@ -413,7 +414,7 @@ describe("applyImport — atomicity / rollback (09-04 Task 3)", () => {
           savedAt: "2026-08-15T12:00:00.000Z",
         }),
       ],
-      preferences: samplePrefs({ theme: "dark" }),
+      preferences: samplePrefs({ appearance: "dark" }),
     });
 
     const preview = await detectImportPreview(bundle);

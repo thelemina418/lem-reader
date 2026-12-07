@@ -1,7 +1,7 @@
 import { expandSettingsGroup } from "../settings";
 // tests/e2e/chrome/reading-control-contrast.spec.ts
 // Issue #192 — the reading-control contrast contract, proven in the real
-// browser (jsdom owns no layout/color truth — the pride-themes.spec PT
+// browser (jsdom owns no layout/color truth — the theme-appearance.spec
 // discipline). The unit layer (tests/unit/settings/readingControlContrast.test.ts)
 // polices the palette pairs + the rule source; THIS spec closes the loop:
 //
@@ -42,58 +42,82 @@ const PARAGRAPH =
  * a resting (unhovered) control color must be observed. */
 const headerClearY = 200;
 
-/** The seven radio-reachable preset rooms; :root Daylight rides the same
- * literals as the stored "light" default. Computed colors as rgb() — the
+/** The eight static palettes a (theme, Light/Dark) pick reaches (#169,
+ * #170);
+ * :root rides the same literals as the default Reading Room Light. Computed colors as rgb() — the
  * serialized form getComputedStyle returns in every engine. */
 const ROOMS = [
   {
-    name: "Daylight",
+    name: "Reading Room Light",
+    theme: "Reading Room",
+    appearance: "Light",
     literal: "light",
     boardSoft: "rgb(185, 198, 189)", // #b9c6bd
     boardText: "rgb(242, 244, 241)", // #f2f4f1
     brassBright: "rgb(201, 162, 78)", // #c9a24e
   },
   {
-    name: "Warm paper",
+    name: "Paper Light",
+    theme: "Paper",
+    appearance: "Light",
     literal: "sepia",
     boardSoft: "rgb(194, 203, 191)", // #c2cbbf
     boardText: "rgb(242, 244, 241)", // #f2f4f1
     brassBright: "rgb(184, 147, 63)", // #b8933f
   },
   {
-    name: "Night",
+    name: "Reading Room Dark",
+    theme: "Reading Room",
+    appearance: "Dark",
     literal: "dark",
     boardSoft: "rgb(159, 176, 162)", // #9fb0a2
     boardText: "rgb(238, 241, 236)", // #eef1ec
     brassBright: "rgb(217, 180, 94)", // #d9b45e
   },
   {
-    name: "Trans pride",
-    literal: "trans-light",
-    boardSoft: "rgb(169, 198, 214)", // #a9c6d6
-    boardText: "rgb(241, 247, 250)", // #f1f7fa
-    brassBright: "rgb(238, 146, 180)", // #ee92b4
-  },
-  {
-    name: "Bi pride",
-    literal: "bi-dark",
-    boardSoft: "rgb(165, 150, 194)", // #a596c2
-    boardText: "rgb(240, 236, 246)", // #f0ecf6
-    brassBright: "rgb(211, 179, 238)", // #d3b3ee
-  },
-  {
-    name: "In Defense of Marxism",
+    name: "Marxism Light",
+    theme: "Marxism",
+    appearance: "Light",
     literal: "marxism-light",
     boardSoft: "rgb(207, 165, 162)", // #cfa5a2
     boardText: "rgb(248, 239, 236)", // #f8efec
     brassBright: "rgb(208, 128, 120)", // #d08078
   },
   {
-    name: "In Defense of Marxism (Night)",
+    name: "Marxism Dark",
+    theme: "Marxism",
+    appearance: "Dark",
     literal: "marxism-dark",
     boardSoft: "rgb(230, 195, 191)", // #e6c3bf
     boardText: "rgb(248, 239, 236)", // #f8efec
     brassBright: "rgb(232, 164, 155)", // #e8a49b
+  },
+  {
+    name: "Paper Dark",
+    theme: "Paper",
+    appearance: "Dark",
+    literal: "paper-dark",
+    boardSoft: "rgb(185, 191, 168)", // #b9bfa8
+    boardText: "rgb(241, 236, 224)", // #f1ece0
+    brassBright: "rgb(220, 184, 102)", // #dcb866
+  },
+  {
+    name: "High Contrast Light",
+    theme: "High Contrast",
+    appearance: "Light",
+    literal: "high-contrast-light",
+    boardSoft: "rgb(211, 221, 214)", // #d3ddd6
+    boardText: "rgb(255, 255, 255)", // #ffffff
+    brassBright: "rgb(224, 189, 106)", // #e0bd6a
+  },
+  {
+    name: "High Contrast Dark",
+    theme: "High Contrast",
+    appearance: "Dark",
+    literal: "high-contrast-dark",
+    boardSoft: "rgb(195, 206, 198)", // #c3cec6
+    boardText: "rgb(255, 255, 255)", // #ffffff
+    brassBright: "rgb(236, 201, 118)", // #ecc976
   },
 ] as const;
 
@@ -123,7 +147,15 @@ async function pickRoom(page: Page, room: (typeof ROOMS)[number]): Promise<void>
   await page.getByRole("button", { name: "Reading settings" }).click();
   await expandSettingsGroup(page, "Appearance");
   await expect(page.locator("dialog.settings-panel")).toBeVisible();
-  await page.getByRole("radio", { name: room.name, exact: true }).click();
+  const panel = page.locator("dialog.settings-panel");
+  await panel
+    .getByRole("group", { name: /^Theme/ })
+    .getByRole("radio", { name: room.theme, exact: true })
+    .click();
+  await panel
+    .getByRole("group", { name: /^Light or dark/ })
+    .getByRole("radio", { name: room.appearance, exact: true })
+    .click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", room.literal);
   await page.keyboard.press("Escape"); // close the panel; the dialog never carries state
 }

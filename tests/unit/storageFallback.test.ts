@@ -52,7 +52,8 @@ const validSettings: ReaderSettings = {
   size: 20,
   measure: 58, // D21-01 (POLISH-09): 72 left the union — 58 is the non-default step
   spacing: "spacious",
-  theme: "dark",
+  theme: "reading-room",
+  appearance: "dark",
   readingMode: "paginated",
   rate: 1,
 };

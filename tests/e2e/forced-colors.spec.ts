@@ -168,15 +168,16 @@ test.describe("Forced colors (A11Y-05)", () => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
     await page.getByRole("button", { name: "Reading settings" }).click();
     await expandSettingsGroup(page, "Appearance");
-    // The default-selected theme radio is "Daylight" — its checked state
-    // conveys selection independent of the marker color.
-    const daylight = page.getByRole("radio", { name: "Daylight" });
-    await expect(daylight).toBeChecked();
+    // A new reader's appearance is "Match system" (#169) — its checked
+    // state conveys selection independent of the marker color.
+    const matchSystem = page.getByRole("radio", { name: "Match system" });
+    await expect(matchSystem).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Reading Room", exact: true })).toBeChecked();
 
-    // Selecting "Night" updates the checked state.
-    await page.getByRole("radio", { name: "Night", exact: true }).click();
-    await expect(page.getByRole("radio", { name: "Night", exact: true })).toBeChecked();
-    await expect(daylight).not.toBeChecked();
+    // Selecting "Dark" updates the checked state.
+    await page.getByRole("radio", { name: "Dark", exact: true }).click();
+    await expect(page.getByRole("radio", { name: "Dark", exact: true })).toBeChecked();
+    await expect(matchSystem).not.toBeChecked();
   });
 
   // ───────────────────────────────────────────────────────────────────────

@@ -66,14 +66,41 @@
           // tokens:LEGACY_MEASURE:start
           var LEGACY_MEASURE = { 72: 70 };
           // tokens:LEGACY_MEASURE:end
-          var THEMES = {
-            sepia: true,
-            light: true,
-            dark: true,
-            "trans-light": true,
-            "bi-dark": true,
-            "marxism-light": true,
-            "marxism-dark": true,
+          // Issue #168 — inline copy of src/settings/tokens.ts
+          // PROGRESS_RIBBON_THICKNESS_PX: the ribbon's height is part of the
+          // paginated page budget, so it paints from the first frame (no
+          // repagination when hydration lands).
+          // tokens:PROGRESS_RIBBON_THICKNESS_PX:start
+          var PROGRESS_RIBBON_THICKNESS_PX = { thin: 2, medium: 4, bold: 6 };
+          // tokens:PROGRESS_RIBBON_THICKNESS_PX:end
+          // Issue #169 — inline copy of src/settings/themeResolution.ts
+          // THEME_PALETTES: theme family × resolved appearance → the
+          // [data-theme] palette. "Match system" resolves through
+          // prefers-color-scheme here exactly as SettingsContext does, so
+          // first paint matches hydration. Custom's palettes are written
+          // inline by applyTheme (their tokens need the derivation math),
+          // so the hint leaves them to the :root defaults.
+          // tokens:THEME_PALETTES:start
+          var THEME_PALETTES = {
+            "reading-room": { light: "light", dark: "dark" },
+            paper: { light: "sepia", dark: "paper-dark" },
+            marxism: { light: "marxism-light", dark: "marxism-dark" },
+            "high-contrast": { light: "high-contrast-light", dark: "high-contrast-dark" },
+            custom: { light: "custom-light", dark: "custom-dark" },
+          };
+          // tokens:THEME_PALETTES:end
+          // A mirror written before issue #169 carries a flat theme value
+          // (the reader's first load after upgrading): the palette it named,
+          // the retired pride themes painting the Reading Room version the
+          // migration lands them on.
+          var LEGACY_PALETTES = {
+            sepia: "sepia",
+            light: "light",
+            dark: "dark",
+            "trans-light": "light",
+            "bi-dark": "dark",
+            "marxism-light": "marxism-light",
+            "marxism-dark": "marxism-dark",
           };
           var own = Object.prototype.hasOwnProperty;
 
@@ -94,11 +121,31 @@
 
           var r = document.documentElement;
           // The SAME writes applyTheme performs (T-02-02 parity): dataset
-          // theme, then the six custom properties. An unknown enum key skips
+          // theme (the resolved palette) + appearance, then the six custom
+          // properties. An unknown enum key skips
           // that single write; size/measure must be finite numbers with
           // px/ch units.
-          if (typeof s.theme === "string" && THEMES[s.theme]) {
-            r.dataset.theme = s.theme;
+          var palette = null;
+          if (typeof s.theme === "string" && own.call(THEME_PALETTES, s.theme)) {
+            var appearance = s.appearance;
+            if (appearance === "system") {
+              var dark = false;
+              try {
+                dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+              } catch (e) {
+                dark = false; // no matchMedia → Light, as SettingsContext does
+              }
+              appearance = dark ? "dark" : "light";
+            }
+            if (appearance === "light" || appearance === "dark") {
+              palette = THEME_PALETTES[s.theme][appearance];
+              r.dataset.appearance = appearance;
+            }
+          } else if (typeof s.theme === "string" && own.call(LEGACY_PALETTES, s.theme)) {
+            palette = LEGACY_PALETTES[s.theme];
+          }
+          if (palette && palette !== "custom-light" && palette !== "custom-dark") {
+            r.dataset.theme = palette;
           }
           if (typeof s.font === "string" && own.call(FONT_STACKS, s.font)) {
             r.style.setProperty("--font-body", FONT_STACKS[s.font]);
@@ -117,6 +164,21 @@
             // matches the clamped hydration value.
             var m = own.call(LEGACY_MEASURE, s.measure) ? LEGACY_MEASURE[s.measure] : s.measure;
             r.style.setProperty("--measure", m + "ch");
+          }
+          // Issue #168 — the ribbon's space (0 when hidden; an absent or
+          // unknown thickness keeps the CSS Medium default). The color needs
+          // the contrast walk, so applyTheme paints it.
+          if (s.progressRibbonVisible === false) {
+            r.dataset.progressRibbon = "hidden";
+            r.style.setProperty("--ribbon-height", "0px");
+          } else if (
+            typeof s.progressRibbonThickness === "string" &&
+            own.call(PROGRESS_RIBBON_THICKNESS_PX, s.progressRibbonThickness)
+          ) {
+            r.style.setProperty(
+              "--ribbon-height",
+              PROGRESS_RIBBON_THICKNESS_PX[s.progressRibbonThickness] + "px",
+            );
           }
         } catch (e) {
           // The mirror is a hint — never route recovery UI (D13-03).

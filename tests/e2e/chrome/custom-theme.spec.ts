@@ -1,48 +1,37 @@
 import { expandSettingsGroup } from "../settings";
 // tests/e2e/chrome/custom-theme.spec.ts
-// Issues #86/#120 (decision #73 + the two-slot split) — the custom-theme
-// builder, proven in the real browser (jsdom owns no layout/color truth —
-// the Pitfall 2 discipline):
+// Issues #86/#120/#146/#171 (decision #73, ADR 0022) — named custom themes
+// and the side-by-side Light/Dark builder, proven in the real browser
+// (jsdom owns no layout/color truth — the Pitfall 2 discipline):
 //
-//   CT-01 — keyboard-complete: the Theme radios are reachable and operable
-//           (native radio-group arrow navigation — FIVE choices since
-//           #120), the disclosure summary toggles from the keyboard, every
-//           color picker + hex field is labeled and focusable, and the
-//           global :focus-visible ring shows. #164 — the shelves pair the
-//           complementary themes visually and the builder stays free of
-//           numerical readouts and room terminology.
-//   CT-02 — live apply: a hex commit writes the resolved palette INLINE on
-//           <html> (decision #73: the inline writes ARE the theme) and the
-//           computed body background follows — instantly (no transition is
-//           added; the reduced-motion posture is inherited, A11Y-06).
-//   CT-03 — the contrast guardrail (#164 presentation): a policed pair
-//           below its threshold renders the SHORT conditional message +
-//           "Improve readability"; the action restores AA on that pair
-//           (recomputed in-page from the inline tokens) without touching
-//           unrelated tokens, and only ever runs when pressed.
-//   CT-04 — persistence: a slot's custom theme survives a reload (Dexie
-//           truth + mirror hint; the pre-React script paints the seeded
-//           :root defaults until hydration — accepted by decision #73).
-//   CT-05 — the two reset semantics: "Reset to base colors" restores the
-//           seed tokens while STAYING custom; the panel-wide Reset drops
-//           BOTH records wholesale (the next activation re-seeds fresh).
-//   CT-06 — axe (WCAG 2.2 AA) on the OPEN settings dialog with the builder
-//           live — the a11y.spec dialog-scan discipline.
-//   CT-07 — slot independence (#120): the two slots save independently —
-//           an edit in one never rides into the other, and BOTH survive a
-//           reload with their own tokens (reopening restores the active
-//           slot's appearance exactly).
-//   CT-08 — migration (#120): a legacy ONE-slot record (theme "custom" +
-//           customTheme, the pre-#120 shape) seeded directly into Dexie
-//           hydrates into Custom dark (dark-seeded) with the edited tokens
-//           byte-exact; the OTHER slot starts from its matching preset;
-//           there is no automatic system-theme switching anywhere.
-//   CT-09 — the #146 chrome: a non-green accent renders a matching band,
-//           lit board, and metal — never the preset enamel — in BOTH slots,
-//           each keeping its own light/dark register; the chrome pairs are
-//           policed internally (CT-03's second half), and pre-#146 records
-//           (no chrome fields) derive their chrome on read with no
-//           migration.
+//   CT-01 — keyboard-complete: Duplicate is reachable and operable from the
+//           keyboard; focus lands in the new theme's name field; the theme
+//           radio group (built-ins, then custom themes) moves with arrows;
+//           the disclosure toggles; every color picker + hex field in BOTH
+//           versions is labeled and focusable; the :focus-visible ring
+//           shows. #164 — no numerical readouts, no room terminology.
+//   CT-02 — live apply: a hex commit in the shown version writes the
+//           resolved palette INLINE on <html> and the computed body paint
+//           follows; a non-green accent repaints the band.
+//   CT-03 — the contrast guardrail per version (#164 presentation).
+//   CT-04 — persistence: BOTH versions edited side by side survive a reload
+//           (flipping the appearance paints the other version's edit), and
+//           so does the name.
+//   CT-05 — the resets: "Reset Light to base colors" restores that version
+//           only, staying custom; the panel-wide Reset drops every custom
+//           theme.
+//   CT-06 — layout + axe: Light and Dark sit side by side on a wide
+//           viewport and stack at a narrow one; axe (WCAG 2.2 AA) on the
+//           open dialog with the builder live.
+//   CT-07 — create / duplicate / rename / delete: a copy of Paper, renamed;
+//           a copy of THAT custom theme; deleting the active theme lands on
+//           the theme it was duplicated from, then on Paper — the
+//           appearance kept throughout.
+//   CT-08 — migration: a legacy ONE-slot record (pre-#120) seeded straight
+//           into Dexie hydrates as ONE custom theme named "Custom" with the
+//           edited Dark version byte-exact and Reading Room's Light.
+//   CT-09 — the #146 chrome: a non-green accent renders a matching band in
+//           BOTH versions, each in its own light/dark register.
 //
 // Harness reuse (REUSE-DO-NOT-FORK): BASE + wipeDatabase from
 // ../annotations/_fixtures; the axe serious-only gate from a11y.spec.
@@ -62,13 +51,72 @@ async function openSettings(page: Page): Promise<void> {
   await expect(page.locator("dialog.settings-panel")).toBeVisible();
 }
 
-/** Activate a custom slot by radio name and wait for the builder. */
-async function activateSlot(page: Page, name: "Custom light" | "Custom dark"): Promise<void> {
-  await page.getByRole("radio", { name }).click();
-  await expect(page.locator("details.custom-theme-builder")).toBeVisible();
+/** The theme radios (#169 — scoped: the progress ribbon has its own
+ * "Custom" radio). */
+function themeRadio(page: Page, name: string) {
+  return page.getByRole("group", { name: /^Theme/ }).getByRole("radio", { name, exact: true });
+}
+
+/** The Light / Dark / Match system radios (#169). */
+function appearanceRadio(page: Page, name: string) {
+  return page
+    .getByRole("group", { name: /^Light or dark/ })
+    .getByRole("radio", { name, exact: true });
+}
+
+/** One version's editor (#171 — "Light version" / "Dark version"). */
+function version(page: Page, name: "Light" | "Dark") {
+  return page.getByRole("group", { name: `${name} version`, exact: true });
+}
+
+/** A labeled hex field inside one version (exact — "Text hex value" must
+ * not hit "Header text hex value"). */
+function hexField(page: Page, which: "Light" | "Dark", label: string) {
+  return version(page, which).getByLabel(`${label} hex value`, { exact: true });
+}
+
+/** An inline custom property on <html> (the inline writes ARE the theme). */
+async function inlineToken(page: Page, prop: string): Promise<string> {
+  return page.evaluate((p) => document.documentElement.style.getPropertyValue(p), prop);
+}
+
+/** Pick an appearance, duplicate the built-in `source`, and wait for the
+ * new theme's editor. */
+async function duplicate(
+  page: Page,
+  source: string,
+  appearance: "Light" | "Dark" = "Light",
+): Promise<void> {
+  await appearanceRadio(page, appearance).check();
+  await themeRadio(page, source).check();
+  await page.getByRole("button", { name: `Duplicate ${source}`, exact: true }).click();
+  await expect(themeRadio(page, `${source} copy`)).toBeChecked();
+  await expect(page.locator("details.custom-theme-builder")).toHaveAttribute("open", "");
   await expect(page.locator("html")).toHaveAttribute(
     "data-theme",
-    name === "Custom light" ? "custom-light" : "custom-dark",
+    appearance === "Light" ? "custom-light" : "custom-dark",
+  );
+}
+
+/** WCAG contrast of two inline tokens, computed in-page (the test owns the
+ * math; the app owns the tokens). */
+async function inlineRatio(page: Page, a: string, b: string): Promise<number> {
+  return page.evaluate(
+    ([pa, pb]) => {
+      const lin = (c: number): number => {
+        const s = c / 255;
+        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      const lum = (hex: string): number => {
+        const n = parseInt(hex.slice(1), 16);
+        return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+      };
+      const style = document.documentElement.style;
+      const la = lum(style.getPropertyValue(pa as string));
+      const lb = lum(style.getPropertyValue(pb as string));
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    },
+    [a, b],
   );
 }
 
@@ -129,326 +177,203 @@ async function seedLegacyCustomRow(page: Page): Promise<void> {
   });
 }
 
-test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens each, derived palettes)", () => {
+test.describe("Named custom themes (#171) — side-by-side Light/Dark builder", () => {
   test.beforeEach(async ({ page }) => {
     await wipeDatabase(page);
   });
 
-  // CT-01 — keyboard-complete end to end. The radio group is operated with
-  // its NATIVE mechanism (arrow keys move + activate); the disclosure and
-  // every field ride the native focus order; the global 2px :focus-visible
-  // ring is the visible focus cue.
-  test("keyboard-complete: radio arrows, disclosure toggle, labeled fields, visible focus (CT-01)", async ({
+  test("keyboard-complete: Duplicate, name focus, radio arrows, both versions labeled, visible focus (CT-01)", async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await openSettings(page);
+    await appearanceRadio(page, "Light").check();
 
-    // The radios are reachable: focus the group's first radio and walk down
-    // with arrow keys (Daylight → Night → Warm paper → Trans pride →
-    // Bi pride → In Defense of Marxism → In Defense of Marxism (Night) →
-    // Custom light → Custom dark — ADR 0006 added the two pride presets and
-    // ADR 0007 the two Marxism rooms between Night and the custom slots;
-    // #164 pairs Daylight with Night visually. The SettingsPanel's visual
-    // shelves and pair containers never split the radio group, so the
-    // native arrow walk crosses all nine in DOM order).
-    const daylight = page.getByRole("radio", { name: "Daylight" });
-    await daylight.focus();
-    await expect(daylight).toBeFocused();
-    for (let i = 0; i < 7; i++) {
-      await page.keyboard.press("ArrowDown");
-    }
-    await expect(page.getByRole("radio", { name: "Custom light" })).toBeChecked();
-    await expect(page.locator("details.custom-theme-builder")).toBeVisible();
+    // Duplicate is a native button reached and pressed from the keyboard.
+    const dup = page.getByRole("button", { name: "Duplicate Reading Room", exact: true });
+    await dup.focus();
+    await page.keyboard.press("Enter");
+    await expect(themeRadio(page, "Reading Room copy")).toBeChecked();
+    // Focus moves into the new theme's name field; typing renames it.
+    const name = page.getByLabel("Theme name", { exact: true });
+    await expect(name).toBeFocused();
+    await page.keyboard.type("Lamplight");
+    await expect(themeRadio(page, "Lamplight")).toBeChecked();
+
+    // The picker lists the built-ins then the custom theme, one radio
+    // group; arrows move between them natively.
+    await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(5);
+    await themeRadio(page, "Lamplight").focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(themeRadio(page, "High Contrast")).toBeChecked();
+    await expect(page.locator("details.custom-theme-builder")).toHaveCount(0);
+    await page.keyboard.press("ArrowDown");
+    await expect(themeRadio(page, "Lamplight")).toBeChecked();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-light");
 
-    // One more arrow reaches the second slot; arrowing back returns to the
-    // first (each keeps its own record — CT-07 covers the independence).
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("radio", { name: "Custom dark" })).toBeChecked();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
-    await page.keyboard.press("ArrowUp");
-    await expect(page.getByRole("radio", { name: "Custom light" })).toBeChecked();
-
-    // The disclosure toggles from the keyboard (native <details> semantics).
-    // The direct-child selector targets the SURFACE row group (#146 added a
-    // second .custom-theme-rows inside the Frame fieldset).
-    const surfaceRows = page.locator(".custom-theme-builder > .custom-theme-rows");
-    const summary = page.locator("details.custom-theme-builder summary");
+    // The disclosure toggles from the keyboard (native <details>).
+    const builder = page.locator("details.custom-theme-builder");
+    const summary = builder.locator("summary");
     await summary.focus();
     await page.keyboard.press("Enter");
-    await expect(surfaceRows).toBeHidden();
-    await page.keyboard.press("Enter");
-    await expect(surfaceRows).toBeVisible();
-    // Focus on the summary shows the global visible-focus ring.
+    await expect(version(page, "Light")).toBeVisible();
     const ring = await summary.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { style: s.outlineStyle, width: s.outlineWidth };
+      const st = getComputedStyle(el);
+      return { style: st.outlineStyle, width: st.outlineWidth };
     });
     expect(ring.style).not.toBe("none");
     expect(parseInt(ring.width, 10)).toBeGreaterThanOrEqual(2);
 
-    // Every color picker + hex field is labeled AND focusable (exact match —
-    // "Surface color" must not also hit "Raised surface color", and since
-    // #146 "Text hex value" must not hit "Header text hex value").
-    for (const label of [
-      "Surface",
-      "Raised surface",
-      "Text",
-      "Accent",
-      "Hairline",
-      // Issue #146 — the Frame chrome group.
-      "Header background",
-      "Header text",
-      "Selected background",
-      "Borders and focus",
-    ]) {
-      const swatch = page.getByLabel(`${label} color`, { exact: true });
-      const hex = page.getByLabel(`${label} hex value`, { exact: true });
-      await expect(swatch).toBeVisible();
-      await expect(hex).toBeVisible();
-      await swatch.focus();
-      await expect(swatch).toBeFocused();
-      await hex.focus();
-      await expect(hex).toBeFocused();
+    // Every color picker + hex field in BOTH versions is labeled and
+    // focusable.
+    for (const which of ["Light", "Dark"] as const) {
+      for (const label of [
+        "Surface",
+        "Raised surface",
+        "Text",
+        "Accent",
+        "Hairline",
+        "Header background",
+        "Header text",
+        "Selected background",
+        "Borders and focus",
+      ]) {
+        const swatch = version(page, which).getByLabel(`${label} color`, { exact: true });
+        const hex = hexField(page, which, label);
+        await expect(swatch).toBeVisible();
+        await swatch.focus();
+        await expect(swatch).toBeFocused();
+        await hex.focus();
+        await expect(hex).toBeFocused();
+      }
     }
-    // The chrome rows carry ONE accessible group name (#146 — the native
-    // fieldset legend; #164 — no room terminology).
-    await expect(page.locator("fieldset.custom-theme-group legend")).toHaveText("Frame");
 
-    // #164 — the editing UI stays visual: no room terminology and no
-    // numerical contrast readouts anywhere in the open panel, and the
-    // healthy seed colors render neither a warning nor a correction
-    // affordance (conditional messaging; correction is never automatic).
+    // #164 — no room terminology, no numerical readouts, silence while the
+    // colors are fine.
     const panelText = await page.locator("dialog.settings-panel").textContent();
-    expect(panelText).not.toMatch(/room|lit board|brass|\bband\b/i);
+    expect(panelText).not.toMatch(/(?<!reading )room|lit board|brass|\bband\b/i);
     expect(panelText).not.toMatch(/\d:\d/);
-    await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Improve readability" })).toHaveCount(0);
-
-    // #164 — pair presentation in the real browser: three pair containers,
-    // each grouping exactly its two complementary radios; the unpaired
-    // themes sit outside every container.
-    const pairs = page.locator(".theme-pair");
-    await expect(pairs).toHaveCount(3);
-    await expect(pairs.nth(0).getByRole("radio")).toHaveCount(2);
-    await expect(pairs.nth(0).getByRole("radio", { name: "Daylight" })).toBeAttached();
-    await expect(pairs.nth(0).getByRole("radio", { name: "Night" })).toBeAttached();
-    await expect(pairs.nth(2).getByRole("radio", { name: "Custom light" })).toBeAttached();
-    await expect(pairs.nth(2).getByRole("radio", { name: "Custom dark" })).toBeAttached();
-    await expect(
-      pairs.nth(1).getByRole("radio", { name: "In Defense of Marxism", exact: true }),
-    ).toBeAttached();
-    await expect(
-      pairs.nth(1).getByRole("radio", { name: "In Defense of Marxism (Night)" }),
-    ).toBeAttached();
-    await expect(pairs.getByRole("radio", { name: "Warm paper" })).toHaveCount(0);
-    await expect(pairs.getByRole("radio", { name: "Trans pride" })).toHaveCount(0);
-    await expect(pairs.getByRole("radio", { name: "Bi pride" })).toHaveCount(0);
-
-    // The hex fields commit from the keyboard too (the live-apply proof of
-    // the fill lives in CT-02).
-    await page.getByLabel("Text hex value", { exact: true }).fill("#123456");
+    await expect(page.locator(".custom-theme-warning")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Improve readability/ })).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: /pride/i })).toHaveCount(0);
   });
 
-  // CT-02 — live apply: the inline palette IS the theme.
-  test("a hex commit applies the palette inline and recomputes the body paint (CT-02)", async ({
+  test("a hex commit in the shown version applies inline and recomputes the paint (CT-02)", async ({
     page,
   }) => {
     await openSettings(page);
-    await activateSlot(page, "Custom light");
+    await duplicate(page, "Reading Room", "Light");
 
-    // Change the SURFACE: the body background consumes var(--surface), so
-    // the computed paint is the direct proof the inline write took effect.
-    await page.getByLabel("Surface hex value", { exact: true }).fill("#123456");
-    const inline = await page.evaluate(() => ({
-      theme: document.documentElement.dataset.theme,
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-      highlight: document.documentElement.style.getPropertyValue("--highlight"),
-      focusRing: document.documentElement.style.getPropertyValue("--focus-ring"),
-      bodyPaint: getComputedStyle(document.body).backgroundColor,
-    }));
-    expect(inline.theme).toBe("custom-light");
-    expect(inline.surface).toBe("#123456");
-    expect(inline.ink).toBe("#1c1f1d"); // the untouched light-seed token rides
-    // The derived palette resolved (hex literals on <html>).
-    expect(inline.highlight).toMatch(/^#[0-9a-f]{6}$/);
-    expect(inline.focusRing).toMatch(/^#[0-9a-f]{6}$/);
-    // The computed paint follows the inline write (rgb(18, 52, 86) = #123456).
-    expect(inline.bodyPaint).toBe("rgb(18, 52, 86)");
-
-    // Issue #146 — the chrome resolves inline too, and the BAND follows the
-    // accent: a crimson accent repaints the band (never the preset enamel).
-    const bandBefore = await page.evaluate(() =>
-      document.documentElement.style.getPropertyValue("--board"),
+    await hexField(page, "Light", "Surface").fill("#123456");
+    expect(await inlineToken(page, "--surface")).toBe("#123456");
+    expect(await inlineToken(page, "--ink")).toBe("#1c1f1d");
+    expect(await inlineToken(page, "--highlight")).toMatch(/^#[0-9a-f]{6}$/);
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(
+      "rgb(18, 52, 86)",
     );
-    await page.getByLabel("Accent hex value", { exact: true }).fill("#a12345");
-    const chrome = await page.evaluate(() => ({
-      board: document.documentElement.style.getPropertyValue("--board"),
-      boardText: document.documentElement.style.getPropertyValue("--board-text"),
-      lit: document.documentElement.style.getPropertyValue("--lit"),
-      brass: document.documentElement.style.getPropertyValue("--brass"),
-      bandPaint: getComputedStyle(document.querySelector(".app-header") as Element).backgroundColor,
-    }));
-    for (const value of [chrome.board, chrome.boardText, chrome.lit, chrome.brass]) {
-      expect(value).toMatch(/^#[0-9a-f]{6}$/);
-    }
-    expect(chrome.board).not.toBe(bandBefore);
-    expect(chrome.board).not.toBe("#1d3128"); // not the Daylight literal
-    // The enamel band's computed paint follows (rgb(29, 49, 40) = #1d3128).
-    expect(chrome.bandPaint).not.toBe("rgb(29, 49, 40)");
+
+    // An edit to the Dark version (not shown) leaves the document alone.
+    await hexField(page, "Dark", "Surface").fill("#0a0b0c");
+    expect(await inlineToken(page, "--surface")).toBe("#123456");
+
+    // #146 — the band follows a crimson accent (never the preset enamel).
+    const bandBefore = await inlineToken(page, "--board");
+    await hexField(page, "Light", "Accent").fill("#a12345");
+    const board = await inlineToken(page, "--board");
+    expect(board).toMatch(/^#[0-9a-f]{6}$/);
+    expect(board).not.toBe(bandBefore);
+    expect(board).not.toBe("#1d3128");
   });
 
-  // CT-03 — the guardrail (#164 presentation): a short conditional message,
-  // and the correction runs only when the reader presses it.
-  test("a hard-to-read pair warns + Improve readability restores the pair without touching others (CT-03)", async ({
+  test("a hard-to-read pair warns in ITS version; Improve readability fixes that pair only (CT-03)", async ({
     page,
   }) => {
     await openSettings(page);
-    await activateSlot(page, "Custom light");
+    await duplicate(page, "Reading Room", "Light");
+    await hexField(page, "Light", "Text").fill("#f7f7f5");
+    await expect(version(page, "Light").locator(".custom-theme-warning")).toBeVisible();
+    await expect(version(page, "Dark").locator(".custom-theme-warning")).toHaveCount(0);
+    await version(page, "Light")
+      .getByRole("button", { name: "Improve readability (Light)" })
+      .click();
+    await expect(page.locator(".custom-theme-warning")).toHaveCount(0);
+    expect(await inlineRatio(page, "--ink", "--surface")).toBeGreaterThanOrEqual(4.5);
+    expect(await inlineToken(page, "--surface")).toBe("#f7f7f5");
+    expect(await inlineToken(page, "--accent")).toBe("#22604a");
 
-    // Healthy seeds: silence (no message, no correction affordance).
-    await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toHaveCount(0);
-
-    // Break ONE pair: ink = the surface color.
-    await page.getByLabel("Text hex value", { exact: true }).fill("#f7f7f5");
-    await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toBeVisible();
-
-    await page.getByRole("button", { name: "Improve readability" }).click();
-    await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toBeHidden();
-
-    // Recompute the policed pair in-page from the inline tokens (the test
-    // owns the WCAG math; the app owns the tokens).
-    const fixed = await page.evaluate(() => {
-      const lin = (c: number): number => {
-        const s = c / 255;
-        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-      };
-      const lum = (hex: string): number => {
-        const n = parseInt(hex.slice(1), 16);
-        return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-      };
-      const ratio = (a: string, b: string): number => {
-        const la = lum(a);
-        const lb = lum(b);
-        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-      };
-      const style = document.documentElement.style;
-      return {
-        ink: style.getPropertyValue("--ink"),
-        surface: style.getPropertyValue("--surface"),
-        accent: style.getPropertyValue("--accent"),
-        hairline: style.getPropertyValue("--hairline"),
-        pairRatio: ratio(style.getPropertyValue("--ink"), style.getPropertyValue("--surface")),
-      };
-    });
-    expect(fixed.pairRatio).toBeGreaterThanOrEqual(4.5);
-    expect(fixed.surface).toBe("#f7f7f5"); // untouched
-    expect(fixed.accent).toBe("#22604a"); // untouched
-    expect(fixed.hairline).toBe("#d5d8d2"); // untouched
-    expect(fixed.ink).not.toBe("#f7f7f5"); // the offender moved
-
-    // Issue #146 — the chrome pairs are policed the same way: a near-white
-    // band under the derived near-white band text warns, and the action
-    // moves the BAND (its stored side) while nothing else is written.
-    await page.getByLabel("Header background hex value", { exact: true }).fill("#f5f5f0");
-    await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toBeVisible();
-    const boardBefore = await page.evaluate(() =>
-      document.documentElement.style.getPropertyValue("--board"),
-    );
-    await page.getByRole("button", { name: "Improve readability" }).click();
-    await expect(page.locator(".custom-theme-builder .custom-theme-warning")).toBeHidden();
-    const chromeFix = await page.evaluate(() => {
-      const lin = (c: number): number => {
-        const s = c / 255;
-        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-      };
-      const lum = (hex: string): number => {
-        const n = parseInt(hex.slice(1), 16);
-        return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-      };
-      const ratio = (a: string, b: string): number => {
-        const la = lum(a);
-        const lb = lum(b);
-        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-      };
-      const style = document.documentElement.style;
-      return {
-        board: style.getPropertyValue("--board"),
-        boardText: style.getPropertyValue("--board-text"),
-        ink: style.getPropertyValue("--ink"),
-        pairRatio: ratio(style.getPropertyValue("--board-text"), style.getPropertyValue("--board")),
-      };
-    });
-    expect(chromeFix.pairRatio).toBeGreaterThanOrEqual(4.5); // the pair cleared
-    expect(chromeFix.board).not.toBe("#f5f5f0"); // the band moved
-    expect(chromeFix.board).not.toBe(boardBefore);
-    expect(chromeFix.boardText).toMatch(/^#[0-9a-f]{6}$/); // the band text stayed derived
+    // #146 — a chrome pair: the band moves, the band text stays derived.
+    await hexField(page, "Light", "Header background").fill("#f5f5f0");
+    await expect(version(page, "Light").locator(".custom-theme-warning")).toBeVisible();
+    await version(page, "Light")
+      .getByRole("button", { name: "Improve readability (Light)" })
+      .click();
+    await expect(page.locator(".custom-theme-warning")).toHaveCount(0);
+    expect(await inlineRatio(page, "--board-text", "--board")).toBeGreaterThanOrEqual(4.5);
+    expect(await inlineToken(page, "--board")).not.toBe("#f5f5f0");
   });
 
-  // CT-04 — persistence: Dexie truth survives reload; the mirror hint makes
-  // the hydrated state immediate (the pre-React paint of the SEEDED defaults
-  // until hydration is the accepted decision-#73 boundary). The reload
-  // closes the panel (its open state is React state, not persisted) — the
-  // assertions target the hydrated document, then the reopened panel.
-  test("the custom theme survives a reload (CT-04)", async ({ page }) => {
+  test("both versions edited side by side survive a reload, with the name (CT-04)", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
     await openSettings(page);
-    await activateSlot(page, "Custom light");
-    await page.getByLabel("Text hex value", { exact: true }).fill("#123456");
+    await duplicate(page, "Paper", "Light");
+    await page.getByLabel("Theme name", { exact: true }).fill("Evening");
+    await hexField(page, "Light", "Text").fill("#123456");
+    await hexField(page, "Dark", "Surface").fill("#223344");
     // Let the debounced save land before tearing the page down.
     await page.waitForTimeout(700);
 
     await page.reload();
-    // The shell booted (the settings gear is the mounted chrome).
     await expect(page.getByRole("button", { name: "Reading settings" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-light");
-    const inline = await page.evaluate(() => ({
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-    }));
-    expect(inline.ink).toBe("#123456");
-    expect(inline.surface).toBe("#f7f7f5");
+    expect(await inlineToken(page, "--ink")).toBe("#123456");
+    expect(await inlineToken(page, "--surface")).toBe("#f0e8d5"); // Paper Light's seed
+
+    await page.getByRole("button", { name: "Reading settings" }).click();
+    await expandSettingsGroup(page, "Appearance");
+    await expect(themeRadio(page, "Evening")).toBeChecked();
+    await appearanceRadio(page, "Dark").check();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
+    expect(await inlineToken(page, "--surface")).toBe("#223344");
+    expect(await inlineToken(page, "--ink")).toBe("#ebe2cf"); // Paper Dark's seed
   });
 
-  // CT-05 — the two resets: builder-level restore vs panel-wide drop.
-  test("Reset to base keeps custom; the panel Reset drops BOTH records wholesale (CT-05)", async ({
+  test("Reset Light to base keeps the Dark edit; the panel Reset drops every custom theme (CT-05)", async ({
     page,
   }) => {
     await openSettings(page);
-    await activateSlot(page, "Custom light");
-    await page.getByLabel("Text hex value", { exact: true }).fill("#123456");
+    await duplicate(page, "Reading Room", "Light");
+    await hexField(page, "Light", "Text").fill("#123456");
+    await hexField(page, "Dark", "Text").fill("#654321");
 
-    // Builder-level: tokens restore, the slot STAYS custom.
-    await page.getByRole("button", { name: "Reset to base colors" }).click();
+    await page.getByRole("button", { name: "Reset Light to base colors" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-light");
-    const restored = await page.evaluate(() => ({
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-    }));
-    expect(restored.ink).toBe("#1c1f1d");
-    expect(restored.surface).toBe("#f7f7f5");
+    expect(await inlineToken(page, "--ink")).toBe("#1c1f1d");
+    await expect(hexField(page, "Dark", "Text")).toHaveValue("#654321");
 
-    // Panel-wide: BOTH records drop; a fresh activation re-seeds (the edited
-    // value must NOT resume).
-    await page.getByLabel("Text hex value", { exact: true }).fill("#123456");
     await page.getByRole("button", { name: "Reset to defaults" }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.locator("details.custom-theme-builder")).toHaveCount(0);
-
-    await page.getByRole("radio", { name: "Custom light" }).click();
-    await expect(page.locator("details.custom-theme-builder")).toBeVisible();
-    const reseeded = await page.evaluate(() =>
-      document.documentElement.style.getPropertyValue("--ink"),
-    );
-    expect(reseeded).toBe("#1c1f1d");
+    await expect(themeRadio(page, "Reading Room copy")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(4);
   });
 
-  // CT-06 — axe on the open dialog with the builder live (the a11y.spec
-  // dialog-scan discipline: serious/critical must be empty).
-  test("axe WCAG 2.2 AA on the settings dialog with the builder open (CT-06)", async ({ page }) => {
+  test("Light and Dark sit side by side when wide, stack when narrow; axe clean (CT-06)", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await openSettings(page);
-    await activateSlot(page, "Custom dark");
+    await duplicate(page, "Reading Room", "Dark");
+    const light = await version(page, "Light").boundingBox();
+    const dark = await version(page, "Dark").boundingBox();
+    expect(light && dark).toBeTruthy();
+    expect(Math.abs(light!.y - dark!.y)).toBeLessThan(2);
+    expect(dark!.x).toBeGreaterThan(light!.x + light!.width - 1);
+    // Each version shows its own live preview.
+    await expect(version(page, "Light").locator(".custom-theme-preview")).toBeVisible();
+    await expect(version(page, "Dark").locator(".custom-theme-preview")).toBeVisible();
+
     const results = await new AxeBuilder({ page })
       .withTags([...WCAG_TAGS])
       .include("dialog.settings-panel")
@@ -457,161 +382,102 @@ test.describe("Custom theme builder (#86/#120 — two custom slots, 5 tokens eac
       ["serious", "critical"].includes(v.impact ?? ""),
     );
     expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
+
+    // Narrow: stacked, Light first, and no horizontal overflow in the sheet.
+    await page.setViewportSize({ width: 600, height: 900 });
+    const lightN = await version(page, "Light").boundingBox();
+    const darkN = await version(page, "Dark").boundingBox();
+    expect(darkN!.y).toBeGreaterThanOrEqual(lightN!.y + lightN!.height - 1);
+    const overflow = await page
+      .locator("dialog.settings-panel")
+      .evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
   });
 
-  // CT-07 — slot independence (#120): two independently saved palettes.
-  test("the two slots save independently and both survive a reload (CT-07)", async ({ page }) => {
-    test.setTimeout(60_000);
-    await openSettings(page);
-
-    // Edit the LIGHT slot.
-    await activateSlot(page, "Custom light");
-    await page.getByLabel("Text hex value", { exact: true }).fill("#123456");
-
-    // Switch to the DARK slot: it seeds from ITS matching preset (the light
-    // edit does not bleed in), and editing it leaves the light record alone.
-    // (Night's Wayfinder seeds — #e6e9e4/#141a17; the pre-ADR-0005 values
-    // #ede6d9/#1b1814 left here by the redesign are repaired.)
-    await activateSlot(page, "Custom dark");
-    const darkSeed = await page.evaluate(() => ({
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-    }));
-    expect(darkSeed.ink).toBe("#e6e9e4");
-    expect(darkSeed.surface).toBe("#141a17");
-    await page.getByLabel("Surface hex value", { exact: true }).fill("#223344");
-
-    // Back to the light slot: ITS edit resumes untouched.
-    await activateSlot(page, "Custom light");
-    const lightResumed = await page.evaluate(() => ({
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-    }));
-    expect(lightResumed.ink).toBe("#123456");
-    expect(lightResumed.surface).toBe("#f7f7f5");
-
-    // Reload: the ACTIVE slot's appearance restores exactly — and the other
-    // slot's record is still its own (reopen + spot-check).
-    await page.waitForTimeout(700);
-    await page.reload();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-light");
-    const reloaded = await page.evaluate(() => ({
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-    }));
-    expect(reloaded.ink).toBe("#123456");
-    expect(reloaded.surface).toBe("#f7f7f5");
-
-    await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
-    await expect(page.locator("dialog.settings-panel")).toBeVisible();
-    await activateSlot(page, "Custom dark");
-    const darkResumed = await page.evaluate(() => ({
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-    }));
-    expect(darkResumed.ink).toBe("#e6e9e4");
-    expect(darkResumed.surface).toBe("#223344");
-  });
-
-  // CT-08 — migration (#120): a legacy ONE-slot record hydrates into the
-  // disposition slot with its tokens byte-exact; the other slot starts from
-  // its matching preset. NO automatic system-theme switching: the migrated
-  // slot is simply the active theme.
-  test("a pre-#120 one-slot record migrates into Custom dark; the other slot starts from its preset (CT-08)", async ({
+  test("create, duplicate, rename, delete — deleting the active theme lands on its source (CT-07)", async ({
     page,
   }) => {
     test.setTimeout(60_000);
-    // The seed helper remounts after the wipe before writing the legacy row.
+    await openSettings(page);
+    await duplicate(page, "Paper", "Dark");
+    const name = page.getByLabel("Theme name", { exact: true });
+    await name.fill("Evening");
+    await expect(themeRadio(page, "Evening")).toBeChecked();
+
+    // Duplicate the custom theme itself: both its versions are copied.
+    await hexField(page, "Dark", "Text").fill("#654321");
+    await page.getByRole("button", { name: "Duplicate Evening", exact: true }).click();
+    await expect(themeRadio(page, "Evening copy")).toBeChecked();
+    await expect(hexField(page, "Dark", "Text")).toHaveValue("#654321");
+    await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(6);
+
+    // Delete the active copy: asks first, then lands on Evening.
+    await page.getByRole("button", { name: "Delete theme" }).click();
+    await expect(
+      page.getByText("Delete “Evening copy”? This device switches to Evening."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Keep theme" })).toBeFocused();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(themeRadio(page, "Evening")).toBeChecked();
+    await expect(themeRadio(page, "Evening copy")).toHaveCount(0);
+    await expect(appearanceRadio(page, "Dark")).toBeChecked();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
+
+    // Delete Evening (its editor starts collapsed — only a fresh duplicate
+    // opens itself): lands on Paper (its source), Dark kept, focus on it.
+    await page.locator("details.custom-theme-builder summary").click();
+    await page.getByRole("button", { name: "Delete theme" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(themeRadio(page, "Paper")).toBeChecked();
+    await expect(themeRadio(page, "Paper")).toBeFocused();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "paper-dark");
+    await expect(page.locator("details.custom-theme-builder")).toHaveCount(0);
+  });
+
+  test("a pre-#120 one-slot record migrates into ONE theme named Custom (CT-08)", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
     await page.goto(`${BASE}/#/`);
     await expect(page.getByRole("button", { name: "Reading settings" })).toBeVisible();
     await seedLegacyCustomRow(page);
     await page.reload();
 
-    // The migrated ACTIVE slot owns the document: dark disposition, the
-    // edited ink byte-exact (uppercase preserved in storage; the inline
-    // palette speaks canonical lowercase).
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
-    const inline = await page.evaluate(() => ({
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-      accent: document.documentElement.style.getPropertyValue("--accent"),
-    }));
-    expect(inline.ink).toBe("#ede6d9");
-    expect(inline.surface).toBe("#1b1814");
-    expect(inline.accent).toBe("#c49a6c");
+    expect(await inlineToken(page, "--ink")).toBe("#ede6d9");
+    expect(await inlineToken(page, "--surface")).toBe("#1b1814");
 
-    // In the panel: Custom dark is checked, the builder carries the edited
-    // token byte-exact (the STORED record keeps its seeded uppercase case —
-    // hydration never coerces), and Custom light exists with ITS
-    // matching-preset record.
     await page.getByRole("button", { name: "Reading settings" }).click();
     await expandSettingsGroup(page, "Appearance");
-    await expect(page.locator("dialog.settings-panel")).toBeVisible();
-    await expect(page.getByRole("radio", { name: "Custom dark" })).toBeChecked();
-    await expect(page.getByLabel("Text hex value", { exact: true })).toHaveValue("#EDE6D9");
-
-    await activateSlot(page, "Custom light");
-    const lightSlot = await page.evaluate(() => ({
-      surface: document.documentElement.style.getPropertyValue("--surface"),
-      ink: document.documentElement.style.getPropertyValue("--ink"),
-    }));
-    expect(lightSlot.surface).toBe("#f7f7f5"); // the light preset seed
-    expect(lightSlot.ink).toBe("#1c1f1d");
-
-    // Back to the dark slot: the migrated record resumes (not a re-seed).
-    await activateSlot(page, "Custom dark");
-    const darkResumed = await page.evaluate(() =>
-      document.documentElement.style.getPropertyValue("--ink"),
-    );
-    expect(darkResumed).toBe("#ede6d9");
+    await expect(themeRadio(page, "Custom")).toBeChecked();
+    await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(5);
+    await page.locator("details.custom-theme-builder summary").click();
+    // The stored record keeps its seeded uppercase case (never coerced).
+    await expect(hexField(page, "Dark", "Text")).toHaveValue("#EDE6D9");
+    // The missing Light version came from Reading Room's Light.
+    await expect(hexField(page, "Light", "Surface")).toHaveValue("#f7f7f5");
+    await expect(hexField(page, "Light", "Text")).toHaveValue("#1c1f1d");
   });
 
-  // CT-09 — the #146 headline: a custom theme with a NON-GREEN accent
-  // renders a matching band and lit board — not the preset enamel — in BOTH
-  // slots, and each slot keeps its own register (the light slot builds the
-  // Daylight register, the dark slot Night's). The migrated pre-#120 record
-  // of CT-08 (no chrome fields) proves the no-migration path: its chrome
-  // derives on read.
-  test("a non-green accent renders a matching band in BOTH slots, register-aware (CT-09)", async ({
+  test("a non-green accent renders a matching band in BOTH versions, register-aware (CT-09)", async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await openSettings(page);
+    await duplicate(page, "Reading Room", "Light");
+    await hexField(page, "Light", "Accent").fill("#a12345");
+    await hexField(page, "Dark", "Accent").fill("#a12345");
+    const lightBoard = await inlineToken(page, "--board");
+    const lightBrass = await inlineToken(page, "--brass");
+    expect(lightBoard).not.toBe("#1d3128");
+    expect(lightBrass).not.toBe("#8a6a24");
 
-    // Custom light: crimson accent → the band/lit board/metal follow.
-    await activateSlot(page, "Custom light");
-    await page.getByLabel("Accent hex value", { exact: true }).fill("#a12345");
-    const lightRoom = await page.evaluate(() => ({
-      board: document.documentElement.style.getPropertyValue("--board"),
-      lit: document.documentElement.style.getPropertyValue("--lit"),
-      brass: document.documentElement.style.getPropertyValue("--brass"),
-    }));
-    expect(lightRoom.board).toMatch(/^#[0-9a-f]{6}$/);
-    expect(lightRoom.board).not.toBe("#1d3128"); // not the preset enamel
-    expect(lightRoom.lit).not.toBe("#2c4a3b"); // not the preset lit board
-    expect(lightRoom.brass).not.toBe("#8a6a24"); // the accent-hue metal
-
-    // Custom dark: the SAME accent, Night's register — a darker band and a
-    // brighter metal than the light slot's (never the light register).
-    await activateSlot(page, "Custom dark");
-    await page.getByLabel("Accent hex value", { exact: true }).fill("#a12345");
-    const darkRoom = await page.evaluate(() => ({
-      board: document.documentElement.style.getPropertyValue("--board"),
-      lit: document.documentElement.style.getPropertyValue("--lit"),
-      brass: document.documentElement.style.getPropertyValue("--brass"),
-    }));
-    expect(darkRoom.board).not.toBe("#1d3128");
-    expect(darkRoom.brass).not.toBe("#8a6a24");
-    // Register split: same accent, different rooms.
-    expect(darkRoom.board).not.toBe(lightRoom.board);
-    expect(darkRoom.brass).not.toBe(lightRoom.brass);
-
-    // Back to the light slot: ITS room resumes untouched.
-    await activateSlot(page, "Custom light");
-    const lightResumed = await page.evaluate(() =>
-      document.documentElement.style.getPropertyValue("--board"),
-    );
-    expect(lightResumed).toBe(lightRoom.board);
+    await appearanceRadio(page, "Dark").check();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
+    const darkBoard = await inlineToken(page, "--board");
+    const darkBrass = await inlineToken(page, "--brass");
+    expect(darkBoard).not.toBe("#1d3128");
+    expect(darkBoard).not.toBe(lightBoard);
+    expect(darkBrass).not.toBe(lightBrass);
   });
 });

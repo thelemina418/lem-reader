@@ -417,7 +417,7 @@ describe("ordered highlight slots travel in the versioned bundle (issue #41)", (
       preferences: { schemaVersion: number; highlightSlots: Array<{ id: string }> };
     };
     expect(raw.schemaVersion).toBe(BUNDLE_WRITER_VERSION);
-    expect(raw.preferences.schemaVersion).toBe(9);
+    expect(raw.preferences.schemaVersion).toBe(11); // #171 moved it
     expect(raw.preferences.highlightSlots.every((s) => typeof s.id === "string")).toBe(true);
   });
 

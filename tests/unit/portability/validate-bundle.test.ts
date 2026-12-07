@@ -84,7 +84,8 @@ function samplePrefs(): ReaderSettings {
     size: 18,
     measure: 64,
     spacing: "comfortable",
-    theme: "sepia",
+    theme: "paper",
+    appearance: "light",
     readingMode: "paginated",
   });
 }
@@ -643,23 +644,39 @@ describe("validateBundle — round trip (09-04 Task 2)", () => {
   // byte-stable and independently edited. The seeded token carries
   // UPPERCASE hex deliberately: hydration never coerces (the schema
   // preserves case) and neither may the bundle path.
-  it("round-trips both custom slots byte-stable through buildBundle → validateBundle → applyImport", async () => {
+  it("round-trips named custom themes (#171) byte-stable through buildBundle → validateBundle → applyImport", async () => {
     const { buildBundle, validateBundle, applyImport } = await loadService();
     const { detectImportPreview, resolveImportPlan } =
       await import("../../../src/portability/conflicts");
     const { db } = await loadDb();
     const customPrefs = ReaderSettingsSchema.parse({
       ...samplePrefs(),
-      schemaVersion: 5,
-      theme: "custom-dark",
-      customLightTheme: {
-        baseTheme: "light",
-        tokens: { ...seedCustomTheme("light").tokens, ink: "#1A1A1A" },
-      },
-      customDarkTheme: {
-        baseTheme: "dark",
-        tokens: { ...seedCustomTheme("dark").tokens, ink: "#EDE6D9" },
-      },
+      schemaVersion: 11,
+      theme: "custom",
+      appearance: "dark",
+      customThemes: [
+        {
+          id: "ct-evening",
+          name: "Evening",
+          duplicatedFrom: "reading-room",
+          light: {
+            baseTheme: "light",
+            tokens: { ...seedCustomTheme("light").tokens, ink: "#1A1A1A" },
+          },
+          dark: {
+            baseTheme: "dark",
+            tokens: { ...seedCustomTheme("dark").tokens, ink: "#EDE6D9", brass: "#C49A6C" },
+          },
+        },
+        {
+          id: "ct-crisp",
+          name: "Crisp",
+          duplicatedFrom: "high-contrast",
+          light: seedCustomTheme("high-contrast-light"),
+          dark: seedCustomTheme("high-contrast-dark"),
+        },
+      ],
+      customThemeId: "ct-crisp",
     });
     await db.articles.put(sampleArticle());
     await db.settings.put({ key: "reader-prefs", value: customPrefs });
@@ -695,10 +712,14 @@ describe("validateBundle — round trip (09-04 Task 2)", () => {
     const row = await db.settings.get("reader-prefs");
     expect(row?.key).toBe("reader-prefs");
     expect(JSON.stringify(row?.value)).toBe(JSON.stringify(customPrefs));
-    // Spot-check the case preservation rode the whole way — in BOTH slots.
+    // Spot-check the case preservation rode the whole way — in BOTH
+    // versions — and both themes, their order, and the choice arrived.
     const imported = row?.value as ReaderSettings;
-    expect(imported.customLightTheme?.tokens.ink).toBe("#1A1A1A");
-    expect(imported.customDarkTheme?.tokens.ink).toBe("#EDE6D9");
+    expect(imported.customThemes?.map((t) => t.name)).toEqual(["Evening", "Crisp"]);
+    expect(imported.customThemes?.[0]?.light.tokens.ink).toBe("#1A1A1A");
+    expect(imported.customThemes?.[0]?.dark.tokens.ink).toBe("#EDE6D9");
+    expect(imported.customThemes?.[1]?.dark.baseTheme).toBe("high-contrast-dark");
+    expect(imported.customThemeId).toBe("ct-crisp");
   });
 });
 
@@ -740,19 +761,41 @@ describe("validateBundle — pre-openAfterAdd export compatibility", () => {
       }),
     );
     expect(result.ok).toBe(true);
-    if (result.ok)
-      expect(result.bundle.preferences).toEqual({
-        ...preferences,
-        openAfterAdd: true,
-        showReadAloud: true,
-        speechNoticeDismissed: false,
-        // Issue #195 — the slot fields hydrate from the shipped defaults on
-        // the pre-#195 export's parse (the manifest tolerance accepted the
-        // export-era hash; the imported ROW carries the hydrated slots).
-        highlightSlots: defaultHighlightSlots(),
-        defaultHighlightSlotId: "slot-1",
-        showMarginNotes: true, // issue #127
-      });
+    if (!result.ok) return;
+    // Issue #171 — the two Custom records merge into ONE named theme.
+    const { customLightTheme, customDarkTheme, ...rest } = preferences as typeof preferences & {
+      customLightTheme?: unknown;
+      customDarkTheme?: unknown;
+    };
+    expect(result.bundle.preferences).toEqual({
+      ...rest,
+      ...(customSlots
+        ? {
+            customThemes: [
+              {
+                id: "ct-custom",
+                name: "Custom",
+                duplicatedFrom: "reading-room",
+                light: customLightTheme,
+                dark: customDarkTheme,
+              },
+            ],
+            customThemeId: "ct-custom",
+          }
+        : {}),
+      // Issue #169 — the flat theme splits into family + pinned version.
+      theme: customSlots ? "custom" : "paper",
+      appearance: customSlots ? "dark" : "light",
+      openAfterAdd: true,
+      showReadAloud: true,
+      speechNoticeDismissed: false,
+      // Issue #195 — the slot fields hydrate from the shipped defaults on
+      // the pre-#195 export's parse (the manifest tolerance accepted the
+      // export-era hash; the imported ROW carries the hydrated slots).
+      highlightSlots: defaultHighlightSlots(),
+      defaultHighlightSlotId: "slot-1",
+      showMarginNotes: true, // issue #127
+    });
   });
 
   it.each([false, true])(

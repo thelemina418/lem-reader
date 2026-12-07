@@ -11,9 +11,14 @@ describe("paginated mobile viewport geometry", () => {
     // (@supports — a custom-property value is never parse-invalid, so the
     // old source-order fallback trick would break var() consumers on legacy
     // engines), and the header cap spends the SAME property — the two
-    // formulas cannot drift.
-    expect(css).toContain("--paginated-budget: calc(100vh - 48px - 2px - 2 * var(--space-2xl));");
-    expect(css).toContain("--paginated-budget: calc(100dvh - 48px - 2px - 2 * var(--space-2xl));");
+    // formulas cannot drift. Issue #168: the progress ribbon's height
+    // (--ribbon-height, 0 when hidden) is part of the budget.
+    expect(css).toContain(
+      "--paginated-budget: calc(100vh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));",
+    );
+    expect(css).toContain(
+      "--paginated-budget: calc(100dvh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));",
+    );
     expect(css).toContain("height: var(--paginated-budget);");
     expect(css).toContain("max-height: calc(var(--paginated-budget) * 0.25);");
   });

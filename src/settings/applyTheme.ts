@@ -24,10 +24,19 @@
 // injection surface. The renderer already forbids dangerouslySetInnerHTML
 // (Phase 1, react/no-danger — preserved).
 //
+// Issue #169 (ADR 0022) — data-theme carries the RESOLVED palette: the
+// theme family × the resolved appearance (the caller resolves "Match
+// system" — SettingsContext follows prefers-color-scheme live), mapped by
+// the ONE table in src/settings/themeResolution.ts. data-appearance carries
+// the resolved version ("light" / "dark"). A color swap changes no layout
+// token, so following the system never moves the reading position; the
+// global reduced-motion gate already removes every color transition.
+//
 // Issue #86 (decision #73), extended by issues #120/#146 — the custom
-// themes: while a custom slot is active (theme "custom-light" /
+// themes: while a custom version is active (palette "custom-light" /
 // "custom-dark") the inline writes ARE the theme — applyTheme resolves the
-// FULL palette from the ACTIVE SLOT's stored tokens (the 5 seeds + edited
+// FULL palette from the shown VERSION's stored tokens (issue #171: the
+// device's named custom theme, in the resolved appearance) (the 5 seeds + edited
 // chrome, plus every derived token incl. issue #118's four named highlight
 // fills and issue #146's eight Wayfinder chrome tokens — 23 inline writes,
 // src/settings/customTheme.ts) onto documentElement, because
@@ -42,11 +51,17 @@
 // theme.
 import type { ReaderSettings } from "../content/schema";
 import { FONT_STACKS, SPACING_PRESETS } from "./tokens";
-import { CUSTOM_COLOR_PROPS, activeSlotTheme, resolveCustomTheme } from "./customTheme";
+import { CUSTOM_COLOR_PROPS, resolveCustomTheme } from "./customTheme";
+import { activeCustomVersion } from "./customThemes";
+import { resolveProgressRibbon } from "./progressRibbon";
+import { resolvePalette } from "./themeResolution";
+import type { ResolvedAppearance } from "./themeResolution";
 
-export function applyTheme(s: ReaderSettings): void {
+export function applyTheme(s: ReaderSettings, appearance: ResolvedAppearance): void {
   const root = document.documentElement;
-  root.dataset.theme = s.theme; // [data-theme] → token set (UI-SPEC §Color)
+  const palette = resolvePalette(s.theme, appearance);
+  root.dataset.theme = palette; // [data-theme] → token set (UI-SPEC §Color)
+  root.dataset.appearance = appearance;
   root.style.setProperty("--font-body", FONT_STACKS[s.font]);
   root.style.setProperty("--font-size", `${s.size}px`); // body knob; headings are em-relative (UI-SPEC Dim 4)
   const preset = SPACING_PRESETS[s.spacing];
@@ -54,8 +69,9 @@ export function applyTheme(s: ReaderSettings): void {
   root.style.setProperty("--letter-spacing", preset.letterSpacing);
   root.style.setProperty("--word-spacing", preset.wordSpacing);
   root.style.setProperty("--measure", `${s.measure}ch`); // .article-body max-width
-  // Issues #86/#120 — the custom palette writes (or their removal, above).
-  const activeCustom = activeSlotTheme(s);
+  // Issues #86/#120/#171 — the custom palette writes (or their removal,
+  // above): the shown version of the device's custom theme.
+  const activeCustom = activeCustomVersion(s, palette);
   if (activeCustom !== undefined) {
     const resolved = resolveCustomTheme(activeCustom.tokens);
     for (const prop of CUSTOM_COLOR_PROPS) {
@@ -66,4 +82,15 @@ export function applyTheme(s: ReaderSettings): void {
       root.style.removeProperty(prop);
     }
   }
+  // Issue #168 — the progress ribbon (a device setting): its height joins
+  // the paginated page budget through --ribbon-height (0 when hidden — the
+  // space goes too, so the surface's ResizeObserver repaginates), and a
+  // non-theme color writes --ribbon-fill already walked to 3:1 against the
+  // active surface. The theme fill removes the inline write so the theme's
+  // --progress-fill paints.
+  const ribbon = resolveProgressRibbon(s, appearance);
+  root.dataset.progressRibbon = ribbon.visible ? "shown" : "hidden";
+  root.style.setProperty("--ribbon-height", `${ribbon.heightPx}px`);
+  if (ribbon.fill !== undefined) root.style.setProperty("--ribbon-fill", ribbon.fill);
+  else root.style.removeProperty("--ribbon-fill");
 }

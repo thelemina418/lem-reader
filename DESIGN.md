@@ -91,7 +91,7 @@ The reading voice is deliberately separate from the signage voice. Literata — 
 - Brass (never gray) edges every board and quotation
 - The current location is the _lit_ board — brighter fill, brass underline
 - Layout geometry is pinned: 48px band, centered 64ch measure, no shadows outside dialogs
-- Three scenes, not three color schemes: Daylight (default), Warm paper (manila), Night (lit signage on dark walls) — plus hand-authored specialty rooms (ADR 0006/0007)
+- Themes are families with a Light and a Dark version (ADR 0022): Reading Room (default — Daylight / Night, lit signage on dark walls), Paper (manila by day, warm umber by night), the hand-authored Marxism theme (ADR 0007), and High Contrast (issue #170 — the same world held to AAA text)
 
 ## Colors
 
@@ -113,7 +113,7 @@ A restrained paper world with one committed chrome color: neutral gallery paper 
 - **Mat Board** (#eceded): raised cards, quiet buttons, inputs, dialogs.
 - **Graphite Green** (#1c1f1d): body ink. **Pencil Gray** (#525a54): secondary text, placeholders, meta.
 - **Board White** (#f2f4f1) / **Board Soft** (#b9c6bd): text on enamel — caps labels and secondary labels on the band.
-- **Manila** (#f0e8d5) / **Night Wall** (#141a17): the Warm paper and Night scene grounds.
+- **Manila** (#f0e8d5) / **Night Wall** (#141a17): the Paper Light and Reading Room Dark (Night) scene grounds. **Umber Wall** (#1e1a14): Paper Dark's ground — the manila room after close, parchment ink (#ebe2cf), the bottle-green band below the article in luminance.
 
 ### Named Rules
 
@@ -145,7 +145,7 @@ A restrained paper world with one committed chrome color: neutral gallery paper 
 
 ## Layout
 
-A single calm column system, pinned by contract. The 48px classification band spans full width, edged by a 1px brass-lit rule; geometry is load-bearing (paginated page budgets, progress-hairline and panel offsets all compute from `48px + 2px`) and must never change height. Content sits in a centered measure (default 64ch, reader-adjustable 40–88ch) on the paper ground. Spacing rides a 4px scale (4/8/16/24/32/48/64); every interactive target keeps a 44px minimum hit area. Responsive: single column throughout; below 640px the wordmark collapses out of flow and the reader stages the primary nav out with it — the phone reader band carries reading tools only (keyboard reachability preserved) — furniture is removed, type is never shrunk.
+A single calm column system, pinned by contract. The 48px classification band spans full width, edged by a 1px brass-lit rule; geometry is load-bearing (paginated page budgets, progress-hairline and panel offsets all compute from `48px + 2px`) and must never change height. Content sits in a centered measure (default 64ch, reader-adjustable 40–88ch) on the paper ground. Spacing rides a 4px scale (4/8/16/24/32/48/64); every interactive target keeps a 44px minimum hit area. Responsive: single column throughout; below 800px the destination links fold behind the Menu disclosure (the full Reader row — brand, four destinations, six reading tools — needs about 750px), and below 640px the wordmark collapses out of flow too — the phone reader band carries reading tools only (keyboard reachability preserved) — furniture is removed, type is never shrunk. Long words and URLs break inside the measure rather than spill past it.
 
 ## Elevation & Depth
 
@@ -173,7 +173,7 @@ The signage register: PT Sans 700 caps, +0.05em tracking, 13px, 44px min height,
 
 ### Classification Band (Navigation)
 
-The 48px enamel board: brand mark and destination links as shelf boards. Links render in Board Soft caps on transparent boards; hover brightens to Board White; the current destination sits on the Lit Board with the brass underline (`aria-current`). Band icon triggers follow the icon-button board treatment. Below 640px the wordmark clips out of flow and the reader band stages its nav links out with it — on phones the reader band carries the reading tools alone (wayfinding stays one tap away via Back to library) — all while staying keyboard-reachable with visible focus.
+The 48px enamel board: brand mark and destination links as shelf boards. Links render in Board Soft caps on transparent boards; hover brightens to Board White; the current destination sits on the Lit Board with the brass underline (`aria-current`). Band icon triggers follow the icon-button board treatment. Below 800px the destination links fold behind the Menu disclosure, so the reading tools never lose room to them; below 640px the wordmark clips out of flow as well — on phones the reader band carries the Menu and the reading tools alone (wayfinding stays one tap away via Back to library) — all while staying keyboard-reachable with visible focus.
 
 **The brand mark.** An open book with the unicursal hexagram cut out over its spine, the hexagram's top tip meeting the spine's upper notch: one drawing (`public/brand/lem.svg`, about 4:3), one color, painted as a mask in the band's ink so it follows every room and survives forced colors. The favicon is the same drawing on a warm-paper tile; no second artwork is ever drawn for small sizes.
 
@@ -205,7 +205,11 @@ The two custom slots (Custom light / Custom dark) let the reader repaint the roo
 
 ### Specialty Themes (the flag rooms, ADR 0006/0007)
 
-Hand-authored presets fly their identity on the chrome: **Trans pride** (light — porcelain-blue paper, deep trans-blue enamel band, pink metal), **Bi pride** (dark — aubergine walls, magenta accent, lavender metal), and **In Defense of Marxism** in two registers (light — the pamphlet room: warm newsprint paper, deep oxblood-red enamel band, crimson links, red-brown metal; night — dark grey walls, deep-red enamel band, red links, lit-red metal). The Wayfinding grammar holds intact; ONE gradient material — the **soft wash** (`--flag-wash`, a real blend of the flag's hues; in the Marxism room, the single-hue banner blend) — paints exactly two moments: the dynamic progress hairline (whose `scaleX` compression would fragment hard stripes) and the lit current-location underline. Hard-stop flag geometry is refused: it read as chunky confetti chips at board scale and aliasing fragments under compression. The band's bottom edge stays the **basic lit metal** — a flag line there sat 1px above the wash and read as a clashing double-flag. The hooks default to the solid materials in `:root`, so every other preset and both custom rooms stay flat. The flag is identity, never meaning: the solid mark stays painted beneath the underline's `border-image`, forced colors strip it, and the article measure is never repainted. All rooms pass the full preset contrast audit (test-enforced in `prideThemes.test.ts`).
+Hand-authored presets fly their identity on the chrome: **Marxism** (ADR 0007) in its Light and Dark versions (light — the pamphlet room: warm newsprint paper, deep oxblood-red enamel band, crimson links, red-brown metal; night — dark grey walls, deep-red enamel band, red links, lit-red metal). The Wayfinding grammar holds intact; ONE gradient material — the **soft wash** (`--flag-wash`, in the Marxism theme, the single-hue banner blend; the retired Trans and Bi pride themes, ADR 0006, return later as a Pride theme set) — paints exactly two moments: the dynamic progress hairline (whose `scaleX` compression would fragment hard stripes) and the lit current-location underline. Hard-stop flag geometry is refused: it read as chunky confetti chips at board scale and aliasing fragments under compression. The band's bottom edge stays the **basic lit metal** — a flag line there sat 1px above the wash and read as a clashing double-flag. The hooks default to the solid materials in `:root`, so every other preset and both custom rooms stay flat. The flag is identity, never meaning: the solid mark stays painted beneath the underline's `border-image`, forced colors strip it, and the article measure is never repainted. All palettes pass the full preset contrast audit (test-enforced in `themePalettes.test.ts`).
+
+### High Contrast (issue #170)
+
+The accessibility theme keeps the Wayfinder grammar — enamel band, white caps, one lit board, brass marking what is lit — and raises every bar: text pairs ≥ 7:1 (ink, secondary ink, links, destructive, board text, and ink on every marker fill), non-text marks ≥ 4.5:1 (focus ring and brass on both paper grounds, the band edge on the band, hairline borders, the ribbon). Calm rather than garish: off-white (#fcfbf8) and near-black (#0c0e0d) grounds, deep bottle green and deep brass instead of pure hues, and the hairline darkened into a real border. A reader's own colors still apply under it — custom highlight tints walk to ink-on-fill ≥ 7:1 and the ribbon color to ≥ 4.5:1, through the same walks every theme runs at AA (`paletteContrast` in `src/settings/themeResolution.ts`). Forced colors still override everything. Pinned in `themePalettes.test.ts`.
 
 ### Dialogs
 

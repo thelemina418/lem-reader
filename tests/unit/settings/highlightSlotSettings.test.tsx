@@ -278,7 +278,7 @@ describe("HighlightSlotSettings — the dormant custom hex (issue #222)", () => 
     // Active: the literal custom anatomy with the derived tint.
     let preview = slotPreview(1);
     expect(preview.classList.contains("color-custom")).toBe(true);
-    const expected = customHighlightTint("#1234ab", highlightBases(DEFAULT_SETTINGS));
+    const expected = customHighlightTint("#1234ab", highlightBases(DEFAULT_SETTINGS, "light"));
     expect(preview.getAttribute("style")).toContain(`--highlight-custom: ${expected}`);
     // Dormant: the named fill owns the paint again — no custom anatomy.
     fireEvent.click(slotColorRadio(1, "green"));
@@ -318,7 +318,7 @@ describe("slot custom color drag settle (issue #219)", () => {
     const last = dragHexes[dragHexes.length - 1] as string;
     expect(input.value.toLowerCase()).toBe(last);
     const preview = slotPreview(1);
-    const draftTint = customHighlightTint(last, highlightBases(DEFAULT_SETTINGS));
+    const draftTint = customHighlightTint(last, highlightBases(DEFAULT_SETTINGS, "light"));
     expect(preview.getAttribute("style")).toContain(`--highlight-custom: ${draftTint}`);
 
     // Settle: exactly ONE update carrying the final hex.

@@ -51,3 +51,14 @@ export const RATE_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3]
 export function formatRate(rate: number): string {
   return rate.toFixed(2).replace(/\.?0+$/, "");
 }
+
+// Issue #168 — the progress ribbon's thickness ladder (GLOSSARY "Progress
+// ribbon"): Thin is the pre-#168 2px hairline, Medium the new default. The
+// value is both the ribbon's painted height and its share of the paginated
+// page budget (--ribbon-height in app.css), so a thickness change
+// repaginates. index.html carries an inline copy (the mirror paint hint).
+export const PROGRESS_RIBBON_THICKNESS_PX = {
+  thin: 2,
+  medium: 4,
+  bold: 6,
+} as const;
