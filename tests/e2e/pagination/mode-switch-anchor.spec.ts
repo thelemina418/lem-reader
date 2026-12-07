@@ -63,7 +63,7 @@ test.describe("PAGE-01 mode-switch anchor (04-05)", () => {
       expect(dev.status, `engine status for ${fixture}`).toBe("ok");
       expect(dev.pagesLength, `pages count for ${fixture}`).toBeGreaterThan(0);
 
-      const toggle = page.getByRole("button", { name: /^Reading mode:/ });
+      const toggle = page.getByRole("button", { name: "Paginated reading" });
 
       // Turn to page 2 and capture its first heading text — the passage to
       // preserve across the round-trip.
@@ -80,7 +80,7 @@ test.describe("PAGE-01 mode-switch anchor (04-05)", () => {
       // M shortcut → scrolling. The D4-10 anchor should land on the same
       // passage. Assert the captured heading text is visible in scrolling.
       await page.keyboard.press("m");
-      await expect(toggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
       // The live scrolling surface mounts the captured passage.
       await expect(page.locator(".article-body:not(.article-body-measurement)")).toBeVisible();
       // The captured passage should appear somewhere in the scrolling DOM.
@@ -98,7 +98,7 @@ test.describe("PAGE-01 mode-switch anchor (04-05)", () => {
       // commit + settle — the stale object would also read "ok"/settled.
       await markPaginationEpoch(page);
       await page.keyboard.press("m");
-      await expect(toggle).toHaveAttribute("aria-label", "Reading mode: paginated");
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
       await waitForRepagination(page);
       // Plan 04-09: the D4-10 anchor is block-level precise. On round-trip,
       // the reader re-lands on (or adjacent to) the page with the passage.

@@ -442,9 +442,9 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     // Scrolling mode mounts the WHOLE body, so both endpoint blocks live in
     // the DOM (the survive-relayout precedent). The toggle also persists
     // readingMode into reader-prefs — the settings row that must travel.
-    const toggleA = pageA.getByRole("button", { name: /^Reading mode:/ });
+    const toggleA = pageA.getByRole("button", { name: "Paginated reading" });
     await toggleA.click();
-    await expect(toggleA).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(toggleA).toHaveAttribute("aria-pressed", "false");
     await expect
       .poll(
         async () =>
@@ -702,9 +702,9 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
       return null;
     });
     expect(restoredPassage, "a restored in-viewport passage must exist").not.toBeNull();
-    const toggleB = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const toggleB = pageB.getByRole("button", { name: "Paginated reading" });
     await toggleB.click();
-    await expect(toggleB).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(toggleB).toHaveAttribute("aria-pressed", "true");
     await expect
       .poll(
         async () => {

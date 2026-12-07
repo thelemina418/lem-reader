@@ -278,7 +278,7 @@ export async function openArticle(page: Page, fixtureId: string): Promise<void> 
  * settle, one home: fonts + live surface + the paginated overflow flag.) */
 export async function waitForReadingSurface(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const scrolling = (await modeToggle(page).getAttribute("aria-label"))?.endsWith("scrolling");
+  const scrolling = (await modeToggle(page).getAttribute("aria-pressed")) === "false";
   // Issue #185 round 6 review: the <article> element carries
   // `article-body` in BOTH modes (paginated adds `paginated-surface`), so
   // the scrolling locator must exclude the paginated surface — otherwise
@@ -537,11 +537,11 @@ export function drawerTrigger(page: Page): Locator {
 }
 
 /**
- * The mode-toggle button (M shortcut target). aria-label is
- * "Reading mode: paginated" or "Reading mode: scrolling".
+ * The mode-toggle button (M shortcut target). Its name is the stable
+ * "Paginated reading"; the mode rides aria-pressed (true = paginated).
  */
 export function modeToggle(page: Page): Locator {
-  return page.getByRole("button", { name: /^Reading mode:/ });
+  return page.getByRole("button", { name: "Paginated reading" });
 }
 
 /** Switch reading mode via the M shortcut + wait for the swap to commit.
@@ -555,11 +555,11 @@ export function modeToggle(page: Page): Locator {
  * bounded at 10s). Specs that test the debounce's TIMING as their subject
  * keep their own fixed waits — this helper only navigates. */
 export async function switchMode(page: Page): Promise<void> {
-  const before = await modeToggle(page).getAttribute("aria-label");
+  const before = await modeToggle(page).getAttribute("aria-pressed");
   await page.keyboard.press("m");
-  await expect(modeToggle(page)).not.toHaveAttribute("aria-label", before ?? "");
-  const after = await modeToggle(page).getAttribute("aria-label");
-  const targetMode = after?.endsWith("scrolling") ? "scrolling" : "paginated";
+  await expect(modeToggle(page)).not.toHaveAttribute("aria-pressed", before ?? "");
+  const after = await modeToggle(page).getAttribute("aria-pressed");
+  const targetMode = after === "false" ? "scrolling" : "paginated";
   await expect
     .poll(
       () =>

@@ -101,10 +101,18 @@ for (const width of [320, 390, 1600]) {
       "Apply slot 3: Green",
     );
     await copy.hover();
-    await expect(panel.locator(".annotation-icon-label").first()).toHaveText("Copy highlight");
-    const label = await panel.locator(".annotation-icon-label").first().boundingBox();
-    expect(label!.x).toBeGreaterThanOrEqual(0);
-    expect(label!.x + label!.width).toBeLessThanOrEqual(width);
+    if (width < 600) {
+      // Below 600px the note action is the icon square; its name floats.
+      await expect(panel.locator(".action-button-tip").first()).toHaveText("Copy highlight");
+      const label = await panel.locator(".action-button-tip").first().boundingBox();
+      expect(label!.x).toBeGreaterThanOrEqual(0);
+      expect(label!.x + label!.width).toBeLessThanOrEqual(width);
+    } else {
+      // From 600px the caption is visible beside the icon; nothing floats.
+      await expect(copy.locator(".action-button-text")).toBeVisible();
+      await expect(copy.locator(".action-button-text")).toHaveText("Copy");
+      await expect(panel.locator(".action-button-tip").first()).toBeHidden();
+    }
     expect(await Promise.all(targets.map((target) => target.boundingBox()))).toEqual(before);
     // + Tag swaps the slot row for the field in the same footprint.
     await addTag.click();
@@ -144,7 +152,6 @@ test("the footer tab order runs Copy, Delete, Done after the tag control", async
   await addTag.focus();
   await pressTab(page);
   await expect(panel.getByRole("button", { name: "Copy highlight" })).toBeFocused();
-  await expect(panel.locator(".annotation-icon-label").first()).toHaveText("Copy highlight");
   await pressTab(page);
   await expect(panel.getByRole("button", { name: "Delete highlight" })).toBeFocused();
   await pressTab(page);

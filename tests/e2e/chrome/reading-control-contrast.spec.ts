@@ -173,11 +173,13 @@ test.describe("reading-control contrast (issue #192)", () => {
       await openArticle(page, id);
       await pickRoom(page, room);
 
-      // The count badge renders (one seeded highlight) in the secondary
-      // board voice — ≥ 4.5:1 on the band in every room (unit-policied pair).
+      // The count badge renders (one seeded highlight) as a lit plate:
+      // --lit-text (byte-equal to the band text in every room) on --lit —
+      // ≥ 4.5:1 in every room (unit-policied pair), at a legible 12px.
       const badge = page.locator(".annotations-trigger-badge");
       await expect(badge).toBeVisible();
-      await expect(badge).toHaveCSS("color", room.boardSoft);
+      await expect(badge).toHaveCSS("color", room.boardText);
+      await expect(badge).toHaveCSS("font-size", "12px");
 
       // Paginated default → the pressed toggle carries the LIT brass.
       const toggle = modeToggle(page);
@@ -185,16 +187,25 @@ test.describe("reading-control contrast (issue #192)", () => {
       await expect(toggle).toHaveCSS("color", room.brassBright);
 
       // Flip to scrolling: the resting board-soft voice, state multi-encoded
-      // (aria-pressed + the accessible name — never color alone). The click
+      // (aria-pressed + the glyph swap — never color alone). The click
       // leaves the pointer over the button, so move it aside before the
       // resting-color assert, then hover to prove the brightened voice.
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
-      await expect(toggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
       await page.mouse.move(0, headerClearY);
       await expect(toggle).toHaveCSS("color", room.boardSoft);
       await toggle.hover();
       await expect(toggle).toHaveCSS("color", room.boardText);
+
+      // Design critique P2 — keyboard focus on the band draws the LIT metal
+      // (--brass-bright, ≥ 3:1 on the band in every room), never the paper
+      // ring. A real Tab from the adjacent trigger lands :focus-visible.
+      if (test.info().project.name !== "webkit") {
+        await page.getByRole("button", { name: "Correct article layout", exact: true }).focus();
+        await page.keyboard.press("Tab");
+        await expect(toggle).toBeFocused();
+        await expect(toggle).toHaveCSS("outline-color", room.brassBright);
+      }
     });
   }
 
@@ -208,7 +219,6 @@ test.describe("reading-control contrast (issue #192)", () => {
     await expect(toggle).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(toggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
 
     // The visible ring: focus the adjacent trigger, ONE real Tab must land on
     // the toggle, and the Tab-originated focus matches :focus-visible — the
@@ -218,7 +228,7 @@ test.describe("reading-control contrast (issue #192)", () => {
     if (test.info().project.name !== "webkit") {
       // Spec #68 (#70): the Correction view toggle sits between the drawer
       // trigger and the mode toggle, so the adjacent trigger is that toggle.
-      await page.getByRole("button", { name: "Correction view", exact: true }).focus();
+      await page.getByRole("button", { name: "Correct article layout", exact: true }).focus();
       await page.keyboard.press("Tab");
       await expect(toggle).toBeFocused();
       const ring = await page.evaluate(() => {

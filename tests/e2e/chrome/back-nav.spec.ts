@@ -158,12 +158,20 @@ test("(d) keyboard: Back to library is Tab-reachable from the article top and En
     // (Tab-reachability in DOM order within a bounded walk) is unchanged —
     // only the bound tracks the sanctioned anatomy. The unsupported-speech
     // notice adds one dismiss button before the article when it is present.
+    // The reader-band critique moved the read-aloud entry into the band (a
+    // Read aloud tool beside the tags trigger) where speech is available:
+    // one more stop before the article.
+    const readAloudToolStops = await page.locator(".app-header .readaloud-trigger").count();
     const speechNoticeStops = await page
       .getByRole("complementary", { name: "Read-aloud availability" })
       .getByRole("button", { name: "Dismiss", exact: true })
       .count();
     expect(
-      await tabWalkUntil(page, "button.back-to-library", 11 + speechNoticeStops),
+      await tabWalkUntil(
+        page,
+        "button.back-to-library",
+        11 + speechNoticeStops + readAloudToolStops,
+      ),
       "Tab from the skip link must reach Back to library in DOM order",
     ).toBe(true);
     // Enter while focused → history.back() (the in-app path) → library.

@@ -41,7 +41,16 @@ import { useSettings } from "../settings/SettingsContext";
 import { ModeToggle } from "./ModeToggle";
 import { CorrectionViewToggle } from "./CorrectionViewToggle";
 import { currentChannel } from "../channel/channel";
-import { GearIcon, HighlighterIcon, TagIcon, ContentsIcon, PlusIcon, MenuIcon } from "../ui/icons";
+import {
+  GearIcon,
+  HighlighterIcon,
+  TagIcon,
+  ContentsIcon,
+  PlusIcon,
+  MenuIcon,
+  MoreIcon,
+  ReadAloudIcon,
+} from "../ui/icons";
 
 interface HeaderProps {
   onOpenSettings: () => void;
@@ -150,6 +159,16 @@ interface HeaderProps {
   correctionViewActive?: boolean;
   /** Issue #70 — enter/leave the Correction view (ArticleView's ONE path). */
   onToggleCorrectionView?: () => void;
+  /**
+   * The band's Read aloud tool. "hidden" when read-aloud is off or speech is
+   * unavailable (the page's own notice speaks then); "idle" / "active"
+   * drive aria-pressed. The idle entry used to float over the page; it now
+   * sits with the other reading tools, and the transport bar appears only
+   * while a session exists.
+   */
+  readAloudEntry?: "hidden" | "idle" | "active";
+  /** Start a read-aloud session when idle; stop it when active. */
+  onToggleReadAloud?: () => void;
 }
 
 export function Header({
@@ -171,6 +190,8 @@ export function Header({
   onOpenAdd,
   correctionViewActive = false,
   onToggleCorrectionView,
+  readAloudEntry = "hidden",
+  onToggleReadAloud,
 }: HeaderProps) {
   // Header is a useSettings consumer so the toggle's aria-pressed + glyph
   // reflect the LIVE preference without App prop-drilling. App stays unchanged.
@@ -200,6 +221,51 @@ export function Header({
       window.removeEventListener("hashchange", onHashChange);
     };
   }, [navOpen]);
+  // The phone band's overflow ("More reading tools"). Below 640px CSS shows
+  // the disclosure and folds the less-used tools (tags, read aloud,
+  // correction view) into a board-voiced panel under the band, so at most
+  // four tool icons share the 48px row. At 640px+ the wrapper is
+  // display:contents and this state is inert — the tools sit inline.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const toolsToggleRef = useRef<HTMLButtonElement>(null);
+  const toolsPanelId = useId();
+  // The tag popover opens FROM the panel and restores focus to its trigger
+  // on close, so the panel stays open while the popover is up.
+  const tagsOpenRef = useRef(tagsOpen);
+  tagsOpenRef.current = tagsOpen;
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (tagsOpenRef.current) return;
+      if (!toolsRef.current?.contains(event.target as Node)) setToolsOpen(false);
+    };
+    const onHashChange = () => setToolsOpen(false);
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("hashchange", onHashChange);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("hashchange", onHashChange);
+    };
+  }, [toolsOpen]);
+  // Entering or leaving the Correction view closes the panel AFTER the view
+  // state lands: while the view is up its pressed toggle shows inline in
+  // the phone band (the view's only exit besides C), so focus on it
+  // survives; leaving folds it again and the route refocuses the
+  // disclosure.
+  useEffect(() => {
+    setToolsOpen(false);
+  }, [correctionViewActive]);
+  // True only while the overflow is a real disclosure (the toggle renders
+  // below 640px); at wider widths the tools are inline and nothing folds.
+  const toolsFolded = () => toolsToggleRef.current?.offsetParent != null;
+  // A tool that changes the page (read aloud, correction view) closes the
+  // panel; focus stays in the band on the disclosure, never on <body>.
+  const closeToolsToToggle = () => {
+    if (!toolsFolded()) return;
+    setToolsOpen(false);
+    toolsToggleRef.current?.focus();
+  };
   return (
     <header className="app-header" data-destination={destination} data-channel={channel}>
       {/*
@@ -422,28 +488,6 @@ export function Header({
           </button>
         )}
         {/*
-          Plan 13-10 (G5 — the recorded user-direction change): tags-trigger
-          button, inline-START of the annotations trigger so the group reads
-          [tags] [annotations] [mode] [gear] — the tag affordance lives beside
-          the reader controls, never inline under the article title. Mirrors
-          the annotations-trigger geometry exactly: 44×44 hit area,
-          transparent bg, --ink-soft default, --accent ONLY when
-          [aria-expanded="true"]. Hidden when no article is mounted (same
-          gating as the annotations trigger — tags are article-scoped).
-        */}
-        {articleMounted && (
-          <button
-            type="button"
-            className="btn btn-icon tags-trigger"
-            onClick={onToggleTags}
-            aria-label="Article tags"
-            aria-haspopup="dialog"
-            aria-expanded={tagsOpen}
-          >
-            <TagIcon />
-          </button>
-        )}
-        {/*
           Phase 5 Plan 05-03 (D5-09): annotations-trigger button inline-start of
           ModeToggle so the group reads [annotations] [mode] [gear] = [content]
           [view] [settings] — grouped by scope. Mirrors the gear-button geometry
@@ -482,6 +526,124 @@ export function Header({
           </button>
         )}
         {/*
+          The less-used reading tools — tags, read aloud, the correction
+          view — share one wrapper. At 640px+ it is display:contents and the
+          tools sit inline in DOM order. Below 640px (the phone band) they
+          fold behind a "More reading tools" disclosure so at most four tool
+          icons share the row: a plain disclosure button (aria-expanded +
+          aria-controls, the Menu precedent — no ARIA menu roles; the tools
+          stay ordinary buttons with their own pressed/expanded state). The
+          panel drops under the band, out of flow; Escape returns focus to
+          the disclosure, and each tool shows its name beside its icon.
+        */}
+        {articleMounted && (
+          <div
+            ref={toolsRef}
+            className="header-overflow"
+            // The tag popover anchors to its trigger: while it is open the
+            // panel stays shown (also across a wide→phone resize).
+            data-open={toolsOpen || tagsOpen ? "true" : "false"}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && toolsOpen && !tagsOpenRef.current) {
+                event.stopPropagation();
+                setToolsOpen(false);
+                toolsToggleRef.current?.focus();
+              }
+            }}
+            onBlur={(event) => {
+              if (!toolsOpen || tagsOpenRef.current) return;
+              const next = event.relatedTarget as HTMLElement | null;
+              if (!next || event.currentTarget.contains(next)) return;
+              // Focus moving into a popover/dialog the panel opened (the tag
+              // popover) keeps the panel up for the focus return.
+              if (next.closest("[popover], dialog")) return;
+              setToolsOpen(false);
+            }}
+          >
+            <button
+              ref={toolsToggleRef}
+              type="button"
+              className="btn btn-icon header-overflow-toggle"
+              aria-label="More reading tools"
+              aria-expanded={toolsOpen || tagsOpen}
+              aria-controls={toolsPanelId}
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setToolsOpen((open) => !open);
+              }}
+            >
+              <MoreIcon />
+            </button>
+            <div id={toolsPanelId} className="header-overflow-panel">
+              {/*
+              Plan 13-10 (G5 — the recorded user-direction change): tags-trigger
+              button, now first of the overflow tools so the Reader reads
+              [contents] [annotations] [tags] [read aloud] [correction] [mode]
+              [gear] — the tag affordance lives beside the reader controls,
+              never inline under the article title. Mirrors
+              the annotations-trigger geometry exactly: 44×44 hit area,
+              transparent bg, --ink-soft default, --accent ONLY when
+              [aria-expanded="true"]. Hidden when no article is mounted (same
+              gating as the annotations trigger — tags are article-scoped).
+            */}
+              {articleMounted && (
+                <button
+                  type="button"
+                  className="btn btn-icon tags-trigger"
+                  onClick={(event) => {
+                    // The popover restores focus to the button it captured on
+                    // open; WebKit does not focus a clicked button, and inside
+                    // the phone overflow panel <body> is no place to return to.
+                    event.currentTarget.focus();
+                    onToggleTags();
+                  }}
+                  aria-label="Article tags"
+                  aria-haspopup="dialog"
+                  aria-expanded={tagsOpen}
+                >
+                  <TagIcon />
+                </button>
+              )}
+              {/*
+                The Read aloud tool (formerly a free-floating button over
+                the page, which covered prose in scrolling mode and spent
+                the bottom band in paginated mode). Pressed while a session
+                exists; pressing again stops it. The transport — pause,
+                seek, skips, voice, speed — appears at the bottom only
+                while a session runs, and reserves its own band.
+              */}
+              {readAloudEntry !== "hidden" && onToggleReadAloud && (
+                <button
+                  type="button"
+                  className="btn btn-icon readaloud-trigger"
+                  aria-label="Read aloud"
+                  aria-pressed={readAloudEntry === "active"}
+                  onClick={() => {
+                    // No focus call: starting speech never moves focus (the
+                    // read-aloud no-focus-movement rule).
+                    onToggleReadAloud();
+                    closeToolsToToggle();
+                  }}
+                >
+                  <ReadAloudIcon />
+                </button>
+              )}
+              {/*
+                Spec #68 / issue #70: the Correction view toggle sits
+                inline-start of the reading-mode toggle. While the view is
+                up the mode toggle is disabled: the view is not a reading
+                mode, and leaving returns to the mode the reader came from.
+              */}
+              {onToggleCorrectionView && (
+                <CorrectionViewToggle
+                  active={correctionViewActive}
+                  onToggle={onToggleCorrectionView}
+                />
+              )}
+            </div>
+          </div>
+        )}
+        {/*
           Plan 15-02 (D15-15): ModeToggle joins the tags/annotations triggers
           behind the articleMounted gate — "pages vs scrolling" only means
           something with an article mounted. The Reader header reads
@@ -498,9 +660,6 @@ export function Header({
           view is up the mode toggle is disabled: the view is not a reading
           mode, and leaving returns to the mode the reader came from.
         */}
-        {articleMounted && onToggleCorrectionView && (
-          <CorrectionViewToggle active={correctionViewActive} onToggle={onToggleCorrectionView} />
-        )}
         {articleMounted && (
           <ModeToggle
             mode={settings.readingMode}

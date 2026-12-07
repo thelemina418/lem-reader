@@ -43,9 +43,9 @@ export async function openSettingsPanel(page: Page): Promise<Locator> {
 export async function openSlotEditor(page: Page, slot: number): Promise<Locator> {
   const settings = await openSettingsPanel(page);
   await expandSettingsGroup(page, "Highlights");
-  // exact: the editor group is aria-labeled "Slot N" — but a "Slot N color"
-  // fieldset shares the prefix, and a substring match is a strict-mode
-  // ambiguity (webkit-observed, issue #254 round).
+  // exact: the editor group is aria-labeled "Slot N" — but "Slot N name" /
+  // "Slot N custom color" share the prefix, and a substring match is a
+  // strict-mode ambiguity (webkit-observed, issue #254 round).
   const group = settings.getByRole("group", { name: `Slot ${slot}`, exact: true });
   if (!(await group.isVisible())) {
     // The row trigger's name carries the slot's current label ("Slot 2:

@@ -30,11 +30,15 @@ describe("ModeToggle (D4-09)", () => {
     expect(btn.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("uses the UI-SPEC aria-label copy naming the current mode", () => {
+  it("keeps ONE stable name in both modes — state rides aria-pressed alone (no double announcement)", () => {
     const { rerender } = render(<ModeToggle mode="paginated" onToggle={() => {}} />);
-    expect(screen.getByRole("button").getAttribute("aria-label")).toBe("Reading mode: paginated");
+    const btn = screen.getByRole("button", { name: "Paginated reading", pressed: true });
+    expect(btn.getAttribute("aria-label")).toBe("Paginated reading");
     rerender(<ModeToggle mode="scrolling" onToggle={() => {}} />);
-    expect(screen.getByRole("button").getAttribute("aria-label")).toBe("Reading mode: scrolling");
+    const after = screen.getByRole("button", { name: "Paginated reading", pressed: false });
+    expect(after.getAttribute("aria-label")).toBe("Paginated reading");
+    // The name never names the mode — that would repeat the pressed state.
+    expect(after.getAttribute("aria-label")).not.toMatch(/scrolling/i);
   });
 
   it("contains an inline <svg> glyph (the secondary cue beyond aria-pressed)", () => {

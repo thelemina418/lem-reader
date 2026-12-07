@@ -265,7 +265,7 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       },
       {
         desc: "anchor-confidence filter combobox",
-        locator: (page) => page.getByRole("combobox", { name: "Anchor confidence" }),
+        locator: (page) => page.getByRole("combobox", { name: "Placement" }),
       },
       {
         desc: "sort select",

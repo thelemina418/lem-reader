@@ -79,12 +79,40 @@ export function TagIcon(props: IconProps) {
 }
 
 /** Three-line contents — TOC trigger. */
+/** Table of contents — an outline, not the Menu's three bars: entry
+ * markers with a nested (indented) sub-entry, so Contents never reads as a
+ * second Menu on the phone band. */
 export function ContentsIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
-      <path d="M4 6h16" />
-      <path d="M4 12h16" />
-      <path d="M4 18h16" />
+      <circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none" />
+      <path d="M8 6h12" />
+      <circle cx="8.5" cy="12" r="1" fill="currentColor" stroke="none" />
+      <path d="M12 12h8" />
+      <circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none" />
+      <path d="M8 18h12" />
+    </Svg>
+  );
+}
+
+/** More tools — the band's overflow disclosure (three dots). */
+export function MoreIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+/** Read aloud — a speaker with sound waves. */
+export function ReadAloudIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6" />
+      <path d="M18 6.5a7.5 7.5 0 0 1 0 11" />
     </Svg>
   );
 }
@@ -214,6 +242,33 @@ export function JumpToArticleIcon(props: IconProps) {
     <Svg size={20} {...props}>
       <path d="M7 17L17 7" />
       <path d="M8 7h9v9" />
+    </Svg>
+  );
+}
+
+/** Tray with a downward arrow — export / download affordance (the
+ * highlights drawer's Export highlights). */
+export function DownloadIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+    </Svg>
+  );
+}
+
+/** Bulleted list — open the Annotations review of this article (the
+ * highlights drawer's Review annotations). */
+export function ReviewListIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M9 6h11" />
+      <path d="M9 12h11" />
+      <path d="M9 18h11" />
+      <circle cx="4.5" cy="6" r="1" />
+      <circle cx="4.5" cy="12" r="1" />
+      <circle cx="4.5" cy="18" r="1" />
     </Svg>
   );
 }

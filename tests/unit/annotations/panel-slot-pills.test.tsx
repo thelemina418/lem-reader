@@ -235,7 +235,7 @@ describe("annotation panel slot pills (issue #222)", () => {
     expect(surface.querySelector(".highlight-slot-picker")).not.toBeNull();
   });
 
-  it("names the icon actions on hover and keeps Copy, Delete, Add note, and Done in pinned groups", async () => {
+  it("names the note actions on hover and keeps Copy, Delete, Add note, and Done in pinned groups", async () => {
     const user = userEvent.setup();
     renderControls();
     const surface = await findSurface();
@@ -253,11 +253,11 @@ describe("annotation panel slot pills (issue #222)", () => {
     ).toEqual(["Add note", "Done"]);
     const copy = within(surface).getByRole("button", { name: "Copy highlight" });
     await user.hover(copy);
-    expect(copy.parentElement?.querySelector(".annotation-icon-label")?.textContent).toBe(
+    expect(copy.parentElement?.querySelector(".action-button-tip")?.textContent).toBe(
       "Copy highlight",
     );
     await user.unhover(copy);
-    expect(copy.parentElement?.querySelector(".annotation-icon-label")).toHaveAttribute("hidden");
+    expect(copy.parentElement?.querySelector(".action-button-tip")).toHaveAttribute("hidden");
   });
 
   it("reveals full slot action labels on focus and hover", async () => {

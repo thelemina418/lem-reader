@@ -6,7 +6,7 @@
 // applies with no dialog (#72). Each change is announced in the status region.
 import { test, expect, type Page } from "@playwright/test";
 import { installFakeSpeech } from "../readaloud/_speech";
-import { playAndAwaitProbe } from "../readaloud/_harness";
+import { playAndAwaitProbe, readAloudEntry } from "../readaloud/_harness";
 import { modeToggle, switchMode } from "../annotations/_fixtures";
 import {
   frameFor,
@@ -55,7 +55,7 @@ test.describe("Hide and unhide a block (#71)", () => {
     page,
   }) => {
     await openReader(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect(readingText(page)).toContainText(CHROME);
 
     await page.keyboard.press("c");
@@ -83,7 +83,7 @@ test.describe("Hide and unhide a block (#71)", () => {
 
     // Scrolling reading: gone too.
     await switchMode(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(readingText(page)).toContainText("Gulls follow it out");
     await expect(readingText(page)).not.toContainText(CHROME);
 
@@ -141,7 +141,6 @@ test("a correction made while read-aloud is paused stops it on leaving (#98)", a
   await expect(page.getByRole("status").filter({ hasText: "Paragraph hidden." })).toHaveCount(1);
   await page.keyboard.press("c");
   await expect(view(page)).toBeHidden();
-  const bar = page.locator(".readaloud-bar");
-  await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+  await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByRole("status").filter({ hasText: "Read aloud stopped." })).toHaveCount(1);
 });

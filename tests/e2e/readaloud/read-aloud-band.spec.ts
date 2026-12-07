@@ -19,7 +19,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { libraryFixtures } from "../../../src/fixtures";
 import { installFakeSpeech, type SpeechMode } from "./_speech";
-import { BASE, clearAllRows, playAndAwaitProbe } from "./_harness";
+import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harness";
 // The published property name is asserted LIVE from the component (one
 // rename site — same discipline as FOLLOW_LABELS).
 import { READALOUD_HEIGHT_VAR } from "../../../src/reader/ReadAloudBar";
@@ -90,7 +90,7 @@ test.describe("Issue #90 — the expanded-band reservation", () => {
     await openArticle(page, "word");
     // The default is paginated; flip to scrolling via the shared header
     // toggle (the mode-switch-anchor.spec.ts precedent).
-    await page.getByRole("button", { name: /Reading mode:/ }).click();
+    await page.getByRole("button", { name: "Paginated reading" }).click();
     await expect(page.locator("#main")).not.toHaveClass(/paginated-main/);
 
     // Idle publishes nothing — the quiet entry fits the calm inset.
@@ -116,9 +116,7 @@ test.describe("Issue #90 — the expanded-band reservation", () => {
 
     // Session end un-publishes — idle reserves nothing again.
     await page.locator(".readaloud-bar").getByRole("button", { name: "Stop" }).click();
-    await expect(
-      page.locator(".readaloud-bar").getByRole("button", { name: "Read aloud" }),
-    ).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
     expect(await publishedHeight(page)).toBe("");
   });
 
@@ -155,9 +153,7 @@ test.describe("Issue #90 — the expanded-band reservation", () => {
     expect(playing.surfaceBottom!).toBeLessThan(idleSurfaceBottom!);
 
     await page.locator(".readaloud-bar").getByRole("button", { name: "Stop" }).click();
-    await expect(
-      page.locator(".readaloud-bar").getByRole("button", { name: "Read aloud" }),
-    ).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
     expect(await publishedHeight(page)).toBe("");
   });
 });

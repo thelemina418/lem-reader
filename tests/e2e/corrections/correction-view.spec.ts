@@ -41,7 +41,7 @@ function correctionView(page: Page) {
 }
 
 function correctionToggle(page: Page) {
-  return page.getByRole("button", { name: "Correction view" });
+  return page.getByRole("button", { name: "Correct article layout" });
 }
 
 /** The data-block-index of the first block whose box is below the header
@@ -76,7 +76,13 @@ async function pageHoldsBlock(page: Page, index: number): Promise<boolean> {
 
 async function enterView(page: Page, via: "key" | "button" = "key") {
   if (via === "key") await page.keyboard.press("c");
-  else await correctionToggle(page).click();
+  else {
+    // Below 640px the unpressed toggle folds into the band's "More reading
+    // tools" disclosure; open it first.
+    const more = page.locator(".app-header .header-overflow-toggle");
+    if (await more.isVisible()) await more.click();
+    await correctionToggle(page).click();
+  }
   await expect(correctionView(page)).toBeVisible();
   await expect(correctionToggle(page)).toHaveAttribute("aria-pressed", "true");
 }
@@ -101,7 +107,7 @@ async function scrollViewToBlock(page: Page, index: number) {
 test.describe("Correction view (#70)", () => {
   test("enter from paged reading and leave to the same page", async ({ page }) => {
     await openArticle(page, FIXTURE);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     // A middle page (the final page's anchor is the end pin).
     await turnToPage(page, 1);
     await expect.poll(() => firstBlockOnPage(page)).toBeGreaterThan(0);
@@ -120,7 +126,7 @@ test.describe("Correction view (#70)", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Back to paged reading." }),
     ).toHaveCount(1);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => pageHoldsBlock(page, passage)).toBe(true);
   });
 
@@ -141,7 +147,7 @@ test.describe("Correction view (#70)", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Back to scrolling reading." }),
     ).toHaveCount(1);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => topVisibleBlock(page, ".article-body")).toBe(passage);
   });
 
@@ -150,7 +156,10 @@ test.describe("Correction view (#70)", () => {
   }) => {
     await openArticle(page, FIXTURE);
     const turned = await locationSaveMarker(page);
-    await turnToPage(page, 1);
+    // Page 3, not page 2: the scroll-back target (block 1) must sit ABOVE
+    // the entry passage. Page 1 carries the title page and the back row, so
+    // block 1 can run over onto page 2 — page 3 always starts past it.
+    await turnToPage(page, 2);
     // Let the page turn's debounced position save land first.
     await waitForLocationSaved(page, FIXTURE, turned);
     const savedBefore = await readLocationOffset(page, FIXTURE);
@@ -176,7 +185,7 @@ test.describe("Correction view (#70)", () => {
     // Leaving makes the passage the reading position.
     await expect.poll(() => readLocationOffset(page, FIXTURE)).not.toBe(savedBefore);
     // The persisted reading-mode preference never changed.
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
   });
 
   test("blocks show their boundary and type; keyboard enters, moves block by block, leaves", async ({

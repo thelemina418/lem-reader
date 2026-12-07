@@ -332,6 +332,14 @@ export interface ArticleViewProps {
   /** Issue #70 — reports the Correction view state up so the header reflects it. */
   onCorrectionViewChange?: (active: boolean) => void;
   /**
+   * The band's Read aloud tool bridge (the correction-toggle pattern):
+   * ArticleView registers start-or-stop here and reports the entry state
+   * ("hidden" when read-aloud is off, speech is unavailable, or the
+   * Correction view is up) so the header button reflects it.
+   */
+  readAloudToggleHandlerRef?: React.RefObject<(() => void) | null>;
+  onReadAloudEntryChange?: (entry: "hidden" | "idle" | "active") => void;
+  /**
    * Phase 5 Plan 05-03 (D5-09): annotations drawer open state — owned by App
    * (same lifting pattern as settingsOpen) so Header (the trigger) and this
    * component (which mounts the drawer + handles navigate-back close) share
@@ -373,6 +381,21 @@ export interface ArticleViewProps {
    * fresh deep-link tab must never exit the app on back).
    */
   hasAppHistory: boolean;
+}
+
+/**
+ * Return focus to a band control. On the phone band the less-used tools
+ * fold into the "More reading tools" panel; when the control is folded away
+ * (no layout box), focus the disclosure that holds it instead — never
+ * <body>.
+ */
+function focusBandControl(selector: string): void {
+  const target = document.querySelector<HTMLElement>(selector);
+  if (target && target.getClientRects().length > 0) {
+    target.focus({ preventScroll: true });
+    return;
+  }
+  document.querySelector<HTMLElement>(".header-overflow-toggle")?.focus({ preventScroll: true });
 }
 
 function formatDate(iso: string): string {
@@ -453,6 +476,8 @@ export function ArticleView({
   modeToggleHandlerRef,
   correctionToggleHandlerRef,
   onCorrectionViewChange,
+  readAloudToggleHandlerRef,
+  onReadAloudEntryChange,
   drawerOpen,
   onCloseDrawer,
   tagsOpen,
@@ -1914,6 +1939,29 @@ export function ArticleView({
     onCorrectionViewChange?.(correctionEntry !== null);
   }, [correctionEntry, onCorrectionViewChange]);
   useEffect(() => () => onCorrectionViewChange?.(false), [onCorrectionViewChange]);
+  // The band's Read aloud tool: the entry the floating idle button used to
+  // be. It starts a session when none exists and stops the one that does;
+  // the transport bar mounts only while a session runs.
+  const readAloudSessionActive = readAloudState !== "stopped" || readAloudContinuationPending;
+  const readAloudEntry: "hidden" | "idle" | "active" =
+    settings.showReadAloud && speechSynthesisAvailable() && correctionEntry === null
+      ? readAloudSessionActive
+        ? "active"
+        : "idle"
+      : "hidden";
+  useEffect(() => {
+    if (!readAloudToggleHandlerRef) return;
+    readAloudToggleHandlerRef.current = readAloudSessionActive
+      ? handleStopReadAloud
+      : handlePlayReadAloud;
+    return () => {
+      readAloudToggleHandlerRef.current = null;
+    };
+  }, [readAloudSessionActive, handleStopReadAloud, handlePlayReadAloud, readAloudToggleHandlerRef]);
+  useEffect(() => {
+    onReadAloudEntryChange?.(readAloudEntry);
+  }, [readAloudEntry, onReadAloudEntryChange]);
+  useEffect(() => () => onReadAloudEntryChange?.("hidden"), [onReadAloudEntryChange]);
   // The C shortcut: registered whenever an article is open (the reading
   // <article> is unmounted while the view is up, so it cannot depend on
   // articleEl the way M does). Plain C only — Ctrl/Cmd+C stays copy — and
@@ -1962,7 +2010,7 @@ export function ArticleView({
     const exit = pendingCorrectionExitRef.current;
     if (!exit || correctionEntry !== null || !article || !articleEl) return;
     if (exit.refocus) {
-      document.querySelector<HTMLElement>(".correction-toggle")?.focus({ preventScroll: true });
+      focusBandControl(".correction-toggle");
     }
     if (isPaginated) {
       pendingCorrectionExitRef.current = null;
@@ -3444,6 +3492,7 @@ export function ArticleView({
           : handlePlayReadAloud()
       }
       onStop={handleStopReadAloud}
+      onSessionEndFocus={() => focusBandControl(".readaloud-trigger")}
       progress={readAloudProgressOffset}
       totalGraphemes={articleTotal}
       onSeek={handleReadAloudSeek}
@@ -3609,6 +3658,17 @@ export function ArticleView({
   );
   const articleTopMeta = (
     <div className="article-top-meta">
+      {/* Paginated page 1 is a title page: the spot (mounted only on page 1)
+          leads with the work's title in the reading voice, while the header
+          h1 steps back to the running head (CSS). aria-hidden — the header
+          h1 stays the one heading and the screen-reader landing; this is
+          its visual double on the page that needs it. Scrolling mode's
+          header h1 is already the full title, so nothing renders there. */}
+      {isPaginated && (
+        <p className="article-title-page" aria-hidden="true">
+          {effectiveTitle(article)}
+        </p>
+      )}
       {/* Plan 17-03 (META-02/D17-09): the byline reads the effective author
           and effective date (override ?? canonical) at every expression so
           the guard, the rendered text, and the " · " separator condition

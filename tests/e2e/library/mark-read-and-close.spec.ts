@@ -154,7 +154,7 @@ test.describe("Issue #2 — the Mark read and close completion gesture", () => {
 
     // Scrolling mode mounts the flow-placement gesture at the article end
     // (the real mode toggle — the header-geometry clicking discipline).
-    await page.getByRole("button", { name: /reading mode/i }).click();
+    await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Mark read and close" }).click();
@@ -230,7 +230,7 @@ test.describe("Issue #2 — the Mark read and close completion gesture", () => {
     await expect(page.getByRole("heading", { level: 1, name: ARTICLE_TITLE })).toBeVisible({
       timeout: 10_000,
     });
-    await page.getByRole("button", { name: /reading mode/i }).click();
+    await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);
     await page.getByRole("button", { name: "Mark read and close" }).click();
 

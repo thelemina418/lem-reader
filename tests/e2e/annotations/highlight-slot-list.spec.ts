@@ -39,7 +39,7 @@ function slotRows(settings: Locator): Locator {
 
 /** Grow the list to ten slots through the real Add slot control. */
 async function addSlotsToTen(settings: Locator): Promise<void> {
-  const add = settings.getByRole("button", { name: "Add slot" });
+  const add = settings.getByRole("button", { name: "Add preset" });
   for (let n = (await slotRows(settings).count()) + 1; n <= 10; n++) {
     await add.click();
     await expect(slotRows(settings)).toHaveCount(n);
@@ -54,7 +54,7 @@ async function closeSettings(page: Page): Promise<void> {
 test.describe("ordered highlight slots (issue #41)", () => {
   test("the editor adds, reorders, and removes slots by keyboard", async ({ page }) => {
     const settings = await openHighlights(page);
-    const add = settings.getByRole("button", { name: "Add slot" });
+    const add = settings.getByRole("button", { name: "Add preset" });
 
     // Add: Enter on the focused button appends slot 6, opened, focus on its
     // name field.
@@ -87,10 +87,10 @@ test.describe("ordered highlight slots (issue #41)", () => {
     await page.keyboard.press("Enter");
     await expect(
       editor5.getByText(
-        "Remove slot 5 ‘Questions’? Highlights you made with it keep their color and tags.",
+        "Remove preset 5 ‘Questions’? Highlights you made with it keep their color and tags.",
       ),
     ).toBeVisible();
-    await expect(editor5.getByRole("button", { name: "Keep slot" })).toBeFocused();
+    await expect(editor5.getByRole("button", { name: "Keep preset" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog.settings-panel")).toBeVisible();
     await expect(editor5.getByRole("button", { name: "Remove" })).toBeFocused();
@@ -99,7 +99,7 @@ test.describe("ordered highlight slots (issue #41)", () => {
     // Confirm by keyboard: the slot goes, focus lands on the row that took
     // its place.
     await page.keyboard.press("Enter");
-    await editor5.getByRole("button", { name: "Remove slot" }).focus();
+    await editor5.getByRole("button", { name: "Remove preset" }).focus();
     await page.keyboard.press("Enter");
     await expect(slotRows(settings)).toHaveCount(5);
     await expect(slotRows(settings).nth(4)).toHaveAccessibleName("Slot 5: Pink");
@@ -117,10 +117,10 @@ test.describe("ordered highlight slots (issue #41)", () => {
       "Slot 3: Green, default for new highlights",
     );
     await editor.getByRole("button", { name: "Remove" }).click();
-    await editor.getByRole("button", { name: "Remove slot" }).click();
+    await editor.getByRole("button", { name: "Remove preset" }).click();
     await expect(
       settings.locator(".settings-hint", {
-        hasText: "Slot 1 is now the default for new highlights.",
+        hasText: "Preset 1 is now the default for new highlights.",
       }),
     ).toBeVisible();
     await expect(slotRows(settings).nth(0)).toHaveAccessibleName(
@@ -131,9 +131,9 @@ test.describe("ordered highlight slots (issue #41)", () => {
   test("at ten slots Add slot is unavailable and says why", async ({ page }) => {
     const settings = await openHighlights(page);
     await addSlotsToTen(settings);
-    const add = settings.getByRole("button", { name: "Add slot" });
+    const add = settings.getByRole("button", { name: "Add preset" });
     await expect(add).toHaveAttribute("aria-disabled", "true");
-    await expect(settings.getByText("Up to 10 slots")).toBeVisible();
+    await expect(settings.getByText("Up to 10 presets")).toBeVisible();
     // Still focusable (aria-disabled), and activating it adds nothing.
     await add.focus();
     await page.keyboard.press("Enter");
@@ -163,7 +163,7 @@ test.describe("ordered highlight slots (issue #41)", () => {
     // Shrink to four slots: remove slot 5.
     const editor5 = await openSlotEditor(page, 5);
     await editor5.getByRole("button", { name: "Remove" }).click();
-    await editor5.getByRole("button", { name: "Remove slot" }).click();
+    await editor5.getByRole("button", { name: "Remove preset" }).click();
     await expect(slotRows(settings)).toHaveCount(4);
     await closeSettings(page);
 

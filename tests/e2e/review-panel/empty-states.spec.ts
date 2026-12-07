@@ -114,7 +114,7 @@ test.describe("RECV-01.g review-panel empty states (10-04 both branches)", () =>
     await articleInput.fill(TITLE_B);
     await articleInput.press("Enter");
     await expect(page.locator(".review-scope-chip")).toBeVisible();
-    await page.getByLabel("Anchor confidence", { exact: true }).selectOption("orphan");
+    await page.getByLabel("Placement", { exact: true }).selectOption("orphan");
 
     await expect(page.locator(".review-row")).toHaveCount(0);
     await expect(page.locator("main > [role='status']")).toContainText(
@@ -141,7 +141,7 @@ test.describe("RECV-01.g review-panel empty states (10-04 both branches)", () =>
     // copy happens inside the live region itself (this corpus has no
     // orphan rows, so confidence=Orphan alone matches nothing).
     await expect(status).not.toContainText("No annotations match");
-    await page.getByLabel("Anchor confidence", { exact: true }).selectOption("orphan");
+    await page.getByLabel("Placement", { exact: true }).selectOption("orphan");
     await expect(status).toContainText("No annotations match these filters.");
   });
 });

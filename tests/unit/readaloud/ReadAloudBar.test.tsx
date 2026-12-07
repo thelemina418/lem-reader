@@ -67,24 +67,39 @@ function renderBar(state: TransportState, overrides: BarProps = {}) {
 }
 
 describe("ReadAloudBar — transport buttons", () => {
-  it("stopped (idle): the ONE quiet entry 'Read aloud' — no Stop, no follow text, no rate", () => {
+  it("stopped (idle): no bar at all — the entry is the band's Read aloud tool", () => {
     // The hook supplies the floor ("progress-only") even when stopped — the
-    // idle collapse must hide it anyway (issue #90's regression case).
+    // idle state must still show nothing (issue #90's regression case). The
+    // reader-band critique moved the entry into the header band, so a
+    // stopped reader has no transport on the page.
     const { container } = renderBar("stopped", { followLevel: "progress-only" });
-    expect(screen.getByRole("button", { name: "Read aloud" })).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(container.querySelector(".readaloud-bar")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
     expect(container.textContent).not.toContain(FOLLOW_LABELS["progress-only"]);
-    expect(container.textContent).not.toContain("Rate:");
+    // The ONE polite region stays mounted while idle: a refusal from the
+    // band entry is still announced.
+    expect(screen.getByRole("status")).not.toBeNull();
   });
 
-  it("idle free-floats: the pill wrapper goes chrome-less until a session exists", () => {
-    const idle = renderBar("stopped");
-    expect(idle.container.querySelector(".readaloud-cluster--idle")).not.toBeNull();
-    cleanup();
-
+  it("the pill mounts with the session, wearing its raised anatomy", () => {
     const active = renderBar("playing");
-    expect(active.container.querySelector(".readaloud-cluster--idle")).toBeNull();
+    expect(active.container.querySelector(".readaloud-bar--expanded")).not.toBeNull();
     expect(active.container.querySelector(".readaloud-cluster")).not.toBeNull();
+  });
+
+  it("a session ending with focus inside the bar hands focus back (onSessionEndFocus)", () => {
+    const onSessionEndFocus = vi.fn();
+    const h = renderBar("playing", { onSessionEndFocus });
+    screen.getByRole("button", { name: "Stop" }).focus();
+    h.rerender(<ReadAloudBar {...h} state="stopped" onSessionEndFocus={onSessionEndFocus} />);
+    expect(onSessionEndFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it("a session ending with focus elsewhere leaves focus alone", () => {
+    const onSessionEndFocus = vi.fn();
+    const h = renderBar("playing", { onSessionEndFocus });
+    h.rerender(<ReadAloudBar {...h} state="stopped" onSessionEndFocus={onSessionEndFocus} />);
+    expect(onSessionEndFocus).not.toHaveBeenCalled();
   });
 
   it("playing: the primary button's name flips to 'Pause' (state, not color)", () => {
@@ -100,11 +115,11 @@ describe("ReadAloudBar — transport buttons", () => {
     expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
   });
 
-  it("clicks route: primary in every state; Stop → onStop while a session exists", () => {
-    const idle = renderBar("stopped");
-    fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
-    expect(idle.onPrimary).toHaveBeenCalledTimes(1);
-    expect(idle.onStop).not.toHaveBeenCalled();
+  it("clicks route: primary in every session state; Stop → onStop while a session exists", () => {
+    const paused = renderBar("paused");
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(paused.onPrimary).toHaveBeenCalledTimes(1);
+    expect(paused.onStop).not.toHaveBeenCalled();
     cleanup();
 
     const playing = renderBar("playing");
@@ -146,7 +161,7 @@ describe("ReadAloudBar — pending book continuation (issue #239)", () => {
     expect(h.container.querySelector(".readaloud-follow")).toBeNull();
 
     h.rerender(<ReadAloudBar {...h} continuationPending={false} />);
-    expect(screen.getByRole("button", { name: "Read aloud" })).not.toBeNull();
+    expect(h.container.querySelector(".readaloud-bar")).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 });
@@ -175,7 +190,7 @@ describe("ReadAloudBar — the failed state (issue #167)", () => {
 
   it("the bar stays open: the cluster stays expanded and the primary reads 'Retry'", () => {
     const h = renderFailed();
-    expect(h.container.querySelector(".readaloud-cluster--idle")).toBeNull();
+    expect(h.container.querySelector(".readaloud-bar--expanded")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Retry" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Read aloud" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();

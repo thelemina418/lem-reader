@@ -152,13 +152,10 @@ async function heldDrag(page: Page, block: Locator, digit: string): Promise<void
 }
 
 async function ensureMode(page: Page, mode: "paginated" | "scrolling"): Promise<void> {
-  if (!(await modeToggle(page).getAttribute("aria-label"))?.includes(`Reading mode: ${mode}`)) {
+  if ((await modeToggle(page).getAttribute("aria-pressed")) !== String(mode === "paginated")) {
     await switchMode(page);
   }
-  await expect(modeToggle(page)).toHaveAttribute(
-    "aria-label",
-    new RegExp(`^Reading mode: ${mode}`),
-  );
+  await expect(modeToggle(page)).toHaveAttribute("aria-pressed", String(mode === "paginated"));
 }
 
 test.describe("held-number selection (issue #197/#220)", () => {

@@ -236,9 +236,9 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-03 deep-link arriva
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
     // The seeded preference actually hydrated (the arrival below would be
     // geometrically different otherwise, but pin the mode explicitly).
-    await expect(page.getByRole("button", { name: /^Reading mode:/ })).toHaveAttribute(
-      "aria-label",
-      "Reading mode: scrolling",
+    await expect(page.getByRole("button", { name: "Paginated reading" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
     await expectFocusedArrival(page);
   });

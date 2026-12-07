@@ -264,8 +264,10 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     page,
   }) => {
     await openEssay(page);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible({
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible({
       timeout: 10_000,
     });
 
@@ -312,8 +314,10 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     page,
   }) => {
     await openEssay(page);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible({
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible({
       timeout: 10_000,
     });
 
@@ -360,8 +364,10 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openEssay(page);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible({
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible({
       timeout: 10_000,
     });
 

@@ -111,7 +111,6 @@ test.describe("Forced colors (A11Y-05)", () => {
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(toggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
   });
 
   test("every panel control has a visible focus outline when focused (UI-SPEC §Interaction 4)", async ({

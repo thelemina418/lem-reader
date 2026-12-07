@@ -362,6 +362,16 @@ test.describe("ANNO-09/ANNO-10 paginated span coverage (19-04)", () => {
   test("(d) a caption-endpoint span marks the figcaption on the mounted page (caption routing pin)", async ({
     page,
   }) => {
+    // The pair this cell needs (a paragraph, then a captioned figure, on ONE
+    // mounted page) depends on where the page breaks fall, and figures are
+    // atomic: at the 1280×720 default every captioned figure in this fixture
+    // starts a page, its paragraph left on the page before. A taller page
+    // holds the pairs with room to spare — at 1280×1200 page 1 carries
+    // blocks 0–6 (paragraph 3 + figure 4 mid-page) and page 2 blocks 7–10
+    // (paragraph 8 + figure 9 mid-page), so a small page-chrome or
+    // font-metric shift cannot split both pairs. The assertions below are
+    // unchanged.
+    await page.setViewportSize({ width: 1280, height: 1200 });
     await openArticle(page, FIXTURES[1]!); // figure-heavy, paginated
     const total = await totalPages(page);
     let pair: { paraIdx: number; figIdx: number } | null = null;

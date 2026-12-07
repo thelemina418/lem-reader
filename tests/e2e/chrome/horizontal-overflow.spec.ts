@@ -283,7 +283,7 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
       await expectNoSideways(page, "after selection drag");
 
       // (d) Scroll → paginated mode switch.
-      const toggle = page.getByRole("button", { name: /^Reading mode/ });
+      const toggle = page.getByRole("button", { name: "Paginated reading" });
       await markPaginationEpoch(page);
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -300,7 +300,7 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
       page,
     }) => {
       await openProbe(page, width);
-      const toggle = page.getByRole("button", { name: /^Reading mode/ });
+      const toggle = page.getByRole("button", { name: "Paginated reading" });
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await expect(page.locator("main#main.paginated-main")).toHaveCount(0);

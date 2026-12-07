@@ -320,7 +320,7 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
     ).toBe(diagnosticsBefore);
 
     // ── Scrolling half: establish a scroll offset, then open/close/open.
-    await page.getByRole("button", { name: /^Reading mode:/ }).click();
+    await page.getByRole("button", { name: "Paginated reading" }).click();
     await page.waitForFunction(
       () =>
         !!document.querySelector(
@@ -380,9 +380,12 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
         bodyClientW: document.body.clientWidth,
         buttons: {
           contents: buttonBox(".toc-trigger"),
-          tags: buttonBox(".tags-trigger"),
+          // Below 640px tags (with read aloud and the correction view)
+          // fold behind the "More reading tools" disclosure — the band
+          // keeps at most four tool icons plus that disclosure.
+          more: buttonBox(".header-overflow-toggle"),
           annotations: buttonBox(".annotations-trigger"),
-          mode: buttonBox(".mode-toggle"),
+          mode: buttonBox(".mode-toggle:not(.correction-toggle)"),
           gear: buttonBox(".gear-button"),
         },
       };

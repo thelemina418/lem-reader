@@ -161,15 +161,15 @@ test.describe("A11Y-01 keyboard shortcuts H/N (05-05)", () => {
   test("H does not conflict with M (mode toggle) — both fire independently", async ({ page }) => {
     await openArticle(page, FIXTURE);
     const modeToggleBefore = await page
-      .getByRole("button", { name: /^Reading mode:/ })
-      .getAttribute("aria-label");
+      .getByRole("button", { name: "Paginated reading" })
+      .getAttribute("aria-pressed");
     // M switches mode (does not create a highlight).
     await page.keyboard.press("m");
     await page.waitForTimeout(400);
     await expect(page.locator("mark.highlight")).toHaveCount(0);
     const modeToggleAfter = await page
-      .getByRole("button", { name: /^Reading mode:/ })
-      .getAttribute("aria-label");
+      .getByRole("button", { name: "Paginated reading" })
+      .getAttribute("aria-pressed");
     expect(modeToggleAfter, "M flipped the mode").not.toBe(modeToggleBefore);
     // Now select + H creates a highlight in the new mode (independent).
     const blockIdx = await findFirstBlockWithText(page, 24);

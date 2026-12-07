@@ -57,6 +57,16 @@ function saveAsLabel(slot: HighlightSlot, index: number, isDefault: boolean): st
 }
 import type { HighlightTintBases } from "../../settings/highlightTint";
 
+/** The visible caption under a slot's tint: the reader's name, or — for an
+ * unnamed slot — its colour state alone (the number already sits on the
+ * tint, so "Slot 6 ·" would only repeat it). */
+function slotCaption(slot: HighlightSlot, index: number): string {
+  const display = slotDisplayName(slot, index);
+  if (display === slot.name) return display;
+  const separator = display.indexOf(" · ");
+  return separator >= 0 ? display.slice(separator + 3) : display;
+}
+
 export interface SelectionToolbarProps {
   /**
    * The live selection rect (from ArticleView's selectionchange listener).
@@ -297,15 +307,22 @@ export function SelectionToolbar({
                   key={slot.id}
                   type="button"
                   className="selection-toolbar-button selection-toolbar-slot"
+                  data-default={i === defaultSlotIndex ? "true" : undefined}
                   aria-label={slotLabel(slot, i)}
                   aria-describedby={`${descriptionId}${i === defaultSlotIndex ? ` ${descriptionId}-default` : ""}`}
                   {...inspectionProps(label, () => onActivateSlot(i))}
                 >
-                  {/* SlotSwatch derives theme-safe custom tints. The number
-                    remains readable on a theme surface, not arbitrary color. */}
-                  <SlotSwatch slot={slot} bases={bases} />
-                  <span className="selection-toolbar-slot-number" aria-hidden="true">
-                    {i + 1}
+                  {/* SlotSwatch derives theme-safe custom tints; every slot
+                    fill carries theme ink at ≥ 4.5:1, so the number sits
+                    directly on its tint. The visible caption names the slot
+                    (decorative to AT — aria-label already carries the name). */}
+                  <SlotSwatch slot={slot} bases={bases}>
+                    <span className="selection-toolbar-slot-number" aria-hidden="true">
+                      {i + 1}
+                    </span>
+                  </SlotSwatch>
+                  <span className="selection-toolbar-slot-name" aria-hidden="true">
+                    {slotCaption(slot, i)}
                   </span>
                 </button>
               );

@@ -237,7 +237,7 @@ test.describe("issue #119 review-panel highlight colors", () => {
     await expect(ambigDialog).toBeVisible();
     await ambigDialog.getByRole("button", { name: "Apply slot 2: Yellow" }).click();
     await expect(ambigRow).toHaveClass(/review-item-color-yellow/);
-    await expect(ambigRow.locator(".review-badge-ambiguous")).toHaveText("Uncertain anchor");
+    await expect(ambigRow.locator(".review-badge-ambiguous")).toHaveText("Uncertain placement");
     // The disabled jump keeps its honest name (color-independent — the
     // stripe + color button carry the choice) — the anchor status is
     // derived, never stored, so recoloring cannot move it.
@@ -256,7 +256,7 @@ test.describe("issue #119 review-panel highlight colors", () => {
       NOTE_ORPHAN.text,
     );
     await expect(rowByExcerpt(page, AMBIG_SENTENCE).locator(".review-badge-ambiguous")).toHaveText(
-      "Uncertain anchor",
+      "Uncertain placement",
     );
   });
 });

@@ -65,8 +65,8 @@ test.beforeEach(async ({ page }) => {
 
 /** True when the reader is currently in `mode` (per the mode toggle). */
 async function inMode(page: Page, mode: "paginated" | "scrolling"): Promise<boolean> {
-  const label = await modeToggle(page).getAttribute("aria-label");
-  return label?.endsWith(mode) ?? false;
+  const pressed = await modeToggle(page).getAttribute("aria-pressed");
+  return pressed === String(mode === "paginated");
 }
 
 /**

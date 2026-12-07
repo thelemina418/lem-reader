@@ -13,13 +13,24 @@ import { activeCustomColor } from "../../annotations/highlightSlots";
 import { customHighlightTint } from "../../settings/highlightTint";
 import type { HighlightTintBases } from "../../settings/highlightTint";
 
-export function SlotSwatch({ slot, bases }: { slot: HighlightSlot; bases?: HighlightTintBases }) {
+export function SlotSwatch({
+  slot,
+  bases,
+  children,
+}: {
+  slot: HighlightSlot;
+  bases?: HighlightTintBases;
+  /** Optional decorative content painted on the tint (the toolbar's number). */
+  children?: React.ReactNode;
+}) {
   const tint = customHighlightTint(activeCustomColor(slot), bases);
   return (
     <span
       className={`highlight-color-swatch${tint !== undefined ? "" : ` highlight-color-swatch-${slot.color}`}`}
       style={tint !== undefined ? { background: tint } : undefined}
       aria-hidden="true"
-    />
+    >
+      {children}
+    </span>
   );
 }
