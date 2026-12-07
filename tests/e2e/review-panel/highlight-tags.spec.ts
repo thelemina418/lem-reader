@@ -226,15 +226,15 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     await seedAndOpenReview(page);
 
     await page.getByRole("button", { name: `Filter by Annotation tag: ${HL_TAG}` }).click();
-    const confidence = page.getByLabel("Anchor confidence", { exact: true });
+    const confidence = page.getByLabel("Placement", { exact: true });
 
     // "margin" ∧ Ambiguous → only the ambiguous row, still badged.
-    await confidence.selectOption({ label: "Ambiguous" });
+    await confidence.selectOption({ label: "Uncertain" });
     await expect(page.locator(".review-row")).toHaveCount(1);
-    await expect(page.locator("li.review-item").first()).toContainText("Uncertain anchor");
+    await expect(page.locator("li.review-item").first()).toContainText("Uncertain placement");
 
     // "margin" ∧ Orphan → only the orphan tail row ("Article missing").
-    await confidence.selectOption({ label: "Orphan" });
+    await confidence.selectOption({ label: "Article missing" });
     await expect(page.locator(".review-row")).toHaveCount(1);
     await expect(page.locator("li.review-item").first()).toContainText("Article missing");
   });
@@ -305,7 +305,7 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     const ambiguousRow = page.locator("li.review-item", {
       hasText: AMBIG_SENTENCE,
     });
-    await expect(ambiguousRow).toContainText("Uncertain anchor");
+    await expect(ambiguousRow).toContainText("Uncertain placement");
     await expect(
       page.locator("li.review-item", { hasText: AMBIG_SENTENCE }).locator("button.review-jump"),
     ).toBeDisabled();
@@ -313,8 +313,8 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     // Composition after the edit: highlight tag "revisit" ∧ Ambiguous →
     // exactly this row.
     await page.getByRole("button", { name: "Filter by Annotation tag: revisit" }).click();
-    await page.getByLabel("Anchor confidence", { exact: true }).selectOption({
-      label: "Ambiguous",
+    await page.getByLabel("Placement", { exact: true }).selectOption({
+      label: "Uncertain",
     });
     await expect(page.locator(".review-row")).toHaveCount(1);
     await expect(page.locator(".review-row").first()).toContainText(AMBIG_SENTENCE);

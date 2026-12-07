@@ -43,7 +43,7 @@ import { HighlightSlotEntry } from "./HighlightSlotEntry";
 import { TagEntry } from "../TagEntry";
 import { effectiveZoom } from "./anchorPosition";
 import { marginNoteTopFor } from "./MarginNotes";
-import { AnnotationIconButton } from "./AnnotationIconButton";
+import { ActionButton } from "../../ui/ActionButton";
 import { CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 
 /** Issue #176 — the ONE measure-and-choose step shared by the open path and
@@ -1246,15 +1246,17 @@ export function NotePopover(): React.ReactElement | null {
                   note + Done at the inline end. Add note leaving (writing
                   opened) leaves its gap empty — no other control moves. */}
               <div className="annotation-panel-footer-start">
-                <AnnotationIconButton
+                <ActionButton
                   label="Copy highlight"
+                  text="Copy"
+                  icon={<CopyIcon />}
                   disabled={working}
                   onActivate={() => void handleCopy()}
-                >
-                  <CopyIcon />
-                </AnnotationIconButton>
-                <AnnotationIconButton
+                />
+                <ActionButton
                   label="Delete highlight"
+                  text="Delete"
+                  icon={<TrashIcon />}
                   className="annotation-panel-delete"
                   buttonRef={deleteButtonRef}
                   disabled={working}
@@ -1268,9 +1270,7 @@ export function NotePopover(): React.ReactElement | null {
                       setConfirmDeleteFor(activeId);
                     } else void performDelete();
                   }}
-                >
-                  <TrashIcon />
-                </AnnotationIconButton>
+                />
               </div>
               {/* Success belongs to the modal's live region: the article-level
                 announcement is inert while showModal keeps the editor open. */}
@@ -1291,8 +1291,10 @@ export function NotePopover(): React.ReactElement | null {
               </StatusRegion>
               <div className="annotation-panel-footer-end">
                 {!noteVisible && (
-                  <AnnotationIconButton
+                  <ActionButton
                     label="Add note"
+                    text="Note"
+                    icon={<EditIcon />}
                     align="end"
                     className="annotation-panel-add-note"
                     onActivate={() => {
@@ -1301,9 +1303,7 @@ export function NotePopover(): React.ReactElement | null {
                         popoverRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus(),
                       );
                     }}
-                  >
-                    <EditIcon />
-                  </AnnotationIconButton>
+                  />
                 )}
                 {noteSavePhase === "error" && (
                   <BusyButton

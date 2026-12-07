@@ -213,11 +213,11 @@ it("clears filters and article search while preserving sorting, without a Back c
     </SettingsProvider>,
   );
   await user.selectOptions(screen.getByLabelText("Sort"), "position");
-  await user.selectOptions(screen.getByLabelText("Anchor confidence"), "orphan");
+  await user.selectOptions(screen.getByLabelText("Placement"), "orphan");
   await user.type(screen.getByRole("combobox", { name: "Article" }), "missing");
   await user.click(screen.getByRole("button", { name: "Filter by Annotation tag: essays" }));
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
-  expect(screen.getByLabelText("Anchor confidence")).toHaveValue("all");
+  expect(screen.getByLabelText("Placement")).toHaveValue("all");
   expect(screen.getByLabelText("Sort")).toHaveValue("position");
   expect(screen.getByRole("combobox", { name: "Article" })).toHaveValue("");
   expect(screen.getByRole("button", { name: "Filter by Annotation tag: essays" })).toHaveAttribute(

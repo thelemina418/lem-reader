@@ -453,7 +453,7 @@ describe("ReviewView highlight colors (issue #119)", () => {
     });
   });
 
-  it("ambiguous row: recolor works, 'Uncertain anchor' badge survives, jump stays disabled", async () => {
+  it("ambiguous row: recolor works, 'Uncertain placement' badge survives, jump stays disabled", async () => {
     renderReview();
     const { user, dialog } = await openColorDialog(AMBIGUOUS_SENTENCE);
     await user.click(slotPill(dialog, 4)); // Apply slot 5: Pink
@@ -463,7 +463,7 @@ describe("ReviewView highlight colors (issue #119)", () => {
     await waitFor(() => {
       const row = rowByExcerpt(AMBIGUOUS_SENTENCE)!;
       expect(row.classList.contains("review-item-color-pink")).toBe(true);
-      expect(row.querySelector(".review-badge-ambiguous")?.textContent).toBe("Uncertain anchor");
+      expect(row.querySelector(".review-badge-ambiguous")?.textContent).toBe("Uncertain placement");
     });
     const jump = screen.getByRole("button", {
       name: `Go to highlight: ${AMBIGUOUS_SENTENCE}. This highlight can't be located, so jumping is disabled.`,
