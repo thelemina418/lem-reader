@@ -156,7 +156,10 @@ test.describe("Correction view (#70)", () => {
   }) => {
     await openArticle(page, FIXTURE);
     const turned = await locationSaveMarker(page);
-    await turnToPage(page, 1);
+    // Page 3, not page 2: the scroll-back target (block 1) must sit ABOVE
+    // the entry passage. Page 1 carries the title page and the back row, so
+    // block 1 can run over onto page 2 — page 3 always starts past it.
+    await turnToPage(page, 2);
     // Let the page turn's debounced position save land first.
     await waitForLocationSaved(page, FIXTURE, turned);
     const savedBefore = await readLocationOffset(page, FIXTURE);
