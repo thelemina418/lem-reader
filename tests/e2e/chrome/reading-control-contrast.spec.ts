@@ -201,7 +201,7 @@ test.describe("reading-control contrast (issue #192)", () => {
       // (--brass-bright, ≥ 3:1 on the band in every room), never the paper
       // ring. A real Tab from the adjacent trigger lands :focus-visible.
       if (test.info().project.name !== "webkit") {
-        await page.getByRole("button", { name: "Correction view", exact: true }).focus();
+        await page.getByRole("button", { name: "Correct article layout", exact: true }).focus();
         await page.keyboard.press("Tab");
         await expect(toggle).toBeFocused();
         await expect(toggle).toHaveCSS("outline-color", room.brassBright);

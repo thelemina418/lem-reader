@@ -61,7 +61,7 @@ test.describe("READ-05 progress hairline", () => {
         await page.goto(`${BASE}/#/article/${FIXTURE}`);
         await expect(page.locator(".page-viewport")).toBeVisible();
         if (mode === "scrolling") {
-          await page.getByRole("button", { name: /reading mode/i }).click();
+          await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
           await expect(page.locator(".page-viewport")).toHaveCount(0);
         }
         await page.evaluate(() => document.fonts.ready);
@@ -87,7 +87,7 @@ test.describe("READ-05 progress hairline", () => {
     await expect(steppedFill).toHaveCSS("transition-duration", "0.4s");
     // Scrolling mode remounts the continuous hairline (scroll events stream
     // small deltas): the tight 200ms tracking ease-out.
-    await page.getByRole("button", { name: /reading mode/i }).click();
+    await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);
     const fill = page.locator(".progress-hairline-fill");
     await expect(fill).toHaveCSS("transition-property", "transform");
@@ -126,7 +126,7 @@ test.describe("READ-05 progress hairline", () => {
     // page-ratio fill (0 at page 1) and can never reach 0.9. Pin scrolling
     // via the REAL mode toggle (the header-geometry scrolling-test
     // discipline — same path as the M shortcut).
-    await page.getByRole("button", { name: /reading mode/i }).click();
+    await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);
 
     // Scroll to the bottom of the article.

@@ -62,7 +62,7 @@ test.describe("A11Y-08 section-change announce", () => {
     // unpinned run never crosses the h2 and the announce never fires. Pin
     // scrolling via the REAL mode toggle (the header-geometry scrolling-
     // test discipline — same path as the M shortcut).
-    await page.getByRole("button", { name: /reading mode/i }).click();
+    await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);
 
     // The live region exists and is polite (never assertive). There may be
@@ -107,7 +107,7 @@ test.describe("A11Y-08 section-change announce", () => {
     // above — the fast-scroll coalescing under test only exists when the
     // window actually scrolls (the paginated default locks it, which would
     // make "no flood" pass vacuously).
-    await page.getByRole("button", { name: /reading mode/i }).click();
+    await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);
 
     // Capture every text update to the live region across a fast scroll.

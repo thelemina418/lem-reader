@@ -221,7 +221,7 @@ test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
 
     // Switch to scrolling via the header mode toggle (the shared
     // handleToggleMode path — same as the M shortcut).
-    await page.getByRole("button", { name: /reading mode/i }).click();
+    await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);
 
     const geom = await page.evaluate(() => {
