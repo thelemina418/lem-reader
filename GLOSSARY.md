@@ -83,3 +83,23 @@ _Avoid_: subscription (that is following a feed), premium, pro
 **Parallel edit**:
 The same note changed on two devices before they synced. Both versions are kept and shown until the reader chooses one; neither is silently discarded.
 _Avoid_: conflict, merge conflict, overwrite
+
+**Theme**:
+A named visual family — its palette, materials, and identity — that always comes in both a Light and a Dark version. Choosing a theme never chooses an appearance.
+_Avoid_: theme (when meaning one palette such as "Night"), skin, mode
+
+**Appearance**:
+Whether the chosen theme shows its Light or its Dark version, or follows the device's system setting. Flipping it keeps the theme.
+_Avoid_: theme (when meaning light/dark), dark theme, color scheme
+
+**Progress ribbon**:
+The band under the header showing how far through the current reading the reader is. It is decorative; screen readers hear progress another way. Its look is a device setting, kept across theme and appearance changes.
+_Avoid_: hairline, progress bar (when meaning the reader's ribbon)
+
+**Custom theme**:
+A theme the reader makes by duplicating another theme and editing its Light and Dark versions side by side. It is named, renamable, and deletable, and travels with the library like highlight slots do; which theme a device shows stays a device setting.
+_Avoid_: custom slot, custom light / custom dark (as separate themes)
+
+**Theme set**:
+A group of themes released together around one idea, such as a future Pride set.
+_Avoid_: collection (that groups readings), theme pack
