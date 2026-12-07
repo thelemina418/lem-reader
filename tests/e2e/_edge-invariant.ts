@@ -268,7 +268,7 @@ export async function assertCorrectionViewInvariant(
     audit.viewClientW + 1,
   );
   await expect(
-    page.getByRole("button", { name: "Correction view" }),
+    page.getByRole("button", { name: "Correct article layout" }),
     `${label}: Correction view toggle missing`,
   ).toBeVisible();
   await expect(
@@ -524,7 +524,7 @@ export async function assertDestinationInvariant(
       },
       {
         desc: "anchor-confidence filter combobox",
-        locator: page.getByRole("combobox", { name: "Anchor confidence" }),
+        locator: page.getByRole("combobox", { name: "Placement" }),
       },
       {
         desc: "sort select",

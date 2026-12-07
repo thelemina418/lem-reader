@@ -22,11 +22,11 @@ describe("channelForHostname", () => {
 
 describe("versionLine", () => {
   it("names the channel, version and commit on Next", () => {
-    expect(versionLine("next", "2.1.0", "da62507")).toBe("Next · 2.1.0 · da62507");
+    expect(versionLine("next", "2.1.0", "da62507")).toBe("Keepbook Next · 2.1.0 · da62507");
   });
 
-  it("is the version alone on Production", () => {
-    expect(versionLine("production", "2.1.0", "da62507")).toBe("2.1.0");
+  it("is the product name and version on Production", () => {
+    expect(versionLine("production", "2.1.0", "da62507")).toBe("Keepbook 2.1.0");
   });
 });
 

@@ -40,11 +40,12 @@ export function isLegacyDomain(hostname: string): boolean {
 }
 
 /**
- * The Settings version line: `Next · <version> · <sha>` on Next, the version
- * alone on Production (the SHA is a Next-only diagnostic).
+ * The Settings version line, labeled with the product name so it never reads
+ * as a stray number: `Keepbook Next · <version> · <sha>` on Next,
+ * `Keepbook <version>` on Production (the SHA is a Next-only diagnostic).
  */
 export function versionLine(channel: Channel, version: string, sha: string): string {
-  return channel === "next" ? `Next · ${version} · ${sha}` : version;
+  return channel === "next" ? `Keepbook Next · ${version} · ${sha}` : `Keepbook ${version}`;
 }
 
 /**

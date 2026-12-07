@@ -218,7 +218,7 @@ test.describe("reading-control contrast (issue #192)", () => {
     if (test.info().project.name !== "webkit") {
       // Spec #68 (#70): the Correction view toggle sits between the drawer
       // trigger and the mode toggle, so the adjacent trigger is that toggle.
-      await page.getByRole("button", { name: "Correction view", exact: true }).focus();
+      await page.getByRole("button", { name: "Correct article layout", exact: true }).focus();
       await page.keyboard.press("Tab");
       await expect(toggle).toBeFocused();
       const ring = await page.evaluate(() => {

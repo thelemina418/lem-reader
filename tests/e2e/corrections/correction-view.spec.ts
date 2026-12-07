@@ -41,7 +41,7 @@ function correctionView(page: Page) {
 }
 
 function correctionToggle(page: Page) {
-  return page.getByRole("button", { name: "Correction view" });
+  return page.getByRole("button", { name: "Correct article layout" });
 }
 
 /** The data-block-index of the first block whose box is below the header
