@@ -569,6 +569,19 @@ body {
   outline-offset: 2px;
 }
 /* outline: 0/none FORBIDDEN unless an equivalent replacement is supplied */
+/* Focus on enamel takes the lit metal (DESIGN.md: "#8a6a24 on paper,
+   #c9a24e lit on boards"). The paper ring (--focus-ring) is the deep quiet
+   brass of the Daylight register — 2.74:1 on the Daylight band, below WCAG
+   1.4.11. Every enamel surface re-points the token to --brass-bright, which
+   each preset and both custom rooms already hold at ≥ 3:1 on --board (the
+   Two Registers Rule's lit metal; pinned in bandFocusRing.test.ts), so every
+   ring drawn inside the band — global rule or a component's own
+   `outline: … var(--focus-ring)` — lands on the board in the board's metal.
+   Paper focus stays untouched. */
+.app-header,
+.skip-link {
+  --focus-ring: var(--brass-bright);
+}
 
 /* Browser surfaces carry the world (craft-floor browser-surfaces check):
    text selection paints the classification tint under the theme's own
