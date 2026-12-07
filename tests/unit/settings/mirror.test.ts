@@ -268,4 +268,33 @@ describe("index.html inline script sync checks", () => {
       expect(inline[key]).toEqual(SPACING_PRESETS[key]);
     }
   });
+
+  // Issue #168 — the ribbon's height is page budget, so the hint paints it.
+  it("inline PROGRESS_RIBBON_THICKNESS_PX copy equals tokens.ts", async () => {
+    const { PROGRESS_RIBBON_THICKNESS_PX } = await import("../../../src/settings/tokens");
+    expect(evalMarkedMap("PROGRESS_RIBBON_THICKNESS_PX")).toEqual(PROGRESS_RIBBON_THICKNESS_PX);
+  });
+
+  it.each([
+    [{ progressRibbonThickness: "bold" }, "6px", undefined],
+    [{ progressRibbonThickness: "bold", progressRibbonVisible: false }, "0px", "hidden"],
+    [{ progressRibbonThickness: "giant" }, undefined, undefined],
+  ])("paints the ribbon's space before React executes (%j)", (patch, height, flag) => {
+    const script = INDEX_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    const props: Record<string, string> = {};
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: {
+        setProperty(name: string, value: string) {
+          props[name] = value;
+        },
+      },
+    };
+    runInNewContext(script!, {
+      document: { documentElement: root },
+      localStorage: { getItem: () => JSON.stringify({ ...NON_DEFAULT, ...patch }) },
+    });
+    expect(props["--ribbon-height"]).toBe(height);
+    expect(root.dataset.progressRibbon).toBe(flag);
+  });
 });

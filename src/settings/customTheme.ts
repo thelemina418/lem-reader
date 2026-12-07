@@ -86,6 +86,7 @@ import type {
   CustomTheme,
   CustomThemeSlot,
   CustomThemeTokens,
+  HighlightColor,
   ReaderSettings,
 } from "../content/schema";
 
@@ -472,6 +473,32 @@ function walkAwayFrom(hex: string, againstHex: string, target: number): string {
   return contrastRatio(lighterExtreme, againstHex) >= contrastRatio(darkerExtreme, againstHex)
     ? lighterExtreme
     : darkerExtreme;
+}
+
+/**
+ * Issue #168 — a reader-chosen non-text color made visible on one surface:
+ * the SAME walk the focus ring takes (hue and chroma kept, lightness walked
+ * away from the surface until it clears 3:1 with the focus ring's margin).
+ * The original hex returns unchanged when it already passes. Lowercase out.
+ */
+export function nonTextColorOn(hex: string, surfaceHex: string): string {
+  return walkAwayFrom(hex.toLowerCase(), surfaceHex.toLowerCase(), FOCUS_TARGET_RATIO);
+}
+
+/** Issue #168 — the progress ribbon's seed for a named highlight color: the
+ * named hue (NAMED_HIGHLIGHT_HUES) at a mid lightness and a ribbon-strength
+ * chroma, before the nonTextColorOn walk fits it to the surface. "default"
+ * (Neutral) is the warm marker family at a quiet chroma. */
+const RIBBON_SEED_L = 0.62;
+const RIBBON_SEED_C = 0.13;
+const RIBBON_NEUTRAL_C = 0.03;
+export function namedRibbonSeed(name: HighlightColor): string {
+  const hue = name === "default" ? NAMED_HIGHLIGHT_HUES.yellow : NAMED_HIGHLIGHT_HUES[name];
+  return okLchToHex({
+    L: RIBBON_SEED_L,
+    C: name === "default" ? RIBBON_NEUTRAL_C : RIBBON_SEED_C,
+    h: (hue * Math.PI) / 180,
+  });
 }
 
 /** Find the nearest same-hue metal that clears both paper grounds. Unlike

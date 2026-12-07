@@ -40,6 +40,7 @@ import { RestoreStarterButton } from "./RestoreStarterButton";
 // Issue #195 — the highlight slots' editor (its own module: the editor
 // is form-heavy and settings-only; the panel stays readable).
 import { HighlightSlotSettings } from "./HighlightSlotSettings";
+import { ProgressRibbonSettings } from "./ProgressRibbonSettings";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { useSettings } from "../settings/SettingsContext";
@@ -861,6 +862,10 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 <CustomThemeBuilder />
               </Suspense>
             )}
+
+            {/* Issue #168 — the progress ribbon (device settings: shown,
+              thickness, color). */}
+            <ProgressRibbonSettings />
 
             <fieldset className="settings-section">
               <legend>Motion</legend>

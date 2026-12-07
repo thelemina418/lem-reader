@@ -133,7 +133,7 @@ export const COLOR_SETTLE_MS = 300;
  *     named-pick path (the radio click is the LATER intent; a settle firing
  *     after it must not resurrect the custom color the reader abandoned).
  */
-function useColorDraft({
+export function useColorDraft({
   committed,
   onPatch,
 }: {

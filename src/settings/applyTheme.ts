@@ -43,6 +43,7 @@
 import type { ReaderSettings } from "../content/schema";
 import { FONT_STACKS, SPACING_PRESETS } from "./tokens";
 import { CUSTOM_COLOR_PROPS, activeSlotTheme, resolveCustomTheme } from "./customTheme";
+import { resolveProgressRibbon } from "./progressRibbon";
 
 export function applyTheme(s: ReaderSettings): void {
   const root = document.documentElement;
@@ -66,4 +67,15 @@ export function applyTheme(s: ReaderSettings): void {
       root.style.removeProperty(prop);
     }
   }
+  // Issue #168 — the progress ribbon (a device setting): its height joins
+  // the paginated page budget through --ribbon-height (0 when hidden — the
+  // space goes too, so the surface's ResizeObserver repaginates), and a
+  // non-theme color writes --ribbon-fill already walked to 3:1 against the
+  // active surface. The theme fill removes the inline write so the theme's
+  // --progress-fill paints.
+  const ribbon = resolveProgressRibbon(s);
+  root.dataset.progressRibbon = ribbon.visible ? "shown" : "hidden";
+  root.style.setProperty("--ribbon-height", `${ribbon.heightPx}px`);
+  if (ribbon.fill !== undefined) root.style.setProperty("--ribbon-fill", ribbon.fill);
+  else root.style.removeProperty("--ribbon-fill");
 }

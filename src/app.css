@@ -81,6 +81,10 @@
      the lit underline is a border COLOR by default (the wash joins it via
      border-image in the specialty section below). */
   --progress-fill: var(--accent);
+  /* Issue #168 — the progress ribbon's height (the Medium default; applyTheme
+     and the index.html paint hint write the reader's thickness, 0px when
+     the ribbon is hidden). It is part of the paginated page budget. */
+  --ribbon-height: 4px;
   --band-edge: var(--brass-bright);
   --lit-underline: var(--brass-bright);
   /* Warm paper (sepia) — the optional manila reading room, a deliberate
@@ -811,7 +815,10 @@ main#main.paginated-main {
   box-sizing: border-box;
   height: calc(100vh - 48px);
   height: calc(100dvh - 48px);
-  padding-block: var(--space-2xl);
+  /* Issue #168 — the ribbon sits at the top of main: its height joins the
+     top inset so the page starts below it and the surface (budgeted with
+     the same --ribbon-height) fills main exactly. */
+  padding-block: calc(var(--space-2xl) + var(--ribbon-height)) var(--space-2xl);
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -1365,7 +1372,8 @@ a:hover {
   /* border-box keeps the band EXACTLY 48px including the 1px brass rule —
      content-box made it 49px, so the rule painted over the top pixel of the
      progress hairline (fixed at top: 48px, z-index below this header) and
-     halved its visible fill. Every budget above computes 48 + 2 from this. */
+     halved its visible fill. Every budget computes 48 + --ribbon-height
+     from this. */
   box-sizing: border-box;
   padding-inline: var(--space-lg);
   background: var(--board);
@@ -2201,24 +2209,35 @@ dialog.add-dialog {
  * ════════════════════════════════════════════════════════════════════════ */
 
 /* ── Progress hairline (decorative, aria-hidden) ─────────────────────────── */
-/* Shared 2px track. Library-card instances stay in normal flow; reader call
-   sites opt into the viewport modifier below. */
+/* Shared 2px track. Library-card instances stay in normal flow and keep this
+   thin, theme-styled line; the reader's ribbon is the viewport modifier. */
 .progress-hairline {
   height: 2px;
   background: color-mix(in srgb, var(--ink-soft) 20%, transparent);
   pointer-events: none; /* decorative — never intercepts clicks */
 }
-/* Fixed immediately under the 48px header. Track = --ink-soft at low alpha;
-   fill = --accent (UI-SPEC §Color accent-reserved line 269). */
+/* The reader's progress ribbon (issue #168, GLOSSARY "Progress ribbon"),
+   fixed immediately under the 48px header. Its height is the reader's
+   thickness (--ribbon-height: Thin 2 / Medium 4 / Bold 6px) and is spent
+   from the paginated page budget below. The track is raised so the unread
+   part reads as a channel, not a faint tint. Fill = the reader's walked
+   color (--ribbon-fill) or the theme's --progress-fill. */
 .progress-hairline-viewport {
   position: fixed;
   top: 48px; /* immediately under the .app-header (min-height: 48px) */
   left: 0;
   right: 0;
+  height: var(--ribbon-height);
+  background: color-mix(in srgb, var(--ink-soft) 34%, transparent);
   z-index: var(
     --z-chrome
   ); /* above article content, below .app-header (z-index: 10) and
                  below dialogs (top-layer, unaffected by z-index) */
+}
+/* Hidden removes the space too: --ribbon-height is 0px, and the element
+   stops painting at all. */
+:root[data-progress-ribbon="hidden"] .progress-hairline-viewport {
+  display: none;
 }
 /* Full-width fill; transform changes never affect layout. The fill is the
    --progress-fill ribbon hook (ADR 0006): --accent in every preset and
@@ -2228,6 +2247,21 @@ dialog.add-dialog {
   width: 100%;
   background: var(--progress-fill);
   transform-origin: left;
+}
+.progress-hairline-viewport .progress-hairline-fill {
+  background: var(--ribbon-fill, var(--progress-fill));
+}
+/* Forced colors would map both track and fill to Canvas and erase the
+   ribbon; keep a visible system-color fill on a GrayText channel. */
+@media (forced-colors: active) {
+  .progress-hairline-viewport {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+  .progress-hairline-viewport .progress-hairline-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -2269,7 +2303,7 @@ dialog.add-dialog {
 
 /* ── Paginated article-body modifier (page content-box geometry) ─────────── */
 /* Page content-box geometry — viewport-bounding per UI-SPEC §Layout. The
-   48px header + 2px hairline + 2x the 2xl inset (top + bottom) reserve calm
+   48px header + the progress ribbon (--ribbon-height, issue #168) + 2x the 2xl inset (top + bottom) reserve calm
    whitespace; the reader never scrolls inside the article body.
    touch-action keeps pinch-zoom available; vertical gestures have no scroll
    range in paginated mode and therefore cannot displace the page surface. */
@@ -2285,7 +2319,7 @@ dialog.add-dialog {
      feature-gated — source-order doubling (the old height fallback trick)
      would make var() consumers invalid at computed-value time on legacy
      engines instead of falling back. */
-  --paginated-budget: calc(100vh - 48px - 2px - 2 * var(--space-2xl));
+  --paginated-budget: calc(100vh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));
   height: var(--paginated-budget);
   /* Mobile browser chrome changes the visible page height without changing
      legacy `vh`. Size the source geometry box to the dynamic viewport so the
@@ -2326,7 +2360,7 @@ dialog.add-dialog {
 }
 @supports (height: 100dvh) {
   .article-body.paginated-surface {
-    --paginated-budget: calc(100dvh - 48px - 2px - 2 * var(--space-2xl));
+    --paginated-budget: calc(100dvh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));
   }
 }
 
@@ -2419,7 +2453,7 @@ dialog.add-dialog {
 }
 .article-body.paginated-surface > header .back-to-library {
   position: fixed;
-  top: calc(48px + var(--space-sm));
+  top: calc(48px + var(--ribbon-height) + var(--space-sm));
   left: var(--space-sm);
   z-index: var(--z-chrome); /* same chrome layer as .page-indicator (below the app header's 10) */
   min-width: var(--touch);
@@ -2514,7 +2548,7 @@ dialog.add-dialog {
    intercepts chevron clicks. */
 .page-indicator {
   position: fixed;
-  top: calc(48px + var(--space-sm));
+  top: calc(48px + var(--ribbon-height) + var(--space-sm));
   right: var(--space-sm);
   font:
     400 14px/1.45 system-ui,
@@ -2540,7 +2574,7 @@ dialog.add-dialog {
 
 .reading-orientation {
   position: fixed;
-  top: calc(48px + var(--space-sm) + 1.6em);
+  top: calc(48px + var(--ribbon-height) + var(--space-sm) + 1.6em);
   right: var(--space-sm);
   max-width: min(60vw, 24em);
   font: 400 14px/1.45 var(--font-ui);
@@ -5663,18 +5697,22 @@ main:has(.readaloud-bar)
  * space to the article page. */
 @media (max-width: 639px) {
   main#main.paginated-main {
-    padding-block: var(--space-sm) var(--space-2xl);
+    padding-block: calc(var(--space-sm) + var(--ribbon-height)) var(--space-2xl);
   }
 
   .article-body.paginated-surface {
-    height: calc(100vh - 48px - 2px - var(--space-sm) - var(--space-2xl));
-    height: calc(100dvh - 48px - 2px - var(--space-sm) - var(--space-2xl));
+    height: calc(100vh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl));
+    height: calc(100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl));
   }
 
   .article-body.paginated-surface > header {
     min-height: var(--touch);
-    max-height: calc((100vh - 48px - 2px - var(--space-sm) - var(--space-2xl)) * 0.25);
-    max-height: calc((100dvh - 48px - 2px - var(--space-sm) - var(--space-2xl)) * 0.25);
+    max-height: calc(
+      (100vh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
+    );
+    max-height: calc(
+      (100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
+    );
     flex-wrap: nowrap;
     padding-inline-end: calc(var(--touch) + var(--space-sm));
     overflow: hidden;
@@ -5697,11 +5735,11 @@ main:has(.readaloud-bar)
   }
 
   .page-indicator {
-    top: calc(48px + var(--space-sm) + (var(--touch) - 1.45em) / 2);
+    top: calc(48px + var(--ribbon-height) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
   }
 
   .reading-orientation {
-    top: calc(48px + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em);
+    top: calc(48px + var(--ribbon-height) + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em);
   }
 }
 
@@ -7077,6 +7115,41 @@ dialog.highlight-popover .tag-entry legend {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
+}
+/* Issue #168 — the progress ribbon controls' decorative samples: the fill
+   at the ribbon's thickness on a small surface tile (the swatch row's text
+   label names the choice — A11Y-05). The Light / Dark previews paint the
+   tile with that appearance's surface. */
+.ribbon-swatch {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  inline-size: 56px;
+  block-size: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.ribbon-swatch-fill {
+  display: block;
+  inline-size: 100%;
+}
+.ribbon-previews {
+  display: flex;
+  gap: var(--space-md);
+}
+.ribbon-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.ribbon-preview .ribbon-swatch {
+  margin-inline-start: 0;
 }
 .highlight-slot-preview {
   margin-block: 0;

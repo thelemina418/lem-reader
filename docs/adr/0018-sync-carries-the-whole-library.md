@@ -34,3 +34,5 @@ Sync could have carried only annotations and positions and re-fetched each artic
 
 
 **Amendment (ADR 0022):** reader-made custom themes are library content and sync like highlight slots; which theme and appearance a device shows stays a device setting.
+
+**Amendment (issue #168):** the progress ribbon's thickness, color, and visibility are device settings too.

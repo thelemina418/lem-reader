@@ -924,6 +924,9 @@ export function defaultHighlightSlots(): HighlightSlot[] {
   return shipped.map((slot, i) => ({ id: legacySlotId(i), ...slot }));
 }
 
+/** Issue #168 — the progress ribbon's thickness steps, thinnest first. */
+export const PROGRESS_RIBBON_THICKNESSES = ["thin", "medium", "bold"] as const;
+
 const ReaderSettingsObjectSchema = z.object({
   // STATE-04 migration hook: Phase 4 (Plan 04-02, D4-12) bumped the canonical
   // write version from 1 → 2 when readingMode was added. Issue #40 bumps the
@@ -1123,7 +1126,37 @@ const ReaderSettingsObjectSchema = z.object({
   // Kept LAST so the export-era key order of older blocks is a prefix of
   // this one (the manifest legacy-shape tolerance in ExportImportService).
   showMarginNotes: z.boolean().default(true),
+  // Issue #168 — the reader's progress ribbon (GLOSSARY "Progress ribbon"):
+  // thickness, color source, and visibility. Device settings, unchanged by
+  // theme changes. ADDITIVE OPTIONALS with NO hydration default and NO
+  // schemaVersion bump: a row or export block from before the ribbon
+  // settings parses byte-unchanged (no key is minted, so the manifest's
+  // claimed preferences hash still matches), and absence READS as the
+  // shipped default (Medium, Theme default, shown — resolveProgressRibbon in
+  // src/settings/progressRibbon.ts is the one place absence is interpreted).
+  // Kept after showMarginNotes so every older block's key order stays a
+  // prefix of this one.
+  progressRibbonThickness: z.enum(PROGRESS_RIBBON_THICKNESSES).optional(),
+  // "theme" paints the theme's own --progress-fill; a highlight color name
+  // paints that named color; "custom" paints progressRibbonCustomColor.
+  // Every non-theme color is lightness-walked to 3:1 against the active
+  // surface at apply time — the stored value is the reader's pick.
+  progressRibbonColor: z.enum(["theme", ...HIGHLIGHT_COLOR_NAMES, "custom"] as const).optional(),
+  // The custom hex is a DORMANT memory (the issue #222 slot discipline):
+  // choosing another color keeps it, so Custom reactivates the same hex.
+  progressRibbonCustomColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  progressRibbonVisible: z.boolean().optional(),
 });
+
+/** Issue #168 — the progress ribbon's thickness steps (px values live in
+ * src/settings/tokens.ts PROGRESS_RIBBON_THICKNESS_PX). */
+export type ProgressRibbonThickness = (typeof PROGRESS_RIBBON_THICKNESSES)[number];
+/** Issue #168 — the ribbon's color source ("theme", a highlight color, or
+ * "custom"). */
+export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;
 
 // Issue #86 (decision #73), extended by issue #120 — the cross-field rules:
 // an active custom slot REQUIRES its record (the record schema above already
@@ -1150,6 +1183,15 @@ export const ReaderSettingsSchema = ReaderSettingsObjectSchema.superRefine((s, c
       code: "custom",
       path: ["defaultHighlightSlotId"],
       message: "defaultHighlightSlotId must name an existing highlight slot",
+    });
+  }
+  // Issue #168 — a Custom ribbon color without its hex is corrupt data
+  // (the customColorActive rule), never a silent fall back to the theme.
+  if (s.progressRibbonColor === "custom" && s.progressRibbonCustomColor === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["progressRibbonCustomColor"],
+      message: 'progressRibbonColor "custom" requires a progressRibbonCustomColor',
     });
   }
   if (s.theme === "custom-light" && s.customLightTheme === undefined) {

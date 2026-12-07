@@ -66,6 +66,13 @@
           // tokens:LEGACY_MEASURE:start
           var LEGACY_MEASURE = { 72: 70 };
           // tokens:LEGACY_MEASURE:end
+          // Issue #168 — inline copy of src/settings/tokens.ts
+          // PROGRESS_RIBBON_THICKNESS_PX: the ribbon's height is part of the
+          // paginated page budget, so it paints from the first frame (no
+          // repagination when hydration lands).
+          // tokens:PROGRESS_RIBBON_THICKNESS_PX:start
+          var PROGRESS_RIBBON_THICKNESS_PX = { thin: 2, medium: 4, bold: 6 };
+          // tokens:PROGRESS_RIBBON_THICKNESS_PX:end
           var THEMES = {
             sepia: true,
             light: true,
@@ -117,6 +124,21 @@
             // matches the clamped hydration value.
             var m = own.call(LEGACY_MEASURE, s.measure) ? LEGACY_MEASURE[s.measure] : s.measure;
             r.style.setProperty("--measure", m + "ch");
+          }
+          // Issue #168 — the ribbon's space (0 when hidden; an absent or
+          // unknown thickness keeps the CSS Medium default). The color needs
+          // the contrast walk, so applyTheme paints it.
+          if (s.progressRibbonVisible === false) {
+            r.dataset.progressRibbon = "hidden";
+            r.style.setProperty("--ribbon-height", "0px");
+          } else if (
+            typeof s.progressRibbonThickness === "string" &&
+            own.call(PROGRESS_RIBBON_THICKNESS_PX, s.progressRibbonThickness)
+          ) {
+            r.style.setProperty(
+              "--ribbon-height",
+              PROGRESS_RIBBON_THICKNESS_PX[s.progressRibbonThickness] + "px",
+            );
           }
         } catch (e) {
           // The mirror is a hint — never route recovery UI (D13-03).

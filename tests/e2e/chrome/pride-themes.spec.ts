@@ -115,11 +115,11 @@ for (const room of ROOMS) {
 
     // The upstream border-box fix (the band is EXACTLY 48px including its
     // 1px rule) is load-bearing for these themes: the wash must render its
-    // FULL 2px directly below the band — never halved under it.
+    // FULL ribbon height directly below the band — never halved under it.
     const header = await page.locator(".app-header").boundingBox();
     const track = await page.locator(".progress-hairline-viewport").boundingBox();
     expect(header!.height).toBe(48);
-    expect(track!.height).toBe(2);
+    expect(track!.height).toBe(4); // issue #168 — the Medium ribbon default
     expect(track!.y).toBe(header!.y + header!.height);
 
     // Persistence: reload — Dexie + the pre-paint mirror restore the room
