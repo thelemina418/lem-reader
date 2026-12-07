@@ -850,6 +850,13 @@ body:has(main.paginated-main) {
      spans keep their static position; the paginated modifier below already
      declares relative for the measurement wrapper). */
   position: relative;
+  /* Issue #167 — an overlong run (a long URL, an inline-code identifier, an
+     unbroken title word) breaks inside the measure instead of spilling past
+     it, in both reading modes. `break-word`, not `anywhere`: it is the
+     wrapping the pagination engine's text measurer (pretext) models, so
+     DOM lines and measured lines stay identical. Inherited by every run in
+     the article — title, links, inline code. */
+  overflow-wrap: break-word;
 }
 .article-body p {
   margin-block: 1em 1em;
@@ -1419,8 +1426,8 @@ a:hover {
   padding: 0;
   list-style: none;
 }
-/* Issue #19 — the Menu disclosure exists only below 640px (the ≤639px
-   block at file end shows it); at 640px+ the links sit inline. */
+/* Issue #19 / #167 — the Menu disclosure exists only below 800px (the
+   ≤799px block near file end shows it); at 800px+ the links sit inline. */
 .app-header .shell-nav-toggle {
   display: none;
 }
@@ -5594,6 +5601,11 @@ main:has(.readaloud-bar)
   margin-block: 0;
   font-size: 26px;
   line-height: 36px;
+  /* Issue #167 — a flex item's automatic minimum is its min-content width,
+     which for an unbroken title word is the whole word: the title then
+     spilled past the measure no matter what overflow-wrap said. Zero lets
+     the inherited overflow-wrap: break-word break it inside the row. */
+  min-width: 0;
 }
 @media (min-width: 640px) {
   .article-body > header h1 {
@@ -5705,8 +5717,9 @@ main:has(.readaloud-bar)
    on ALL destinations (D15-02).
 
    Budget (issue #19): the destinations sit behind the Menu disclosure
-   below 640px, so the in-flow row is [menu 44px] + [the destination's
-   44px controls, --space-sm apart] + [padding-inline --space-xs]. The
+   below 800px (issue #167 — the block after this one), so the in-flow row
+   here is [menu 44px] + [the destination's 44px controls, --space-sm
+   apart] + [padding-inline --space-xs]. The
    tightest cell is the Reader — menu + contents, tags, highlights and
    notes, mode, settings — 6×44 + 4×8 + 8 = 304px at 320. The row no
    longer depends on label widths or font hinting (the #19 Linux
@@ -5733,13 +5746,22 @@ main:has(.readaloud-bar)
   .header-controls {
     gap: var(--space-sm);
   }
-  /* Issue #19 — below 640px the destinations live behind the Menu
-     disclosure on EVERY destination (one shell, one rule): the row holds
-     [menu] + the destination's 44px controls only. The closed list is
-     display:none (a closed disclosure — out of the tree by design); the
-     open list drops as a board-voiced panel under the band, out of flow,
-     so the 48px row never changes. Each destination is a full-width 44px
-     row; aria-current keeps the lit-board current state. */
+}
+/* Issue #19, threshold raised by issue #167 — below 800px the destinations
+   live behind the Menu disclosure on EVERY destination (one shell, one
+   rule): the row holds [brand] + [menu] + the destination's 44px controls.
+   800px is measured, not guessed: with every conditional Reader control
+   present (the Read link — current, so bold — and the correction toggle)
+   the full inline row needs 747px in Chromium and 732px in Firefox, 763px
+   with the Next channel's sash padding. At the old 640px threshold the nav
+   ran 107px under the reader controls between 640 and ~760px. No reader
+   control is ever hidden to make the row fit; only the destinations fold.
+   The closed list is display:none (a closed disclosure — out of the tree
+   by design); the open list drops as a board-voiced panel under the band,
+   out of flow, so the 48px row never changes. Each destination is a
+   full-width 44px row; aria-current keeps the lit-board current state.
+   The wordmark clip and the tight band padding stay ≤639px (block above). */
+@media (max-width: 799px) {
   .app-header .shell-nav-toggle {
     display: inline-flex;
   }

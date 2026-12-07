@@ -341,7 +341,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
     }
   });
 
-  // (7) Issue #19 — the narrow destination Menu. Below 640px the Primary
+  // (7) Issue #19 — the narrow destination Menu. Below 800px (#167) the Primary
   // nav's destinations sit behind one disclosure button: it opens a panel
   // under the band (out of flow — the 48px row and the page width never
   // change), announces the current destination, closes on Escape with

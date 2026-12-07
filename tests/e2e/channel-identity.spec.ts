@@ -196,8 +196,9 @@ test.describe("Next (forced through the test seam)", () => {
   // The sash clears the row's first item wherever the padding fits: the
   // logo from 640px up, the Menu button on phones from 392px up. Checked
   // where the Production row itself fits: Library at 640px, the full Reader
-  // row at 1024px. (The Reader row's own 640–~763px overlap predates the
-  // sash — not this spec's concern.)
+  // row at 1024px. (The Reader row's 640–~763px overlap is gone since #167
+  // moved the inline destinations behind the Menu below 800px; that row is
+  // pinned by chrome/horizontal-overflow.spec.ts.)
   for (const { width, where, first } of [
     { width: 1280, where: "library", first: ".app-logo" },
     { width: 1024, where: "reader", first: ".app-logo" },

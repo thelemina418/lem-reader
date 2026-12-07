@@ -28,9 +28,10 @@
 // .header-controls inline-flex group on the inline-end; the brand link +
 // shell nav share a .header-start group inline-start. The row stays 48px —
 // at ≤639px the wordmark visually collapses (the .visually-hidden clip —
-// D15-17) while staying keyboard/SR-reachable, and the destination links
-// move behind the Menu disclosure (issue #19), so the row holds only 44px
-// icon buttons.
+// D15-17) while staying keyboard/SR-reachable, and below 800px the
+// destination links move behind the Menu disclosure (issue #19; threshold
+// raised by #167 so the full Reader row never overlaps), so the row holds
+// only the brand and 44px icon buttons.
 //
 // Mirrors src/a11y/SkipLink.tsx minimal-component discipline (single
 // responsibility, verbatim UI-SPEC microcopy, class hook matches CSS).
@@ -178,8 +179,8 @@ export function Header({
   // from (one build serves both channels, ADR 0013), so it never changes
   // during a session.
   const channel = currentChannel();
-  // Issue #19 — the narrow-width destination menu. Below 640px CSS hides
-  // the inline links behind the Menu disclosure; at 640px+ the button is
+  // Issue #19 — the narrow-width destination menu. Below 800px (#167) CSS
+  // hides the inline links behind the Menu disclosure; at 800px+ the button is
   // display:none and this state is inert (the list always shows inline).
   const [navOpen, setNavOpen] = useState(false);
   const navRef = useRef<HTMLElement>(null);
@@ -275,10 +276,10 @@ export function Header({
           }}
         >
           {/*
-            Issue #19 — the narrow-width (<640px) destination disclosure.
+            Issue #19 — the narrow-width (<800px, #167) destination disclosure.
             A plain disclosure button (aria-expanded + aria-controls, NO
             aria-haspopup): the destinations stay navigation links, never
-            ARIA menuitems. CSS shows it only below 640px; there the list
+            ARIA menuitems. CSS shows it only below 800px; there the list
             is hidden until it opens as a board-voiced panel under the
             band. The 48px row is untouched — the panel is positioned out
             of flow.
@@ -315,7 +316,7 @@ export function Header({
             </li>
             {/*
             Issue #121 — the Discover destination link. A VISIBLE TEXT link
-            (D15-17 — no icon-only links; below 640px the text links sit in
+            (D15-17 — no icon-only links; below 800px the text links sit in
             the Menu disclosure, issue #19), between Library and Annotations
             so the reading destinations keep their order.
           */}
