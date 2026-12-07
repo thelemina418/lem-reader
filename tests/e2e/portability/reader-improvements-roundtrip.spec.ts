@@ -109,8 +109,12 @@ const SEEDED_PREFS = {
 // SEEDED_PREFS into: the flat "custom-light" splits into Custom / Light, and
 // the two legacy records merge into ONE named theme "Custom" (both versions
 // verbatim, duplicated from Reading Room). The export carries this shape.
-const { theme: _legacyTheme, customLightTheme: _l, customDarkTheme: _d, ...SEEDED_REST } =
-  SEEDED_PREFS;
+const {
+  theme: _legacyTheme,
+  customLightTheme: _l,
+  customDarkTheme: _d,
+  ...SEEDED_REST
+} = SEEDED_PREFS;
 const MIGRATED_PREFS = {
   ...SEEDED_REST,
   theme: "custom",
