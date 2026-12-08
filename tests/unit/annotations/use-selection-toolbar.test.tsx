@@ -333,9 +333,7 @@ describe("useSelectionToolbar — selection tracking", () => {
     // creation is the default slot's pill): the row is the five slot pills +
     // "Highlight + note".
     expect(document.querySelectorAll(".selection-toolbar button").length).toBe(6);
-    // Design critique P2 — the slot shows its number on the tint AND its
-    // name as a visible caption.
-    expect(document.querySelectorAll(".selection-toolbar button")[0]?.textContent).toBe("1Default");
+    expect(document.querySelectorAll(".selection-toolbar button")[0]?.textContent).toBe("1");
     expect(
       document.querySelectorAll(".selection-toolbar button")[0]?.getAttribute("aria-label"),
     ).toBe("Slot 1: Default");
@@ -891,36 +889,8 @@ describe("highlight slots (issue #195)", () => {
     );
     expect(view.getByRole("button", { name: "Slot 3: Key ideas" })).toBeTruthy();
     expect(view.getByRole("button", { name: "Slot 5: Pink" })).toBeTruthy();
-    // Design critique P2 — the number sits on the tint and the name is a
-    // visible caption (not hold-only); the accessible name stays whole.
-    const yellow = view.getByRole("button", { name: "Slot 2: Yellow" });
-    expect(yellow.querySelector(".selection-toolbar-slot-number")?.textContent).toBe("2");
-    expect(yellow.querySelector(".selection-toolbar-slot-name")?.textContent).toBe("Yellow");
-    // Exactly one slot — the default the toolbar is given (this harness
-    // renders the toolbar with its own default, index 0) — carries the
-    // non-colour default cue.
-    const defaults = Array.from(
-      document.querySelectorAll('.selection-toolbar-slot[data-default="true"]'),
-    );
-    expect(defaults.map((b) => b.getAttribute("aria-label"))).toEqual(["Slot 1: Reading list"]);
-  });
-
-  it("captions an unnamed slot with its colour state, never a doubled number", async () => {
-    const api = makeApi();
-    renderHarness(api, {
-      highlightSlots: [
-        ...SLOTS.slice(0, 5),
-        { id: "s-unnamed", name: "", color: "default", customColorActive: false, tags: [] },
-      ],
-    });
-    selectInRoot(6, 19);
-    fireSelectionChange();
-    flushRaf();
-    await waitFor(() => expect(queryToolbar()).not.toBeNull());
-    const captions = Array.from(document.querySelectorAll(".selection-toolbar-slot-name")).map(
-      (el) => el.textContent,
-    );
-    expect(captions[5]).toBe("Neutral");
+    // Compact controls keep the number visible and the full accessible name.
+    expect(view.getByRole("button", { name: "Slot 2: Yellow" }).textContent).toBe("2");
   });
 
   it("the default slot is visible in the row but is NOT promoted by other activations", async () => {
