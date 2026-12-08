@@ -9,7 +9,7 @@
 //     jumping); keyboard selections show it immediately.
 //   - the Gecko/WebKit focus-containment hold + saved-range restore
 //     (Plan 13-11 G6 — .planning/debug/flowc-selection-toolbar-nvda.md),
-//   - the keyboard routing matrix (Enter/Space on <mark>, Tab routing onto
+//   - the keyboard routing matrix (Enter on <mark>, Tab routing onto
 //     the toolbar, Tab-past dismissal, H/N shortcuts),
 //   - focus-exit dismissal,
 //   - issue #197/#220 — the ARMED slot-hold creation gesture: a slot digit (1–9, 0 for slot 10)
@@ -17,8 +17,9 @@
 //     creation fires on pointer-up regardless of digit/pointer release
 //     order. Escape mid-drag cancels; a new pointerdown re-arms after a
 //     cancel. While armed during the sweep, the native selection is tinted
-//     live with the slot's derived color (the route paints `heldSlotTint`
-//     onto the reading root; the ::selection rule lives in app.css).
+//     live with the slot's derived color (SelectionToolbarHost paints
+//     `heldSlotTintFor(view.paintSlot)` onto the reading root; the
+//     ::selection rule lives in app.css).
 //   - issue #220 — the undo grace: every creation path arms a ~4s window in
 //     which Escape deletes the just-created, UNEDITED highlight (one shot).
 //     Retired by expiry, an edit to that highlight (retireGraceFor), a
@@ -29,11 +30,15 @@
 //     (dismiss + collapse + return focus to the reading surface) → armed
 //     hold (cancel) → nothing.
 //
-// The route renders <SelectionToolbar> purely from the returned state and
-// handlers; every lifecycle invariant is testable at hook level (jsdom
-// component tests) without mounting the whole reader. Layout truth stays in
+// The route renders <SelectionToolbarHost> purely from the returned view
+// store and handlers; every lifecycle invariant is testable at hook level
+// (jsdom component tests) without mounting the whole reader. Issue #177: the
+// toolbar's render state (rect, capture result, armed-hold paint slot) lives
+// in that small external store, NOT in React state of the hook's caller — so
+// a toolbar mounting, unmounting, or a hold starting re-renders only the
+// host that subscribes, never the whole article route. Layout truth stays in
 // the Playwright annotation specs (jsdom is not authoritative for layout).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import type { CanonicalArticle } from "../../content/types";
 import type { HighlightSlot } from "../../content/schema";
@@ -50,6 +55,76 @@ import type {
   HighlightOverlayValue,
   ToolbarCaptureResult,
 } from "./HighlightOverlay";
+
+/**
+ * Issue #177 — the toolbar's render state. Kept in an external store (not
+ * the hook caller's React state) so updating it re-renders only the
+ * component that subscribes (useSelectionToolbarView).
+ */
+export interface SelectionToolbarView {
+  /** Live selection rect (position:fixed geometry). Null → toolbar hidden. */
+  selectionRect: DOMRect | null;
+  /** Enriched capture result. Null → toolbar hidden; !ok → hint variant. */
+  captureResult: ToolbarCaptureResult | null;
+  /**
+   * Issue #220 — the armed slot (0-based) whose tint paints the native
+   * selection while the sweep is live (armed + pointer down), or null.
+   */
+  paintSlot: number | null;
+}
+
+/** Read side of the view store (useSyncExternalStore-shaped). */
+export interface SelectionToolbarViewStore {
+  getSnapshot: () => SelectionToolbarView;
+  subscribe: (listener: () => void) => () => void;
+}
+
+interface WritableViewStore extends SelectionToolbarViewStore {
+  /** Merge `patch`; notifies only when a field actually changed. */
+  set: (patch: Partial<SelectionToolbarView>) => void;
+}
+
+function createViewStore(): WritableViewStore {
+  let view: SelectionToolbarView = { selectionRect: null, captureResult: null, paintSlot: null };
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => view,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (patch) => {
+      const changed = (Object.keys(patch) as Array<keyof SelectionToolbarView>).some(
+        (key) => !Object.is(patch[key], view[key]),
+      );
+      if (!changed) return;
+      view = { ...view, ...patch };
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+/** Subscribe to the toolbar's render state (re-renders the caller only). */
+export function useSelectionToolbarView(store: SelectionToolbarViewStore): SelectionToolbarView {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+}
+
+/**
+ * Issue #220 — the CSS value for the reading root's `--held-slot-tint`
+ * while an armed hold paints the native selection, or null. Derived at
+ * render time from the CURRENT slots/bases, so a theme or slot edit
+ * mid-hold re-derives like every other paint site — the same derivation
+ * the eventual mark uses, so the release is seamless.
+ */
+export function heldSlotTintFor(
+  paintSlot: number | null,
+  slots: HighlightSlot[],
+  bases?: HighlightTintBases,
+): string | null {
+  return paintSlot !== null ? slotSelectionTint(slots[paintSlot] ?? slots[0]!, bases) : null;
+}
 
 /** The shipped-slot fallback for callers without settings (the unit harness;
  * any caller that omits the args keeps the pre-#195 behavior byte-for-byte). */
@@ -108,13 +183,6 @@ export interface UseSelectionToolbarArgs {
    * showing slots) read it per creation; defaults to 0 (slot 1).
    */
   defaultHighlightSlotIndex?: number;
-  /**
-   * Issue #220 — the active theme's surface + ink pair, so the armed-hold
-   * live paint derives a custom slot's tint against the SAME bases the
-   * reader marks derive against (release = visually seamless). Optional:
-   * absent (unit tests) falls back to the Default token for custom slots.
-   */
-  highlightBases?: HighlightTintBases;
 }
 
 /**
@@ -125,23 +193,19 @@ export interface UseSelectionToolbarArgs {
  * onFocusExit prop), the armed-hold live paint, and the undo-grace wiring.
  */
 export interface SelectionToolbarController {
-  /** Live selection rect (position:fixed geometry). Null → toolbar hidden. */
-  selectionRect: DOMRect | null;
-  /** Enriched capture result. Null → toolbar hidden; !ok → hint variant. */
-  captureResult: ToolbarCaptureResult | null;
+  /**
+   * Issue #177 — the toolbar's render state (rect, capture result, armed
+   * paint slot) as an external store. The caller does NOT re-render when it
+   * changes; the component rendering the toolbar subscribes
+   * (SelectionToolbarHost → useSelectionToolbarView).
+   */
+  view: SelectionToolbarViewStore;
   /**
    * Issue #195 — the resolved five-slot configuration the toolbar renders
    * (the settings' slots, or the shipped fallback). The route renders the
    * slot row from THIS value so the toolbar stays purely controller-driven.
    */
   slots: HighlightSlot[];
-  /**
-   * Issue #220 — the CSS value for the reading root's `--held-slot-tint`
-   * while an armed hold paints the native selection (armed + pointer down),
-   * or null. The route composes the `held-slot-armed` root class + this
-   * inline custom property; the ::selection rule lives in app.css.
-   */
-  heldSlotTint: string | null;
   /** Activate "Highlight" (bare) — toolbar button + H shortcut. */
   handleHighlight: () => void;
   /**
@@ -174,13 +238,13 @@ export function useSelectionToolbar({
   surfaceKey,
   highlightSlots,
   defaultHighlightSlotIndex = 0,
-  highlightBases,
 }: UseSelectionToolbarArgs): SelectionToolbarController {
   // The live selection rect + enriched capture result for the current
   // selection (ok / overlap / empty / empty-span / ineligible /
   // boundary-ineligible / measurement-body — Phase 19 vocabulary).
-  const [selectionRect, setSelectionRect] = useState<DOMRect | null>(null);
-  const [captureResult, setCaptureResult] = useState<ToolbarCaptureResult | null>(null);
+  // Issue #177 — held in an external store, so these updates never
+  // re-render the hook's caller (the article route).
+  const [view] = useState(createViewStore);
   // Event-time refs shared by the listeners (registered once per article
   // mount; every read happens at EVENT time, never from a stale closure):
   //   pendingSavesRef — in-flight pointer-path persistence (creation
@@ -246,12 +310,11 @@ export function useSelectionToolbar({
   const armedKeyReleasedRef = useRef(false);
   const holdCancelledRef = useRef(false);
   const pointerDownRef = useRef(false);
-  // Issue #220 — the live-paint slot as STATE (refs alone never re-render,
-  // so the root class + tint could not appear). Non-null exactly while the
-  // sweep should paint: armed AND pointer down. The tint itself is computed
-  // at render time from the CURRENT slots/bases, so a theme or slot edit
-  // mid-hold re-derives like every other paint site.
-  const [paintSlot, setPaintSlot] = useState<number | null>(null);
+  // Issue #220 — the live-paint slot (view.paintSlot) is non-null exactly
+  // while the sweep should paint: armed AND pointer down. Issue #177: it
+  // rides the view store, so a hold starting or ending re-renders only the
+  // toolbar host that applies the paint, never the article route.
+  const setPaintSlot = useCallback((paintSlot: number | null) => view.set({ paintSlot }), [view]);
   // Issue #195 — the slot configuration the creation routes read at event
   // time. The defaults keep the hook's unit harness (and any caller without
   // settings) byte-compatible with the pre-slot behavior.
@@ -271,24 +334,17 @@ export function useSelectionToolbar({
     (): HighlightSlotPreset => slotPreset(slotAt(defaultHighlightSlotIndex)),
     [slotAt, defaultHighlightSlotIndex],
   );
-  // Issue #220 — the armed-hold live paint value (render-derived): the same
-  // derivation the eventual mark uses, so the release is seamless.
-  const heldSlotTint =
-    paintSlot !== null ? slotSelectionTint(slots[paintSlot] ?? slots[0]!, highlightBases) : null;
-  // Event-time mirrors for the window keydown listener (registered once per
-  // article mount — NO state deps; the Tab branches read refs at EVENT time,
+  // Event-time reads for the window listeners (registered once per article
+  // mount — NO state deps; the Tab branches read the store at EVENT time,
   // never a stale closure).
-  const captureOkRef = useRef(false);
-  captureOkRef.current = captureResult?.ok === true;
-  const toolbarRectActiveRef = useRef<DOMRect | null>(null);
-  toolbarRectActiveRef.current = selectionRect;
+  const isCaptureOk = useCallback(() => view.getSnapshot().captureResult?.ok === true, [view]);
+  const isToolbarRectActive = useCallback(() => view.getSnapshot().selectionRect !== null, [view]);
 
   /** The exact trio every clear-branch clears. */
   const clearToolbarState = useCallback(() => {
-    setSelectionRect(null);
-    setCaptureResult(null);
+    view.set({ selectionRect: null, captureResult: null });
     lastValidRangeRef.current = null;
-  }, []);
+  }, [view]);
 
   /** Issue #220 — disarm the armed hold + its live paint. Shared by the
    * consumed-creation, keyup, blur, and article-reset paths. */
@@ -297,7 +353,7 @@ export function useSelectionToolbar({
     armedKeyCodeRef.current = null;
     armedKeyReleasedRef.current = false;
     setPaintSlot(null);
-  }, []);
+  }, [setPaintSlot]);
 
   // Article mount/swap reset: a stale rect/capture/saved Range from the
   // previous article must never flash (or resurrect a detached selection)
@@ -390,7 +446,6 @@ export function useSelectionToolbar({
       clearToolbarState();
       return;
     }
-    setSelectionRect(range.getBoundingClientRect());
     // Plan 13-11 (G6): persist the valid Range for the keyboard
     // activation path's restore branch. Cloned — the live Range mutates
     // with the selection.
@@ -398,16 +453,20 @@ export function useSelectionToolbar({
     // Enriched capture result (capture + D5-13 overlap check — no
     // highlight created).
     const api = highlightApiRef.current;
-    if (api) {
-      setCaptureResult(api.captureCurrentSelection(articleNode));
-    }
-  }, [readingRootRef, highlightApiRef, clearToolbarState]);
+    view.set({
+      selectionRect: range.getBoundingClientRect(),
+      ...(api ? { captureResult: api.captureCurrentSelection(articleNode) } : {}),
+    });
+  }, [readingRootRef, highlightApiRef, clearToolbarState, view]);
 
   // Issue #220 — the undo-grace expiry: one timer per grace target; a newer
   // creation replaces the target (new object identity → fresh full window).
   useEffect(() => {
     if (grace === null) return;
     const timer = window.setTimeout(() => {
+      // The event-time mirror retires with the timer, not with the render
+      // that follows it: an Escape landing in between must not undo.
+      graceRef.current = null;
       setGrace(null);
     }, GRACE_MS);
     return () => {
@@ -618,7 +677,7 @@ export function useSelectionToolbar({
         // return focus to the reading context (body — where focus rests
         // during ordinary keyboard reading; when the reader had Tabbed into
         // the toolbar, unmounting it already drops focus to body).
-        if (toolbarRectActiveRef.current !== null) {
+        if (isToolbarRectActive()) {
           dismissFromFocusExit();
           window.getSelection()?.removeAllRanges();
           document.body.focus();
@@ -634,11 +693,16 @@ export function useSelectionToolbar({
         // Otherwise nothing.
         return;
       }
-      // Enter/Space on a focused <mark> (D5-10 / UI-SPEC §Interaction 29)
+      // Enter on a focused <mark> (D5-10 / UI-SPEC §Interaction 29)
       // exposes the lightweight highlight controls via setControlsFor —
-      // issue #175: keyboard activation moves focus INTO the controls (the
-      // focus flag), the writing-only editor stays one step away.
-      if (key === "Enter" || key === " ") {
+      // keyboard activation moves focus INTO the controls (the focus flag),
+      // the writing-only editor stays one step away. Space is deliberately
+      // NOT an activation key here (GitHub issue #175): closing the panel
+      // returns focus to the mark, and the reader's next Space must only
+      // turn the page (PageTurnControls) or scroll natively (scrolling
+      // mode) — never also reopen the panel. The mark is not a button, so
+      // Enter is its whole activation contract.
+      if (key === "Enter") {
         const target = event.target as HTMLElement | null;
         const mark = target?.closest?.("mark.highlight[data-highlight-id]") as HTMLElement | null;
         if (mark) {
@@ -671,7 +735,7 @@ export function useSelectionToolbar({
             articleNode.contains(activeEl) &&
             activeEl.closest("a, button, input, textarea, select, summary, [contenteditable]") ===
               null);
-        if (inReadingContext && captureOkRef.current && toolbarRectActiveRef.current !== null) {
+        if (inReadingContext && isCaptureOk() && isToolbarRectActive()) {
           event.preventDefault();
           handleHighlightRef.current();
         }
@@ -702,12 +766,7 @@ export function useSelectionToolbar({
           active === document.body ||
           (activeEl !== null && articleNode !== null && articleNode.contains(activeEl));
         const insideToolbar = activeEl !== null && activeEl.closest(".selection-toolbar") !== null;
-        if (
-          captureOkRef.current &&
-          toolbarRectActiveRef.current !== null &&
-          inReadingContext &&
-          !insideToolbar
-        ) {
+        if (isCaptureOk() && isToolbarRectActive() && inReadingContext && !insideToolbar) {
           const toolbarBtn = document.querySelector<HTMLElement>(".selection-toolbar button");
           if (toolbarBtn) {
             event.preventDefault();
@@ -745,8 +804,9 @@ export function useSelectionToolbar({
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-    // dismissFromFocusExit is stable — listed for the exhaustive-deps rule.
-    // NO state deps: the Tab branches read refs at event time.
+    // dismissFromFocusExit and the store readers are stable — listed for
+    // the exhaustive-deps rule. NO state deps: the Tab branches read refs
+    // and the view store at event time.
   }, [
     article,
     articleEl,
@@ -754,6 +814,9 @@ export function useSelectionToolbar({
     highlightApiRef,
     dismissFromFocusExit,
     clearToolbarState,
+    isCaptureOk,
+    isToolbarRectActive,
+    setPaintSlot,
   ]);
 
   // Issue #220 — the armed hold's release semantics: a digit keyup disarms
@@ -801,10 +864,7 @@ export function useSelectionToolbar({
         const armedTap = armedSlotRef.current;
         const modifiedRelease = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
         const canCommitTap =
-          !modifiedRelease &&
-          !holdCancelledRef.current &&
-          toolbarRectActiveRef.current !== null &&
-          captureOkRef.current;
+          !modifiedRelease && !holdCancelledRef.current && isToolbarRectActive() && isCaptureOk();
         disarmHold(); // consumed either way — the digit is physically up
         if (canCommitTap) commitSlotRef.current?.(armedTap);
       }
@@ -819,7 +879,7 @@ export function useSelectionToolbar({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onWindowBlur);
     };
-  }, [article, articleEl, disarmHold]);
+  }, [article, articleEl, disarmHold, isCaptureOk, isToolbarRectActive]);
 
   // Issue #197/#220 — the pointer gesture boundary. Down: open the gesture
   // (re-arming after a cancel; a slot armed before the press paints the
@@ -1004,6 +1064,7 @@ export function useSelectionToolbar({
     syncToolbarFromSelection,
     disarmHold,
     armGrace,
+    setPaintSlot,
   ]);
 
   // UI-SPEC §Interaction 24: selectionchange tracking for the toolbar.
@@ -1032,10 +1093,8 @@ export function useSelectionToolbar({
   }, [article, articleEl, syncToolbarFromSelection]);
 
   return {
-    selectionRect,
-    captureResult,
+    view,
     slots,
-    heldSlotTint,
     handleHighlight,
     handleActivateSlot,
     retireGraceFor,

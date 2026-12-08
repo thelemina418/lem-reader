@@ -1,7 +1,7 @@
 // src/reader/annotations/notePlacement.ts
 // Issue #176 — the ONE placement decision for the reading note editor
-// (NotePopover's dialog + its delete-confirm view, which share the editor's
-// footprint). The acceptance ladder, chosen ON OPEN and re-run only when the
+// (NotePopover's dialog; its inline delete confirmation changes only the
+// action row, never the footprint). The acceptance ladder, chosen ON OPEN and re-run only when the
 // viewport changes (resize / mobile keyboard):
 //
 //   1. GUTTER — desktop-first: sit BESIDE the passage in the empty margin

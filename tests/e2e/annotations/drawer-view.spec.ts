@@ -205,11 +205,11 @@ test.describe("Drawer delete (issue #175 + #174)", () => {
     const deleteBtn = row.locator(".drawer-entry-action-delete");
     await deleteBtn.click();
 
-    // The shared confirm view opens in the editor dialog (stacked over the
-    // drawer), cascade-honest + Keep the default focus.
+    // The annotation panel opens on its inline delete confirmation (stacked
+    // over the drawer), cascade-honest + Keep the default focus.
     const confirm = page.locator("#highlight-popover .highlight-popover-confirm");
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText("The note attached to it will also be removed.");
+    await expect(confirm).toContainText("Delete highlight and note?");
     await expect(page.locator("#highlight-popover [data-initial-focus]")).toBeFocused();
 
     // Keep → the confirm closes, NOTHING is deleted, focus returns to the

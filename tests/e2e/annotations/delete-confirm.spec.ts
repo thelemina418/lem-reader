@@ -4,13 +4,12 @@ import { annotationAction } from "./_fixtures";
 // default focus (mirrors WipeConfirm Pitfall 8). The destructive action
 // removes the highlight + its note together (cascade-delete).
 //
-// Issue #175 reshape: the Delete ENTRY lives on the lightweight highlight
-// controls (mark activation), not inside the note editor. The confirm step
-// still runs inside the SAME dialog footprint (the editor's confirm view):
-// controls → Delete → "Delete this highlight?" replaces the editor body +
-// focus moves to Keep ([data-initial-focus]). Keep closes back to the
-// controls (nothing deleted); Delete removes the highlight + note together.
-// The no-note delete stays IMMEDIATE at the controls (issue #174).
+// Issue #176: the confirmation runs INLINE in the annotation panel's action
+// row: panel → Delete → "Delete highlight and note?" [Keep] [Delete] while
+// the note stays in view, and focus moves to Keep ([data-initial-focus]).
+// Keep (or Escape) returns to the normal row with focus on Delete (nothing
+// deleted); Delete removes the highlight + note together. The no-note
+// delete stays IMMEDIATE (issue #174).
 import { test, expect } from "@playwright/test";
 import {
   BASE,
@@ -54,12 +53,14 @@ test.describe("ANNO-03 delete confirm (05-05)", () => {
     // Reopen: mark click → the lightweight controls → Delete.
     await openHighlightControls(page);
     await (await annotationAction(page, "Delete")).click();
-    // The confirm prompt opens inside the editor dialog (same footprint).
+    // The confirmation opens inline in the panel's action row, the note
+    // still in view.
     const dlg = page.locator("#highlight-popover");
     await expect(dlg.locator(".highlight-popover-confirm")).toBeVisible();
     await expect(dlg.locator(".highlight-popover-confirm-prompt")).toContainText(
-      /Delete this highlight\?/i,
+      /Delete highlight and note\?/i,
     );
+    await expect(noteTextarea(page)).toHaveValue("Note to delete.");
     // Non-destructive default focus → the Keep button ([data-initial-focus]).
     const keepBtn = dlg.locator("[data-initial-focus]");
     await expect(keepBtn).toBeVisible();
@@ -327,8 +328,18 @@ test.describe("Issue #174 — no-note highlights delete immediately (reading mod
     // The confirm step appears with the cascade-honest line + Keep focus.
     const confirm = page.locator("#highlight-popover .highlight-popover-confirm");
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText("The note attached to it will also be removed.");
+    await expect(confirm).toContainText("Delete highlight and note?");
     await expect(page.locator("#highlight-popover [data-initial-focus]")).toBeFocused();
+    // Escape cancels the confirmation, not the panel: back to the normal
+    // row with focus on Delete.
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    await expect(highlightControls(page)).toBeVisible();
+    await expect(
+      page.locator("#highlight-popover").getByRole("button", { name: "Delete highlight" }),
+    ).toBeFocused();
+    await (await annotationAction(page, "Delete")).click();
+    await expect(confirm).toBeVisible();
     // Keep → nothing deleted; back to the controls.
     await page.locator("#highlight-popover [data-initial-focus]").click();
     await expect(page.locator("#highlight-popover .highlight-popover-confirm")).toHaveCount(0);

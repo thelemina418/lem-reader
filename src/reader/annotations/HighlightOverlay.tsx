@@ -111,7 +111,7 @@ export type CreateFromSelectionResult =
  * `rect` is the anchor mark's viewport rect captured at activation time (the
  * controls position from it once, like the selection toolbar's saved rect —
  * no live re-tracking); `focus` distinguishes the keyboard activation path
- * (Enter/Space on a focused <mark> moves focus INTO the controls) from the
+ * (Enter on a focused <mark> moves focus INTO the controls) from the
  * pointer path (click leaves focus where the browser put it — the mark).
  */
 export interface ControlsRequest {
@@ -240,8 +240,8 @@ export interface HighlightOverlayValue {
   controlsFor: ControlsRequest | null;
   setControlsFor: (request: ControlsRequest | null) => void;
   /**
-   * Issue #175 — the highlight whose two-step delete confirm is open in the
-   * editor dialog, or null. The confirm step is reachable ONLY from
+   * Issue #175 — the highlight whose delete confirmation is open inline in
+   * the annotation panel's action row, or null. Reachable ONLY from
    * HighlightControls' Delete (and the drawer's Delete) for highlights with
    * a nonempty note — the no-note delete runs immediately at the call site.
    */

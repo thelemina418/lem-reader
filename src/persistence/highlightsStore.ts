@@ -29,7 +29,7 @@
 // the highlight AND its note(s) atomically (Pitfall 10 — a highlight and its
 // note are removed together). Issue #178: the highlight's note-write
 // recovery draft joins the same transaction — every confirmed deletion path
-// (the reader's confirm view, the no-note immediate delete, the review
+// (the reader's inline delete confirmation, the no-note immediate delete, the review
 // panel's Remove confirm) funnels through this ONE seam, while a cancelled
 // or failed deletion never reaches it and keeps the draft.
 import { db } from "./db";

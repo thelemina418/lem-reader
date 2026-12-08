@@ -302,7 +302,7 @@ test.describe("issue #190 — overlap creation refusal + preservation", () => {
     await itemA.locator(".drawer-entry-action-delete").click();
     const confirm = page.locator("#highlight-popover .highlight-popover-confirm");
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText("The note attached to it will also be removed.");
+    await expect(confirm).toContainText("Delete highlight and note?");
     await confirm.locator(".highlight-popover-destructive").click();
     await expect(itemA).toHaveCount(0);
     await expect(itemB).toHaveCount(1);

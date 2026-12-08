@@ -29,7 +29,6 @@ import {
   onLibrarySnapshotInvalidated,
 } from "../ingestion/library/librarySnapshotBus";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 import { openArticle } from "../content/repository";
 import type { CanonicalArticle } from "../content/types";
 import type { Book } from "../content/schema";
@@ -161,7 +160,7 @@ import { CorrectionConsequencesDialog } from "../reader/CorrectionConsequencesDi
 import { CorrectionsList } from "../reader/CorrectionsList";
 import { useCorrectionCommands } from "../reader/useCorrectionCommands";
 import { CorrectionView, type CorrectionViewHandle } from "../reader/CorrectionView";
-import { SelectionToolbar } from "../reader/annotations/SelectionToolbar";
+import { SelectionToolbarHost } from "../reader/annotations/SelectionToolbarHost";
 // Shared annotation panel for passage and drawer entry.
 import { HighlightControls } from "../reader/annotations/HighlightControls";
 import { AnnotationsDrawer } from "../reader/annotations/AnnotationsDrawer";
@@ -1052,10 +1051,12 @@ export function ArticleView({
   // selection lifecycle (selectionchange tracking, focus-containment hold,
   // saved-range restore, keyboard routing, focus-exit dismissal, article-
   // swap reset); its return values are the ONLY surface this route needs.
+  // Issue #177: the toolbar's render state rides `toolbarView`, an external
+  // store only SelectionToolbarHost subscribes to — a toolbar mounting or
+  // unmounting (every new selection while one is up) and the armed hold's
+  // paint never re-render this route.
   const {
-    selectionRect,
-    captureResult,
-    heldSlotTint,
+    view: toolbarView,
     handleActivateSlot,
     retireGraceFor,
     handleHighlightAndNote,
@@ -1068,7 +1069,6 @@ export function ArticleView({
     surfaceKey: pageState ? `${pageState.windowStart ?? 0}:${pageState.page}` : "scrolling",
     highlightSlots: settings.highlightSlots,
     defaultHighlightSlotIndex: defaultSlotPosition,
-    highlightBases: highlightBasesMemo,
   });
 
   // useScrollSave must be called unconditionally (rules of hooks). It no-ops
@@ -2041,7 +2041,7 @@ export function ArticleView({
       const id = mark.getAttribute("data-highlight-id");
       const api = highlightApiRef.current;
       if (id && api) {
-        // Keyboard activation (Enter/Space — useSelectionToolbar) passes
+        // Keyboard activation (Enter — useSelectionToolbar) passes
         // focus:true so the controls take focus; the pointer path leaves
         // focus where the browser put it (the mark).
         api.setControlsFor({ id, rect: mark.getBoundingClientRect(), focus: false });
@@ -3993,22 +3993,13 @@ export function ArticleView({
                   embedCard={embedTranscript.actions}
                   unsupportedNotice={noticeHide}
                 >
-                  {/* Issue #220 — heldSlotTint drives the armed hold's live selection
-            paint: the `held-slot-armed` root class switches on the ::selection
-            rule, and the slot's derived tint rides the inline
-            --held-slot-tint custom property (same derivation as the eventual
-            mark — seamless release). */}
+                  {/* Issue #220 — the armed hold's live selection paint (the
+            `held-slot-armed` root class + the inline --held-slot-tint custom
+            property) is applied to this element by SelectionToolbarHost
+            (issue #177: without re-rendering this route). */}
                   <article
                     ref={articleCallbackRef}
-                    className={
-                      (isPaginated ? "article-body paginated-surface" : "article-body") +
-                      (heldSlotTint !== null ? " held-slot-armed" : "")
-                    }
-                    style={
-                      heldSlotTint !== null
-                        ? ({ "--held-slot-tint": heldSlotTint } as CSSProperties)
-                        : undefined
-                    }
+                    className={isPaginated ? "article-body paginated-surface" : "article-body"}
                   >
                     {/* Plan 13-04 (POLISH-03 / D13-13): the pinned per-page header is
               SLIM — BackToLibrary + the title ONLY. Byline/source/book
@@ -4480,7 +4471,9 @@ export function ArticleView({
                 </ReadingActionsProvider>
               </AssetProvider>
               {/* Issue #9: SelectionToolbar renders purely from the
-             useSelectionToolbar controller state. onHighlightAndNote reuses
+             useSelectionToolbar controller state (issue #177: through
+             SelectionToolbarHost, the one subscriber to its view store,
+             which also paints the armed hold onto the article). onHighlightAndNote reuses
              the SAME hook create path the N keyboard path uses (ONE capture
              → persist → clear-selection flow); onFocusExit wires the
              toolbar's focusout-driven dismissal (Tab-past / focus-exit) to
@@ -4491,9 +4484,9 @@ export function ArticleView({
              #220: every creation auto-dismisses the toolbar (undo is the
              Escape grace) and the toolbar mounts on pointer-up only — never
              mid-drag. */}
-              <SelectionToolbar
-                selectionRect={selectionRect}
-                captureResult={captureResult}
+              <SelectionToolbarHost
+                view={toolbarView}
+                paintRoot={articleEl}
                 onHighlightAndNote={handleHighlightAndNote}
                 slots={settings.highlightSlots}
                 defaultSlotIndex={defaultSlotPosition}
@@ -4556,7 +4549,7 @@ export function ArticleView({
             unified annotation panel. Issue #175: the drawer's Delete no longer
             detours through the editor — it applies the SAME #174
             proportionality as the controls: a noted highlight opens the
-            shared confirm view; a no-note highlight deletes immediately,
+            panel's inline delete confirmation; a no-note highlight deletes immediately,
             with focus restored near the passage (the shared mark helper). */}
           <AnnotationsDrawer
             articleId={article.id}
@@ -4572,9 +4565,9 @@ export function ArticleView({
               if (!api) return;
               const target = api.highlights.find((h) => h.record.id === id);
               if (hasNoteContent(target?.note?.text ?? "")) {
-                // Noted → the shared two-step confirm view (Keep keeps the
-                // default focus). The trigger capture lands on this drawer
-                // button, so Keep restores here.
+                // Noted → the panel opens on its inline delete confirmation
+                // (Keep has the default focus). The trigger capture lands on
+                // this drawer button, so Keep restores here.
                 api.setConfirmDeleteFor(id);
                 return;
               }

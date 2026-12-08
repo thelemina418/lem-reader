@@ -19,10 +19,10 @@
 import { describe, expect, it, vi, afterEach, beforeEach, beforeAll } from "vitest";
 import { render, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import { useCallback, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useSelectionToolbar } from "../../../src/reader/annotations/useSelectionToolbar";
 import type { SelectionToolbarController } from "../../../src/reader/annotations/useSelectionToolbar";
-import { SelectionToolbar } from "../../../src/reader/annotations/SelectionToolbar";
+import { SelectionToolbarHost } from "../../../src/reader/annotations/SelectionToolbarHost";
 import type {
   HighlightOverlayValue,
   ToolbarCaptureResult,
@@ -215,25 +215,17 @@ function Harness({
       <button type="button" data-testid="outside">
         Outside
       </button>
-      {/* Issue #220 — the reading root mirrors the route's armed-hold paint
-          wiring: the held-slot-armed class + the inline --held-slot-tint
-          custom property, driven by ctl.heldSlotTint. */}
-      <div
-        ref={cbRef}
-        data-testid="reading-root"
-        className={ctl.heldSlotTint !== null ? "held-slot-armed" : ""}
-        style={
-          ctl.heldSlotTint !== null
-            ? ({ "--held-slot-tint": ctl.heldSlotTint } as CSSProperties)
-            : undefined
-        }
-      >
+      {/* Issue #220 — the reading root receives the route's armed-hold
+          paint (the held-slot-armed class + the inline --held-slot-tint
+          custom property) from SelectionToolbarHost, as in the route
+          (issue #177). */}
+      <div ref={cbRef} data-testid="reading-root">
         <p data-block-index="0">Hello highlightable world.</p>
         {extraBody}
       </div>
-      <SelectionToolbar
-        selectionRect={ctl.selectionRect}
-        captureResult={ctl.captureResult}
+      <SelectionToolbarHost
+        view={ctl.view}
+        paintRoot={el}
         onHighlightAndNote={ctl.handleHighlightAndNote}
         slots={ctl.slots}
         onActivateSlot={ctl.handleActivateSlot}
@@ -271,11 +263,16 @@ function fireSelectionChange(): void {
   document.dispatchEvent(new Event("selectionchange"));
 }
 
-function pressKey(key: string, target?: Element): KeyboardEvent {
+function pressKey(
+  key: string,
+  target?: Element,
+  modifiers: { shiftKey?: boolean } = {},
+): KeyboardEvent {
   const event = new KeyboardEvent("keydown", {
     key,
     bubbles: true,
     cancelable: true,
+    ...modifiers,
   });
   (target ?? window).dispatchEvent(event);
   return event;
@@ -546,23 +543,29 @@ describe("useSelectionToolbar — keyboard routing matrix", () => {
     expect(api.setOpenPopoverFor).not.toHaveBeenCalled();
   });
 
-  it("Space on a focused <mark> exposes the highlight controls too", async () => {
-    const api = makeApi();
-    renderHarness(api, {
-      extraBody: (
-        <mark className="highlight" data-highlight-id="hl-8" tabIndex={0}>
-          world
-        </mark>
-      ),
+  // GitHub issue #175: Space always turns the page in the reading context
+  // (PageTurnControls) or scrolls natively (scrolling mode), even with a
+  // highlight focused. Only Enter opens a focused highlight's controls.
+  for (const shiftKey of [false, true]) {
+    it(`${shiftKey ? "Shift+" : ""}Space on a focused <mark> leaves the controls closed and the key unhandled`, async () => {
+      const api = makeApi();
+      renderHarness(api, {
+        extraBody: (
+          <mark className="highlight" data-highlight-id="hl-8" tabIndex={0}>
+            world
+          </mark>
+        ),
+      });
+      const mark = document.querySelector<HTMLElement>('mark[data-highlight-id="hl-8"]')!;
+      mark.focus();
+      const event = pressKey(" ", mark, { shiftKey });
+      expect(api.setControlsFor).not.toHaveBeenCalled();
+      expect(api.setOpenPopoverFor).not.toHaveBeenCalled();
+      // The page-turn bundle (paginated) or the browser's native scroll
+      // (scrolling) owns Space, so nothing here may cancel it.
+      expect(event.defaultPrevented).toBe(false);
     });
-    const mark = document.querySelector<HTMLElement>('mark[data-highlight-id="hl-8"]')!;
-    mark.focus();
-    pressKey(" ", mark);
-    expect(api.setControlsFor).toHaveBeenCalledTimes(1);
-    const request = vi.mocked(api.setControlsFor).mock.calls[0]?.[0];
-    expect(request?.id).toBe("hl-8");
-    expect(request?.focus).toBe(true);
-  });
+  }
 
   it("ONE plain Tab routes focus onto the toolbar's first button", async () => {
     const api = makeApi();
