@@ -6013,14 +6013,8 @@ main:has(.readaloud-bar)
       and the running head stays visible on page 1 (the header h1 is the
       title, exactly as on pages 2+). The page-1 reserve is the byline's
       alone, and the engine measures it as before.
-   2. From 640px up the 44px running-head row would cost 24px on EVERY page
-      (the old quiet row was one 20px line, the back label fixed in the top
-      inset). Instead the row moves up into that inset: main's top inset
-      drops from 48px to 24px, so the row ends where the old 20px row did
-      and the page starts at the same y. The page indicator and the
-      orientation label stack at the row's inline end, centered on it, and
-      the running head stops short of them. The back label keeps its one
-      in-flow place at the column's inline start, a real 44×44 box. */
+   (From 640px up the running-head row shares one line with the page
+   indicator at every height — see the rule after this block.) */
 @media (max-height: 499px) {
   .article-top-meta .article-title-page {
     display: none;
@@ -6032,7 +6026,15 @@ main:has(.readaloud-bar)
     margin-block-start: var(--space-xs);
   }
 }
-@media (min-width: 640px) and (max-height: 499px) {
+/* ── One running-head row from 640px up ────────────────────────────────
+   The 44px running-head row (Back to library + the quiet title) and the
+   page indicator + orientation label read as ONE line, not two. The row
+   moves up into main's top inset (48px → 24px), so it ends where the old
+   20px quiet row did and the page starts at the same y; the indicator
+   and the label stack at the row's inline end, centered on it, and the
+   running head stops short of them. The back label keeps its one in-flow
+   place at the column's inline start, a real 44×44 box. */
+@media (min-width: 640px) {
   main#main.paginated-main {
     padding-block-start: calc(var(--space-lg) + var(--ribbon-height));
   }
@@ -6052,6 +6054,10 @@ main:has(.readaloud-bar)
      stack: seated at the row's top they sit centered on its 44px. */
   .page-indicator {
     top: calc(48px + var(--ribbon-height) + var(--space-lg));
+  }
+  /* Without a label the indicator's one line centers on the row alone. */
+  .page-orientation-row:not(:has(.reading-orientation)) .page-indicator {
+    top: calc(48px + var(--ribbon-height) + var(--space-lg) + (var(--touch) - 1.45em) / 2);
   }
   .reading-orientation {
     top: calc(48px + var(--ribbon-height) + var(--space-lg) + 1.6em);
