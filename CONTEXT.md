@@ -9,7 +9,7 @@ The cleaned form of the URL a URL article was saved from: lowercase host, no def
 _Avoid_: canonical URL (the page's own declared link), source URL
 
 **Annotation panel**:
-The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it.
+The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it — until the reader turns the page: a page turn never opens a panel, and the reader's place follows the new page rather than staying on a highlight left behind. Enter on a focused highlight opens its panel; Space only ever turns the page (or scrolls).
 _Avoid_: separate highlighter and note windows
 
 **Margin note**:

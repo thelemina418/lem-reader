@@ -2041,7 +2041,7 @@ export function ArticleView({
       const id = mark.getAttribute("data-highlight-id");
       const api = highlightApiRef.current;
       if (id && api) {
-        // Keyboard activation (Enter/Space — useSelectionToolbar) passes
+        // Keyboard activation (Enter — useSelectionToolbar) passes
         // focus:true so the controls take focus; the pointer path leaves
         // focus where the browser put it (the mark).
         api.setControlsFor({ id, rect: mark.getBoundingClientRect(), focus: false });

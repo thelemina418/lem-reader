@@ -111,7 +111,7 @@ export type CreateFromSelectionResult =
  * `rect` is the anchor mark's viewport rect captured at activation time (the
  * controls position from it once, like the selection toolbar's saved rect —
  * no live re-tracking); `focus` distinguishes the keyboard activation path
- * (Enter/Space on a focused <mark> moves focus INTO the controls) from the
+ * (Enter on a focused <mark> moves focus INTO the controls) from the
  * pointer path (click leaves focus where the browser put it — the mark).
  */
 export interface ControlsRequest {

@@ -9,7 +9,7 @@
 //     jumping); keyboard selections show it immediately.
 //   - the Gecko/WebKit focus-containment hold + saved-range restore
 //     (Plan 13-11 G6 — .planning/debug/flowc-selection-toolbar-nvda.md),
-//   - the keyboard routing matrix (Enter/Space on <mark>, Tab routing onto
+//   - the keyboard routing matrix (Enter on <mark>, Tab routing onto
 //     the toolbar, Tab-past dismissal, H/N shortcuts),
 //   - focus-exit dismissal,
 //   - issue #197/#220 — the ARMED slot-hold creation gesture: a slot digit (1–9, 0 for slot 10)
@@ -634,11 +634,16 @@ export function useSelectionToolbar({
         // Otherwise nothing.
         return;
       }
-      // Enter/Space on a focused <mark> (D5-10 / UI-SPEC §Interaction 29)
+      // Enter on a focused <mark> (D5-10 / UI-SPEC §Interaction 29)
       // exposes the lightweight highlight controls via setControlsFor —
-      // issue #175: keyboard activation moves focus INTO the controls (the
-      // focus flag), the writing-only editor stays one step away.
-      if (key === "Enter" || key === " ") {
+      // keyboard activation moves focus INTO the controls (the focus flag),
+      // the writing-only editor stays one step away. Space is deliberately
+      // NOT an activation key here (GitHub issue #175): closing the panel
+      // returns focus to the mark, and the reader's next Space must only
+      // turn the page (PageTurnControls) or scroll natively (scrolling
+      // mode) — never also reopen the panel. The mark is not a button, so
+      // Enter is its whole activation contract.
+      if (key === "Enter") {
         const target = event.target as HTMLElement | null;
         const mark = target?.closest?.("mark.highlight[data-highlight-id]") as HTMLElement | null;
         if (mark) {
