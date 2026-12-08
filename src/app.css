@@ -3159,8 +3159,8 @@ mark.spoken-word {
 /* ── Issue #220: the armed hold's live selection paint ─────────────────── */
 /* While a slot number arms a pointer gesture, the reading root carries the
    .held-slot-armed class plus the slot's derived tint under the inline
-   --held-slot-tint custom property (set by ArticleView from the hook's
-   heldSlotTint — the same derivation the eventual mark uses, so the release
+   --held-slot-tint custom property (set by SelectionToolbarHost from the
+   hook's paint slot — the same derivation the eventual mark uses, so the release
    is visually seamless: named slots reference their theme tokens, custom
    slots their pre-derived readable tint). The native selection paints with
    it — an inline painting primitive, no overlay marks, zero layout impact

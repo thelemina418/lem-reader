@@ -19,10 +19,10 @@
 import { describe, expect, it, vi, afterEach, beforeEach, beforeAll } from "vitest";
 import { render, cleanup, fireEvent, waitFor, act } from "@testing-library/react";
 import { useCallback, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useSelectionToolbar } from "../../../src/reader/annotations/useSelectionToolbar";
 import type { SelectionToolbarController } from "../../../src/reader/annotations/useSelectionToolbar";
-import { SelectionToolbar } from "../../../src/reader/annotations/SelectionToolbar";
+import { SelectionToolbarHost } from "../../../src/reader/annotations/SelectionToolbarHost";
 import type {
   HighlightOverlayValue,
   ToolbarCaptureResult,
@@ -215,25 +215,17 @@ function Harness({
       <button type="button" data-testid="outside">
         Outside
       </button>
-      {/* Issue #220 — the reading root mirrors the route's armed-hold paint
-          wiring: the held-slot-armed class + the inline --held-slot-tint
-          custom property, driven by ctl.heldSlotTint. */}
-      <div
-        ref={cbRef}
-        data-testid="reading-root"
-        className={ctl.heldSlotTint !== null ? "held-slot-armed" : ""}
-        style={
-          ctl.heldSlotTint !== null
-            ? ({ "--held-slot-tint": ctl.heldSlotTint } as CSSProperties)
-            : undefined
-        }
-      >
+      {/* Issue #220 — the reading root receives the route's armed-hold
+          paint (the held-slot-armed class + the inline --held-slot-tint
+          custom property) from SelectionToolbarHost, as in the route
+          (issue #177). */}
+      <div ref={cbRef} data-testid="reading-root">
         <p data-block-index="0">Hello highlightable world.</p>
         {extraBody}
       </div>
-      <SelectionToolbar
-        selectionRect={ctl.selectionRect}
-        captureResult={ctl.captureResult}
+      <SelectionToolbarHost
+        view={ctl.view}
+        paintRoot={el}
         onHighlightAndNote={ctl.handleHighlightAndNote}
         slots={ctl.slots}
         onActivateSlot={ctl.handleActivateSlot}
