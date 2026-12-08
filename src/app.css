@@ -3244,82 +3244,33 @@ mark.spoken-word {
 .selection-toolbar-main {
   border-inline-start: 1px solid var(--hairline);
 }
-/* Captioned slot tiles (design critique P2): each slot shows its number ON
-   its tint (every slot fill carries theme ink at ≥ 4.5:1 — test-enforced)
-   and its name as a visible caption beneath, so slots are told apart by
-   name, not by hue and digit alone. The full name still floats in the
-   inspection label on hover / focus / hold; a long reader-named slot
-   ellipsizes in its caption. The tile is a fixed 48px (56px from 400px up)
-   so five slots + the note action hold one row inside the toolbar's 92vw
-   cap at the 320px reflow target (5 × 48 + 44 + rules = 287px ≤ 294px). */
 .selection-toolbar-slot {
   position: relative;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px 1px 3px;
-  /* An explicit width, not only a flex-basis: the toolbar is max-content
-     sized, and a flex item's max-content contribution is its content's —
-     a long reader-named caption would otherwise widen the row. */
-  flex: 0 0 auto;
-  width: 48px;
+  padding: 0;
+  flex: 0 0 44px;
   max-width: 100%;
-  min-width: 0;
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
 }
-@media (min-width: 400px) {
-  .selection-toolbar-slot {
-    width: 56px;
-  }
-}
-.selection-toolbar-slot .highlight-color-swatch {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-}
 .selection-toolbar-slot-number {
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
   font-weight: 600;
-  line-height: 1;
+  position: relative;
+  z-index: 1;
   color: var(--ink);
+  background: var(--surface-raised);
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
 }
-.selection-toolbar-slot-name {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 1.2;
-  /* The toolbar floats inside the article, which carries the reader's own
-     prose tracking; captions keep the UI face's natural spacing. */
-  letter-spacing: 0;
-  color: var(--ink-soft);
-}
-.selection-toolbar-slot:hover .selection-toolbar-slot-name,
-.selection-toolbar-slot:focus-visible .selection-toolbar-slot-name {
-  color: var(--accent);
-}
-/* The default slot carries shape + weight, never colour alone: a 2px ink
-   ring around its swatch and a bold caption (the toolbar's one "this is
-   where a plain save lands" cue). Forced colours keep the ring as
-   CanvasText. */
-.selection-toolbar-slot[data-default="true"] .highlight-color-swatch {
-  border: 2px solid var(--ink);
-}
-.selection-toolbar-slot[data-default="true"] .selection-toolbar-slot-name {
-  font-weight: 700;
-  color: var(--ink);
-}
-@media (forced-colors: active) {
-  .selection-toolbar-slot[data-default="true"] .highlight-color-swatch {
-    border-color: CanvasText;
-  }
+.selection-toolbar-slot .highlight-color-swatch {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
 }
 .selection-toolbar-label {
   position: absolute;
