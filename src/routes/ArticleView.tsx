@@ -4556,7 +4556,7 @@ export function ArticleView({
             unified annotation panel. Issue #175: the drawer's Delete no longer
             detours through the editor — it applies the SAME #174
             proportionality as the controls: a noted highlight opens the
-            shared confirm view; a no-note highlight deletes immediately,
+            panel's inline delete confirmation; a no-note highlight deletes immediately,
             with focus restored near the passage (the shared mark helper). */}
           <AnnotationsDrawer
             articleId={article.id}
@@ -4572,9 +4572,9 @@ export function ArticleView({
               if (!api) return;
               const target = api.highlights.find((h) => h.record.id === id);
               if (hasNoteContent(target?.note?.text ?? "")) {
-                // Noted → the shared two-step confirm view (Keep keeps the
-                // default focus). The trigger capture lands on this drawer
-                // button, so Keep restores here.
+                // Noted → the panel opens on its inline delete confirmation
+                // (Keep has the default focus). The trigger capture lands on
+                // this drawer button, so Keep restores here.
                 api.setConfirmDeleteFor(id);
                 return;
               }

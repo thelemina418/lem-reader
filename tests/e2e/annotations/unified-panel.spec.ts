@@ -184,7 +184,7 @@ test("delete confirms unsaved writing and Keep restores it within the same panel
   await noteTextarea(page).fill("Keep this draft intact.");
   const before = await panel.boundingBox();
   await panel.getByRole("button", { name: "Delete highlight" }).click();
-  await expect(panel.getByText("Delete this highlight?")).toBeVisible();
+  await expect(panel.getByText("Delete highlight and note?")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Keep", exact: true })).toBeFocused();
   const after = await panel.boundingBox();
   expect(after!.height).toBeCloseTo(before!.height, 0);

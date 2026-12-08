@@ -1320,16 +1320,14 @@ a:hover {
 /* Issue #174 — the note popover hosts its own delete-failure line (the same
    inline-line register). DIRECT-CHILD scoping only: the popover also nests
    the TagEntry + HighlightColorEntry regions, which keep their own register
-   — the > combinator leaves those untouched. The confirm view's region sits
-   one level deeper (inside .highlight-popover-confirm), so both hosts join
-   the :is(). */
-:is(dialog.highlight-popover, .highlight-popover-confirm) > .status {
+   — the > combinator leaves those untouched. */
+dialog.highlight-popover > .status {
   margin-block: 0;
   padding: 0;
   background: transparent;
   border: none;
 }
-:is(dialog.highlight-popover, .highlight-popover-confirm) > .status p {
+dialog.highlight-popover > .status p {
   margin-block: 0 var(--space-sm);
 }
 
@@ -3375,7 +3373,8 @@ dialog.highlight-popover {
      regardless of note length. The textarea scrolls INTERNALLY (its own
      max-height below); the dialog itself never grows past the viewport. */
   max-height: calc(100vh - 2 * var(--space-lg));
-  /* Shared bounded footprint for writing and delete confirmation. */
+  /* Bounded footprint for the review dialogs; the annotation panel sizes to
+     its content (dialog.annotation-panel). */
   height: 240px;
 }
 /* Issue #176 — anchored placements (gutter / above / below / sheet): the
@@ -3468,25 +3467,8 @@ dialog.highlight-popover::backdrop {
 /* Actions row — Done + Delete, flex-wrap so both keep their hit area on
    narrow viewports. */
 /* Issue #77 — .highlight-popover-actions rides .dialog-actions. */
-/* Issue #77 — .highlight-popover-done is .btn-primary (the one primary on
-   the editor), .highlight-popover-delete and .highlight-popover-destructive
-   are .btn-destructive (consequence beyond copy — D5-12, mirrors
-   WipeConfirm), .highlight-popover-cancel is .btn-quiet. The delete
-   confirm-dialog gate stands. */
-
-/* ── Delete confirm prompt (D5-12, mirrors WipeConfirm L120-143) ────────────── */
-.highlight-popover-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-.highlight-popover-confirm-prompt {
-  margin: 0;
-  font-family: var(--font-ui);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--ink);
-}
+/* The annotation panel's inline delete confirmation (.annotation-panel-confirm)
+   lives with the panel footer rules below. */
 
 /* ── Issue #116 — the highlight's tag entry inside the popover ─────────────── */
 /* The shared .tag-entry fieldset (article-header styling) keeps its anatomy;
@@ -7899,6 +7881,39 @@ dialog.annotation-panel[open] {
 }
 .annotation-panel-footer-end {
   margin-inline-start: auto;
+}
+/* Inline delete confirmation (D5-12 gate, in place): a highlight with a note
+   turns the footer into "Delete highlight and note? [Keep] [Delete]" in the
+   same 44px row, so the panel never resizes or scrolls. The question is
+   chrome (the signage face, sentence case); it wraps within the row's
+   height rather than pushing the buttons onto a second line. Keep is
+   .btn-quiet, Delete .btn-destructive (calm, never shouting). */
+.annotation-panel-confirm {
+  display: flex;
+  /* A zero basis keeps the row on one line: the group fills what the
+     footer's (usually empty) status region leaves, and the question wraps
+     inside it instead of pushing a flex line break. */
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  min-height: var(--touch);
+}
+.highlight-popover-confirm-prompt {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.annotation-panel-confirm-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-xs);
 }
 /* ── The ONE note-action treatment (src/ui/ActionButton.tsx) ─────────────────
    The annotation panel footer, the highlights drawer entries, and the

@@ -18,8 +18,9 @@ import { annotationAction } from "./_fixtures";
 //     says (paginated AND scrolling, desktop + narrow viewports).
 //   - Placement is STABLE WHILE TYPING (no movement as the note grows).
 //   - A viewport change repositions (and keeps the box inside the viewport).
-//   - The delete-confirm view shares the editor's footprint (same
-//     placement mode, left edge, width).
+//   - The inline delete confirmation keeps the panel's footprint (same
+//     placement, size, and action-row height; nothing scrolls) with the
+//     note still in view (issue #176).
 //   - Opening, typing, confirming, and closing never shift article content
 //     or change pagination (the core invariant of the issue).
 //   - 400% body zoom leaves the editor usable (the no-content-lost
@@ -387,7 +388,9 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
     expect(restored.box!.y + restored.box!.height).toBeLessThanOrEqual(original.vh);
   });
 
-  test("the delete-confirm view shares the editor's footprint", async ({ page }) => {
+  test("the inline delete confirmation keeps the panel's footprint with the note in view", async ({
+    page,
+  }) => {
     await openArticle(page, FIXTURE);
     await createHighlight(page);
 
@@ -395,8 +398,7 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
     await openHighlightControls(page);
     await openNoteEditorViaControls(page);
     await expect(noteTextarea(page)).toBeVisible();
-    // Confirmation inherits the footprint at action invocation, including
-    // the disclosed actions menu, rather than the earlier closed-menu size.
+    await noteTextarea(page).fill("A note the confirmation must keep in view.");
     const beforeMenu = await readGeometry(page);
     const deleteAction = await annotationAction(page, "Delete");
     await expect
@@ -407,10 +409,29 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
       .toBe(Math.round(beforeMenu.box!.y + beforeMenu.box!.height));
     const editor = await readGeometry(page);
     expect(editor.mode).toBe("gutter");
-    await deleteAction.click();
     const dlg = page.locator("dialog#highlight-popover");
-    await expect(dlg.locator(".highlight-popover-confirm")).toBeVisible();
+    const footer = dlg.locator(".annotation-panel-footer");
+    const footerBefore = (await footer.boundingBox())!;
+    await deleteAction.click();
+    const confirmRow = dlg.getByRole("group", { name: "Delete highlight and note?" });
+    await expect(confirmRow).toBeVisible();
+    await expect(confirmRow.getByRole("button", { name: "Keep" })).toBeFocused();
     const confirm = await readGeometry(page);
+
+    // The note, color and tags stay in view; the action row asks in place.
+    await expect(noteTextarea(page)).toBeVisible();
+    await expect(noteTextarea(page)).toHaveValue("A note the confirmation must keep in view.");
+    await expect(dlg.getByRole("group", { name: "Color & tags" })).toBeVisible();
+    // The question speaks in the chrome (UI) face, never the reading face.
+    const promptFont = await dlg
+      .locator(".highlight-popover-confirm-prompt")
+      .evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(promptFont).toMatch(/PT Sans/);
+    // No scroll, and the action row keeps its height (no wrap).
+    expect(await dlg.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+    const footerAfter = (await footer.boundingBox())!;
+    expect(footerAfter.height).toBeCloseTo(footerBefore.height, 0);
+    expect(footerAfter.y).toBeCloseTo(footerBefore.y, 0);
 
     // Same placement decision, same left edge, same consistent width.
     expect(confirm.mode).toBe(editor.mode);

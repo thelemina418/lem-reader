@@ -73,7 +73,7 @@ export interface AnnotationsDrawerProps {
   /**
    * Issue #175 — the drawer's proportional delete (the issue #174 rules at
    * THIS button, no longer a detour through the editor): a noted highlight
-   * opens the shared two-step confirm; a no-note highlight deletes
+   * opens the annotation panel's inline delete confirmation; a no-note highlight deletes
    * immediately. The route owns the write + the failure/focus contract.
    */
   onDelete: (highlightId: string) => void;
