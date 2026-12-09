@@ -2302,18 +2302,27 @@ dialog.add-dialog {
    row's free width and reserves three lines of the quiet meta voice, so
    the longest refusal fits without the row (or the centered dialog)
    changing height. Plain text, no card — it reads as the row's caption. */
-.add-dialog-status {
+.add-dialog-actions {
+  align-items: center;
+}
+.add-dialog-inner .add-dialog-status {
   flex: 1 1 14rem;
   align-self: center;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   min-height: calc(3 * 1.45em);
   display: flex;
   align-items: center;
   font: 14px/1.45 var(--font-ui);
   color: var(--ink-soft);
 }
-.add-dialog-status p {
+.add-dialog-inner .add-dialog-status p {
   margin: 0;
+  color: inherit;
 }
 /* Issue #163 — the remembered "Open after adding" checkbox: a plain
    labeled row above the actions row (the outcome preference governs the
@@ -2360,7 +2369,7 @@ dialog.add-dialog {
     min-height: 68px;
   }
   /* Full width above the buttons; two lines fit the longest refusal. */
-  .add-dialog-status {
+  .add-dialog-inner .add-dialog-status {
     flex-basis: 100%;
     min-height: calc(2 * 1.45em);
   }
