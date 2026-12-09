@@ -221,4 +221,32 @@ test.describe("Reading details from a library row", () => {
     ).toBeVisible();
     await expect(page.locator(".tag-filter .tag-chip").filter({ hasText: "fresh" })).toBeVisible();
   });
+
+  test("Review details after adding opens Reading details on the new article, then lands", async ({
+    page,
+  }) => {
+    await openLibrary(page);
+    await openAddDialog(page);
+    await pickSource(page, "paste");
+    await page.getByRole("textbox", { name: /paste html/i }).fill(pasteHtml("Reviewed At Import"));
+    await setOpenAfterAdding(page, false);
+    await page.getByRole("checkbox", { name: "Review details after adding" }).check();
+    await page.getByRole("button", { name: /add pasted article/i }).click();
+
+    // The Add dialog closes onto Reading details for the saved article.
+    await expect(page.locator("dialog.add-dialog")).not.toBeVisible();
+    // App-level Reading details (the library row's own instance stays closed).
+    const dialog = page.getByRole("dialog", { name: "Reading details" });
+    await expect(dialog).toBeVisible();
+    const title = dialog.getByLabel("Title", { exact: true });
+    await title.fill("Renamed At Import");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+
+    // Then the quiet landing: the confirmation, and the row under its new name.
+    await awaitQuietClosed(page);
+    await expect(
+      page.locator(".library-list > li").filter({ hasText: "Renamed At Import" }),
+    ).toBeVisible();
+  });
 });

@@ -292,6 +292,11 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
     // precedent), and open the article FROM THE LIBRARY row link.
     await pageB.keyboard.press("Escape");
     await expect(panelB).not.toBeVisible();
+    // The traveled article may read as finished here; All (#/all) lists it
+    // either way (the Unfinished landing at #/ drops finished readings).
+    await pageB.evaluate(() => {
+      window.location.hash = "#/all";
+    });
     await pageB.reload();
     await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
       timeout: 10_000,

@@ -338,7 +338,7 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
 
     // ── Organize (filters): search narrows; the tag chip filters ─────────
     await viewsNav.getByRole("link", { name: /^All \(\d+\)$/ }).click();
-    await expect(pageA).toHaveURL(/#\/$/);
+    await expect(pageA).toHaveURL(/#\/all$/);
     const searchInput = pageA.locator("input#library-search");
     await searchInput.fill("Almanac");
     await expect(
@@ -660,6 +660,11 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     // ── (3) The reimported library reads identically ─────────────────────
     await pageB.keyboard.press("Escape");
     await expect(panelB).not.toBeVisible();
+    // The traveled article may read as finished here; All (#/all) lists it
+    // either way (the Unfinished landing at #/ drops finished readings).
+    await pageB.evaluate(() => {
+      window.location.hash = "#/all";
+    });
     await pageB.reload();
     await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
       timeout: 10_000,
