@@ -56,9 +56,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CanonicalArticle } from "../../content/types";
 import { LibrarySearch } from "./LibrarySearch";
 import { TagFilter } from "./TagFilter";
-import { LibraryRow, rowTagsAnchorName } from "./LibraryRow";
+import { LibraryRow } from "./LibraryRow";
 import { BookRow } from "./BookRow";
-import { RowTagsPopover, type RowTagsTarget } from "./RowTagsPopover";
 import { ContinueReadingStrip } from "./ContinueReadingStrip";
 // Issue #38 — the ambient reading-stats strip + its pure derivations.
 import { ReadingStatsStrip } from "./ReadingStatsStrip";
@@ -101,7 +100,6 @@ import {
 import type { Book, Collection } from "../../content/schema";
 // Issue #75 (decision #71) — the count-returning tag fold feeding the ONE
 // shared TagPicker's suggestions on this page (and the row-tags popover).
-import { deriveTagStats } from "./tagStats";
 // Plan 15-03 (D15-11..14) — the session-scoped return-context seam. PURE
 // module (zero React, zero storage imports); this component owns the IO:
 // lazy-initializer reads at mount (filters always restore — D15-13), ONE
@@ -131,7 +129,7 @@ import { BookRemoveConfirm } from "./BookRemoveConfirm";
 // structural RemoveConfirm/AddDialog clone (Pitfall 8 — no shared dialog
 // abstraction) hosting the single override write (the Dexie articles-table
 // put).
-import { EditMetadataDialog } from "./EditMetadataDialog";
+import { ReadingDetailsDialog } from "./ReadingDetailsDialog";
 import { ReprocessBookDialog } from "./ReprocessBookDialog";
 // Issue #98 (decision #96) — the ONE polite status-region primitive; this
 // page's load region renders through it (the state-kind table's error kind).
@@ -335,6 +333,8 @@ export function LibraryView({
   // it and invalidates the library snapshot (the removeTarget onConfirm
   // precedent) so the list re-derives the row with the effective values.
   const [editTarget, setEditTarget] = useState<CanonicalArticle | null>(null);
+  // The row button that opened Reading details (focus returns there).
+  const [editOpener, setEditOpener] = useState<HTMLElement | null>(null);
   // Plan 12-05 — book-level Remove trigger state. BookRemoveConfirm consumes
   // it (the BookRow onRemove callback below is its sole setter caller).
   const [bookRemoveTarget, setBookRemoveTarget] = useState<BookRemoveTarget | null>(null);
@@ -392,11 +392,6 @@ export function LibraryView({
   // shell (issue #84, decision #70 — the dialog is ONE session shared with
   // the Highlights header icon); this view keeps only the h1-row trigger,
   // wired through the addOpen/onOpenAdd props (the settingsOpen pattern).
-  // Issue #75 (decision #71) — the row-tags popover target. Non-null ⇒
-  // the popover shows anchored to that row's trigger. onClose clears the
-  // target and invalidates the snapshot (ONE reload per editing session —
-  // the toggles inside the popover wrote through setArticleTags directly).
-  const [tagsTarget, setTagsTarget] = useState<RowTagsTarget | null>(null);
   // Issue #163 — the quiet-save confirmation lands one tick AFTER the
   // notice arrives (mount or prop change): a live region announces a
   // CHANGE, not content present at its own mount, and the
@@ -461,7 +456,7 @@ export function LibraryView({
       const target = event.target instanceof Element ? event.target.closest("a[href]") : null;
       const href = target?.getAttribute("href") ?? null;
       if (href === null) return;
-      if (href !== "#/annotations" && href !== "#/discover" && !href.startsWith("#/article/")) {
+      if (href !== "#/notebook" && href !== "#/feed" && !href.startsWith("#/article/")) {
         return;
       }
       navLockRef.current = true;
@@ -622,13 +617,6 @@ export function LibraryView({
     () => timeReadLabels(deriveLibraryReadingStats(snapshot)),
     [snapshot],
   );
-
-  // Issue #75 (decision #71) — the picker-suggestion stats, folded from the
-  // SAME settled snapshot every other fold reads (most-used first, ties
-  // alphabetical; counts never render). Recomputes on snapshot identity
-  // change only — an editing session's toggles refresh at the close
-  // invalidation, the stale-while-revalidate discipline.
-  const tagStats = useMemo(() => deriveTagStats(snapshot.articles, snapshot.books), [snapshot]);
 
   // Plan 14-02 (D14-20/23/24) — per-view membership from the ONE policy
   // module, derived in the SAME render body as the switcher counts below
@@ -981,24 +969,12 @@ export function LibraryView({
                     // sub-rows, and fixture rows get NO onEdit (D17-05/D17-06).
                     onEdit={
                       entry.article.ingestionMeta !== undefined
-                        ? () => setEditTarget(entry.article)
+                        ? (opener) => {
+                            setEditOpener(opener);
+                            setEditTarget(entry.article);
+                          }
                         : undefined
                     }
-                    // Issue #75 (decision #71) — the row-tags trigger rides the
-                    // SAME persistence gate as onEdit (a tag needs a Dexie row
-                    // to land on) and the same effective-title naming rule.
-                    onTags={
-                      entry.article.ingestionMeta !== undefined
-                        ? () =>
-                            setTagsTarget({
-                              id: entry.article.id,
-                              title: effectiveTitle(entry.article),
-                              tags: entry.article.tags ?? [],
-                              anchor: rowTagsAnchorName(entry.article.id),
-                            })
-                        : undefined
-                    }
-                    tagsOpen={tagsTarget?.id === entry.article.id}
                   />
                 ) : (
                   <BookRow
@@ -1142,9 +1118,11 @@ export function LibraryView({
           dialog and invalidates the library snapshot so the row re-derives
           with the effective values (the removeTarget onConfirm precedent);
           every calm close path (Cancel, Esc) routes through onCancel. */}
-      <EditMetadataDialog
+      <ReadingDetailsDialog
         open={editTarget !== null}
         article={editTarget}
+        opener={editOpener}
+        sourceTools
         onSaved={() => {
           setEditTarget(null);
           invalidateLibrarySnapshot();
@@ -1191,19 +1169,6 @@ export function LibraryView({
           Add trigger above opens it through the addOpen/onOpenAdd props.
           The librarySession capture/restore seam above is structurally
           unaffected (D15-11..14) — do NOT touch it. */}
-      {/* Issue #75 (decision #71) — the ONE row-tags popover. Always mounted
-          (a popover="auto" element must exist to show); renders nothing but
-          an empty hidden panel while tagsTarget is null. onClose clears the
-          target and invalidates the snapshot so the rows re-derive with the
-          popover's written tags (the RemoveConfirm onConfirm precedent). */}
-      <RowTagsPopover
-        target={tagsTarget}
-        stats={tagStats}
-        onClose={() => {
-          setTagsTarget(null);
-          invalidateLibrarySnapshot();
-        }}
-      />
     </main>
   );
 }

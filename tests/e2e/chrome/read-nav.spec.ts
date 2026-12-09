@@ -400,8 +400,8 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     await page.reload();
     await expect(read).toHaveAttribute("href", `#/article/${A_ID}`);
 
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(read).toHaveAttribute("href", `#/article/${A_ID}`);
   });
 

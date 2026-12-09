@@ -203,7 +203,7 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
   test("no trap: Tab from the panel's last entry never strands focus — rail geometry (D18-04)", async ({
     page,
   }) => {
-    // Default viewport (≥640px): the panel is the persistent rail.
+    // Default viewport (≥640px): the panel is the anchored dropdown.
     await openArticle(page, FIXTURE);
     await openToc(page);
     const outcome = await tabOutcomeFromPanel(page);

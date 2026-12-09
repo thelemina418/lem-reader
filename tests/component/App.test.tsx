@@ -57,6 +57,7 @@ vi.mock("../../src/ingestion/library/tagsStore", async (importOriginal) => {
 });
 
 import { App, parseHash } from "../../src/App";
+import { canonicalLegacyHash } from "../../src/routes/legacyHash";
 import { listArticles, openArticle } from "../../src/content/repository";
 import type { CanonicalArticle } from "../../src/content/types";
 
@@ -89,25 +90,27 @@ beforeEach(() => {
 });
 
 describe("parseHash — route parser (unit)", () => {
+  // replaceState, not location.hash: these pure parser cases must not queue
+  // hashchange events that land on the App renders later in this file.
   it("maps '#/article/<id>' to the article view", () => {
-    window.location.hash = "#/article/a-one";
+    history.replaceState(null, "", "#/article/a-one");
     expect(parseHash()).toEqual({ name: "article", id: "a-one" });
   });
 
   it("maps an empty hash to the list view", () => {
-    window.location.hash = "";
+    history.replaceState(null, "", "");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
   it("maps a bare '#/' to the list view", () => {
-    window.location.hash = "#/";
+    history.replaceState(null, "", "#/");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
   it("maps an unrecognized route hash to the list view", () => {
     window.location.hash = "#/article/"; // trailing slash — no id capture
     expect(parseHash()).toEqual({ name: "list", view: "all" });
-    window.location.hash = "#/unknown/route";
+    history.replaceState(null, "", "#/unknown/route");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
@@ -116,24 +119,24 @@ describe("parseHash — route parser (unit)", () => {
   // contract, extended with the view field; article /h/ and #/review cases
   // stay byte-stable.
   it("maps '#/unread' to the list view with view 'unread'", () => {
-    window.location.hash = "#/unread";
+    history.replaceState(null, "", "#/unread");
     expect(parseHash()).toEqual({ name: "list", view: "unread" });
   });
 
   it("maps '#/in-progress' to the list view with view 'in-progress'", () => {
-    window.location.hash = "#/in-progress";
+    history.replaceState(null, "", "#/in-progress");
     expect(parseHash()).toEqual({ name: "list", view: "in-progress" });
   });
 
   it("maps '#/finished' to the list view with view 'finished'", () => {
-    window.location.hash = "#/finished";
+    history.replaceState(null, "", "#/finished");
     expect(parseHash()).toEqual({ name: "list", view: "finished" });
   });
 
   it("maps an unknown '#/…' view segment to the All view (D14-16 fallback)", () => {
     // Unknown #/ segments fall back to All — the existing unknown-route →
     // list discipline extended to the view field; no new error surface.
-    window.location.hash = "#/unknown-view";
+    history.replaceState(null, "", "#/unknown-view");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
@@ -141,7 +144,7 @@ describe("parseHash — route parser (unit)", () => {
   // destination route (see the Plan 15-01 Highlights cases below).
   // Strengthen-only: every case above stays byte-stable.
   it("maps '#/article/<id>/h/<highlightId>' to the article view with jumpHighlightId", () => {
-    window.location.hash = "#/article/a-one/h/hl-123";
+    history.replaceState(null, "", "#/article/a-one/h/hl-123");
     expect(parseHash()).toEqual({
       name: "article",
       id: "a-one",
@@ -153,92 +156,112 @@ describe("parseHash — route parser (unit)", () => {
     // The optional /h/ group requires [^/]+ — an empty capture fails the
     // group AND the $ anchor, so the whole regex misses and the parser
     // falls through to the list fallback. This documents that behavior.
-    window.location.hash = "#/article/a-one/h/";
+    history.replaceState(null, "", "#/article/a-one/h/");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
   it("maps '#/review/x' (unknown sub-route) to the list view", () => {
-    window.location.hash = "#/review/x";
+    history.replaceState(null, "", "#/review/x");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
-  // Plan 15-01 (D15-06/D15-07) — the destination rename: the internal
-  // grammar name stays "review" (OQ3 resolution: user-facing vocabulary
-  // renames, the internal View name does not). Issue #210 — the destination
-  // renamed AGAIN, to "Annotations": #/annotations is the CANONICAL route,
-  // and BOTH former canonicals (#/highlights, and the original #/review)
-  // are legacy aliases carrying the legacyAlias marker so App's onHash can
-  // normalize the URL via history.replaceState (old bookmarks keep
-  // working, the grammar keeps ONE canonical form). The aliases carry the
-  // same ?article= query grammar as the canonical route — a scoped legacy
-  // URL must not lose its scope across the normalization.
-  it("maps '#/annotations' to the review view", () => {
-    window.location.hash = "#/annotations";
-    expect(parseHash()).toEqual({ name: "review" });
-  });
+  // The destination renames: the internal grammar name stays "review" (OQ3
+  // resolution: user-facing vocabulary renames, the internal View name does
+  // not). The reader-menu consolidation names the destination Notebook:
+  // #/notebook is the CANONICAL route, and every former canonical
+  // (#/annotations — issue #210, #/highlights — D15-06, and the original
+  // #/review) parses to the same view; canonicalLegacyHash (below) gives
+  // App's onHash the URL to normalize to via history.replaceState. The
+  // aliases carry the same ?article= query grammar as the canonical route.
+  it.each(["#/notebook", "#/annotations", "#/highlights", "#/review"])(
+    "maps '%s' to the review view",
+    (hash) => {
+      history.replaceState(null, "", hash);
+      expect(parseHash()).toEqual({ name: "review" });
+    },
+  );
 
-  it("maps '#/highlights' (legacy) to the review view with the alias marker", () => {
-    window.location.hash = "#/highlights";
-    expect(parseHash()).toEqual({ name: "review", legacyAlias: true });
-  });
-
-  it("maps '#/review' (legacy) to the review view with the legacy alias marker", () => {
-    window.location.hash = "#/review";
-    expect(parseHash()).toEqual({ name: "review", legacyAlias: true });
-  });
-
-  it("maps '#/annotations/x' (unknown sub-route) to the list view", () => {
-    // The D14-16 fallback discipline extended to the canonical literal:
-    // only the exact #/annotations equality routes to the destination.
-    window.location.hash = "#/annotations/x";
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
-  });
-
-  it("maps '#/highlights/x' (legacy + unknown sub-route) to the list view", () => {
-    window.location.hash = "#/highlights/x";
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
-  });
+  it.each(["#/notebook/x", "#/annotations/x", "#/highlights/x"])(
+    "maps '%s' (unknown sub-route) to the list view",
+    (hash) => {
+      // The D14-16 fallback discipline: only the exact literals route.
+      history.replaceState(null, "", hash);
+      expect(parseHash()).toEqual({ name: "list", view: "all" });
+    },
+  );
 
   // Issue #76 (decision #72) — the review route's ONE URL-borne scope:
-  // `#/annotations?article=<id>`. The `#/path?k=v` grammar; only `article`
+  // `#/notebook?article=<id>`. The `#/path?k=v` grammar; only `article`
   // is read; missing/empty degrades to the unscoped view (no silent
   // garbage — an unknown value is just an id the view reports honestly
   // through the "(deleted article)" chip).
-  it("maps '#/annotations?article=<id>' to the review view with the scope id", () => {
-    window.location.hash = "#/annotations?article=a-one";
+  it("maps '#/notebook?article=<id>' to the review view with the scope id", () => {
+    history.replaceState(null, "", "#/notebook?article=a-one");
     expect(parseHash()).toEqual({ name: "review", articleId: "a-one" });
   });
 
-  it("maps '#/annotations?article=' (empty value) to the unscoped review view", () => {
-    window.location.hash = "#/annotations?article=";
+  it("maps '#/notebook?article=' (empty value) to the unscoped review view", () => {
+    history.replaceState(null, "", "#/notebook?article=");
     expect(parseHash()).toEqual({ name: "review" });
   });
 
-  it("maps '#/annotations?foo=bar' (unknown query key) to the unscoped review view", () => {
-    window.location.hash = "#/annotations?foo=bar";
+  it("maps '#/notebook?foo=bar' (unknown query key) to the unscoped review view", () => {
+    history.replaceState(null, "", "#/notebook?foo=bar");
     expect(parseHash()).toEqual({ name: "review" });
   });
 
   it("ignores extra query keys and keeps the article scope", () => {
-    window.location.hash = "#/annotations?foo=bar&article=a-one";
+    history.replaceState(null, "", "#/notebook?foo=bar&article=a-one");
     expect(parseHash()).toEqual({ name: "review", articleId: "a-one" });
   });
 
-  it("maps '#/annotations?' (bare question mark) to the unscoped review view", () => {
-    window.location.hash = "#/annotations?";
+  it("maps '#/notebook?' (bare question mark) to the unscoped review view", () => {
+    history.replaceState(null, "", "#/notebook?");
     expect(parseHash()).toEqual({ name: "review" });
   });
 
-  it("maps '#/highlights?article=<id>' (legacy + scope) with the alias marker and scope", () => {
-    // Issue #210 — the aliases carry the canonical query grammar: a scoped
-    // legacy URL must not lose its scope across the normalization.
-    window.location.hash = "#/highlights?article=a-one";
-    expect(parseHash()).toEqual({ name: "review", legacyAlias: true, articleId: "a-one" });
+  it.each(["#/annotations", "#/highlights", "#/review"])(
+    "maps '%s?article=<id>' (legacy + scope) with the scope kept",
+    (hash) => {
+      history.replaceState(null, "", `${hash}?article=a-one`);
+      expect(parseHash()).toEqual({ name: "review", articleId: "a-one" });
+    },
+  );
+
+  // Issue #121 — the Feed destination (formerly Discover): #/feed is
+  // canonical, #/discover a legacy alias; both closed literals.
+  it.each(["#/feed", "#/discover"])("maps '%s' to the feed view", (hash) => {
+    history.replaceState(null, "", hash);
+    expect(parseHash()).toEqual({ name: "discover" });
   });
 
-  it("maps '#/review?article=<id>' (legacy + scope) with the alias marker and scope", () => {
-    window.location.hash = "#/review?article=a-one";
-    expect(parseHash()).toEqual({ name: "review", legacyAlias: true, articleId: "a-one" });
+  it("maps '#/feed/x' (unknown sub-route) to the list view", () => {
+    history.replaceState(null, "", "#/feed/x");
+    expect(parseHash()).toEqual({ name: "list", view: "all" });
+  });
+});
+
+describe("canonicalLegacyHash — old destination links normalize", () => {
+  it.each([
+    ["#/annotations", "#/notebook"],
+    ["#/highlights", "#/notebook"],
+    ["#/review", "#/notebook"],
+    ["#/annotations?article=a-one", "#/notebook?article=a-one"],
+    ["#/review?article=a-one", "#/notebook?article=a-one"],
+    ["#/discover", "#/feed"],
+  ])("rewrites '%s' to '%s'", (legacy, canonical) => {
+    expect(canonicalLegacyHash(legacy)).toBe(canonical);
+  });
+
+  it.each([
+    "#/notebook",
+    "#/notebook?article=a-one",
+    "#/feed",
+    "#/",
+    "#/annotations/x",
+    "#/discover?x",
+  ])("leaves '%s' alone", (hash) => {
+    expect(canonicalLegacyHash(hash)).toBeNull();
   });
 });
 

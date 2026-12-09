@@ -39,7 +39,7 @@
 //     re-declares the v4 schema) before seedRows — otherwise seedRows'
 //     raw indexedDB.open recreates a store-less v1 DB whose open connection
 //     blocks Dexie's upgrade forever.
-//   - Rows seed AFTER the reload and BEFORE the hash-only #/annotations goto
+//   - Rows seed AFTER the reload and BEFORE the hash-only #/notebook goto
 //     (same-document navigation mounts ReviewView, whose load effect reads
 //     the seeded rows — the proven 10-03 shape).
 //
@@ -161,7 +161,7 @@ test.beforeEach(async ({ page }) => {
 
 /** Reload-boot the app so Dexie re-declares the v4 schema after the wipe
  * (the 10-03 schema-declaring reload), seed the corpus, then open
- * #/annotations and wait for the panel h1. */
+ * #/notebook and wait for the panel h1. */
 async function seedCorpusAndOpenReview(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
@@ -171,8 +171,8 @@ async function seedCorpusAndOpenReview(page: Page, rows: SeedRows = CORPUS_ROWS)
   // a fixtures ∪ ingested union, so it is never empty).
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 /** The grouped section for one article title (h2 = provenance.title; these
@@ -283,7 +283,7 @@ test.describe("RECV-01.b review-panel listing (10-04 cross-article + filters + s
     await input.fill(TITLE_B);
     await input.press("Enter");
 
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=`));
     await expect(sectionByTitle(page, TITLE_B)).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: TITLE_A, exact: true })).toHaveCount(
       0,

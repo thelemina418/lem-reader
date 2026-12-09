@@ -1,5 +1,17 @@
-// src/ingestion/library/EditMetadataDialog.tsx
-// Plan 17-02 Task 2 — EditMetadataDialog (D17-01, D17-02, D17-03, D17-04,
+// src/ingestion/library/ReadingDetailsDialog.tsx
+// The reader-menu consolidation (CONTEXT.md "Reading details") — the ONE
+// editor for what the reader says about an article: its article tags and
+// its display title, author, published date, and source link. Opened from
+// the reader's header and from the library row alike; it replaced both the
+// reader's tag popover and the library's separate tags + Edit metadata
+// actions. Save commits tags and fields together in the one put below;
+// Cancel and Esc discard both (the tags are a DRAFT until Save — TagEntry
+// writes through its saveTags override into dialog state, never to disk).
+// A book chapter edits only its tags: the display fields belong to the book
+// and show read-only. The source tools (PDF repair, Reprocessing) appear
+// only where the library opens it — never under the reader's own page.
+//
+// Lineage: Plan 17-02 Task 2 — EditMetadataDialog (D17-01, D17-02, D17-03, D17-04,
 // D17-08, META-01/META-03). Native <dialog> hosting the reader-owned title/
 // author override write, extended with the readerPublishedAt/readerSourceUrl
 // overrides (the same mechanism, two more display fields: the provenance
@@ -58,6 +70,9 @@ import { BusyButton } from "../../ui/BusyButton";
 import { PdfRepairPanel } from "./PdfRepairPanel";
 import { ReprocessPanel } from "./ReprocessPanel";
 import { isUploadSource } from "../../persistence/reprocessStore";
+import { TagEntry } from "../../reader/TagEntry";
+import { routeToStoredCasing } from "./tagsStore";
+import { invalidateLibrarySnapshot } from "./librarySnapshotBus";
 
 /** isoToDateInput — ISO datetime → the "YYYY-MM-DD" a date input holds. */
 function isoToDateInput(iso: string): string {
@@ -92,18 +107,34 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
-interface EditMetadataDialogProps {
+interface ReadingDetailsDialogProps {
   /** When true, the dialog is open via showModal (focus-trapped). */
   open: boolean;
-  /** The article whose metadata is being edited (null while closed). */
+  /** The article whose details are being edited (null while closed). */
   article: CanonicalArticle | null;
-  /** Invoked after the override put resolves. */
-  onSaved: () => void;
+  /** Invoked after the put resolves, with the row as saved. */
+  onSaved: (saved?: CanonicalArticle) => void;
   /** Invoked by the cancel button (or Esc). */
   onCancel: () => void;
+  /**
+   * Show the source tools (PDF repair, Reprocessing). The library row
+   * passes true; the reader leaves them out — they rebuild the article the
+   * reader is reading.
+   */
+  sourceTools?: boolean;
+  /** The control that opened the dialog; focus returns to it on close.
+   *  Defaults to whatever held focus at open. */
+  opener?: HTMLElement | null;
 }
 
-export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMetadataDialogProps) {
+export function ReadingDetailsDialog({
+  open,
+  article,
+  onSaved,
+  onCancel,
+  sourceTools = false,
+  opener = null,
+}: ReadingDetailsDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // Capture the previously-focused element (the row's edit button) on open
   // so the close handler can restore focus (Pitfall 1).
@@ -120,6 +151,11 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
   const [publishedValue, setPublishedValue] = useState("");
   const [sourceUrlValue, setSourceUrlValue] = useState("");
   const [titleReset, setTitleReset] = useState(false);
+  // The tag DRAFT: TagEntry's saveTags override lands here, never on disk,
+  // so Cancel discards tag changes with the rest. `session` remounts the
+  // picker per open (a prior session's typed text never leaks).
+  const [tagsValue, setTagsValue] = useState<string[]>([]);
+  const [session, setSession] = useState(0);
   const [saving, setSaving] = useState(false);
   // Issue #98 — the honest-failure state: a rejected put keeps the dialog
   // open with the calm error line (never closes as if it saved).
@@ -130,13 +166,47 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
   const submittingRef = useRef(false);
   submittingRef.current = saving;
 
-  // The pinned validity rules: a blank title cannot be saved UNLESS Reset
-  // title was pressed (the explicit clear affordance), and a nonempty but
-  // invalid source URL blocks Save with the calm explanation (honesty —
-  // the row never saves with that value silently discarded).
-  const titleBlocked = titleValue.trim().length === 0 && !titleReset;
+  // A book chapter's title, author, date and source belong to the book
+  // (chapters and books are not overridable): they show read-only, and the
+  // save carries them through untouched.
+  const displayLocked = article?.ingestionMeta?.bookId !== undefined;
+  // A built-in article (a bundled fixture such as the starter article) has
+  // no stored row to carry the reader's details. Writing would mint a
+  // library row out of thin air, so the dialog says so plainly and offers
+  // only Close. Asked of the store itself on open (older saved rows carry
+  // no ingestionMeta, so that field cannot decide it); until the answer
+  // lands the form shows — the ordinary case.
+  const [persisted, setPersisted] = useState(true);
+  useEffect(() => {
+    if (!open || !article) return;
+    let cancelled = false;
+    setPersisted(true);
+    Promise.resolve(db.articles.get(article.id))
+      .then((row) => {
+        if (!cancelled) setPersisted(row !== undefined);
+      })
+      .catch(() => {
+        // An unreadable store is not proof of absence: keep the form; a
+        // failed save still reports itself honestly.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, article]);
+
+  // The pinned validity rules: clearing an EXISTING title override needs
+  // Reset title (the explicit clear affordance) — a blank field there is
+  // ambiguous, while a blank field on an article with no override is simply
+  // "no override" (so a tags-only edit saves). A nonempty but invalid
+  // source URL blocks Save with the calm explanation (honesty — the row
+  // never saves with that value silently discarded).
+  const titleBlocked =
+    !displayLocked &&
+    titleValue.trim().length === 0 &&
+    !titleReset &&
+    article?.readerTitle !== undefined;
   const sourceUrlInvalid =
-    sourceUrlValue.trim().length > 0 && !isValidHttpUrl(sourceUrlValue.trim());
+    !displayLocked && sourceUrlValue.trim().length > 0 && !isValidHttpUrl(sourceUrlValue.trim());
   const saveBlocked = titleBlocked || sourceUrlInvalid;
 
   // ── Dialog shell — RemoveConfirm clone + the AddDialog D16-08 reset ────
@@ -149,7 +219,9 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
     const dlg = ref.current;
     if (!dlg) return;
     if (open && !dlg.open) {
-      triggerRef.current = document.activeElement as HTMLElement | null;
+      // WebKit does not focus a clicked button, so prefer the opener the
+      // caller names over whatever happens to hold focus.
+      triggerRef.current = opener ?? (document.activeElement as HTMLElement | null);
       dlg.showModal(); // browser: focus trap, inert backdrop, Esc fires cancel
       // Fresh field state from the article's CURRENT override state.
       setTitleValue(article?.readerTitle ?? "");
@@ -159,6 +231,8 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
       );
       setSourceUrlValue(article?.readerSourceUrl ?? "");
       setTitleReset(false);
+      setTagsValue(article?.tags ?? []);
+      setSession((n) => n + 1);
       setSaving(false);
       // Issue #98 — a prior session's failed-save error never leaks.
       setSaveError(false);
@@ -241,10 +315,11 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
     const trimmedTitle = titleValue.trim();
     const trimmedAuthor = authorValue.trim();
     const trimmedSourceUrl = sourceUrlValue.trim();
-    if (trimmedTitle.length === 0 && !titleReset) return; // blank-and-not-reset: the disabled rule, defensively
-    if (trimmedSourceUrl.length > 0 && !isValidHttpUrl(trimmedSourceUrl)) return; // invalid-URL block, defensively — never a silent drop
+    if (titleBlocked) return; // the disabled rule, defensively
+    if (sourceUrlInvalid) return; // invalid-URL block, defensively — never a silent drop
     setSaving(true);
     setSaveError(false); // issue #98 — a retry clears the prior failure line
+    let saved: CanonicalArticle;
     try {
       // Rule 1 fix: the captured article may ALREADY carry override keys
       // (this dialog reopens on overridden rows) — destructure them OUT of
@@ -259,16 +334,23 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
         ...base
       } = article;
       const publishedIso = dateInputToIso(publishedValue);
-      const row = {
-        ...base,
-        ...(trimmedTitle ? { readerTitle: trimmedTitle } : {}),
-        ...(trimmedAuthor ? { readerAuthor: trimmedAuthor } : {}),
-        ...(publishedIso ? { readerPublishedAt: publishedIso } : {}),
-        ...(trimmedSourceUrl.length > 0 && isValidHttpUrl(trimmedSourceUrl)
-          ? { readerSourceUrl: trimmedSourceUrl }
-          : {}),
-      };
+      // The tags ride the same put: trimmed, deduped, and routed to the
+      // library's stored casing (the setArticleTags discipline).
+      const tags = await routeToStoredCasing(tagsValue);
+      const row: CanonicalArticle = displayLocked
+        ? { ...article, tags }
+        : {
+            ...base,
+            tags,
+            ...(trimmedTitle ? { readerTitle: trimmedTitle } : {}),
+            ...(trimmedAuthor ? { readerAuthor: trimmedAuthor } : {}),
+            ...(publishedIso ? { readerPublishedAt: publishedIso } : {}),
+            ...(trimmedSourceUrl.length > 0 && isValidHttpUrl(trimmedSourceUrl)
+              ? { readerSourceUrl: trimmedSourceUrl }
+              : {}),
+          };
       await db.articles.put(row);
+      saved = row;
     } catch {
       // Issue #98 — honest failure: the dialog stays OPEN with the calm
       // error line; onSaved (close + snapshot invalidation) never fires,
@@ -279,7 +361,14 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
       return;
     }
     setSaving(false);
-    onSaved();
+    // Every mounted library surface (rows, tag strips) re-derives — the
+    // tag-write broadcast discipline (issue #182).
+    try {
+      invalidateLibrarySnapshot();
+    } catch {
+      // a throwing subscriber is not a failed save
+    }
+    onSaved(saved);
   }
 
   function handleFormSubmit(e: FormEvent<HTMLFormElement>) {
@@ -298,11 +387,12 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
   return (
     <dialog ref={ref} className="edit-metadata" aria-labelledby="edit-metadata-heading">
       <div className="edit-metadata-inner">
-        <h2 id="edit-metadata-heading">Edit metadata</h2>
-        {open && article?.ingestionMeta?.source === "pdf" && (
+        <h2 id="edit-metadata-heading">Reading details</h2>
+        {sourceTools && open && article?.ingestionMeta?.source === "pdf" && (
           <PdfRepairPanel key={article.id} article={article} onSaved={onSaved} onBusy={setSaving} />
         )}
-        {open &&
+        {sourceTools &&
+          open &&
           article &&
           ((article.ingestionMeta?.source === "url" && article.provenance.sourceUrl) ||
             isUploadSource(article.ingestionMeta?.source)) && (
@@ -313,158 +403,201 @@ export function EditMetadataDialog({ open, article, onSaved, onCancel }: EditMet
               onBusy={setSaving}
             />
           )}
-        <form onSubmit={handleFormSubmit} className="edit-metadata-form">
-          {/* Title field — placeholder carries the CANONICAL title
+        {!persisted && (
+          <>
+            <p className="edit-metadata-hint">
+              This article comes with Keepbook, so its tags and details can't be changed.
+            </p>
+            <div className="dialog-actions edit-metadata-actions">
+              <button
+                type="button"
+                className="btn btn-quiet edit-metadata-cancel"
+                onClick={onCancel}
+                data-initial-focus
+              >
+                Close
+              </button>
+            </div>
+          </>
+        )}
+        {persisted && (
+          <form onSubmit={handleFormSubmit} className="edit-metadata-form">
+            {/* Article tags first — the detail readers change most. A draft:
+              commits land in dialog state; Save writes them with the rest. */}
+            {open && article && (
+              <div className="edit-metadata-field reading-details-tags">
+                <TagEntry
+                  key={`${article.id}-${session}`}
+                  recordId={article.id}
+                  tags={article.tags ?? []}
+                  saveTags={async (next) => setTagsValue(next)}
+                  inputId="reading-details-tags-input"
+                  dismissSuggestionsOnEscape
+                  clearDraftOnEscape
+                />
+              </div>
+            )}
+            {displayLocked && (
+              <p className="edit-metadata-hint">
+                This is a chapter: its title, author, date, and source belong to the book.
+              </p>
+            )}
+            {/* Title field — placeholder carries the CANONICAL title
               (D17-03/D17-08: the canonical value is visible ONLY here,
               display-only, never persisted). */}
-          <div className="edit-metadata-field">
-            <label htmlFor="edit-metadata-title">Title</label>
-            <input
-              id="edit-metadata-title"
-              name="title"
-              type="text"
-              autoComplete="off"
-              placeholder={article?.provenance.title ?? ""}
-              value={titleValue}
-              disabled={saving}
-              onChange={(e) => handleTitleChange(e.target.value)}
-            />
-            {/* Reset title — the ONE explicit clear affordance (OQ4). Sets
+            <div className="edit-metadata-field">
+              <label htmlFor="edit-metadata-title">Title</label>
+              <input
+                id="edit-metadata-title"
+                name="title"
+                type="text"
+                autoComplete="off"
+                placeholder={article?.provenance.title ?? ""}
+                value={titleValue}
+                readOnly={displayLocked}
+                disabled={saving}
+                onChange={(e) => handleTitleChange(e.target.value)}
+              />
+              {/* Reset title — the ONE explicit clear affordance (OQ4). Sets
                 the field empty AND flags titleReset so Save stays enabled:
                 the save then omits readerTitle and the canonical title
                 returns. */}
-            <button
-              type="button"
-              className="btn btn-quiet edit-metadata-reset"
-              disabled={saving}
-              onClick={() => {
-                setTitleValue("");
-                setTitleReset(true);
-              }}
-            >
-              Reset title
-            </button>
-          </div>
-          {/* Author field — placeholder carries the canonical author, or
+              <button
+                type="button"
+                className="btn btn-quiet edit-metadata-reset"
+                disabled={saving || displayLocked}
+                onClick={() => {
+                  setTitleValue("");
+                  setTitleReset(true);
+                }}
+              >
+                Reset title
+              </button>
+            </div>
+            {/* Author field — placeholder carries the canonical author, or
               "No author" when canonical is absent (D17-03/D17-08). An empty
               author field IS the no-override state (D17-04) — Reset author
               just empties the field; no flag needed. */}
-          <div className="edit-metadata-field">
-            <label htmlFor="edit-metadata-author">Author</label>
-            <input
-              id="edit-metadata-author"
-              name="author"
-              type="text"
-              autoComplete="off"
-              placeholder={article?.provenance.author ?? "No author"}
-              value={authorValue}
-              disabled={saving}
-              onChange={(e) => setAuthorValue(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-quiet edit-metadata-reset"
-              disabled={saving}
-              onClick={() => setAuthorValue("")}
-            >
-              Reset author
-            </button>
-          </div>
-          {/* Published-date field — a native date input converted to
+            <div className="edit-metadata-field">
+              <label htmlFor="edit-metadata-author">Author</label>
+              <input
+                id="edit-metadata-author"
+                name="author"
+                type="text"
+                autoComplete="off"
+                placeholder={article?.provenance.author ?? "No author"}
+                value={authorValue}
+                readOnly={displayLocked}
+                disabled={saving}
+                onChange={(e) => setAuthorValue(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-quiet edit-metadata-reset"
+                disabled={saving || displayLocked}
+                onClick={() => setAuthorValue("")}
+              >
+                Reset author
+              </button>
+            </div>
+            {/* Published-date field — a native date input converted to
               UTC-noon ISO on save (the canonical publishedAt shape). The
               canonical date shows as quiet hint text (display-only, never
               persisted — the D17-03 placeholder discipline; date inputs
               cannot carry placeholders). */}
-          <div className="edit-metadata-field">
-            <label htmlFor="edit-metadata-published">Published date</label>
-            <input
-              id="edit-metadata-published"
-              name="published"
-              type="date"
-              value={publishedValue}
-              disabled={saving}
-              onChange={(e) => setPublishedValue(e.target.value)}
-            />
-            {article?.provenance.publishedAt !== undefined && (
-              <p className="edit-metadata-hint">
-                Publication metadata: {formatCanonicalDate(article.provenance.publishedAt)}
-              </p>
-            )}
-            <button
-              type="button"
-              className="btn btn-quiet edit-metadata-reset"
-              disabled={saving}
-              onClick={() => setPublishedValue("")}
-            >
-              Reset date
-            </button>
-          </div>
-          {/* Source-URL field — corrects the "Originally published at
+            <div className="edit-metadata-field">
+              <label htmlFor="edit-metadata-published">Published date</label>
+              <input
+                id="edit-metadata-published"
+                name="published"
+                type="date"
+                value={publishedValue}
+                readOnly={displayLocked}
+                disabled={saving}
+                onChange={(e) => setPublishedValue(e.target.value)}
+              />
+              {article?.provenance.publishedAt !== undefined && (
+                <p className="edit-metadata-hint">
+                  Publication metadata: {formatCanonicalDate(article.provenance.publishedAt)}
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn btn-quiet edit-metadata-reset"
+                disabled={saving || displayLocked}
+                onClick={() => setPublishedValue("")}
+              >
+                Reset date
+              </button>
+            </div>
+            {/* Source-URL field — corrects the "Originally published at
               {domain}" link. The canonical URL shows as the placeholder
               (D17-03); "No source link" mirrors the author placeholder's
               absent-canonical voice. */}
-          <div className="edit-metadata-field">
-            <label htmlFor="edit-metadata-source">Source URL</label>
-            <input
-              id="edit-metadata-source"
-              name="sourceUrl"
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              placeholder={article?.provenance.sourceUrl ?? "No source link"}
-              value={sourceUrlValue}
-              disabled={saving}
-              onChange={(e) => setSourceUrlValue(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-quiet edit-metadata-reset"
-              disabled={saving}
-              onClick={() => setSourceUrlValue("")}
-            >
-              Reset source
-            </button>
-          </div>
-          {/* Calm inline explanations — visible exactly while Save is
+            <div className="edit-metadata-field">
+              <label htmlFor="edit-metadata-source">Source URL</label>
+              <input
+                id="edit-metadata-source"
+                name="sourceUrl"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                placeholder={article?.provenance.sourceUrl ?? "No source link"}
+                value={sourceUrlValue}
+                readOnly={displayLocked}
+                disabled={saving}
+                onChange={(e) => setSourceUrlValue(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-quiet edit-metadata-reset"
+                disabled={saving || displayLocked}
+                onClick={() => setSourceUrlValue("")}
+              >
+                Reset source
+              </button>
+            </div>
+            {/* Calm inline explanations — visible exactly while Save is
               blocked: the blank-and-not-reset title rule (D17-04), or a
               nonempty-but-invalid source URL (honesty — refuse calmly,
               never save a silently-discarded field). */}
-          {titleBlocked && (
-            <p className="edit-metadata-hint">
-              Type a title, or choose Reset to keep the original.
-            </p>
-          )}
-          {sourceUrlInvalid && (
-            <p className="edit-metadata-hint">
-              Enter a full http(s) link, or choose Reset source to keep the original.
-            </p>
-          )}
-          {/* Issue #98 — the honest-failure line. Always-mounted StatusRegion
+            {titleBlocked && (
+              <p className="edit-metadata-hint">
+                Type a title, or choose Reset to keep the original.
+              </p>
+            )}
+            {sourceUrlInvalid && (
+              <p className="edit-metadata-hint">
+                Enter a full http(s) link, or choose Reset source to keep the original.
+              </p>
+            )}
+            {/* Issue #98 — the honest-failure line. Always-mounted StatusRegion
               (a live region must pre-exist to announce); idle it renders no
               children and paints nothing (the shared dialog rules). */}
-          <StatusRegion>{saveError && <p>Couldn't save this change. Try again.</p>}</StatusRegion>
-          <div className="dialog-actions edit-metadata-actions">
-            <BusyButton
-              type="submit"
-              busy={saving}
-              className="btn btn-primary edit-metadata-save"
-              disabled={saveBlocked}
-            >
-              Save
-            </BusyButton>
-            {/* Cancel — carries [data-initial-focus] so the explicit focus
+            <StatusRegion>{saveError && <p>Couldn't save this change. Try again.</p>}</StatusRegion>
+            <div className="dialog-actions edit-metadata-actions">
+              <BusyButton
+                type="submit"
+                busy={saving}
+                className="btn btn-primary edit-metadata-save"
+                disabled={saveBlocked}
+              >
+                Save
+              </BusyButton>
+              {/* Cancel — carries [data-initial-focus] so the explicit focus
                 call lands here on open (NOT on Save — the non-destructive
                 default; an accidental Enter cannot commit a write). */}
-            <button
-              type="button"
-              className="btn btn-quiet edit-metadata-cancel"
-              onClick={onCancel}
-              data-initial-focus
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+              <button
+                type="button"
+                className="btn btn-quiet edit-metadata-cancel"
+                onClick={onCancel}
+                data-initial-focus
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </dialog>
   );

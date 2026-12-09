@@ -80,7 +80,7 @@ test("the Reprocessing preview lists corrections that no longer fit; apply keeps
   await page.reload();
 
   await page
-    .getByRole("button", { name: `Edit metadata for ${saved.provenance.title}`, exact: true })
+    .getByRole("button", { name: `Reading details for ${saved.provenance.title}`, exact: true })
     .click();
   await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
   await page.getByRole("button", { name: "Preview reprocessing", exact: true }).click();

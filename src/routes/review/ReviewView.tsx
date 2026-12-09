@@ -773,7 +773,7 @@ export function ReviewView({
   // announcement). Overlays in this view (none today; dialogs are
   // ArticleView/global) touch neither the title nor this focus.
   useEffect(() => {
-    setDocumentTitle("Annotations");
+    setDocumentTitle("Notebook");
     if (hasAppHistory) h1Ref.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
@@ -1134,7 +1134,7 @@ export function ReviewView({
             issue #210: text renamed to "Annotations" (the surface reviews
             both annotation kinds), level byte-stable. */}
         <h1 ref={h1Ref} tabIndex={-1}>
-          Annotations
+          Notebook
         </h1>
         {/* Issue #210 — the combined review count, labeled annotations (the
             reader header's count stays highlight-only; THIS is the combined
@@ -1187,7 +1187,7 @@ export function ReviewView({
               {/* the calm back-to-all affordance for a vanished scope: a
                   real link to the unscoped review (a history push, so Back
                   returns to the scoped URL). */}
-              <a className="btn btn-quiet review-scope-back" href="#/annotations">
+              <a className="btn btn-quiet review-scope-back" href="#/notebook">
                 Show all annotations
               </a>
             </div>
@@ -1290,7 +1290,7 @@ export function ReviewView({
                 className="tag-chip-remove review-scope-chip-remove"
                 aria-label="Show annotations from all articles"
                 onClick={() => {
-                  window.location.hash = "#/annotations";
+                  window.location.hash = "#/notebook";
                 }}
               >
                 ×
@@ -1312,7 +1312,7 @@ export function ReviewView({
               counts={annotationCountByArticleId}
               inputId="review-article-filter"
               onPick={(articleId) => {
-                window.location.hash = `#/annotations?article=${articleId}`;
+                window.location.hash = `#/notebook?article=${articleId}`;
               }}
             />
           </div>
@@ -1369,7 +1369,7 @@ export function ReviewView({
               query: "",
             });
             setSearchReset((n) => n + 1);
-            window.location.hash = "#/annotations";
+            window.location.hash = "#/notebook";
           }}
         >
           Clear filters

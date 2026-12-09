@@ -433,9 +433,9 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
 
     await page
       .getByRole("navigation", { name: "Primary" })
-      .getByRole("link", { name: "Annotations" })
+      .getByRole("link", { name: "Notebook" })
       .click();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible({
       timeout: 10_000,
     });
 

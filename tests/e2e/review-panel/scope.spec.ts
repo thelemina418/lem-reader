@@ -1,6 +1,6 @@
 // tests/e2e/review-panel/scope.spec.ts
 // Issue #76 (decision #72) — the URL-borne per-article review scope:
-// #/annotations?article=<id>. The locked surface set, end-to-end:
+// #/notebook?article=<id>. The locked surface set, end-to-end:
 //
 //   (a) drawer entry — the annotations drawer's "Review annotations" anchor
 //       (hidden at 0 highlights) navigates to the scoped URL
@@ -109,10 +109,10 @@ test.describe("issue #76 — the per-article review scope", () => {
     await expect(reviewEntry).toBeVisible();
 
     await reviewEntry.click();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=${A_ID}$`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=${A_ID}$`));
   });
 
   test("(b) the library-row entry carries the count in its accessible name; zero-highlight rows carry none", async ({
@@ -138,18 +138,18 @@ test.describe("issue #76 — the per-article review scope", () => {
     );
 
     await rowA.getByRole("link", { name: `Review 2 highlights for ${TITLE_A}` }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=${A_ID}$`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=${A_ID}$`));
   });
 
   test("(c) scoped: the chip replaces the combobox, the article sort hides, rows narrow", async ({
     page,
   }) => {
     await seedCorpus(page);
-    await page.goto(`${BASE}/#/annotations?article=${A_ID}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook?article=${A_ID}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
     // One slot, two states: the combobox is gone; the chip names the scope.
     await expect(page.locator("#review-article-filter")).toHaveCount(0);
@@ -171,28 +171,28 @@ test.describe("issue #76 — the per-article review scope", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await page.goto(`${BASE}/#/annotations?article=${A_ID}`);
+    await page.goto(`${BASE}/#/notebook?article=${A_ID}`);
     await expect(page.locator(".review-scope-chip")).toBeVisible();
 
     await page.getByRole("button", { name: "Show annotations from all articles" }).click();
-    await expect(page).toHaveURL(new RegExp(/#\/annotations$/));
+    await expect(page).toHaveURL(new RegExp(/#\/notebook$/));
     await expect(page.locator("#review-article-filter")).toBeVisible();
     await expect(page.locator(".review-row")).toHaveCount(3);
 
     // The clear pushed a history entry — Back lands on the scoped URL.
     await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=${A_ID}$`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=${A_ID}$`));
     await expect(page.locator(".review-scope-chip")).toBeVisible();
   });
 
   test("(e) a scoped URL survives a reload (addressable state)", async ({ page }) => {
     await seedCorpus(page);
-    await page.goto(`${BASE}/#/annotations?article=${B_ID}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook?article=${B_ID}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.locator(".review-scope-chip")).toContainText(TITLE_B);
 
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.locator(".review-scope-chip")).toContainText(TITLE_B);
     await expect(page.locator(".review-row")).toHaveCount(1);
   });
@@ -210,8 +210,8 @@ test.describe("issue #76 — the per-article review scope", () => {
       ],
     });
 
-    await page.goto(`${BASE}/#/annotations?article=ghost-article`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook?article=ghost-article`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.locator(".review-scope-chip")).toContainText("(deleted article)");
     // The orphan row survives in the never-drop tail, badged honestly.
     await expect(page.locator(".review-row")).toHaveCount(1);
@@ -223,14 +223,14 @@ test.describe("issue #76 — the per-article review scope", () => {
   }) => {
     await seedCorpus(page);
 
-    await page.goto(`${BASE}/#/annotations?article=never-was`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook?article=never-was`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.locator(".review-scope-chip")).toContainText("(deleted article)");
     await expect(page.locator(".review-row")).toHaveCount(0);
     await expect(page.locator(".review-scope-empty")).toContainText("no annotations remain");
 
     await page.getByRole("link", { name: "Show all annotations" }).click();
-    await expect(page).toHaveURL(new RegExp(/#\/annotations$/));
+    await expect(page).toHaveURL(new RegExp(/#\/notebook$/));
     await expect(page.locator(".review-row")).toHaveCount(3);
   });
 });
@@ -247,8 +247,8 @@ test.describe("issue #107 — the unscoped article picker", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
     await page.locator("#review-article-filter").click();
     const suggestions = page.locator(".article-picker-suggestions");
@@ -270,11 +270,11 @@ test.describe("issue #107 — the unscoped article picker", () => {
     // the URL lands scoped, the chip takes over the slot, and only A's
     // rows render. Back returns to the unscoped picker.
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=${A_ID}$`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=${A_ID}$`));
     await expect(page.locator(".review-scope-chip")).toContainText(TITLE_A);
     await expect(page.locator(".review-row")).toHaveCount(2);
     await page.goBack();
-    await expect(page).toHaveURL(new RegExp(/#\/annotations$/));
+    await expect(page).toHaveURL(new RegExp(/#\/notebook$/));
     await expect(page.locator("#review-article-filter")).toBeVisible();
     await expect(page.locator(".review-scope-chip")).toHaveCount(0);
   });
@@ -283,8 +283,8 @@ test.describe("issue #107 — the unscoped article picker", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
     const input = page.locator("#review-article-filter");
     await input.click();
@@ -298,7 +298,7 @@ test.describe("issue #107 — the unscoped article picker", () => {
     ).toBeVisible();
 
     await input.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=getting-started$`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=getting-started$`));
     await expect(page.locator(".review-scope-chip")).toContainText("Getting started with Keepbook");
     // The scoped article exists but carries no highlights — zero rows, and
     // the filters-miss state stays honest (never a silent full list).
@@ -310,8 +310,8 @@ test.describe("issue #107 — the unscoped article picker", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
     const input = page.locator("#review-article-filter");
     await input.click();
@@ -323,7 +323,7 @@ test.describe("issue #107 — the unscoped article picker", () => {
     // Escape does nothing here (no modal, no hijack): the route holds, the
     // input keeps focus (the panel-keyboard calm-no-op contract).
     await page.keyboard.press("Escape");
-    await expect(page).toHaveURL(new RegExp(/#\/annotations$/));
+    await expect(page).toHaveURL(new RegExp(/#\/notebook$/));
     await expect(input).toBeFocused();
   });
 });
@@ -332,11 +332,11 @@ test("Clear filters removes article scope and confidence while keeping the chose
   page,
 }) => {
   await seedCorpus(page);
-  await page.goto(`${BASE}/#/annotations?article=${A_ID}`);
+  await page.goto(`${BASE}/#/notebook?article=${A_ID}`);
   await page.getByLabel("Sort", { exact: true }).selectOption("position");
   await page.getByLabel("Placement").selectOption("orphan");
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await expect(page).toHaveURL(/#\/annotations$/);
+  await expect(page).toHaveURL(/#\/notebook$/);
   await expect(page.getByRole("combobox", { name: "Article", exact: true })).toHaveValue("");
   await expect(page.getByLabel("Placement")).toHaveValue("all");
   await expect(page.getByLabel("Sort", { exact: true })).toHaveValue("position");

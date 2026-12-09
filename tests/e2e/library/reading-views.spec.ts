@@ -973,15 +973,15 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     // mount is WARM.
     await page
       .getByRole("navigation", { name: "Primary" })
-      .getByRole("link", { name: "Annotations" })
+      .getByRole("link", { name: "Notebook" })
       .click();
     const reviewH1 = page.getByRole("heading", {
       level: 1,
-      name: "Annotations",
+      name: "Notebook",
     });
     await expect(reviewH1).toBeVisible({ timeout: 10_000 });
     await expect(reviewH1).toBeFocused();
-    await expect(page).toHaveTitle("Annotations — Keepbook");
+    await expect(page).toHaveTitle("Notebook — Keepbook");
   });
 });
 

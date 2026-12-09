@@ -33,8 +33,8 @@ const OPTIONS = {
 async function openAnnotations(page: Page): Promise<number> {
   test.setTimeout(240_000);
   const lib = await seedHeavyLibrary(page, OPTIONS);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   const expected = lib.highlights.length + lib.articleNotes.length;
   await expect(page.locator("li.review-item")).toHaveCount(expected, { timeout: 60_000 });
   // A long list: offscreen cards skip rendering — the path this file proves.
@@ -187,7 +187,7 @@ test.describe("Annotations destination — large library (issue #102)", () => {
       expect(focused, "the jump arrives focused on the far row's passage").toBe(highlightId);
     }).toPass({ timeout: 30_000 });
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(rows(page)).toHaveCount(expected, { timeout: 60_000 });
     const search = page.getByRole("searchbox", { name: "Search annotations" });
     await search.fill("harbor");

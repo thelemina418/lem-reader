@@ -382,7 +382,7 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     // caches rode the bundle) — still zero off-origin requests, and the
     // ingest endpoint was never called by an import (only an explicit
     // surface refresh may call it, and even that stays on-origin).
-    await pageB.goto(`${BASE}/#/discover`);
+    await pageB.goto(`${BASE}/#/feed`);
     await expect(
       pageB.getByRole("heading", { level: 3, name: "The Calm Reader Journal" }),
     ).toBeVisible();

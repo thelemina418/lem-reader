@@ -147,7 +147,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     const entrySel = ".app-header .readaloud-trigger";
     if (test.info().project.name !== "webkit") {
       expect(
-        await tabWalkFrom(page, ".tags-trigger", entrySel, 20),
+        await tabWalkFrom(page, ".details-trigger", entrySel, 20),
         "Tab must reach the idle read-aloud entry",
       ).toBe(true);
       const ring = await page.evaluate(() => {

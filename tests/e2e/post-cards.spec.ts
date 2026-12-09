@@ -105,8 +105,8 @@ test.describe("post cards (spec #81, issue #84)", () => {
       "the same ten-minute film",
     );
 
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.getByText("the same ten-minute film").first()).toBeVisible();
   });
 

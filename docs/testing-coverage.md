@@ -347,8 +347,7 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `chrome/theme-appearance.spec.ts`                   | All three  | Preserve browser integration; conservative default.                                                                          |
 | `chrome/read-nav.spec.ts`                           | All three  | Preserve browser integration; conservative default.                                                                          |
 | `chrome/shell-nav.spec.ts`                          | All three  | Preserve browser integration; conservative default.                                                                          |
-| `chrome/tag-menu-geometry.spec.ts`                  | All three  | Preserve browser integration; conservative default.                                                                          |
-| `chrome/tag-popover.spec.ts`                        | All three  | Preserve browser integration; conservative default.                                                                          |
+| `chrome/reading-details.spec.ts`                    | All three  | Preserve browser integration; conservative default.                                                                          |
 | `discover/discover.spec.ts`                         | All three  | Preserve browser integration; conservative default.                                                                          |
 | `embed-cards.spec.ts`                               | All three  | Preserve browser integration; conservative default.                                                                          |
 | `embed-transcript-action.spec.ts`                   | All three  | Preserve browser integration; conservative default.                                                                          |
@@ -379,7 +378,7 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `library/reading-views.spec.ts`                     | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/remove-cascade.spec.ts`                    | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/reprocess-embed-cards.spec.ts`             | All three  | Preserve browser integration; conservative default.                                                                          |
-| `library/row-tags.spec.ts`                          | All three  | Preserve browser integration; conservative default.                                                                          |
+| `library/reading-details.spec.ts`                   | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/search-tag-filter.spec.ts`                 | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/sort-control.spec.ts`                      | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/starter-removal.spec.ts`                   | All three  | Preserve browser integration; conservative default.                                                                          |

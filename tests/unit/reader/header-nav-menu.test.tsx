@@ -25,8 +25,8 @@ function renderHeader(
         annotationCount={0}
         drawerOpen={false}
         onToggleAnnotations={noop}
-        tagsOpen={false}
-        onToggleTags={noop}
+        detailsOpen={false}
+        onToggleDetails={noop}
         tocOpen={false}
         onToggleToc={noop}
         destination={opts.destination ?? "library"}
@@ -59,7 +59,7 @@ describe("Header narrow destination menu (#19)", () => {
       within(list!)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Library", "Discover", "Annotations"]);
+    ).toEqual(["Library", "Feed", "Notebook"]);
     // Never an ARIA menu: these are navigation links, not menuitems.
     expect(button.hasAttribute("aria-haspopup")).toBe(false);
   });
@@ -69,9 +69,7 @@ describe("Header narrow destination menu (#19)", () => {
     fireEvent.click(trigger());
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
     expect(nav().getAttribute("data-open")).toBe("true");
-    expect(screen.getByRole("link", { name: "Discover" }).getAttribute("aria-current")).toBe(
-      "page",
-    );
+    expect(screen.getByRole("link", { name: "Feed" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Continue reading" })).toBeTruthy();
     fireEvent.click(trigger());
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
@@ -81,7 +79,7 @@ describe("Header narrow destination menu (#19)", () => {
   it("Escape closes and returns focus to the trigger", () => {
     renderHeader();
     fireEvent.click(trigger());
-    const link = screen.getByRole("link", { name: "Discover" });
+    const link = screen.getByRole("link", { name: "Feed" });
     link.focus();
     fireEvent.keyDown(link, { key: "Escape" });
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
@@ -91,7 +89,7 @@ describe("Header narrow destination menu (#19)", () => {
   it("activating a destination closes the menu without intercepting navigation", () => {
     renderHeader();
     fireEvent.click(trigger());
-    const link = screen.getByRole("link", { name: "Annotations" });
+    const link = screen.getByRole("link", { name: "Notebook" });
     const notPrevented = fireEvent.click(link);
     expect(notPrevented).toBe(true);
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
@@ -109,7 +107,7 @@ describe("Header narrow destination menu (#19)", () => {
   it("focus leaving the nav closes it", () => {
     renderHeader();
     fireEvent.click(trigger());
-    const link = screen.getByRole("link", { name: "Annotations" });
+    const link = screen.getByRole("link", { name: "Notebook" });
     const outside = screen.getByRole("button", { name: "outside" });
     fireEvent.focusOut(link, { relatedTarget: outside });
     expect(trigger().getAttribute("aria-expanded")).toBe("false");

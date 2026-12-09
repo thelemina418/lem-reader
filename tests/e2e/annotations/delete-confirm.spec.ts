@@ -170,8 +170,8 @@ test.describe("ANNO-03 delete confirm (05-05)", () => {
     expect(await before.count()).toBeGreaterThanOrEqual(2);
 
     // The review surface: one row → Remove highlight → the confirm dialog.
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await page
       .getByRole("button", { name: /^Remove highlight:/ })
       .first()

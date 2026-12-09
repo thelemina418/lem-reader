@@ -505,7 +505,7 @@ test("a review-panel jump lands the exact passage of a giant list", async ({ pag
     createdAt: "2026-01-01T00:00:00Z",
   });
   await seedRows(page, { highlights: [highlight] });
-  await page.goto(`${BASE}/#/annotations`);
+  await page.goto(`${BASE}/#/notebook`);
   await page
     .getByRole("link", { name: /^Go to highlight:/ })
     .first()

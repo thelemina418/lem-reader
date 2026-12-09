@@ -56,7 +56,10 @@ for (const withConsequences of [false, true])
     await page.reload();
     const openRepair = async () => {
       await page
-        .getByRole("button", { name: `Edit metadata for ${legacy.provenance.title}`, exact: true })
+        .getByRole("button", {
+          name: `Reading details for ${legacy.provenance.title}`,
+          exact: true,
+        })
         .click();
       await page.locator("summary").filter({ hasText: "Repair PDF structure" }).click();
     };

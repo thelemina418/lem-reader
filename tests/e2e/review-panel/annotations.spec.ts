@@ -20,7 +20,7 @@
 //      promotion); the position-voiced sorts trail article notes after the
 //      positioned highlights.
 //   4. Direct editing: the shared plain-text editor opens INLINE (the URL
-//      never leaves #/annotations — no navigation, no reading position),
+//      never leaves #/notebook — no navigation, no reading position),
 //      always-visible tags commit with Enter, Escape peels one layer per
 //      press (suggestion list → uncommitted text → close), Done returns
 //      focus to the opening control, and the edit survives a full reload
@@ -128,8 +128,8 @@ async function seedAndOpenReview(page: Page, rows: typeof CORPUS_ROWS): Promise<
   await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 /** The visible quote/note lines in DOM order — the row-order probe (the
@@ -297,7 +297,7 @@ test("edit an article note inline from review: tags, layered Escape, focus retur
   await editButton.click();
 
   // Inline: the URL never left the review; the editor is in the row.
-  expect(new URL(page.url()).hash).toBe("#/annotations");
+  expect(new URL(page.url()).hash).toBe("#/notebook");
   const text = page.getByRole("textbox", { name: "Article note", exact: true });
   await expect(text).toBeFocused();
   const tagInput = page.locator("input#article-note-tags-input");
@@ -328,7 +328,7 @@ test("edit an article note inline from review: tags, layered Escape, focus retur
   await expect(tagInput).toHaveValue("");
   await page.keyboard.press("Escape"); // layer 3: close the editor safely
   await expect(text).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe("#/annotations");
+  expect(new URL(page.url()).hash).toBe("#/notebook");
 
   // Focus returns to the opening control.
   await expect(editButton).toBeFocused();
@@ -340,7 +340,7 @@ test("edit an article note inline from review: tags, layered Escape, focus retur
   // The seeded "theme" tag survives; the commit lands alongside it.
   expect(rows[0]?.tags).toEqual(["theme", "philosophy"]);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   await expect(page.locator("li", { hasText: "directly edited reflection" })).toBeVisible();
 });
 
@@ -364,8 +364,8 @@ test("Open article navigates to the saved canonical reading position", async ({ 
       }),
     ],
   });
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
   await page.getByRole("link", { name: /^Open article:/ }).click();
 
@@ -408,7 +408,7 @@ test("deleting an article note from review confirms, announces, and stays delete
   // Persistent outcome: the store row is gone; a reload keeps it gone.
   expect(await readArticleNoteRows(page)).toEqual([]);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   await expect(page.locator(".review-badge-note")).toHaveCount(0);
 });
 

@@ -759,6 +759,26 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 <span>Spacious</span>
               </label>
             </fieldset>
+            {/* The reader-menu consolidation: the Correction view's header
+                button is opt-in. The C shortcut works with or without it,
+                and the help line says so — the setting is where a reader
+                looking for corrections learns the key. */}
+            <fieldset className="settings-section">
+              <legend>Corrections</legend>
+              <label className="settings-row">
+                <input
+                  type="checkbox"
+                  checked={settings.showCorrectionButton ?? false}
+                  onChange={(e) => update({ showCorrectionButton: e.currentTarget.checked })}
+                  aria-describedby="show-correction-button-help"
+                />
+                <span>Show the correction button</span>
+              </label>
+              <p id="show-correction-button-help" className="settings-help">
+                Adds a button to the reader for fixing parts of an article the import got wrong.
+                Press C to correct an article's layout any time, with or without the button.
+              </p>
+            </fieldset>
           </details>
           <details className="settings-group">
             <summary>Appearance</summary>

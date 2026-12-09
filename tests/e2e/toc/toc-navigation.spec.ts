@@ -923,3 +923,60 @@ test.describe("TOC reopen-restore aria-current (headingless-page regression)", (
       .toContain("Gamma section");
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Outside dismissal (the reader-menu consolidation, PR a): the panel is a
+// dropdown at every width, not a persistent rail. A pointerdown outside it
+// closes it; on the page that gesture ONLY closes (no page turn, no
+// selection), while in the header band it closes AND reaches its control.
+// ═══════════════════════════════════════════════════════════════════════════
+
+test.describe("TOC outside dismissal (every width)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  test("a click on the page closes the panel and does nothing else — no page turn", async ({
+    page,
+  }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+    const pageBefore = await page.locator(".page-indicator").textContent();
+
+    await openToc(page);
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+    await expect(tocTrigger(page)).toHaveAttribute("aria-expanded", "false");
+    expect(await page.locator(".page-indicator").textContent()).toBe(pageBefore);
+
+    // The NEXT click is ordinary again: it turns the page.
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator(".page-indicator")).not.toHaveText(pageBefore ?? "");
+  });
+
+  test("a drag across the text that closes the panel starts no selection", async ({ page }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await toggleMode(page); // paginated → scrolling: a plain text column
+    await openToc(page);
+
+    const para = articleHeading(page, "Alpha section");
+    const box = await para.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + 4, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width - 4, box!.y + box!.height / 2, { steps: 8 });
+    await page.mouse.up();
+
+    await expect(page.locator(".toc-panel")).toBeHidden();
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+    await expect(page.locator(".selection-toolbar")).toHaveCount(0);
+  });
+
+  test("a click on another header tool closes the panel and opens that tool", async ({ page }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await openToc(page);
+    await page.getByRole("button", { name: "Reading settings" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Reading settings" })).toBeVisible();
+  });
+});

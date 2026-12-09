@@ -1253,7 +1253,7 @@ a:hover {
 /* ── Issue #98 — StatusRegion always-mounted collapse discipline ──────────
    The primitive's region NEVER unmounts (a live region must pre-exist to
    announce reliably); idle it renders no children. Two treatments:
-   1. The tag surfaces (.tag-entry, .row-tags-footer) keep their small card
+   1. The tag surface (.tag-entry) keeps its small card
       register while announcing; :empty strips the shared card chrome so an
       idle region paints nothing.
    2. The dialog + inline-line regions (remove confirms, edit-metadata,
@@ -1261,8 +1261,7 @@ a:hover {
       — the shared card chrome is stripped outright (the .settings-data
       .status treatment); an empty region paints nothing. Issue #98 review
       — the four identical dialog selectors collapse into :is(). */
-.tag-entry .status:empty,
-.row-tags-footer .status:empty {
+.tag-entry .status:empty {
   padding: 0;
   border: 0;
   background: transparent;
@@ -3744,58 +3743,6 @@ dialog.highlight-popover .tag-entry {
   }
 }
 
-/* ── Tags trigger + tag popover (Plan 13-10 — G5) ────────────────────────────── */
-/* .tags-trigger mirrors .annotations-trigger geometry EXACTLY: 44×44 hit area,
-   transparent bg + transparent border, 4px radius, --ink-soft default,
-   --accent on hover and ONLY when [aria-expanded="true"] (the quiet-chrome
-   open-state discipline). The header does NOT grow — the four controls share
-   the same 44×44 geometry; .header-controls gap stays --space-sm.
-   D21-05 (POLISH-08): this button is the NAMED ANCHOR for .tag-popover —
-   anchor-name is document-scoped, so the DOM split (trigger in Header,
-   popover mounted in ArticleView) is a non-issue. */
-/* .tag-popover — the ArticleView-owned surface wrapping the byte-unchanged
-   TagEntry. The popover="auto" interaction contract is RETAINED byte-stable
-   (D21-05): top layer (above everything — no stacking-index needed) with
-   free light-dismiss + Esc; the UA hides the closed panel; role="dialog" +
-   aria-label shape unchanged. D21-05 (POLISH-08) re-anchors the GEOMETRY to
-   the trigger itself via CSS anchor positioning: the menu hugs .tags-trigger
-   (adjacent below through position-area, separated by the calm --space-xs
-   gap) instead of the old header-corner insets, stays viewport-kept through
-   position-try-fallbacks (native flips — no manual clamp math), and
-   re-resolves under the trigger on resize/reflow/zoom with ZERO JS
-   reposition listeners — the browser owns geometry. Probe-verified
-   2026-08-31 on this project's pinned Playwright 1.61.1 engines
-   (chromium/firefox/webkit: anchor-name/position-anchor/position-area/
-   position-try-fallbacks all supported; adjacency, resize-follow, and
-   240px viewport-keep behaviorally proven). inset: auto kills the UA
-   popover insets (the MDN author-vs-UA popover conflict note); the old
-   header-anchored top/inset-inline-end declarations are DELETED, not
-   zeroed — author insets fight position-area resolution. box-sizing:
-   border-box makes the width cap govern the OUTER box (content-box caps
-   only the content, so 2×--space-md padding + 2px border pushed the
-   rendered box to 100vw+2px at narrow widths — unfittable by any
-   fallback; probe-found 2026-09-01, all three engines agree with the
-   fix). Zero motion properties by design (A11Y-06 — static repositioning
-   only; the global reduced-motion gate stays trivially satisfied). */
-.tag-popover {
-  position: fixed;
-  position-anchor: --tags-trigger;
-  position-area: block-end span-inline-end;
-  position-try-fallbacks: flip-block, flip-inline;
-  inset: auto;
-  /* Issue #75 — same UA-[popover]-overflow:auto override as
-     .row-tags-popover: the TagEntry fieldset now hosts the shared picker,
-     whose suggestion dropdown must paint past the panel edge. */
-  overflow: visible;
-  margin: var(--space-xs);
-  padding: var(--space-md);
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  box-sizing: border-box;
-  width: min(420px, calc(100vw - 2 * var(--space-md)));
-}
-
 /* ════════════════════════════════════════════════════════════════════════
  * Phase 5 Plan 05-03 Task 2 — Annotations drawer CSS
  *
@@ -4585,53 +4532,6 @@ main#main > .status {
   color: var(--ink-soft);
 }
 
-/* ── Issue #75 — the row-tags popover ────────────────────────────────────── */
-/* One shared popover for every library row's tag trigger. Geometry clones
-   .tag-popover (D21-05 anchor positioning, probe-verified on all three
-   pinned engines): top-layer popover="auto", hugging the open row's
-   trigger through position-area with native flip fallbacks, viewport-kept
-   with ZERO JS repositioning. The position-anchor resolves through the
-   --row-tags-anchor custom property (the OPEN row's anchor-name from
-   rowTagsAnchorName). Narrower than the reader's tag popover — a row's
-   trigger sits at the viewport edge more often, and the picker needs less
-   room than the full TagEntry fieldset did. */
-.row-tags-popover {
-  position: fixed;
-  position-anchor: var(--row-tags-anchor);
-  position-area: block-end span-inline-end;
-  position-try-fallbacks: flip-block, flip-inline;
-  inset: auto;
-  /* The UA [popover] rule carries overflow:auto — an absolutely-positioned
-     suggestion dropdown overflowing the panel's content box would be
-     scroll-clipped instead of painting over the page (probe-found). A
-     non-scrolling panel is the honest shape: the content wraps, the
-     dropdown paints outside. */
-  overflow: visible;
-  margin: var(--space-xs);
-  padding: var(--space-md);
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  box-sizing: border-box;
-  width: min(320px, calc(100vw - 2 * var(--space-md)));
-}
-.row-tags-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-sm);
-  margin-top: var(--space-sm);
-}
-.row-tags-footer .status {
-  flex: 1 1 auto;
-  margin: 0;
-  font-family: var(--font-ui);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink-soft);
-}
-
 /* ── LibraryRemoveConfirm alertdialog (Plan 08-04 — cascade-remove gate) ──── */
 /* Structural clone of .wipe-confirm (Phase 02-02). Centered modal with
    ::backdrop, destructive button border in --destructive, cancel button
@@ -4712,6 +4612,14 @@ dialog.edit-metadata {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-xs);
+}
+/* Reading details — the tag field spans the dialog like the text fields
+   below it, and sits flush at the top of the form (no extra lead-in). */
+.reading-details-tags {
+  align-items: stretch;
+}
+.reading-details-tags .tag-entry {
+  margin-block-start: 0;
 }
 .edit-metadata-field label {
   font-family: var(--font-ui);
@@ -5185,7 +5093,7 @@ dialog.import-preview {
   color: var(--ink-soft);
 }
 /* The open-in-reader glyph takes the accent while the CARD is hovered —
-   the .tags-trigger / .library-row-edit rest/hover grammar (the glyph
+   the .details-trigger / .library-row-edit rest/hover grammar (the glyph
    signals the jump; shape + the Go-to-highlight name carry the meaning,
    so color is never load-bearing). Tokens only, zero motion properties. */
 .review-item:hover .review-jump-glyph {
@@ -5903,6 +5811,25 @@ main:has(.readaloud-bar)
 .article-top-meta > a:hover {
   color: var(--accent);
 }
+/* The flagged article's way into the Correction view: an action that reads
+   in the same quiet provenance-link register (a button, since it changes
+   the view rather than leaving the page). 44px tall hit area without
+   growing the line: the block padding is pulled back by negative margin. */
+.article-top-meta .correction-entry-action {
+  font: inherit;
+  margin: calc((24px - var(--touch)) / 2) 0;
+  padding: calc((var(--touch) - 24px) / 2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.article-top-meta .correction-entry-action:hover {
+  color: var(--accent);
+}
 /* Scrolling mode: a breath between the full-size title and its byline. */
 .article-body:not(.paginated-surface) .article-top-meta {
   margin-block-start: var(--space-sm);
@@ -6270,7 +6197,7 @@ main:has(.readaloud-bar)
  * ════════════════════════════════════════════════════════════════════════ */
 
 /* .toc-panel — the non-modal popover="manual" TOC surface (the FIRST
- * non-dialog overlay — D18-01). Fixed rail geometry mirrors .tag-popover:
+ * non-dialog overlay — D18-01). Fixed geometry:
  * anchored under the 48px header on the inline end. The panel OWNS its
  * scrolling (overflow-y: auto); it is a pure overlay — never resizes the
  * article column (Pitfall 7: no ResizeObserver-triggered repagination). */
@@ -6294,26 +6221,13 @@ main:has(.readaloud-bar)
 }
 /* ≤639px full-width sheet (the sub-640 family — one shell, one rule). Still
  * non-inert: the page behind stays keyboard-escapable (D18-04); the
- * parent's width-scoped outside-pointerdown policy owns dismissal. */
+ * parent's outside-pointerdown dismissal owns closing. */
 @media (max-width: 639px) {
   .toc-panel {
     width: 100%;
     inset-inline: 0;
   }
 }
-/* Paginated reading: the panel opens BELOW the page indicator and the
- * orientation label (the "N of M · section" corner), never over them — the
- * contents and "you are here" read together. 48px band + ribbon + the
- * 8px inset + the 44px running-head row + 16px air clears both lines at
- * every width. */
-body:has(main.paginated-main) .toc-panel {
-  top: calc(48px + var(--ribbon-height) + var(--space-sm) + var(--touch) + var(--space-md));
-  max-height: calc(
-    100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-md) -
-      var(--space-xs)
-  );
-}
-
 /* Panel title — the 16px status-h2 chrome register (UI-SPEC §Typography). */
 .toc-title {
   margin: 0;
@@ -6380,7 +6294,7 @@ body:has(main.paginated-main) .toc-panel {
 }
 
 /* .toc-trigger — the 5th article-scoped header button (D18-02). Mirrors
- * .tags-trigger geometry EXACTLY: 44×44 hit area, transparent bg + 1px
+ * .details-trigger geometry EXACTLY: 44×44 hit area, transparent bg + 1px
  * transparent border, 4px radius, --ink-soft rest, --accent on hover and
  * ONLY when [aria-expanded="true"] (the quiet-chrome open-state
  * discipline). NO aria-haspopup — the panel is not a dialog (Pitfall 3). */
@@ -6878,11 +6792,11 @@ main#main > .status:empty {
 .library-stats-strip strong {
   color: var(--ink);
   font-weight: 600;
-} /* Issue #77 — the header triggers (toc / tags / annotations / gear) ride
+} /* Issue #77 — the header triggers (toc / details / annotations / gear) ride
    the shared .btn-icon vocabulary; these residuals carry only state and
    layout (the expanded tint, the badge anchor point). */
 .toc-trigger[aria-expanded="true"],
-.tags-trigger[aria-expanded="true"],
+.details-trigger[aria-expanded="true"],
 .gear-button[aria-expanded="true"],
 .annotations-trigger[aria-expanded="true"],
 .add-trigger[aria-expanded="true"] {
@@ -6899,14 +6813,6 @@ main#main > .status:empty {
 }
 .annotations-trigger {
   position: relative;
-}
-.tags-trigger {
-  anchor-name: --tags-trigger;
-}
-/* Issue #75 — the row-tags trigger joins the expanded-tint discipline
-   (the header-trigger rule above): accent while ITS popover is open. */
-.library-row-tag-trigger[aria-expanded="true"] {
-  color: var(--accent);
 }
 
 /* ════════════════════════════════════════════════════════════════════════

@@ -682,6 +682,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       progressRibbonColor: p.progressRibbonColor,
       progressRibbonCustomColor: p.progressRibbonCustomColor,
       progressRibbonVisible: p.progressRibbonVisible,
+      showCorrectionButton: p.showCorrectionButton,
       ...(legacyThemeApplied ? {} : { retiredThemeNotice: p.retiredThemeNotice }),
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));

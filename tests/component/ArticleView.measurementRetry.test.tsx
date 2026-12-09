@@ -91,8 +91,8 @@ describe("measurement failure recovery", () => {
             modeToggleHandlerRef={createRef()}
             drawerOpen={false}
             onCloseDrawer={() => {}}
-            tagsOpen={false}
-            onCloseTags={() => {}}
+            detailsOpen={false}
+            onCloseDetails={() => {}}
             tocOpen={false}
             onCloseToc={() => {}}
             onAnnotationCountChange={() => {}}
