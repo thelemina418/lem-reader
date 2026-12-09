@@ -5903,6 +5903,25 @@ main:has(.readaloud-bar)
 .article-top-meta > a:hover {
   color: var(--accent);
 }
+/* The flagged article's way into the Correction view: an action that reads
+   in the same quiet provenance-link register (a button, since it changes
+   the view rather than leaving the page). 44px tall hit area without
+   growing the line: the block padding is pulled back by negative margin. */
+.article-top-meta .correction-entry-action {
+  font: inherit;
+  margin: calc((24px - var(--touch)) / 2) 0;
+  padding: calc((var(--touch) - 24px) / 2) 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.article-top-meta .correction-entry-action:hover {
+  color: var(--accent);
+}
 /* Scrolling mode: a breath between the full-size title and its byline. */
 .article-body:not(.paginated-surface) .article-top-meta {
   margin-block-start: var(--space-sm);

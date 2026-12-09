@@ -203,7 +203,7 @@ export function DiscoverView({ hasAppHistory }: { hasAppHistory: boolean }) {
   // focused h1 IS the communication).
   const h1Ref = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    setDocumentTitle("Discover");
+    setDocumentTitle("Feed");
     if (hasAppHistory) h1Ref.current?.focus();
   }, [hasAppHistory]);
 
@@ -428,7 +428,7 @@ export function DiscoverView({ hasAppHistory }: { hasAppHistory: boolean }) {
     <main id="main">
       <header className="library-header discover-header">
         <h1 ref={h1Ref} tabIndex={-1}>
-          Discover
+          Feed
         </h1>
       </header>
       {/* The ONE announcement region — submitting progress, refusal copy,

@@ -2009,12 +2009,18 @@ export function ArticleView({
   // The leave landing, once the reading <article> is back. Paged reading
   // lands through PaginatedSurface's initialAnchorOffset (seeded from
   // currentAnchorOffsetRef above); scrolling reading jumps here. Focus that
-  // was inside the view returns to the header toggle, never <body>.
+  // was inside the view returns to the header toggle, never <body> — and
+  // when the toggle is opt-out (hidden once the view is down: the reader
+  // came in by C), to the reading-mode toggle, the mode they returned to.
   useEffect(() => {
     const exit = pendingCorrectionExitRef.current;
     if (!exit || correctionEntry !== null || !article || !articleEl) return;
     if (exit.refocus) {
-      focusBandControl(".correction-toggle");
+      focusBandControl(
+        document.querySelector(".app-header .correction-toggle")
+          ? ".correction-toggle"
+          : ".mode-toggle:not(.correction-toggle)",
+      );
     }
     if (isPaginated) {
       pendingCorrectionExitRef.current = null;
@@ -3731,6 +3737,22 @@ export function ArticleView({
           {seeOriginal}
         </p>
       )}
+      {/* The reader-menu consolidation: the Correction view's header button
+          is opt-in, so a FLAGGED article — the one moment corrections
+          plainly matter (low confidence, parts that fell, uncertain reading
+          order) — carries its own quiet way in. The same position-carrying
+          path as the button and the C shortcut. Unflagged articles: silence. */}
+      {correctionModel && (note || warnings.length > 0 || orderNote) && (
+        <p className="meta correction-entry">
+          <button
+            type="button"
+            className="correction-entry-action"
+            onClick={handleToggleCorrectionView}
+          >
+            Correct the layout
+          </button>
+        </p>
+      )}
       {/* Plan 12-06 (D12-08): epub-chapter context line — calm book
           provenance below the article provenance, epub-chapter only
           (chapterContext is non-null ONLY when the source is epub-chapter
@@ -4586,7 +4608,7 @@ export function ArticleView({
             }}
             onExportHighlights={handleExportHighlights}
             exportingHighlights={exportingHighlights}
-            reviewHref={`#/annotations?article=${article.id}`}
+            reviewHref={`#/notebook?article=${article.id}`}
           />
         </HighlightOverlayProvider>
         {/* Issue #40: the fixed compact transport bar — mounted in BOTH

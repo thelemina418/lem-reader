@@ -56,3 +56,17 @@ export async function openSlotEditor(page: Page, slot: number): Promise<Locator>
   await expect(group).toBeVisible();
   return group;
 }
+
+/**
+ * Turn on Settings → Reading → "Show the correction button" (the header's
+ * Correction view toggle is opt-in) and close the panel. Specs that drive
+ * the header toggle call this once after the article is open; specs that
+ * only need the view use the C shortcut instead.
+ */
+export async function showCorrectionButton(page: Page): Promise<void> {
+  const settings = await openSettingsPanel(page);
+  await expandSettingsGroup(page, "Reading");
+  await settings.getByRole("checkbox", { name: "Show the correction button" }).check();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+}

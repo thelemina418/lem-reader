@@ -27,6 +27,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { BASE } from "../_base";
+import { showCorrectionButton } from "../settings";
 import { prepareFreshPage, seedRows } from "../portability/_portability";
 import {
   markPaginationEpoch,
@@ -323,6 +324,8 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
         name: "Continue reading",
       }),
     ).toHaveAttribute("aria-current", "page");
+    // The correction toggle is opt-in; the fullest row includes it.
+    await showCorrectionButton(page);
 
     for (const width of [640, 700, 760, 800, 820, 860, 900, 960] as const) {
       await page.setViewportSize({ width, height: 720 });
@@ -355,7 +358,7 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
       await expect(nav.getByRole("link", { name: "Library" })).toBeHidden();
       await menu.click();
       await expect(menu).toHaveAttribute("aria-expanded", "true");
-      for (const name of ["Library", "Discover", "Annotations", "Continue reading"]) {
+      for (const name of ["Library", "Feed", "Notebook", "Continue reading"]) {
         await expect(nav.getByRole("link", { name })).toBeVisible();
       }
       const geom = await page.evaluate(() => {

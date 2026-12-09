@@ -537,7 +537,7 @@ test("scrolling: main text → note is refused; a note highlight is reviewed as 
 
   // Annotations review labels it with its note; opening it lands on the
   // passage, and the note's return leads to its first reference.
-  await page.goto(`${BASE}/#/annotations`);
+  await page.goto(`${BASE}/#/notebook`);
   const jump = page.getByRole("link", { name: "Go to highlight: shelf 12, folio 3" });
   await expect(jump.locator("xpath=ancestor::li[1]")).toContainText("Note 1");
   await jump.click();

@@ -117,15 +117,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** The listing.spec.ts seed shape: schema-declaring reload after the wipe,
- * seed the corpus, then hash-navigate to #/annotations and wait for the h1. */
+ * seed the corpus, then hash-navigate to #/notebook and wait for the h1. */
 async function seedAndOpenReview(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, CORPUS_ROWS);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 /** The orphan tail section ("Annotations without an article"). */
@@ -274,7 +274,7 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
 
     // Persistence: the tag survives a full reload (Dexie truth).
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await page.getByRole("button", { name: "Filter by Annotation tag: revisit" }).click();
     await expect(page.locator(".review-row")).toHaveCount(1);
   });
@@ -329,7 +329,7 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     await input.click();
     await input.fill(TITLE_A);
     await input.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=${A_ID}`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=${A_ID}`));
 
     await page.getByRole("button", { name: `Filter by Annotation tag: ${HL_TAG}` }).click();
     // A's section still carries BOTH tagged rows (the scope did not

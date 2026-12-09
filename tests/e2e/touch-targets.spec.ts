@@ -230,9 +230,7 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       {
         desc: "shell-nav Highlights link",
         locator: (page) =>
-          page
-            .getByRole("navigation", { name: "Primary" })
-            .getByRole("link", { name: "Annotations" }),
+          page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Notebook" }),
       },
     ],
     discover: [
@@ -253,9 +251,7 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       {
         desc: "shell-nav Highlights link",
         locator: (page) =>
-          page
-            .getByRole("navigation", { name: "Primary" })
-            .getByRole("link", { name: "Annotations" }),
+          page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Notebook" }),
       },
     ],
     highlights: [

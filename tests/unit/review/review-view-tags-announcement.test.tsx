@@ -225,5 +225,5 @@ it("clears filters and article search while preserving sorting, without a Back c
     "false",
   );
   expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  expect(window.location.hash).toBe("#/annotations");
+  expect(window.location.hash).toBe("#/notebook");
 });

@@ -381,25 +381,25 @@ export function Header({
               </a>
             </li>
             {/*
-            Issue #121 — the Discover destination link. A VISIBLE TEXT link
+            Issue #121 — the Feed destination link (formerly Discover). A VISIBLE TEXT link
             (D15-17 — no icon-only links; below 800px the text links sit in
-            the Menu disclosure, issue #19), between Library and Annotations
+            the Menu disclosure, issue #19), between Library and Notebook
             so the reading destinations keep their order.
           */}
             <li>
-              <a href="#/discover" aria-current={destination === "discover" ? "page" : undefined}>
-                Discover
+              <a href="#/feed" aria-current={destination === "discover" ? "page" : undefined}>
+                Feed
               </a>
             </li>
-            {/* Issue #210 — the Annotations destination (the cross-library
+            {/* The Notebook destination (issue #210's Annotations, renamed; the cross-library
               review of highlights AND article notes; the rename of the
               former Highlights destination link). */}
             <li>
               <a
-                href="#/annotations"
+                href="#/notebook"
                 aria-current={destination === "annotations" ? "page" : undefined}
               >
-                Annotations
+                Notebook
               </a>
             </li>
             {/*
@@ -634,12 +634,16 @@ export function Header({
                 up the mode toggle is disabled: the view is not a reading
                 mode, and leaving returns to the mode the reader came from.
               */}
-              {onToggleCorrectionView && (
-                <CorrectionViewToggle
-                  active={correctionViewActive}
-                  onToggle={onToggleCorrectionView}
-                />
-              )}
+              {/* Opt-in (Settings → Reading → Corrections); always shown
+                  while the view is up, so the way out stays visible when
+                  the reader came in by the C shortcut. */}
+              {onToggleCorrectionView &&
+                ((settings.showCorrectionButton ?? false) || correctionViewActive) && (
+                  <CorrectionViewToggle
+                    active={correctionViewActive}
+                    onToggle={onToggleCorrectionView}
+                  />
+                )}
             </div>
           </div>
         )}

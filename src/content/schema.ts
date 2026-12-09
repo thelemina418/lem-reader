@@ -1218,6 +1218,13 @@ const ReaderSettingsObjectSchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
   progressRibbonVisible: z.boolean().optional(),
+  // The reader-menu consolidation — "Show the correction button": whether
+  // the header carries the Correction view toggle. A device setting in the
+  // ribbon mould: an ADDITIVE OPTIONAL with no hydration default and no
+  // schemaVersion bump, and absence READS as off (hidden), for new and
+  // existing readers alike. The C shortcut opens the view either way, and
+  // the toggle always shows while the view is up (the visible way out).
+  showCorrectionButton: z.boolean().optional(),
   // Issue #169 — a reader whose stored theme was a retired one (Trans pride
   // "trans-light" / Bi pride "bi-dark", ADR 0006 superseded for now by ADR
   // 0022) is migrated to Reading Room Light / Dark and sees ONE calm notice

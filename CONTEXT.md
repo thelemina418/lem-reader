@@ -16,9 +16,17 @@ _Avoid_: separate highlighter and note windows, annotation editor
 A highlight's note shown read-only in the margin beside its passage, tied visibly to its highlight, without the reader opening anything; opening it opens the annotation panel. On unless the reader turns it off, in both reading modes, and simply absent when the margin is too narrow — never moved above, below, or into a sheet. Article notes are never margin notes: they have no passage.
 _Avoid_: sticky note, comment, popover, gutter note
 
-**Annotations review**:
-The cross-library destination listing highlights and article notes together, with All, Highlights, and Article notes type filters, search over quotes, notes, and annotation tags, combined counts labeled annotations, and per-row navigation — highlight rows jump to their passage; article-note rows carry an explicit Open article action at the saved reading position. Canonical route #/annotations; #/highlights and #/review remain legacy aliases.
-_Avoid_: Highlights review (for the combined surface), highlights page
+**Notebook**:
+The cross-library destination listing highlights and article notes together, with All, Highlights, and Article notes type filters, search over quotes, notes, and annotation tags, combined counts labeled annotations, and per-row navigation — highlight rows jump to their passage; article-note rows carry an explicit Open article action at the saved reading position. Canonical route #/notebook; #/annotations, #/highlights and #/review remain legacy aliases.
+_Avoid_: Annotations review, Highlights review (for the combined surface), My Keeps (the library is everything kept), My Saves (saving is how highlights and articles are made)
+
+**Feed**:
+The destination showing recent items from the feeds the reader follows, where new feeds are followed. A feed is one site's source of items; the Feed is the one stream they make together. Canonical route #/feed; #/discover remains a legacy alias.
+_Avoid_: Discover, Feeds (for the destination)
+
+**Reading details**:
+The one editor for what the reader says about an article rather than what it contains — its article tags and its display title, author, published date, and source link. Opened from the reader and from the library row alike.
+_Avoid_: tag menu, edit metadata, article info
 
 **Article note**:
 An independent reflection attached to an article rather than a highlighted passage. An article can have multiple article notes, each editable and deletable.

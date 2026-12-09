@@ -367,8 +367,8 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
     // Issue #121 — the real navigation path (the shell-nav Discover link,
     // never a bare deep link); the wiped library shows the no-content
     // state under the always-visible subscribe form.
-    await clickShellDestination(page, "Discover");
-    await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeVisible();
+    await clickShellDestination(page, "Feed");
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No subscriptions yet." })).toBeVisible();
     return;
   }
@@ -387,8 +387,8 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
       articles: [article],
       highlights: [highlightRow("edge-dest-review", anchor, "hl-edge-dest-review-1")],
     });
-    await clickShellDestination(page, "Annotations");
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await clickShellDestination(page, "Notebook");
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.getByRole("link", { name: /^Go to highlight:/ }).first()).toBeVisible();
     return;
   }
@@ -475,7 +475,7 @@ export async function assertDestinationInvariant(
         shellNav: true,
         locator: page
           .getByRole("navigation", { name: "Primary" })
-          .getByRole("link", { name: "Annotations" }),
+          .getByRole("link", { name: "Notebook" }),
       },
     );
   } else if (destination === "discover") {
@@ -485,7 +485,7 @@ export async function assertDestinationInvariant(
     // the invariant below holds over the EMPTY surface (the strictest
     // reflow condition).
     await expect(
-      page.getByRole("heading", { level: 1, name: "Discover" }),
+      page.getByRole("heading", { level: 1, name: "Feed" }),
       `${label}: discover h1 missing`,
     ).toBeVisible();
     required.push(
@@ -509,12 +509,12 @@ export async function assertDestinationInvariant(
         shellNav: true,
         locator: page
           .getByRole("navigation", { name: "Primary" })
-          .getByRole("link", { name: "Annotations" }),
+          .getByRole("link", { name: "Notebook" }),
       },
     );
   } else if (destination === "highlights") {
     await expect(
-      page.getByRole("heading", { level: 1, name: "Annotations" }),
+      page.getByRole("heading", { level: 1, name: "Notebook" }),
       `${label}: highlights h1 missing`,
     ).toBeVisible();
     required.push(

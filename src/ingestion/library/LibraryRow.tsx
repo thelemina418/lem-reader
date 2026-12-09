@@ -231,7 +231,7 @@ export function LibraryRow({
           {hasHighlights ? (
             <a
               className="btn btn-icon library-row-highlights"
-              href={`#/annotations?article=${id}`}
+              href={`#/notebook?article=${id}`}
               aria-label={`Review ${highlightCount} ${
                 highlightCount === 1 ? "highlight" : "highlights"
               } for ${title}`}

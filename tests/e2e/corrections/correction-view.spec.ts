@@ -24,6 +24,7 @@ import {
   waitForLocationSaved,
 } from "../location-readiness";
 import { BASE } from "../_base";
+import { showCorrectionButton } from "../settings";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readLocationOffset } from "../readaloud/_harness";
 
@@ -79,6 +80,8 @@ async function enterView(page: Page, via: "key" | "button" = "key") {
   else {
     // Below 640px the unpressed toggle folds into the band's "More reading
     // tools" disclosure; open it first.
+    // The header toggle is opt-in (Settings → Reading → Corrections).
+    if ((await correctionToggle(page).count()) === 0) await showCorrectionButton(page);
     const more = page.locator(".app-header .header-overflow-toggle");
     if (await more.isVisible()) await more.click();
     await correctionToggle(page).click();
@@ -91,7 +94,14 @@ async function leaveView(page: Page, via: "key" | "button" = "key") {
   if (via === "key") await page.keyboard.press("c");
   else await correctionToggle(page).click();
   await expect(correctionView(page)).toBeHidden();
-  await expect(correctionToggle(page)).toHaveAttribute("aria-pressed", "false");
+  // Opt-in toggle: shown unpressed when the setting is on, gone when off.
+  const toggle = correctionToggle(page);
+  await expect
+    .poll(
+      async () =>
+        (await toggle.count()) === 0 || (await toggle.getAttribute("aria-pressed")) === "false",
+    )
+    .toBe(true);
 }
 
 /** Scroll the view so block `index` sits at the top under the header. */
@@ -245,8 +255,10 @@ test.describe("Correction view (#70)", () => {
     // The top-level block holding it (a quotation child's path starts there).
     const chosen = Number((chosenKey ?? "").split(".")[0]);
     await leaveView(page);
-    // Focus is never stranded on <body>: it returns to the header toggle.
-    await expect(correctionToggle(page)).toBeFocused();
+    // Focus is never stranded on <body>: entered by C with the opt-in
+    // button off, it returns to the reading-mode toggle.
+    await expect(correctionToggle(page)).toHaveCount(0);
+    await expect(modeToggle(page)).toBeFocused();
     await expect.poll(() => pageHoldsBlock(page, chosen)).toBe(true);
   });
 

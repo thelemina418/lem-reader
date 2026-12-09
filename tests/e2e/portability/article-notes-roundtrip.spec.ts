@@ -12,7 +12,7 @@
 //   machine B: prepareFreshPage (the wipe) → Settings → setInputFiles(path)
 //              → preview counts the note → Import → status line
 //   truth:     raw IndexedDB row byte-equal; the Annotations review
-//              (#/annotations) renders the row with its badge, the editor
+//              (#/notebook) renders the row with its badge, the editor
 //              shows the traveled tag chips, an edit re-saves, and the
 //              explicit Open article action navigates to the associated
 //              article
@@ -165,7 +165,7 @@ test.describe("article notes ride the export/import workflow (issue #211)", () =
     });
 
     // ── The review surface renders the imported note ─────────────────────
-    await pageB.goto(`${BASE}/#/annotations`);
+    await pageB.goto(`${BASE}/#/notebook`);
     const row = pageB.locator(`li[data-article-note-id="${NOTE_ID}"]`);
     await expect(row).toBeVisible();
     await expect(row).toContainText(NOTE_TEXT);

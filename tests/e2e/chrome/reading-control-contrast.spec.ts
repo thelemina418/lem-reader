@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "../settings";
+import { expandSettingsGroup, showCorrectionButton } from "../settings";
 // tests/e2e/chrome/reading-control-contrast.spec.ts
 // Issue #192 — the reading-control contrast contract, proven in the real
 // browser (jsdom owns no layout/color truth — the theme-appearance.spec
@@ -171,6 +171,7 @@ test.describe("reading-control contrast (issue #192)", () => {
     }) => {
       const id = await seedLedger(page, room.literal);
       await openArticle(page, id);
+      await showCorrectionButton(page); // the focus walk starts on it
       await pickRoom(page, room);
 
       // The count badge renders (one seeded highlight) as a lit plate:
@@ -212,6 +213,7 @@ test.describe("reading-control contrast (issue #192)", () => {
   test("RC-02 keyboard operation + visible focus ring on the mode toggle", async ({ page }) => {
     const id = await seedLedger(page, "light");
     await openArticle(page, id);
+    await showCorrectionButton(page); // the focus walk starts on it
     const toggle = modeToggle(page);
 
     // Keyboard operation on ALL engines: focus + Enter flips the mode.

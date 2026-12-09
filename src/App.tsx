@@ -41,7 +41,7 @@ const LibraryView = lazy(() =>
 const ReviewView = lazy(() =>
   import("./routes/review/ReviewView").then((m) => ({ default: m.ReviewView })),
 );
-// Issue #121 — the Discover destination (#/discover): the feed-subscription
+// Issue #121 — the Feed destination (#/feed, formerly Discover): the feed-subscription
 // surface, lazy like every other route view (the cold-path discipline).
 const DiscoverView = lazy(() =>
   import("./routes/discover/DiscoverView").then((m) => ({ default: m.DiscoverView })),
@@ -71,6 +71,7 @@ import { SettingsPanel, type SettingsFocusTarget } from "./reader/SettingsPanel"
 import { StorageBanner } from "./reader/StorageBanner";
 import { WipeConfirm } from "./reader/WipeConfirm";
 import { SettingsProvider, useSettings } from "./settings/SettingsContext";
+import { canonicalLegacyHash } from "./routes/legacyHash";
 
 // Plan 10-02 (D10-01/D10-03) — the View union gains the review alternative
 // and the article alternative gains the optional /h/<highlightId> deep-link
@@ -115,7 +116,6 @@ type View =
   // NOT URL state.
   | {
       name: "review";
-      legacyAlias?: true;
       articleId?: string;
     }
   // Issue #121 — the Discover destination: the closed-literal #/discover
@@ -131,9 +131,9 @@ type View =
 
 function parseHash(): View {
   // Grammar order matters (10-RESEARCH Pattern 1): the /h/ suffix form
-  // matches FIRST, then the exact #/annotations equality (the issue #210
-  // canonical route), then the legacy #/highlights and #/review literals
-  // (both marked legacyAlias for the onHash normalization), then the
+  // matches FIRST, then the Notebook route and its legacy aliases
+  // (#/annotations, #/highlights, #/review — canonicalLegacyHash rewrites
+  // the URL in the onHash normalization), then the
   // view-segment literal allowlist, then the byte-stable list fallback. The
   // highlightId capture is [^/]+ — deliberately wider than the article-id
   // charset because highlight ids arrive from imported bundles
@@ -197,33 +197,25 @@ function parseHash(): View {
   // `#/annotations?foo=bar` degrades to plain #/annotations. The legacy
   // alias checks accept the same query grammar (a scoped legacy URL must
   // not lose its scope across the normalization).
-  const reviewMatch = /^#\/annotations(?:\?(.*))?$/.exec(window.location.hash);
+  // The reader-menu consolidation — the destination is the Notebook:
+  // canonical #/notebook; the issue #210 canonical #/annotations, the
+  // D15-06 #/highlights and the original #/review are legacy aliases that
+  // canonicalLegacyHash rewrites (replaceState) to #/notebook, query kept.
+  const reviewMatch = /^#\/(notebook|annotations|highlights|review)(?:\?(.*))?$/.exec(
+    window.location.hash,
+  );
   if (reviewMatch) {
-    const params = new URLSearchParams(reviewMatch[1] ?? "");
+    const params = new URLSearchParams(reviewMatch[2] ?? "");
     const article = params.get("article");
     return {
       name: "review",
       articleId: article !== null && article !== "" ? article : undefined,
     };
   }
-  if (/^#\/(?:highlights|review)(?:\?(.*))?$/.test(window.location.hash)) {
-    // Issue #210 — legacy aliases (the D15-06 canonical #/highlights and
-    // the original #/review): the caller (onHash / the mount effect)
-    // rewrites the URL to the canonical #/annotations form via
-    // replaceState. The aliases carry the canonical query grammar — a
-    // scoped legacy URL must not lose its scope across the normalization.
-    const legacyMatch = /^#\/(?:highlights|review)(?:\?(.*))?$/.exec(window.location.hash);
-    const params = new URLSearchParams(legacyMatch?.[1] ?? "");
-    const article = params.get("article");
-    return {
-      name: "review",
-      legacyAlias: true,
-      articleId: article !== null && article !== "" ? article : undefined,
-    };
-  }
-  // Issue #121 — the Discover destination: another closed literal in the
-  // allowlist (no value is ever interpolated — the T-15-01 discipline).
-  if (window.location.hash === "#/discover") {
+  // Issue #121 — the Feed destination (formerly Discover): closed literals
+  // in the allowlist (no value is ever interpolated — the T-15-01
+  // discipline). #/discover is a legacy alias canonicalLegacyHash rewrites.
+  if (window.location.hash === "#/feed" || window.location.hash === "#/discover") {
     return { name: "discover" };
   }
   // Issue #242 — the Collections destinations (the T-15-01 closed-literal
@@ -485,14 +477,8 @@ function AppInner() {
       // double processing) and NEVER pushState (an extra history entry
       // corrupts the D14-14 Back-count semantics). Issue #210 — the
       // aliases are #/highlights AND #/review; any query survives.
-      const parsed = parseHash();
-      if (parsed.name === "review" && parsed.legacyAlias) {
-        history.replaceState(
-          null,
-          "",
-          window.location.hash.replace(/^#\/(?:highlights|review)/, "#/annotations"),
-        );
-      }
+      const canonical = canonicalLegacyHash(window.location.hash);
+      if (canonical !== null) history.replaceState(null, "", canonical);
       setView(parseHash());
     };
     window.addEventListener("hashchange", onHash);
@@ -506,13 +492,8 @@ function AppInner() {
     // view state from the useState initializer above is already correct
     // (parseHash maps both aliases to the review view); only the URL needs
     // the canonical form. replaceState, for the same reasons as onHash.
-    if (/^#\/(?:highlights|review)(?:\?.*)?$/.test(window.location.hash)) {
-      history.replaceState(
-        null,
-        "",
-        window.location.hash.replace(/^#\/(?:highlights|review)/, "#/annotations"),
-      );
-    }
+    const canonical = canonicalLegacyHash(window.location.hash);
+    if (canonical !== null) history.replaceState(null, "", canonical);
     // Normalizing a cold legacy alias is not another navigation when
     // StrictMode reconnects this effect.
     observedHashRef.current = window.location.hash;
