@@ -139,6 +139,7 @@ import { ReprocessBookDialog } from "./ReprocessBookDialog";
 // Issue #98 (decision #96) — the ONE polite status-region primitive; this
 // page's load region renders through it (the state-kind table's error kind).
 import { StatusRegion } from "../../ui/StatusRegion";
+import { LIST_BATCH, ShowMoreButton, useListBatch, useRevealFocus } from "../../ui/listBatch";
 
 /** A book pending destructive confirmation (Plan 12-05 — BookRow's Remove
  * book trigger is the only setter caller; BookRemoveConfirm consumes it). */
@@ -267,9 +268,12 @@ export function LibraryView({
   // lastLaunchedRef holds the article id whose Open-article link launched
   // this visit's departure (null until a launch click — a Highlights
   // round-trip captures null, the §Interaction 8 branch).
-  const liveContextRef = useRef<{ view: LibraryViewName; query: string; activeTag: string | null }>(
-    { view, query: "", activeTag: null },
-  );
+  const liveContextRef = useRef<{
+    view: LibraryViewName;
+    query: string;
+    activeTag: string | null;
+    shownLimit?: number;
+  }>({ view, query: "", activeTag: null });
   const lastLaunchedRef = useRef<string | null>(null);
   // Plan 15-03 (Pitfall 8) — StrictMode separation for the capture below.
   // dev StrictMode simulates an unmount/remount on EVERY mount: effect →
@@ -335,6 +339,19 @@ export function LibraryView({
   const [query, setQuery] = useState(() => peekLibraryContext()?.query ?? "");
   const [activeTag, setActiveTag] = useState<string | null>(
     () => peekLibraryContext()?.activeTag ?? null,
+  );
+  // Long lists draw in batches ("Show more"). A new view, search, tag or
+  // sort is a new list and starts at one batch; a return visit to the SAME
+  // view redraws as many rows as it left with, so the launched row and the
+  // restored scroll are there to land on.
+  const batch = useListBatch(
+    `${view}|${query}|${activeTag ?? ""}|${librarySort}`,
+    (() => {
+      const session = peekLibraryContext();
+      return session !== null && viewMatches(view, session.view) && session.shownLimit !== undefined
+        ? session.shownLimit
+        : LIST_BATCH;
+    })(),
   );
   // Plan 08-04 — row-level trash trigger state. When non-null, RemoveConfirm
   // is open; the reader confirms or cancels. invalidateLibrarySnapshot()
@@ -431,7 +448,7 @@ export function LibraryView({
   // below always reads the CURRENT context. A StrictMode double render
   // rewrites byte-identical values; the initial value above only exists
   // for the very first render (before any assignment).
-  liveContextRef.current = { view, query, activeTag };
+  liveContextRef.current = { view, query, activeTag, shownLimit: batch.limit };
 
   // Plan 14-02 Task 3 (D14-02/D14-25/D14-03) — the library title, set once
   // on mount and CONSTANT across views (the URL carries the view); h1 focus
@@ -737,6 +754,16 @@ export function LibraryView({
   const orderedEntries = orderLibraryEntries(visibleItems, visibleBooks, librarySort, {
     latestLocationByArticleId: locationsByArticle,
   });
+  // The batched list: draw `batch.limit` rows, then "Show more".
+  const shownEntries = orderedEntries.slice(0, batch.limit);
+  useRevealFocus(
+    batch.revealFrom,
+    batch.revealHandled,
+    (index) =>
+      (listRef.current?.children[index] as HTMLElement | undefined)?.querySelector<HTMLElement>(
+        ".library-card-link",
+      ) ?? null,
+  );
 
   return (
     <main id="main" className="library-main">
@@ -957,7 +984,7 @@ export function LibraryView({
                 descending addedAt order, a LibraryRow for standalone articles
                 and a BookRow for books (chapters nested INSIDE the li, never
                 top-level siblings — the 08-05 direct-child lesson). */}
-              {orderedEntries.map((entry) =>
+              {shownEntries.map((entry) =>
                 entry.kind === "article" ? (
                   <LibraryRow
                     key={entry.article.id}
@@ -1028,6 +1055,11 @@ export function LibraryView({
                 ),
               )}
             </ul>
+            <ShowMoreButton
+              className="library-show-more"
+              remaining={orderedEntries.length - shownEntries.length}
+              onShowMore={batch.showMore}
+            />
             {/* Plan 16-01 (D16-13) — the filtered-to-zero feedback branch.
               Rendered ONLY when the view's MEMBERSHIP is non-empty (the
               membership-empty ternary arm above owns the EMPTY_COPY render

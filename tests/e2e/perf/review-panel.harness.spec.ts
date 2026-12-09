@@ -93,7 +93,14 @@ async function arm(page: Page, eventType: "click" | "keydown", mode: "open" | "u
       w.__t0 = undefined;
       w.__visible = undefined;
       w.__rows = undefined;
-      const before = document.querySelectorAll("li.review-item").length;
+      // The list draws in "Show more" batches, so an update can keep the
+      // row COUNT (a full batch before and after) — the signature is the
+      // drawn rows' identity: count + the first and last row's text.
+      const signature = () => {
+        const items = document.querySelectorAll("li.review-item");
+        return `${items.length}|${items[0]?.textContent ?? ""}|${items[items.length - 1]?.textContent ?? ""}`;
+      };
+      const before = signature();
       document.addEventListener(
         eventType,
         (e) => {
@@ -101,7 +108,8 @@ async function arm(page: Page, eventType: "click" | "keydown", mode: "open" | "u
           const tick = () => {
             const rows = document.querySelectorAll("li.review-item").length;
             const h1 = document.querySelector("h1")?.textContent ?? "";
-            const ok = mode === "open" ? h1.includes("Notebook") && rows > 0 : rows !== before;
+            const ok =
+              mode === "open" ? h1.includes("Notebook") && rows > 0 : signature() !== before;
             if (ok) {
               w.__visible = performance.now();
               w.__rows = rows;

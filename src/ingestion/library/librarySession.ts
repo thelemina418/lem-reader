@@ -42,6 +42,10 @@ export interface LibraryContextSnapshot {
   activeTag: string | null;
   scrollTop: number;
   lastArticleId: string | null;
+  /** How many rows the batched list had drawn ("Show more" — the return
+   * visit redraws as many, so the launched row and the scroll are there).
+   * Absent means one batch. */
+  shownLimit?: number;
 }
 
 /** The ONE session snapshot. Module-level singleton (D15-12) — set by the

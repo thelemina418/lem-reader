@@ -98,8 +98,18 @@ export async function seedHeavyLibrary(
   await page.goto(`${BASE}/#/`);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-  await expect(
-    page.locator(`.library-list a[href="#/article/${lib.articleIds[0]}"]`).first(),
-  ).toBeAttached({ timeout: 60_000 });
+  // The switcher's All count is the whole seed (the list itself draws in
+  // "Show more" batches, so a given row need not be on the page).
+  // (the bundled starter article may ride along, so at least the seed).
+  await expect
+    .poll(
+      async () => {
+        const name = (await page.locator(".view-switcher a[href='#/all']").textContent()) ?? "";
+        return Number(/\((\d+)\)/.exec(name)?.[1] ?? 0);
+      },
+      { timeout: 60_000 },
+    )
+    .toBeGreaterThanOrEqual(lib.articles.length);
+  await expect(page.locator(".library-list > li").first()).toBeAttached();
   return lib;
 }

@@ -192,6 +192,32 @@ export function derivationRowCount(derivation: ReviewDerivation): number {
   return rows;
 }
 
+/**
+ * The first `limit` rows of a derivation, in display order — whole sections
+ * while they fit, then the first rows of the section the limit falls in,
+ * then the orphan tail. The Notebook draws this (the "Show more" batch);
+ * counts and status copy keep reading the full derivation. A section that
+ * fits whole keeps its own object, so its memoized rendering is reused
+ * when the limit grows.
+ */
+export function limitDerivation(derivation: ReviewDerivation, limit: number): ReviewDerivation {
+  if (derivationRowCount(derivation) <= limit) return derivation;
+  let left = limit;
+  const sections: ReviewSection[] = [];
+  for (const section of derivation.sections) {
+    if (left <= 0) break;
+    if (section.entries.length <= left) {
+      sections.push(section);
+      left -= section.entries.length;
+    } else {
+      sections.push({ ...section, entries: section.entries.slice(0, left) });
+      left = 0;
+    }
+  }
+  const orphanEntries = left > 0 ? derivation.orphanEntries.slice(0, left) : [];
+  return { sections, orphanEntries };
+}
+
 // ── Row vocabularies (the derivation's own sort/search voices) ───────────────
 
 /** The entry's creation instant — the date-sort key for BOTH kinds. */

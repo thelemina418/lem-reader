@@ -9141,3 +9141,15 @@ dialog.reprocess-book {
     clip: rect(0 0 0 0);
   }
 }
+
+/* "Show more" at the end of a batched list (Library, Notebook): a quiet
+   button centered under the last row, on the list's own measure. */
+.list-show-more {
+  display: flex;
+  justify-content: center;
+  max-width: 1100px;
+  margin: calc(-1 * var(--space-md)) auto var(--space-xl);
+}
+.review-show-more {
+  margin-block-start: var(--space-lg);
+}
