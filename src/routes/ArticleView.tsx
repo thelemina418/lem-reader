@@ -879,7 +879,13 @@ export function ArticleView({
     const el = tocPanelRef.current;
     if (!el) return;
     if (tocOpen && !el.matches(":popover-open")) {
-      tocTriggerRef.current = document.activeElement as HTMLElement | null;
+      // WebKit does not focus a clicked button, so a pointer open leaves
+      // focus on <body>: fall back to the header trigger itself.
+      const active = document.activeElement as HTMLElement | null;
+      tocTriggerRef.current =
+        active && active !== document.body
+          ? active
+          : document.querySelector<HTMLElement>(".toc-trigger");
       el.showPopover();
     } else if (!tocOpen && el.matches(":popover-open")) {
       el.hidePopover(); // fires the same toggle event as every other path
@@ -920,7 +926,10 @@ export function ArticleView({
       const target = event.target;
       if (!el || !(target instanceof Element)) return;
       if (el.contains(target)) return;
-      if (tocTriggerRef.current?.contains(target)) return;
+      // The trigger toggles the panel itself. Match it by element, never by
+      // the captured focus target (in WebKit that can be <body>, which
+      // would contain every click).
+      if (target.closest(".toc-trigger")) return;
       if (!target.closest(".app-header")) swallowGesture(event);
       el.hidePopover(); // routes through the one toggle seam
     };
@@ -4540,6 +4549,9 @@ export function ArticleView({
           <ReadingDetailsDialog
             open={detailsOpen}
             article={detailsArticle}
+            // Focus returns to the header button even in WebKit, where a
+            // click leaves focus on <body>.
+            opener={detailsOpen ? document.querySelector<HTMLElement>(".details-trigger") : null}
             onSaved={(saved) => {
               if (saved) setSavedDetails(saved);
               onCloseDetails();

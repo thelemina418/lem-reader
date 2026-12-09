@@ -333,6 +333,8 @@ export function LibraryView({
   // it and invalidates the library snapshot (the removeTarget onConfirm
   // precedent) so the list re-derives the row with the effective values.
   const [editTarget, setEditTarget] = useState<CanonicalArticle | null>(null);
+  // The row button that opened Reading details (focus returns there).
+  const [editOpener, setEditOpener] = useState<HTMLElement | null>(null);
   // Plan 12-05 — book-level Remove trigger state. BookRemoveConfirm consumes
   // it (the BookRow onRemove callback below is its sole setter caller).
   const [bookRemoveTarget, setBookRemoveTarget] = useState<BookRemoveTarget | null>(null);
@@ -967,7 +969,10 @@ export function LibraryView({
                     // sub-rows, and fixture rows get NO onEdit (D17-05/D17-06).
                     onEdit={
                       entry.article.ingestionMeta !== undefined
-                        ? () => setEditTarget(entry.article)
+                        ? (opener) => {
+                            setEditOpener(opener);
+                            setEditTarget(entry.article);
+                          }
                         : undefined
                     }
                   />
@@ -1116,6 +1121,7 @@ export function LibraryView({
       <ReadingDetailsDialog
         open={editTarget !== null}
         article={editTarget}
+        opener={editOpener}
         sourceTools
         onSaved={() => {
           setEditTarget(null);

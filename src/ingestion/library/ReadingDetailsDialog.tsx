@@ -122,6 +122,9 @@ interface ReadingDetailsDialogProps {
    * reader is reading.
    */
   sourceTools?: boolean;
+  /** The control that opened the dialog; focus returns to it on close.
+   *  Defaults to whatever held focus at open. */
+  opener?: HTMLElement | null;
 }
 
 export function ReadingDetailsDialog({
@@ -130,6 +133,7 @@ export function ReadingDetailsDialog({
   onSaved,
   onCancel,
   sourceTools = false,
+  opener = null,
 }: ReadingDetailsDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // Capture the previously-focused element (the row's edit button) on open
@@ -215,7 +219,9 @@ export function ReadingDetailsDialog({
     const dlg = ref.current;
     if (!dlg) return;
     if (open && !dlg.open) {
-      triggerRef.current = document.activeElement as HTMLElement | null;
+      // WebKit does not focus a clicked button, so prefer the opener the
+      // caller names over whatever happens to hold focus.
+      triggerRef.current = opener ?? (document.activeElement as HTMLElement | null);
       dlg.showModal(); // browser: focus trap, inert backdrop, Esc fires cancel
       // Fresh field state from the article's CURRENT override state.
       setTitleValue(article?.readerTitle ?? "");

@@ -90,25 +90,27 @@ beforeEach(() => {
 });
 
 describe("parseHash — route parser (unit)", () => {
+  // replaceState, not location.hash: these pure parser cases must not queue
+  // hashchange events that land on the App renders later in this file.
   it("maps '#/article/<id>' to the article view", () => {
-    window.location.hash = "#/article/a-one";
+    history.replaceState(null, "", "#/article/a-one");
     expect(parseHash()).toEqual({ name: "article", id: "a-one" });
   });
 
   it("maps an empty hash to the list view", () => {
-    window.location.hash = "";
+    history.replaceState(null, "", "");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
   it("maps a bare '#/' to the list view", () => {
-    window.location.hash = "#/";
+    history.replaceState(null, "", "#/");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
   it("maps an unrecognized route hash to the list view", () => {
     window.location.hash = "#/article/"; // trailing slash — no id capture
     expect(parseHash()).toEqual({ name: "list", view: "all" });
-    window.location.hash = "#/unknown/route";
+    history.replaceState(null, "", "#/unknown/route");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
@@ -117,24 +119,24 @@ describe("parseHash — route parser (unit)", () => {
   // contract, extended with the view field; article /h/ and #/review cases
   // stay byte-stable.
   it("maps '#/unread' to the list view with view 'unread'", () => {
-    window.location.hash = "#/unread";
+    history.replaceState(null, "", "#/unread");
     expect(parseHash()).toEqual({ name: "list", view: "unread" });
   });
 
   it("maps '#/in-progress' to the list view with view 'in-progress'", () => {
-    window.location.hash = "#/in-progress";
+    history.replaceState(null, "", "#/in-progress");
     expect(parseHash()).toEqual({ name: "list", view: "in-progress" });
   });
 
   it("maps '#/finished' to the list view with view 'finished'", () => {
-    window.location.hash = "#/finished";
+    history.replaceState(null, "", "#/finished");
     expect(parseHash()).toEqual({ name: "list", view: "finished" });
   });
 
   it("maps an unknown '#/…' view segment to the All view (D14-16 fallback)", () => {
     // Unknown #/ segments fall back to All — the existing unknown-route →
     // list discipline extended to the view field; no new error surface.
-    window.location.hash = "#/unknown-view";
+    history.replaceState(null, "", "#/unknown-view");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
@@ -142,7 +144,7 @@ describe("parseHash — route parser (unit)", () => {
   // destination route (see the Plan 15-01 Highlights cases below).
   // Strengthen-only: every case above stays byte-stable.
   it("maps '#/article/<id>/h/<highlightId>' to the article view with jumpHighlightId", () => {
-    window.location.hash = "#/article/a-one/h/hl-123";
+    history.replaceState(null, "", "#/article/a-one/h/hl-123");
     expect(parseHash()).toEqual({
       name: "article",
       id: "a-one",
@@ -154,12 +156,12 @@ describe("parseHash — route parser (unit)", () => {
     // The optional /h/ group requires [^/]+ — an empty capture fails the
     // group AND the $ anchor, so the whole regex misses and the parser
     // falls through to the list fallback. This documents that behavior.
-    window.location.hash = "#/article/a-one/h/";
+    history.replaceState(null, "", "#/article/a-one/h/");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
   it("maps '#/review/x' (unknown sub-route) to the list view", () => {
-    window.location.hash = "#/review/x";
+    history.replaceState(null, "", "#/review/x");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 
@@ -174,7 +176,7 @@ describe("parseHash — route parser (unit)", () => {
   it.each(["#/notebook", "#/annotations", "#/highlights", "#/review"])(
     "maps '%s' to the review view",
     (hash) => {
-      window.location.hash = hash;
+      history.replaceState(null, "", hash);
       expect(parseHash()).toEqual({ name: "review" });
     },
   );
@@ -183,7 +185,7 @@ describe("parseHash — route parser (unit)", () => {
     "maps '%s' (unknown sub-route) to the list view",
     (hash) => {
       // The D14-16 fallback discipline: only the exact literals route.
-      window.location.hash = hash;
+      history.replaceState(null, "", hash);
       expect(parseHash()).toEqual({ name: "list", view: "all" });
     },
   );
@@ -194,34 +196,34 @@ describe("parseHash — route parser (unit)", () => {
   // garbage — an unknown value is just an id the view reports honestly
   // through the "(deleted article)" chip).
   it("maps '#/notebook?article=<id>' to the review view with the scope id", () => {
-    window.location.hash = "#/notebook?article=a-one";
+    history.replaceState(null, "", "#/notebook?article=a-one");
     expect(parseHash()).toEqual({ name: "review", articleId: "a-one" });
   });
 
   it("maps '#/notebook?article=' (empty value) to the unscoped review view", () => {
-    window.location.hash = "#/notebook?article=";
+    history.replaceState(null, "", "#/notebook?article=");
     expect(parseHash()).toEqual({ name: "review" });
   });
 
   it("maps '#/notebook?foo=bar' (unknown query key) to the unscoped review view", () => {
-    window.location.hash = "#/notebook?foo=bar";
+    history.replaceState(null, "", "#/notebook?foo=bar");
     expect(parseHash()).toEqual({ name: "review" });
   });
 
   it("ignores extra query keys and keeps the article scope", () => {
-    window.location.hash = "#/notebook?foo=bar&article=a-one";
+    history.replaceState(null, "", "#/notebook?foo=bar&article=a-one");
     expect(parseHash()).toEqual({ name: "review", articleId: "a-one" });
   });
 
   it("maps '#/notebook?' (bare question mark) to the unscoped review view", () => {
-    window.location.hash = "#/notebook?";
+    history.replaceState(null, "", "#/notebook?");
     expect(parseHash()).toEqual({ name: "review" });
   });
 
   it.each(["#/annotations", "#/highlights", "#/review"])(
     "maps '%s?article=<id>' (legacy + scope) with the scope kept",
     (hash) => {
-      window.location.hash = `${hash}?article=a-one`;
+      history.replaceState(null, "", `${hash}?article=a-one`);
       expect(parseHash()).toEqual({ name: "review", articleId: "a-one" });
     },
   );
@@ -229,12 +231,12 @@ describe("parseHash — route parser (unit)", () => {
   // Issue #121 — the Feed destination (formerly Discover): #/feed is
   // canonical, #/discover a legacy alias; both closed literals.
   it.each(["#/feed", "#/discover"])("maps '%s' to the feed view", (hash) => {
-    window.location.hash = hash;
+    history.replaceState(null, "", hash);
     expect(parseHash()).toEqual({ name: "discover" });
   });
 
   it("maps '#/feed/x' (unknown sub-route) to the list view", () => {
-    window.location.hash = "#/feed/x";
+    history.replaceState(null, "", "#/feed/x");
     expect(parseHash()).toEqual({ name: "list", view: "all" });
   });
 });

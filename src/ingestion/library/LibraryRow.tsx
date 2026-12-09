@@ -38,7 +38,7 @@ interface LibraryRowProps {
    * Dexie-persisted (`ingestionMeta !== undefined` — bundled Sample fixtures
    * and book/chapter rows never do; D17-05/D17-06).
    */
-  onEdit?: () => void;
+  onEdit?: (opener: HTMLElement) => void;
   onReadingStateChange?: (read: boolean) => Promise<void>;
   /**
    * Heading level for the row title (Plan 12-05 — BookRow chapter sub-rows).
@@ -177,7 +177,7 @@ export function LibraryRow({
               className="btn btn-icon library-row-edit"
               aria-label={`Reading details for ${title}`}
               aria-haspopup="dialog"
-              onClick={onEdit}
+              onClick={(event) => onEdit(event.currentTarget)}
             >
               <DetailsIcon />
             </button>
