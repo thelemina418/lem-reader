@@ -32,7 +32,17 @@
 // Zero motion: open/close is an instant state change (A11Y-06 / UI-SPEC
 // rule 15) — no transition/animation properties on any toc-* selector.
 
-import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { CanonicalArticle } from "../content/types";
 import { deriveToc, TOP_OF_CHAPTER_TEXT } from "../content/toc";
 import type { TocEntry } from "../content/toc";
@@ -102,23 +112,56 @@ function buildTocTree(entries: TocEntry[]): TocNode[] {
 }
 
 /**
+ * The current entry's key (an entry's blockIndex; -1 is Top), held outside
+ * React state. Issue #182: a current-entry change used to be panel state, so
+ * every change rebuilt the whole list's elements and reconciled every row
+ * (~70 ms on a 1,000-entry work in a dev build — a long task in the middle
+ * of a panel or article scroll). Each row subscribes to whether IT is
+ * current, so a change renders exactly the two rows that flipped.
+ */
+interface CurrentEntryStore {
+  get: () => number;
+  set: (key: number) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function createCurrentEntryStore(initial: number): CurrentEntryStore {
+  let key = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => key,
+    set: (next) => {
+      if (next === key) return;
+      key = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+/**
  * One entry link — intercepted activation, aria-current token "true".
- * Issue #182: memoized, so a current-entry change re-renders the two rows
- * whose `current` flipped, not every row of a 1,000-entry list. Every entry
- * stays in the DOM (no virtualization, no collapsing — screen-reader list
- * counts, find-in-page and focus stability depend on it).
+ * Issue #182: memoized with stable props, and subscribed to the current-entry
+ * store for its own aria-current only, so a current-entry change re-renders
+ * the two rows whose state flipped, not every row of a 1,000-entry list.
+ * Every entry stays in the DOM (no virtualization, no collapsing —
+ * screen-reader list counts, find-in-page and focus stability depend on it).
  */
 const TocEntryLink = memo(function TocEntryLink({
   entry,
   label,
-  current,
+  store,
   onActivate,
 }: {
   entry: TocEntry;
   label: string;
-  current: boolean;
+  store: CurrentEntryStore;
   onActivate: (entry: TocEntry) => void;
 }) {
+  const current = useSyncExternalStore(store.subscribe, () => store.get() === entry.blockIndex);
   return (
     <a
       href={`#toc-${entry.blockIndex}`}
@@ -166,23 +209,42 @@ const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel
   // current heading ELEMENT; its data-block-index maps to the matching
   // entry. Before any heading passes the sentinel (and on headingless
   // articles), the Top entry carries aria-current.
-  const [currentBlockIndex, setCurrentBlockIndex] = useState<number | null>(null);
+  //
+  // Issue #182: the spy writes the current-entry store, never panel state —
+  // a section change while reading (or while the panel scrolls) renders
+  // only the two rows whose aria-current flipped (see CurrentEntryStore).
+  const currentBlockIndex = useRef<number | null>(null);
+  const [store] = useState(() => createCurrentEntryStore(-1));
+  const resolve = useCallback(
+    // Above the first heading (or no heading passed yet, or an index with no
+    // entry): Top is current.
+    () =>
+      store.set(
+        entries.some((e) => e.blockIndex === currentBlockIndex.current)
+          ? (currentBlockIndex.current as number)
+          : -1,
+      ),
+    [entries, store],
+  );
+  // A new article's entries re-resolve the key before paint.
+  useLayoutEffect(resolve, [resolve]);
   useSectionSpy({
     articleEl,
     selector: "h2, h3, h4, h5, h6",
     mode,
     onCurrent: (heading) => {
       const idx = Number(heading.dataset.blockIndex);
-      if (Number.isFinite(idx)) setCurrentBlockIndex(idx);
+      if (!Number.isFinite(idx)) return;
+      currentBlockIndex.current = idx;
+      resolve();
     },
     // Back above the first heading (or onto a page no heading contains):
     // Top is current again, not the last section reported.
-    onNone: () => setCurrentBlockIndex(null),
+    onNone: () => {
+      currentBlockIndex.current = null;
+      resolve();
+    },
   });
-  const currentKey = entries.some((e) => e.blockIndex === currentBlockIndex)
-    ? (currentBlockIndex as number)
-    : // Above the first heading (or no heading passed yet): Top is current.
-      -1;
 
   // Internal ref for the panel element (Escape routing + open-focus +
   // open-scroll). Merged with the parent's forwarded ref so the parent's
@@ -247,9 +309,9 @@ const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel
    *  the per-depth indent hook (a skipped level indents deeper than a
    *  direct child, and mixed-depth siblings under one parent — h2→h5 then
    *  h3 — each get their exact depth; a single ul-level indent cannot
-   *  express that). Issue #182: built once per (tree, current entry) — the
-   *  panel opening and closing reuses the same element tree, so React skips
-   *  the whole list. */
+   *  express that). Issue #182: built once per tree — the panel opening and
+   *  closing and every current-entry change reuse the same element tree, so
+   *  React skips the whole list. */
   const list = useMemo(() => {
     const renderList = (nodes: TocNode[]): React.ReactNode => (
       <ul className="toc-list">
@@ -260,7 +322,7 @@ const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel
               label={
                 node.entry.blockIndex === -1 && isChapter ? TOP_OF_CHAPTER_TEXT : node.entry.text
               }
-              current={node.entry.blockIndex === currentKey}
+              store={store}
               onActivate={activate}
             />
             {node.children.length > 0 && renderList(node.children)}
@@ -269,7 +331,7 @@ const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel
       </ul>
     );
     return renderList(tree);
-  }, [tree, currentKey, isChapter, activate]);
+  }, [tree, store, isChapter, activate]);
 
   return (
     <div ref={setRefs} popover="manual" className="toc-panel" onKeyDown={handleKeyDown}>

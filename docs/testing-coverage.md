@@ -443,6 +443,7 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `toc/restoration-cue.spec.ts`                       | All three  | Preserve browser integration; conservative default.                                                                          |
 | `toc/toc-geometry.spec.ts`                          | All three  | Preserve browser integration; conservative default.                                                                          |
 | `toc/toc-navigation.spec.ts`                        | All three  | Preserve browser integration; conservative default.                                                                          |
+| `toc/toc-panel-budget.spec.ts`                      | All three  | `@timing` budget (#182); Long Tasks API is Chromium-only, so it skips elsewhere like `measurement/longtask-smoke.spec.ts`.   |
 | `touch-targets.spec.ts`                             | All three  | Preserve browser integration; conservative default.                                                                          |
 | `typography-live-apply.spec.ts`                     | All three  | Preserve browser integration; conservative default.                                                                          |
 
