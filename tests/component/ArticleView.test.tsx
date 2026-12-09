@@ -62,8 +62,8 @@ function withProps(articleId: string): {
   modeToggleHandlerRef: ArticleViewProps["modeToggleHandlerRef"];
   drawerOpen: boolean;
   onCloseDrawer: () => void;
-  tagsOpen: boolean;
-  onCloseTags: () => void;
+  detailsOpen: boolean;
+  onCloseDetails: () => void;
   tocOpen: boolean;
   onCloseToc: () => void;
   onAnnotationCountChange: (n: number) => void;
@@ -74,8 +74,8 @@ function withProps(articleId: string): {
     modeToggleHandlerRef: createRef(),
     drawerOpen: false,
     onCloseDrawer: () => {},
-    tagsOpen: false,
-    onCloseTags: () => {},
+    detailsOpen: false,
+    onCloseDetails: () => {},
     tocOpen: false,
     onCloseToc: () => {},
     onAnnotationCountChange: () => {},

@@ -193,7 +193,7 @@ async function expectArticleTextInsideMeasure(page: Page, label: string): Promis
 /** The Reader's controls — all six are present on an article. */
 const READER_CONTROLS = [
   ".toc-trigger",
-  ".tags-trigger",
+  ".details-trigger",
   ".annotations-trigger",
   ".correction-toggle",
   ".mode-toggle:not(.correction-toggle)",

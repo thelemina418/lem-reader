@@ -352,13 +352,12 @@ function AppInner() {
   // pattern as settingsOpen. Header (the trigger) and ArticleView (which mounts
   // the drawer + handles navigate-back close) share one source of truth.
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Plan 13-10 (G5 — the drawerOpen pattern): tag-popover open state, lifted
-  // so Header (the tags-trigger) and ArticleView (which mounts the popover
-  // surface wrapping the byte-unchanged TagEntry) share one source of truth.
-  // The popover's native light-dismiss/Esc close routes back through
-  // onCloseTags so App state never desyncs from the top layer.
-  const [tagsOpen, setTagsOpen] = useState(false);
-  // Phase 18 Plan 18-02 (D18-02 — the tagsOpen pattern): TOC panel open
+  // Reading details open state (the drawerOpen pattern), lifted so Header
+  // (the details trigger) and ArticleView (which mounts the dialog) share
+  // one source of truth; Save, Cancel, and Esc route back through
+  // onCloseDetails.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Phase 18 Plan 18-02 (D18-02 — the detailsOpen pattern): TOC panel open
   // state, lifted so Header (the toc-trigger) and ArticleView (which mounts
   // the TocPanel + owns the controlled popover seam) share one source of
   // truth. Every close path — trigger toggle, manual Esc, entry activation,
@@ -502,8 +501,8 @@ function AppInner() {
 
   // Phase 5 Plan 05-03: reset the annotations drawer + count when the view
   // swaps (back to list or article change) so stale state doesn't carry over.
-  // Plan 13-10: the tag popover resets the same way (a closed-surface carry
-  // across an article swap would re-show against the wrong article's tags).
+  // Reading details resets the same way (an open dialog carried across an
+  // article swap would edit the wrong article).
   // Plan 18-02: the TOC panel resets the same way — rule 18's view-change
   // close routes through ArticleView's seam (hidePopover → toggle event →
   // onCloseToc), so this reset IS the seam path, never a second one.
@@ -514,7 +513,7 @@ function AppInner() {
   useEffect(() => {
     setDrawerOpen(false);
     setAnnotationCount(0);
-    setTagsOpen(false);
+    setDetailsOpen(false);
     setTocOpen(false);
     if (view.name !== "list") setAddSavedNotice(null);
   }, [view]);
@@ -618,8 +617,8 @@ function AppInner() {
         annotationCount={annotationCount}
         drawerOpen={drawerOpen}
         onToggleAnnotations={() => setDrawerOpen((v) => !v)}
-        tagsOpen={tagsOpen}
-        onToggleTags={() => setTagsOpen((v) => !v)}
+        detailsOpen={detailsOpen}
+        onToggleDetails={() => setDetailsOpen((v) => !v)}
         tocOpen={tocOpen}
         onToggleToc={() => setTocOpen((v) => !v)}
         destination={destination}
@@ -711,8 +710,8 @@ function AppInner() {
             onReadAloudEntryChange={setReadAloudEntry}
             drawerOpen={drawerOpen}
             onCloseDrawer={() => setDrawerOpen(false)}
-            tagsOpen={tagsOpen}
-            onCloseTags={() => setTagsOpen(false)}
+            detailsOpen={detailsOpen}
+            onCloseDetails={() => setDetailsOpen(false)}
             tocOpen={tocOpen}
             onCloseToc={() => setTocOpen(false)}
             onAnnotationCountChange={setAnnotationCount}

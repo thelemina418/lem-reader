@@ -78,6 +78,19 @@ export function TagIcon(props: IconProps) {
   );
 }
 
+/** A page with an "i" — Reading details (the article's tags and display
+ * details), in the reader's band and on library rows. */
+export function DetailsIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M12 12v5" />
+      <circle cx="12" cy="9.5" r="0.5" fill="currentColor" />
+    </Svg>
+  );
+}
+
 /** Three-line contents — TOC trigger. */
 /** Table of contents — an outline, not the Menu's three bars: entry
  * markers with a nested (indented) sub-entry, so Contents never reads as a

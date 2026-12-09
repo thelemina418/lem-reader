@@ -44,7 +44,7 @@ import { currentChannel } from "../channel/channel";
 import {
   GearIcon,
   HighlighterIcon,
-  TagIcon,
+  DetailsIcon,
   ContentsIcon,
   PlusIcon,
   MenuIcon,
@@ -84,16 +84,10 @@ interface HeaderProps {
    * annotations-trigger. The caller (App) owns the drawer-open state.
    */
   onToggleAnnotations: () => void;
-  /**
-   * Plan 13-10 (G5): whether the tag popover is open. Drives the
-   * tags-trigger's aria-expanded (the annotations-trigger discipline).
-   */
-  tagsOpen: boolean;
-  /**
-   * Plan 13-10 (G5): invoked when the reader clicks the tags-trigger. The
-   * caller (App) owns the tag-popover open state (the drawerOpen pattern).
-   */
-  onToggleTags: () => void;
+  /** Whether Reading details is open (the details trigger's aria-expanded). */
+  detailsOpen: boolean;
+  /** The details trigger was clicked; App owns the open state. */
+  onToggleDetails: () => void;
   /**
    * Phase 18 Plan 18-02 (D18-02): whether the TOC panel is open. Drives the
    * toc-trigger's aria-expanded (the tags-trigger discipline — but with NO
@@ -103,7 +97,7 @@ interface HeaderProps {
   tocOpen: boolean;
   /**
    * Phase 18 Plan 18-02 (D18-02): invoked when the reader clicks the
-   * toc-trigger. The caller (App) owns the TOC open state (the tagsOpen
+   * toc-trigger. The caller (App) owns the TOC open state (the detailsOpen
    * pattern); ArticleView's toggle-event seam routes every close path back
    * through onCloseToc.
    */
@@ -179,8 +173,8 @@ export function Header({
   annotationCount,
   drawerOpen,
   onToggleAnnotations,
-  tagsOpen,
-  onToggleTags,
+  detailsOpen,
+  onToggleDetails,
   tocOpen,
   onToggleToc,
   destination,
@@ -230,14 +224,14 @@ export function Header({
   const toolsRef = useRef<HTMLDivElement>(null);
   const toolsToggleRef = useRef<HTMLButtonElement>(null);
   const toolsPanelId = useId();
-  // The tag popover opens FROM the panel and restores focus to its trigger
-  // on close, so the panel stays open while the popover is up.
-  const tagsOpenRef = useRef(tagsOpen);
-  tagsOpenRef.current = tagsOpen;
+  // Reading details opens FROM the panel and restores focus to its trigger
+  // on close, so the panel stays open while the dialog is up.
+  const detailsOpenRef = useRef(detailsOpen);
+  detailsOpenRef.current = detailsOpen;
   useEffect(() => {
     if (!toolsOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (tagsOpenRef.current) return;
+      if (detailsOpenRef.current) return;
       if (!toolsRef.current?.contains(event.target as Node)) setToolsOpen(false);
     };
     const onHashChange = () => setToolsOpen(false);
@@ -542,16 +536,16 @@ export function Header({
             className="header-overflow"
             // The tag popover anchors to its trigger: while it is open the
             // panel stays shown (also across a wide→phone resize).
-            data-open={toolsOpen || tagsOpen ? "true" : "false"}
+            data-open={toolsOpen || detailsOpen ? "true" : "false"}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && toolsOpen && !tagsOpenRef.current) {
+              if (event.key === "Escape" && toolsOpen && !detailsOpenRef.current) {
                 event.stopPropagation();
                 setToolsOpen(false);
                 toolsToggleRef.current?.focus();
               }
             }}
             onBlur={(event) => {
-              if (!toolsOpen || tagsOpenRef.current) return;
+              if (!toolsOpen || detailsOpenRef.current) return;
               const next = event.relatedTarget as HTMLElement | null;
               if (!next || event.currentTarget.contains(next)) return;
               // Focus moving into a popover/dialog the panel opened (the tag
@@ -565,7 +559,7 @@ export function Header({
               type="button"
               className="btn btn-icon header-overflow-toggle"
               aria-label="More reading tools"
-              aria-expanded={toolsOpen || tagsOpen}
+              aria-expanded={toolsOpen || detailsOpen}
               aria-controls={toolsPanelId}
               onClick={(event) => {
                 event.currentTarget.focus();
@@ -576,32 +570,27 @@ export function Header({
             </button>
             <div id={toolsPanelId} className="header-overflow-panel">
               {/*
-              Plan 13-10 (G5 — the recorded user-direction change): tags-trigger
-              button, now first of the overflow tools so the Reader reads
-              [contents] [annotations] [tags] [read aloud] [correction] [mode]
-              [gear] — the tag affordance lives beside the reader controls,
-              never inline under the article title. Mirrors
-              the annotations-trigger geometry exactly: 44×44 hit area,
-              transparent bg, --ink-soft default, --accent ONLY when
-              [aria-expanded="true"]. Hidden when no article is mounted (same
-              gating as the annotations trigger — tags are article-scoped).
-            */}
+                Reading details (CONTEXT.md) — first of the overflow tools,
+                in the place the tag trigger held: the article's tags and
+                display details in one modal dialog (ArticleView mounts
+                it). 44×44 quiet geometry, --accent only while open.
+              */}
               {articleMounted && (
                 <button
                   type="button"
-                  className="btn btn-icon tags-trigger"
+                  className="btn btn-icon details-trigger"
                   onClick={(event) => {
-                    // The popover restores focus to the button it captured on
+                    // The dialog restores focus to the button it captured on
                     // open; WebKit does not focus a clicked button, and inside
                     // the phone overflow panel <body> is no place to return to.
                     event.currentTarget.focus();
-                    onToggleTags();
+                    onToggleDetails();
                   }}
-                  aria-label="Article tags"
+                  aria-label="Reading details"
                   aria-haspopup="dialog"
-                  aria-expanded={tagsOpen}
+                  aria-expanded={detailsOpen}
                 >
-                  <TagIcon />
+                  <DetailsIcon />
                 </button>
               )}
               {/*

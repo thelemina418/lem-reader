@@ -1,24 +1,10 @@
-// tests/e2e/chrome/tag-popover.spec.ts
-// Plan 13-10 (G5 — the recorded user-direction change): the tag affordance
-// contract, end to end, on all three engines.
-//
-// SCENARIOS:
-//   1. The tags popover opens from the TOP BAR (the tags-trigger beside the
-//      annotations/mode/gear controls), edits tags through the byte-unchanged
-//      TagEntry, persists to the article row (library re-derivation), and
-//      closes via BOTH native light-dismiss paths (outside click + Escape)
-//      with focus restored to the trigger (Pitfall 1 discipline — the
-//      toggle-event close seam).
-//   2. The relocated per-article Export highlights button (annotations
-//      drawer header row) still downloads AND announces through
-//      ArticleView's visually-hidden live region.
-//   3. One AxeBuilder pass on the open-popover state (zero serious/critical
-//      WCAG 2.2 AA violations — mirrors a11y.spec.ts's invocation shape).
-//
-// Harness: chrome-suite conventions (image-stub + IndexedDB wipe in
-// beforeEach; BASE http://localhost:5173). Waits are expect/expect.poll
-// only — zero fixed sleeps in this file (the readiness sentinels are
-// role/heading visibility, never timers).
+// tests/e2e/chrome/reading-details.spec.ts
+// Reading details (CONTEXT.md) from the reader's header band, end to end:
+// the band's details trigger opens the one dialog; tags are a draft that
+// Save commits (with the display fields) and Cancel/Esc discard; a saved
+// title shows in the reader at once; focus returns to the trigger; a
+// built-in article explains it cannot be changed. Plus the drawer export
+// cell this file has long carried, and the open-dialog axe gate.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 // The chrome-suite seeding convention (dialog-centering.spec.ts precedent):
@@ -29,6 +15,11 @@ import AxeBuilder from "@axe-core/playwright";
 // wedge a later versioned reopen into a blocked upgrade).
 import { makeArticle, prepareFreshPage, seedRows } from "../portability/_portability";
 import { BASE } from "../_base";
+import {
+  readingDetailsDialog,
+  readingDetailsTagInput,
+  saveReadingDetails,
+} from "../readingDetails";
 
 // The seeded Dexie-row article used by the edit-persistence flow (a real
 // ingested row — see the tagsStore note above). Long enough to render.
@@ -94,12 +85,12 @@ async function openArticle(page: Page): Promise<void> {
   );
 }
 
-/** The header tags-trigger button. */
-function tagsTrigger(page: Page) {
-  return page.getByRole("button", { name: "Article tags" });
+/** The header details trigger. */
+function detailsTrigger(page: Page) {
+  return page.locator(".app-header").getByRole("button", { name: "Reading details", exact: true });
 }
 
-/** Assert focus rests on the tags-trigger (the Pitfall 1 restore).
+/** Assert focus rests on the details trigger (the Pitfall 1 restore).
  *  WebKit exception (the documented drawer-view.spec.ts quirk): WebKit's
  *  popover/dialog close lifecycle races the ref-captured focus restore, so
  *  webkit asserts the weaker but still-meaningful "focus is not trapped in
@@ -108,94 +99,90 @@ async function expectFocusOnTrigger(page: Page): Promise<void> {
   const browserName = test.info().project.name;
   if (browserName === "webkit") {
     await expect(async () => {
-      const inPopover = await page.evaluate(() => {
-        const pop = document.querySelector(".tag-popover");
-        return !!(pop && document.activeElement && pop.contains(document.activeElement));
+      const inDialog = await page.evaluate(() => {
+        const dlg = document.querySelector("dialog.edit-metadata");
+        return !!(dlg && document.activeElement && dlg.contains(document.activeElement));
       });
-      expect(inPopover, "focus is not trapped in the closed popover (webkit)").toBeFalsy();
+      expect(inDialog, "focus is not trapped in the closed dialog (webkit)").toBeFalsy();
     }).toPass({ timeout: 2000 });
     return;
   }
   await expect
     .poll(() =>
-      page.evaluate(() => document.activeElement === document.querySelector(".tags-trigger")),
+      page.evaluate(() => document.activeElement === document.querySelector(".details-trigger")),
     )
     .toBe(true);
 }
 
-test.describe("tag popover (13-10 — G5)", () => {
-  test("tags popover opens from the top bar, edits tags, light-dismisses, and restores focus", async ({
+test.describe("Reading details from the reader", () => {
+  test("opens from the band, saves tags and a title together, and restores focus", async ({
     page,
   }) => {
-    // Seed a Dexie article row (tags persist on rows, never on fixtures),
-    // then open it DIRECTLY (the library view mounted before the seed in
-    // beforeEach and does not remount on a hashchange — the 08-05 lesson).
+    // Seed a Dexie article row (details persist on rows, never on
+    // built-in articles), then open it DIRECTLY.
     await seedRows(page, { articles: [TAGGED_ARTICLE] });
     await page.goto(`${BASE}/#/article/${TAGGED_ARTICLE.id}`);
     await page.waitForURL(/#\/article\//, { timeout: 10_000 });
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 10_000 });
 
-    // Before opening: the popover surface is hidden (UA popover styling)
-    // and its TagEntry is not visible.
-    await expect(page.locator(".tag-popover")).toBeHidden();
-    await expect(page.locator(".tag-popover .tag-entry")).toBeHidden();
+    // No tag editor in the page while reading.
+    await expect(page.locator(".tag-entry")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Article tags" })).toHaveCount(0);
 
-    // Open via the top-bar trigger.
-    await expect(tagsTrigger(page)).toHaveAttribute("aria-expanded", "false");
-    await tagsTrigger(page).click();
-    await expect(page.getByRole("dialog", { name: "Article tags" })).toBeVisible();
-    await expect(tagsTrigger(page)).toHaveAttribute("aria-expanded", "true");
+    const dialog = readingDetailsDialog(page);
+    await expect(detailsTrigger(page)).toHaveAttribute("aria-expanded", "false");
+    await detailsTrigger(page).click();
+    await expect(dialog).toBeVisible();
+    await expect(detailsTrigger(page)).toHaveAttribute("aria-expanded", "true");
+    // No source tools under the reader's own page.
+    await expect(dialog.getByText(/Reprocess/)).toHaveCount(0);
 
-    // Edit: add a tag through the shared TagPicker (issue #75 — decision
-    // #71: TagEntry converged on the variant-A picker; type + Enter commits,
-    // the pill chip confirms).
-    const tagInput = page.getByRole("combobox", { name: "Add or search a tag" });
+    const tagInput = readingDetailsTagInput(page);
     await tagInput.fill("stoic");
     await tagInput.press("Enter");
     await expect(
-      page.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
+      dialog.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
     ).toBeVisible();
+    await dialog.getByLabel("Title").fill("A Better Title");
+    await saveReadingDetails(page);
 
-    // Persistence: back to the library, the tag filter chip strip surfaces
-    // the tag (loadAllTags re-derivation over the Dexie rows).
+    // The reader shows the saved title at once; focus is back on the trigger.
+    await expect(page.getByRole("heading", { level: 1, name: "A Better Title" })).toBeVisible();
+    await expect(detailsTrigger(page)).toHaveAttribute("aria-expanded", "false");
+    await expectFocusOnTrigger(page);
+
+    // Persistence: the library's tag strip surfaces the tag.
     await openLibrary(page);
-    const stoicChip = page.locator(".tag-filter .tag-chip").filter({ hasText: "stoic" });
-    await expect(stoicChip).toBeVisible();
+    await expect(page.locator(".tag-filter .tag-chip").filter({ hasText: "stoic" })).toBeVisible();
+  });
 
-    // Return to the article, reopen the popover.
-    const articleLink = page.locator('a[href^="#/article/' + TAGGED_ARTICLE.id + '"]');
-    await expect(articleLink).toBeVisible();
-    await articleLink.click();
-    await page.waitForURL(/#\/article\//, { timeout: 10_000 });
+  test("Esc discards a tag draft and returns focus to the trigger", async ({ page }) => {
+    await seedRows(page, { articles: [TAGGED_ARTICLE] });
+    await page.goto(`${BASE}/#/article/${TAGGED_ARTICLE.id}`);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 10_000 });
-    await tagsTrigger(page).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
-    await expect(tagsTrigger(page)).toHaveAttribute("aria-expanded", "true");
 
-    // Light-dismiss: click the article surface outside the popover → the
-    // popover hides, focus rests on the trigger, aria-expanded flips false.
-    // The point is computed from the popover's box (D21-05: the popover is
-    // now trigger-anchored, not header-corner-fixed, but the same rule
-    // holds — the anchored popover overlays article content near the
-    // header at this viewport), so a hardcoded element offset is not a
-    // stable outside point.
-    const popBox = await page.locator(".tag-popover").boundingBox();
-    expect(popBox, "popover box measurable before light-dismiss").toBeTruthy();
-    const vp = page.viewportSize() ?? { width: 1280, height: 720 };
-    const dismissX = Math.round(vp.width / 2);
-    const dismissY = Math.round(Math.min(popBox!.y + popBox!.height + 24, vp.height - 8));
-    await page.mouse.click(dismissX, dismissY);
-    await expect(page.locator(".tag-popover")).toBeHidden();
-    await expect(tagsTrigger(page)).toHaveAttribute("aria-expanded", "false");
-    await expectFocusOnTrigger(page);
-
-    // Esc close: reopen, press Escape → the same close + focus outcome.
-    await tagsTrigger(page).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
+    const dialog = readingDetailsDialog(page);
+    await detailsTrigger(page).click();
+    await readingDetailsTagInput(page).fill("discarded");
+    await readingDetailsTagInput(page).press("Enter");
+    // Escape first clears the picker's own state, then closes the dialog.
     await page.keyboard.press("Escape");
-    await expect(page.locator(".tag-popover")).toBeHidden();
-    await expect(tagsTrigger(page)).toHaveAttribute("aria-expanded", "false");
+    if (await dialog.isVisible()) await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
     await expectFocusOnTrigger(page);
+
+    await detailsTrigger(page).click();
+    await expect(dialog.locator(".tag-picker-chips .tag-picker-pill")).toHaveCount(0);
+  });
+
+  test("a built-in article explains its details can't be changed", async ({ page }) => {
+    await openArticle(page);
+    await detailsTrigger(page).click();
+    const dialog = readingDetailsDialog(page);
+    await expect(dialog.getByText(/comes with Keepbook/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
   });
 
   test("drawer export announces", async ({ page }) => {
@@ -226,12 +213,14 @@ test.describe("tag popover (13-10 — G5)", () => {
     );
   });
 
-  test("a11y: open tag popover state has zero serious/critical WCAG violations", async ({
+  test("a11y: the open Reading details dialog has zero serious/critical WCAG violations", async ({
     page,
   }) => {
-    await openArticle(page);
-    await tagsTrigger(page).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
+    await seedRows(page, { articles: [TAGGED_ARTICLE] });
+    await page.goto(`${BASE}/#/article/${TAGGED_ARTICLE.id}`);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible({ timeout: 10_000 });
+    await detailsTrigger(page).click();
+    await expect(readingDetailsDialog(page)).toBeVisible();
 
     const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
     const serious = seriousViolations(results);

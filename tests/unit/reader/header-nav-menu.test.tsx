@@ -25,8 +25,8 @@ function renderHeader(
         annotationCount={0}
         drawerOpen={false}
         onToggleAnnotations={noop}
-        tagsOpen={false}
-        onToggleTags={noop}
+        detailsOpen={false}
+        onToggleDetails={noop}
         tocOpen={false}
         onToggleToc={noop}
         destination={opts.destination ?? "library"}

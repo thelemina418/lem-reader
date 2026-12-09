@@ -89,7 +89,7 @@ test("the reprocess preview names the embed cards an article gains", async ({ pa
   await page.reload();
   const openPreview = async () => {
     await page
-      .getByRole("button", { name: `Edit metadata for ${saved.provenance.title}`, exact: true })
+      .getByRole("button", { name: `Reading details for ${saved.provenance.title}`, exact: true })
       .click();
     await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
     await page.getByRole("button", { name: "Preview reprocessing", exact: true }).click();

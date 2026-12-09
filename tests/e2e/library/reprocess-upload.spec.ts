@@ -56,7 +56,7 @@ test("a reader re-chooses an uploaded article's original file to reprocess it", 
   await page.goto(`${BASE}/#/`);
   await page.reload();
   await page
-    .getByRole("button", { name: `Edit metadata for ${saved.provenance.title}`, exact: true })
+    .getByRole("button", { name: `Reading details for ${saved.provenance.title}`, exact: true })
     .click();
   await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
   const fileInput = page.getByLabel("Original file", { exact: true });

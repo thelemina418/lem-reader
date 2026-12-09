@@ -71,8 +71,8 @@ async function renderPaginatedArticle(article?: CanonicalArticle): Promise<void>
         modeToggleHandlerRef={createRef()}
         drawerOpen={false}
         onCloseDrawer={() => {}}
-        tagsOpen={false}
-        onCloseTags={() => {}}
+        detailsOpen={false}
+        onCloseDetails={() => {}}
         tocOpen={false}
         onCloseToc={() => {}}
         onAnnotationCountChange={() => {}}

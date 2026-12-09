@@ -1,24 +1,25 @@
-// tests/e2e/library/row-tags.spec.ts
-// Issue #75 (decision #71) — the row-tags surface, end to end, on all three
-// engines:
-//   1. The quiet tag-glyph button in a standalone row's action cluster opens
-//      the shared TagPicker in an anchored popover (aria-expanded reflection,
-//      role=dialog named from the row's effective title); a typed tag commits
-//      through the picker and, after the close invalidation, the row chips +
-//      the tag-filter strip re-derive (ONE reload per editing session).
-//   2. Q7A case-insensitive routing: re-typing a stored tag in another case
-//      lands on the STORED casing (no twin chips), and re-picking a selected
-//      tag toggles it off.
-//   3. The Add dialog's optional "Tags (optional)" fieldset: a tag picked at
-//      import rides the SAVED record (the service's atomic save) — the new
-//      row renders the chip with no second write.
+// tests/e2e/library/reading-details.spec.ts
+// Reading details (CONTEXT.md) from a library row, end to end:
+//   1. A standalone row carries ONE details action (no separate tags
+//      trigger); it opens the shared dialog, a typed tag joins the draft,
+//      and Save lands it on the row chips + the tag-filter strip.
+//   2. Cancel and Escape discard the draft — nothing is written.
+//   3. Q7A case-insensitive routing: a differently-cased entry lands on the
+//      library's STORED casing (no twin chips); re-picking toggles it off.
+//   4. The Add dialog's optional "Tags (optional)" fieldset: a tag picked at
+//      import rides the SAVED record (the service's atomic save).
 //
 // Harness: the chrome-suite seeding convention (prepareFreshPage + seedRows —
-// tags persist only on Dexie rows; see tag-popover.spec.ts for the discipline).
+// details persist only on Dexie rows).
 import { test, expect, type Page } from "@playwright/test";
 import { makeArticle, prepareFreshPage, seedRows } from "../portability/_portability";
 import { openAddDialog, pickSource, setOpenAfterAdding, awaitQuietClosed } from "./add-dialog";
 import { BASE } from "../_base";
+import {
+  readingDetailsDialog,
+  readingDetailsTagInput,
+  saveReadingDetails,
+} from "../readingDetails";
 
 const ROW_ARTICLE = {
   ...makeArticle({
@@ -32,9 +33,9 @@ const ROW_ARTICLE = {
       "The third paragraph closes the corpus with enough length for stable reading-surface mounting.",
     ],
   }),
-  // The row-tags trigger rides the SAME persistence gate as the edit
-  // affordance (D17-05 — a tag needs a Dexie row to land on), so the
-  // seeded demo row carries ingested provenance like every real intake.
+  // The details action rides the D17-05 persistence gate (a detail needs
+  // a Dexie row to land on), so the seeded demo row carries ingested
+  // provenance like every real intake.
   ingestionMeta: {
     source: "url" as const,
     origin: "url" as const,
@@ -94,72 +95,96 @@ async function reloadLibrary(page: Page): Promise<void> {
   });
 }
 
-function rowTagsTrigger(page: Page) {
-  return page.getByRole("button", { name: "Tags for Row Tags Demo Article" });
+function detailsTrigger(page: Page) {
+  return page.getByRole("button", { name: "Reading details for Row Tags Demo Article" });
 }
 
-test.describe("row tags popover (issue #75 — decision #71)", () => {
-  test("row trigger opens the picker; commits land on the row + filter strip after close", async ({
+/** A second stored row already carrying "stoic" — the persisted casing the
+ *  picker routes a differently-cased entry to. */
+const STOIC_ARTICLE = {
+  ...makeArticle({
+    id: "md-rowtagsstoic01",
+    title: "Stoic Companion",
+    sourceUrl: "https://example.org/row-tags-stoic",
+    paragraphs: ["A companion article that already carries the stoic tag."],
+  }),
+  tags: ["stoic"],
+  ingestionMeta: { ...ROW_ARTICLE.ingestionMeta, sourceUrl: "https://example.org/row-tags-stoic" },
+};
+
+test.describe("Reading details from a library row", () => {
+  test("the row's one details action edits tags; Save lands them on the row and the filter strip", async ({
     page,
   }) => {
     await seedRows(page, { articles: [ROW_ARTICLE] });
     await reloadLibrary(page);
 
-    // The trigger reflects the closed state before any interaction.
-    await expect(rowTagsTrigger(page)).toHaveAttribute("aria-expanded", "false");
-    await rowTagsTrigger(page).click();
+    // The row carries ONE details action and no separate tags trigger.
+    const row = page.locator(".library-list > li").filter({ hasText: "Row Tags Demo Article" });
+    await expect(row.getByRole("button", { name: /^Tags for / })).toHaveCount(0);
+    await detailsTrigger(page).click();
 
-    const popover = page.getByRole("dialog", { name: "Tags for Row Tags Demo Article" });
-    await expect(popover).toBeVisible();
-    await expect(rowTagsTrigger(page)).toHaveAttribute("aria-expanded", "true");
+    const dialog = readingDetailsDialog(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Reading details" })).toBeVisible();
 
-    // Type a fresh tag; the create option commits it; the pill chip confirms.
-    const tagInput = page.getByRole("combobox", { name: "Add or search a tag" });
+    // Type a fresh tag; the create option commits it into the draft.
+    const tagInput = readingDetailsTagInput(page);
     await tagInput.fill("stoic");
-    await expect(popover.getByRole("option", { name: "Add “stoic”" })).toBeVisible();
+    await expect(dialog.getByRole("option", { name: "Add “stoic”" })).toBeVisible();
     await tagInput.press("Enter");
     await expect(
-      popover.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
+      dialog.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
     ).toBeVisible();
 
-    // Escape dismisses (native popover); the close invalidation re-derives
-    // the library — the row chip + the filter chip surface the tag.
-    await page.keyboard.press("Escape");
-    await expect(popover).toBeHidden();
-    await expect(rowTagsTrigger(page)).toHaveAttribute("aria-expanded", "false");
-    const row = page.locator(".library-list > li").filter({ hasText: "Row Tags Demo Article" });
+    await saveReadingDetails(page);
+    await expect(detailsTrigger(page)).toBeFocused();
     await expect(
       row.locator(".library-row-tags .tag-chip-readonly").filter({ hasText: "stoic" }),
     ).toBeVisible();
     await expect(page.locator(".tag-filter .tag-chip").filter({ hasText: "stoic" })).toBeVisible();
 
     // Reopen: the picker re-seeds from the row's stored tags.
-    await rowTagsTrigger(page).click();
-    await expect(popover).toBeVisible();
+    await detailsTrigger(page).click();
     await expect(
-      popover.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
+      dialog.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
     ).toBeVisible();
   });
 
-  test("Q7A — another case routes to the stored casing; re-picking toggles off", async ({
-    page,
-  }) => {
+  test("Cancel and Escape discard tag changes", async ({ page }) => {
     await seedRows(page, { articles: [ROW_ARTICLE] });
     await reloadLibrary(page);
-    await rowTagsTrigger(page).click();
-    const popover = page.getByRole("dialog", { name: "Tags for Row Tags Demo Article" });
-    await expect(popover).toBeVisible();
-    const tagInput = page.getByRole("combobox", { name: "Add or search a tag" });
+    const row = page.locator(".library-list > li").filter({ hasText: "Row Tags Demo Article" });
+    const dialog = readingDetailsDialog(page);
 
-    // Create "stoic", remove it, then type "STOIC": the routing resolves to
-    // the STORED casing (the stats fold carries "stoic"), so the chip reads
-    // lowercase — no twin chip.
-    await tagInput.fill("stoic");
-    await tagInput.press("Enter");
-    const pills = popover.locator(".tag-picker-chips .tag-picker-pill");
-    await expect(pills.filter({ hasText: "stoic" })).toBeVisible();
-    await pills.filter({ hasText: "stoic" }).getByRole("button").click();
-    await expect(pills).toHaveCount(0);
+    await detailsTrigger(page).click();
+    await readingDetailsTagInput(page).fill("discarded");
+    await readingDetailsTagInput(page).press("Enter");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+
+    await detailsTrigger(page).click();
+    await expect(dialog.locator(".tag-picker-chips .tag-picker-pill")).toHaveCount(0);
+    await readingDetailsTagInput(page).fill("escaped");
+    await readingDetailsTagInput(page).press("Enter");
+    // Escape first clears the picker's own state, then closes the dialog.
+    await page.keyboard.press("Escape");
+    if (await dialog.isVisible()) await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await expect(row.locator(".library-row-tags .tag-chip-readonly")).toHaveCount(0);
+    await expect(page.locator(".tag-filter .tag-chip")).toHaveCount(0);
+  });
+
+  test("Q7A — another case routes to the stored casing", async ({ page }) => {
+    await seedRows(page, { articles: [ROW_ARTICLE, STOIC_ARTICLE] });
+    await reloadLibrary(page);
+    await detailsTrigger(page).click();
+    const dialog = readingDetailsDialog(page);
+    const tagInput = readingDetailsTagInput(page);
+    const pills = dialog.locator(".tag-picker-chips .tag-picker-pill");
+
+    // "STOIC" resolves to the library's stored casing — no twin chip.
     await tagInput.fill("STOIC");
     await tagInput.press("Enter");
     await expect(pills.filter({ hasText: "stoic" })).toBeVisible();

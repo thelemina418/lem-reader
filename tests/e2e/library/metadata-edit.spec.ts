@@ -273,14 +273,16 @@ test.describe("D17-01/D17-02 + META-01 — save flow + persistence", () => {
     const dialog = await openEditDialog(page, EDIT_FLOW_TITLE);
 
     // 3. The dialog opens on a no-override article: the title field is
-    //    empty (canonical visible ONLY as the placeholder, D17-03/D17-08)
-    //    and Save is disabled with the calm explanation (OQ4 pinned rule).
+    //    empty (canonical visible ONLY as the placeholder, D17-03/D17-08).
+    //    Reading details: an empty title on an article with NO override is
+    //    simply "no override", so Save stays enabled (a tags-only edit
+    //    saves); clearing an EXISTING override still needs Reset (below).
     const titleInput = dialog.getByRole("textbox", { name: /^Title$/ });
     await expect(titleInput).toHaveValue("");
     await expect(titleInput).toHaveAttribute("placeholder", EDIT_FLOW_TITLE);
     const saveBtn = dialog.getByRole("button", { name: "Save" });
-    await expect(saveBtn).toBeDisabled();
-    await expect(dialog).toContainText("Type a title, or choose Reset to keep the original.");
+    await expect(saveBtn).toBeEnabled();
+    await expect(dialog).not.toContainText("Type a title, or choose Reset to keep the original.");
 
     // 4. Type a new title + author, Save (D17-02).
     await titleInput.fill("My Renamed Title");

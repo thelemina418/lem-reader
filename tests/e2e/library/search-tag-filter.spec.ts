@@ -29,6 +29,7 @@ import { test, expect } from "@playwright/test";
 // forms live behind the header Add button's modal).
 import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
 import { BASE } from "../_base";
+import { openReadingDetails, saveReadingDetails } from "../readingDetails";
 
 // Three distinct paste-HTML articles rich enough to clear the ING-06
 // confidence thresholds + the round-trip anchor gate. Each has a unique
@@ -184,14 +185,12 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
       timeout: 10_000,
     });
 
-    // Tag picker (Plan 13-10 — G5): TagEntry lives in the top-bar tag
-    // popover now, so open it via the header trigger first (the closed
-    // popover is display:none — the input is unreachable until shown).
-    await page.getByRole("button", { name: "Article tags" }).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
+    // Tag picker: TagEntry lives in Reading details (the reader's one
+    // editor for tags and display details); tags are a draft until Save.
+    await openReadingDetails(page);
     // TagEntry hosts the shared TagPicker (issue #75 — decision #71):
     // focus opens the browse list, type + Enter commits (no Add button).
-    const tagInput = page.locator("input#tag-entry-input");
+    const tagInput = page.locator("input#reading-details-tags-input");
     await tagInput.fill("stoic");
     await tagInput.press("Enter");
 
@@ -203,6 +202,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     // Navigate back to #/. TagFilter derives its tags from loadAllTags
     // (Plan 02) which Zod-validates every article row; the "stoic" tag is
     // now present on the Plato article.
+    await saveReadingDetails(page);
     await openLibrary(page);
 
     // TagFilter chip strip shows "stoic" (D8-07).
@@ -246,15 +246,15 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     await expect(page.getByRole("heading", { level: 1, name: "Plato Essay" }).first()).toBeVisible({
       timeout: 10_000,
     });
-    await page.getByRole("button", { name: "Article tags" }).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
-    await page.locator("input#tag-entry-input").fill("stoic");
-    await page.locator("input#tag-entry-input").press("Enter");
+    await openReadingDetails(page);
+    await page.locator("input#reading-details-tags-input").fill("stoic");
+    await page.locator("input#reading-details-tags-input").press("Enter");
     await expect(
       page.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
     ).toBeVisible();
 
     // Back to #/ — chip present.
+    await saveReadingDetails(page);
     await openLibrary(page);
     await expect(page.locator(".tag-filter .tag-chip").filter({ hasText: "stoic" })).toBeVisible();
 
@@ -266,8 +266,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     await expect(page.getByRole("heading", { level: 1, name: "Plato Essay" }).first()).toBeVisible({
       timeout: 10_000,
     });
-    await page.getByRole("button", { name: "Article tags" }).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
+    await openReadingDetails(page);
     await page
       .locator(".tag-picker-chips li")
       .filter({ hasText: "stoic" })
@@ -281,6 +280,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     // Back to #/. Auto-prune (D8-08) — the TagFilter chip strip no longer
     // renders "stoic" because no article carries it. loadAllTags Set-based
     // derivation drops it implicitly (no cleanup write).
+    await saveReadingDetails(page);
     await openLibrary(page);
     await expect(page.locator(".tag-filter .tag-chip").filter({ hasText: "stoic" })).toHaveCount(0);
   });
@@ -330,10 +330,10 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     const platoRow = page.locator(".library-list > li").filter({ hasText: "Plato Essay" });
     await platoRow.locator('a[href^="#/article/"]').click();
     await page.waitForURL(/#\/article\//, { timeout: 10_000 });
-    await page.getByRole("button", { name: "Article tags" }).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
-    await page.locator("input#tag-entry-input").fill("stoic");
-    await page.locator("input#tag-entry-input").press("Enter");
+    await openReadingDetails(page);
+    await page.locator("input#reading-details-tags-input").fill("stoic");
+    await page.locator("input#reading-details-tags-input").press("Enter");
+    await saveReadingDetails(page);
     await openLibrary(page);
 
     // Search by tag name — tags are first-class searchable metadata (D8-06).
@@ -423,10 +423,9 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     await expect(page.getByRole("heading", { level: 1, name: "Plato Essay" }).first()).toBeVisible({
       timeout: 10_000,
     });
-    await page.getByRole("button", { name: "Article tags" }).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
-    await page.locator("input#tag-entry-input").fill("stoic");
-    await page.locator("input#tag-entry-input").press("Enter");
+    await openReadingDetails(page);
+    await page.locator("input#reading-details-tags-input").fill("stoic");
+    await page.locator("input#reading-details-tags-input").press("Enter");
     await expect(
       page.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
     ).toBeVisible();
@@ -434,6 +433,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // Seed the mid-article location AFTER the tag round-trip so the
     // article-open visit cannot race the seed (offset 10 of a >500-
     // grapheme article ⇒ ratio well under the finished threshold).
+    await saveReadingDetails(page);
     await seedLocation(page, platoId!, 10, "2026-08-28T10:00:00.000Z");
 
     // Cold-load #/unread (goto + reload — the reading-views openView
@@ -483,13 +483,13 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     await expect(page.getByRole("heading", { level: 1, name: "Plato Essay" }).first()).toBeVisible({
       timeout: 10_000,
     });
-    await page.getByRole("button", { name: "Article tags" }).click();
-    await expect(page.locator(".tag-popover")).toBeVisible();
-    await page.locator("input#tag-entry-input").fill("stoic");
-    await page.locator("input#tag-entry-input").press("Enter");
+    await openReadingDetails(page);
+    await page.locator("input#reading-details-tags-input").fill("stoic");
+    await page.locator("input#reading-details-tags-input").press("Enter");
     await expect(
       page.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
     ).toBeVisible();
+    await saveReadingDetails(page);
     await openLibrary(page);
 
     // COMBINED filtered-to-zero: tag=stoic AND a query only Marcus's title

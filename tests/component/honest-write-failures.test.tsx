@@ -44,13 +44,13 @@ vi.mock("../../src/persistence/notesStore", () => ({
   deleteNote: vi.fn(),
 }));
 vi.mock("../../src/persistence/db", () => ({
-  db: { articles: { put: vi.fn() } },
+  db: { articles: { put: vi.fn(), get: vi.fn().mockResolvedValue({}) } },
 }));
 
 import { RemoveConfirm } from "../../src/ingestion/library/RemoveConfirm";
 import { BookRemoveConfirm } from "../../src/ingestion/library/BookRemoveConfirm";
 import { DeleteHighlightConfirm } from "../../src/routes/review/DeleteHighlightConfirm";
-import { EditMetadataDialog } from "../../src/ingestion/library/EditMetadataDialog";
+import { ReadingDetailsDialog } from "../../src/ingestion/library/ReadingDetailsDialog";
 import { ReviewNoteDialog } from "../../src/routes/review/ReviewNoteDialog";
 import { dexieLibrarySource } from "../../src/ingestion/LibrarySource";
 import { removeBook } from "../../src/persistence/booksStore";
@@ -87,6 +87,15 @@ const stubArticle = (): CanonicalArticle => ({
   },
   blocks: [{ kind: "paragraph", content: [{ text: "A body paragraph.", marks: [] }] }],
   footnotes: [],
+  // A stored library row (Reading details refuses built-in articles).
+  ingestionMeta: {
+    source: "url",
+    sourceUrl: "https://example.com/posts/stub",
+    fetchedAt: "2026-07-28T00:00:00Z",
+    originalHtmlHash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    extractionConfidence: "high",
+    extractionWarnings: [],
+  },
 });
 
 /** Flush the in-flight write by resolving the captured promise inside
@@ -418,10 +427,10 @@ describe("DeleteHighlightConfirm — honest write failure (issue #98)", () => {
   });
 });
 
-describe("EditMetadataDialog — honest save failure (issue #98)", () => {
+describe("ReadingDetailsDialog — honest save failure (issue #98)", () => {
   function renderDialog(onSaved: () => void, onCancel: () => void) {
     return render(
-      <EditMetadataDialog open article={stubArticle()} onSaved={onSaved} onCancel={onCancel} />,
+      <ReadingDetailsDialog open article={stubArticle()} onSaved={onSaved} onCancel={onCancel} />,
     );
   }
 

@@ -93,16 +93,16 @@ test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
 
     // (a) Render-once: exactly ONE metadata spot — the compact provenance
     //     block with ZERO button descendants (strengthened — the old
-    //     contract allowed the actions row). Exactly ONE article TagEntry — and it
-    //     lives in the TOP-BAR POPOVER (Plan 13-10 G5), never inside the
-    //     spot and never in the pinned header (CSS locators match the
-    //     closed popover's DOM; role/visibility queries would not). The
+    //     contract allowed the actions row). NO article TagEntry in the
+    //     page while reading: tags are edited in Reading details, whose
+    //     dialog renders its TagEntry only while open — never inside the
+    //     spot and never in the pinned header. The
     //     Export button lives in the annotations drawer — exactly one,
     //     counted css-scoped for the same closed-dialog reason.
     expect(await page.locator(".article-top-meta").count()).toBe(1);
     expect(await page.locator(".article-top-meta button").count()).toBe(0);
     expect(await page.locator(".article-top-meta .tag-entry").count()).toBe(0);
-    expect(await page.locator(".tag-popover .tag-entry").count()).toBe(1);
+    expect(await page.locator(".tag-entry").count()).toBe(0);
     expect(await page.locator(".annotations-drawer .annotations-drawer-export").count()).toBe(1);
 
     // (b) Option A geometry: spot + page-1 content coexist inside
@@ -158,14 +158,13 @@ test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
       "page-1 fragment must start below the metadata spot (no overlap)",
     ).toBe(true);
 
-    // (c) First turn: the spot unmounts; the page count NEVER changes. The
-    //     popover TagEntry is article chrome (not page content) — it stays
-    //     mounted (count 1) while the SPOT-scoped count stays 0.
+    // (c) First turn: the spot unmounts; the page count NEVER changes, and
+    //     no TagEntry appears anywhere (Reading details is closed).
     await page.getByRole("button", { name: "Next page" }).click();
     await page.waitForTimeout(600);
     expect(await page.locator(".article-top-meta").count()).toBe(0);
     expect(await page.locator(".article-top-meta .tag-entry").count()).toBe(0);
-    expect(await page.locator(".tag-popover .tag-entry").count()).toBe(1);
+    expect(await page.locator(".tag-entry").count()).toBe(0);
     const afterTurnPages = await page.evaluate(
       () =>
         (
@@ -237,9 +236,9 @@ test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
         headerScrollHeight: header.scrollHeight,
         headerClientHeight: header.clientHeight,
         spotCount: document.querySelectorAll(".article-top-meta").length,
-        // Plan 13-10 G5: the TagEntry count is popover-scoped — zero inside
-        // the spot, exactly one overall (the closed popover instance).
-        tagEntryCount: document.querySelectorAll(".tag-popover .tag-entry").length,
+        // No TagEntry while reading: Reading details renders its picker
+        // only while the dialog is open.
+        tagEntryCount: document.querySelectorAll(".tag-entry").length,
         spotTagEntryCount: document.querySelectorAll(".article-top-meta .tag-entry").length,
         spotAboveFirstBlock:
           spot.getBoundingClientRect().bottom <= firstBlock.getBoundingClientRect().top + 1,
@@ -255,7 +254,7 @@ test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
       "scrolling-mode header must not scroll internally at 360×640",
     ).toBeLessThanOrEqual(geom!.headerClientHeight + 2);
     expect(geom!.spotCount).toBe(1);
-    expect(geom!.tagEntryCount).toBe(1);
+    expect(geom!.tagEntryCount).toBe(0);
     expect(geom!.spotTagEntryCount).toBe(0);
     expect(geom!.spotAboveFirstBlock).toBe(true);
   });

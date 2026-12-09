@@ -172,11 +172,9 @@ import { MarginNotes } from "../reader/annotations/MarginNotes";
 import { hasNoteContent } from "../annotations/noteText";
 import { defaultSlotIndex } from "../annotations/highlightSlots";
 import { deleteHighlightNearPassage } from "../reader/annotations/highlightMarks";
-// Plan 08-04 (LIB-04 + D8-05) — TagEntry edits tags WHILE reading. Plan
-// 13-10 (G5) mounts it inside the top-bar tag popover (see the .tag-popover
-// surface below). Inert at mount (Pitfall 8-5 — does NOT steal focus from
-// the article body).
-import { TagEntry } from "../reader/TagEntry";
+// Reading details — tags and display details edited WHILE reading, in the
+// same dialog the library row opens.
+import { ReadingDetailsDialog } from "../ingestion/library/ReadingDetailsDialog";
 import { BackToLibrary } from "../reader/BackToLibrary";
 import { MarkReadAndClose } from "../reader/MarkReadAndClose";
 // Phase 18 Plan 18-02 (ORNT-01/03/04/05): the non-modal TOC panel + the
@@ -349,17 +347,15 @@ export interface ArticleViewProps {
   /** Phase 5 Plan 05-03: close the drawer (App's setter). */
   onCloseDrawer: () => void;
   /**
-   * Plan 13-10 (G5 — the drawerOpen pattern): tag-popover open state, owned
-   * by App so Header (the tags-trigger) and this component (which mounts the
-   * popover surface wrapping the byte-unchanged TagEntry) share one source
-   * of truth. The popover's native light-dismiss/Esc close routes back
-   * through onCloseTags (the toggle-event close seam below).
+   * Reading details open state, owned by App so Header (the details
+   * trigger) and this component (which mounts the dialog) share one source
+   * of truth. Save, Cancel, and Esc route back through onCloseDetails.
    */
-  tagsOpen: boolean;
-  /** Plan 13-10: close the tag popover (App's setter). */
-  onCloseTags: () => void;
+  detailsOpen: boolean;
+  /** Close Reading details (App's setter). */
+  onCloseDetails: () => void;
   /**
-   * Phase 18 Plan 18-02 (D18-02 — the tagsOpen pattern): TOC panel open
+   * Phase 18 Plan 18-02 (D18-02 — the detailsOpen pattern): TOC panel open
    * state, owned by App so Header (the toc-trigger) and this component
    * (which mounts the TocPanel + owns the controlled popover seam) share one
    * source of truth. Every close path routes through the ONE toggle-event
@@ -389,6 +385,30 @@ export interface ArticleViewProps {
  * (no layout box), focus the disclosure that holds it instead — never
  * <body>.
  */
+/** The article with `saved`'s reader-owned details (display overrides and
+ * tags) in place of its own — absent keys stay absent (a cleared override
+ * shows the canonical value). Blocks and everything else come from `base`. */
+function withReaderDetails(base: CanonicalArticle, saved: CanonicalArticle): CanonicalArticle {
+  const {
+    readerTitle: _title,
+    readerAuthor: _author,
+    readerPublishedAt: _published,
+    readerSourceUrl: _source,
+    tags: _tags,
+    ...rest
+  } = base;
+  return {
+    ...rest,
+    ...(saved.readerTitle !== undefined ? { readerTitle: saved.readerTitle } : {}),
+    ...(saved.readerAuthor !== undefined ? { readerAuthor: saved.readerAuthor } : {}),
+    ...(saved.readerPublishedAt !== undefined
+      ? { readerPublishedAt: saved.readerPublishedAt }
+      : {}),
+    ...(saved.readerSourceUrl !== undefined ? { readerSourceUrl: saved.readerSourceUrl } : {}),
+    ...(saved.tags !== undefined ? { tags: saved.tags } : {}),
+  };
+}
+
 function focusBandControl(selector: string): void {
   const target = document.querySelector<HTMLElement>(selector);
   if (target && target.getClientRects().length > 0) {
@@ -480,8 +500,8 @@ export function ArticleView({
   onReadAloudEntryChange,
   drawerOpen,
   onCloseDrawer,
-  tagsOpen,
-  onCloseTags,
+  detailsOpen,
+  onCloseDetails,
   tocOpen,
   onCloseToc,
   onAnnotationCountChange,
@@ -505,6 +525,27 @@ export function ArticleView({
     [originalArticle, corrections],
   );
   const article = correctionsResult?.article ?? null;
+  // Reading details saved while reading: the reader-owned display fields
+  // and tags, layered over the article for DISPLAY only. The loaded
+  // original keeps its identity — every arrival-keyed effect (the restore
+  // above all) keys on it, and a details save is not a new arrival — so the
+  // title, byline, and source link update in place without moving the
+  // reader or their focus. A fresh load reads the saved row itself.
+  const [savedDetails, setSavedDetails] = useState<CanonicalArticle | null>(null);
+  const shown = useMemo(
+    () =>
+      article && savedDetails?.id === article.id
+        ? withReaderDetails(article, savedDetails)
+        : article,
+    [article, savedDetails],
+  );
+  const detailsArticle = useMemo(
+    () =>
+      originalArticle && savedDetails?.id === originalArticle.id
+        ? withReaderDetails(originalArticle, savedDetails)
+        : originalArticle,
+    [originalArticle, savedDetails],
+  );
   const correctionsResultRef = useRef(correctionsResult);
   correctionsResultRef.current = correctionsResult;
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -818,50 +859,6 @@ export function ArticleView({
   const completionSaveAnnouncement: string | null = chapterCompletion.saveFailed
     ? COMPLETION_SAVE_FAILURE
     : null;
-
-  // Plan 13-10 (G5 — the AnnotationsDrawer ownership pattern): the tag
-  // popover surface (a native popover="auto" panel wrapping the
-  // byte-unchanged TagEntry). App lifts tagsOpen; this component owns the
-  // surface + its focus discipline. The trigger captured on open (Pitfall 1)
-  // is the header tags-trigger button — restored on every close path.
-  const tagPopoverRef = useRef<HTMLDivElement>(null);
-  const tagsTriggerRef = useRef<HTMLElement | null>(null);
-
-  // Sync the tagsOpen prop with the underlying popover's shown state
-  // (mirrors the AnnotationsDrawer open/close effect). When opening,
-  // capture document.activeElement as the trigger BEFORE showPopover() so
-  // the close seam can restore it. When the prop closes programmatically
-  // (view-swap reset), hide the surface; the hidePopover() call fires the
-  // same toggle event the native paths use — one close seam for everything.
-  useEffect(() => {
-    const el = tagPopoverRef.current;
-    if (!el) return;
-    if (tagsOpen && !el.matches(":popover-open")) {
-      tagsTriggerRef.current = document.activeElement as HTMLElement | null;
-      el.showPopover();
-    } else if (!tagsOpen && el.matches(":popover-open")) {
-      el.hidePopover();
-    }
-  }, [tagsOpen]);
-
-  // The popover toggle event: fires after every state change (open or
-  // closed) — from showPopover()/hidePopover() AND the native light-dismiss
-  // + Esc paths popover="auto" provides for free. On close, route through
-  // onCloseTags (so App state stays in sync) and restore focus to the
-  // captured trigger (Pitfall 1 — the same discipline as AnnotationsDrawer
-  // and SettingsPanel).
-  useEffect(() => {
-    const el = tagPopoverRef.current;
-    if (!el) return;
-    const handleToggle = (event: Event) => {
-      if ((event as ToggleEvent).newState === "closed") {
-        onCloseTags();
-        tagsTriggerRef.current?.focus();
-      }
-    };
-    el.addEventListener("toggle", handleToggle);
-    return () => el.removeEventListener("toggle", handleToggle);
-  }, [onCloseTags]);
 
   // ── Phase 18 Plan 18-02: the TOC controlled seam (Pattern 1, adapted
   // from the tag popover above for popover="manual" — the first non-dialog
@@ -2371,6 +2368,7 @@ export function ArticleView({
     handoff.supersede(articleId);
     setStatus("loading");
     setArticle(null);
+    setSavedDetails(null);
     // Reset restore state on article swap so a stale marker from the
     // previous article doesn't flash before the new article's restore runs.
     setRestorationMarker(null);
@@ -2474,14 +2472,14 @@ export function ArticleView({
       // ARTICLE half is the effective (reader-owned) title; the BOOK half
       // stays chapterContext.book.title byte-identical (books are not
       // overridable — D17-05).
-      setDocumentTitle(`${effectiveTitle(article)} — ${chapterContext.book.title}`);
+      setDocumentTitle(`${effectiveTitle(shown ?? article)} — ${chapterContext.book.title}`);
     } else {
       // Standalone article OR missing/corrupt book row (the tolerant
       // lookup returned null) — the effective title (Plan 17-03: the
       // override is the one name; canonical is the fallback).
-      setDocumentTitle(effectiveTitle(article));
+      setDocumentTitle(effectiveTitle(shown ?? article));
     }
-  }, [article, chapterContext, status, starterRemoved]);
+  }, [article, shown, chapterContext, status, starterRemoved]);
 
   // Plan 14-03 Task 3 (D14-01/D14-06) — the two route-change h1 focus
   // targets (tabindex=-1 pattern; texts and levels byte-stable).
@@ -2866,7 +2864,7 @@ export function ArticleView({
       : assignment.kind === "whole"
         ? (chapterContext?.book.title ?? null)
         : article !== null
-          ? effectiveTitle(article)
+          ? effectiveTitle(shown ?? article)
           : null;
   const handleContinueWork = useCallback(() => {
     if (article === null) return;
@@ -3564,7 +3562,7 @@ export function ArticleView({
   // traceability for paste-sourced articles. The derivation reads the
   // effective value (Plan 17 META — readerSourceUrl override ?? canonical),
   // the same one-derivation-point discipline as the title/author byline.
-  const sourceUrl = effectiveSourceUrl(article);
+  const sourceUrl = effectiveSourceUrl(shown ?? article);
   const domain = sourceUrl !== undefined ? new URL(sourceUrl).hostname : undefined;
 
   /**
@@ -3592,7 +3590,7 @@ export function ArticleView({
       // Plan 17-03 (OQ5 pinned effective): the download filename carries the
       // effective title — the exported file is named what the reader calls
       // the article (id unchanged; sanitizeFilename still guards the text).
-      const filename = `highlights-${sanitizeFilename(effectiveTitle(article), article.id)}.md`;
+      const filename = `highlights-${sanitizeFilename(effectiveTitle(shown ?? article), article.id)}.md`;
       downloadBlob([md], filename, "text/markdown");
       const noun = articleHighlights.length === 1 ? "highlight" : "highlights";
       setExportAnnouncement(`Exported ${articleHighlights.length} ${noun} for this article.`);
@@ -3644,8 +3642,8 @@ export function ArticleView({
   // the guard + render + separator conditions through the SAME value (a
   // bare function call in each JSX expression would widen back to
   // string | undefined).
-  const effectiveByline = effectiveAuthor(article);
-  const effectiveDate = effectivePublishedAt(article);
+  const effectiveByline = effectiveAuthor(shown ?? article);
+  const effectiveDate = effectivePublishedAt(shown ?? article);
   // ADR-0003 notes — the same narrow-guard discipline as the byline consts
   // above: one derivation per signal, local consts so the guard, the rendered
   // text, and the map source narrow through the SAME value (bare calls per
@@ -3676,7 +3674,7 @@ export function ArticleView({
           header h1 is already the full title, so nothing renders there. */}
       {isPaginated && (
         <p className="article-title-page" aria-hidden="true">
-          {effectiveTitle(article)}
+          {effectiveTitle(shown ?? article)}
         </p>
       )}
       {/* Plan 17-03 (META-02/D17-09): the byline reads the effective author
@@ -4045,7 +4043,7 @@ export function ArticleView({
                 text and level byte-stable. Plan 17-03: the text VALUE source
                 is now the effective title (ref + tabIndex untouched). */}
                       <h1 ref={articleH1Ref} tabIndex={-1}>
-                        {effectiveTitle(article)}
+                        {effectiveTitle(shown ?? article)}
                       </h1>
                     </header>
                     {paginatedActive && (windowedPagination || trustedView) && articleEl ? (
@@ -4532,25 +4530,22 @@ export function ArticleView({
               )}
             </>
           )}
-          {/* Plan 13-10 (G5 — the AnnotationsDrawer ownership pattern): the
-            tag-editing popover. A native popover="auto" panel in the top
-            layer — free light-dismiss + Esc; the toggle-event close seam
-            above restores focus to the trigger and routes the state back to
-            App. Wraps the byte-unchanged TagEntry (only its mount point
-            moved); TagEntry stays inert at popover-show until the reader
-            activates it (Pitfall 8-5 carries verbatim — no focus-on-mount
-            call anywhere in this path). role="dialog" + aria-label give the
-            surface its accessible name; the closed panel is display:none
-            (UA popover styling) so it never leaks into the reading flow. */}
-          <div
-            ref={tagPopoverRef}
-            popover="auto"
-            role="dialog"
-            aria-label="Article tags"
-            className="tag-popover"
-          >
-            <TagEntry recordId={article.id} tags={article.tags ?? []} />
-          </div>
+          {/* Reading details (CONTEXT.md) — the one editor for this
+            article's tags and display details, the same dialog the library
+            row opens (minus its source tools). Opened from the band's
+            details trigger; App owns the open state. A save layers the
+            saved details over the article for display (savedDetails), so
+            the title and byline read the new values at once while the
+            reading position and focus stay put. */}
+          <ReadingDetailsDialog
+            open={detailsOpen}
+            article={detailsArticle}
+            onSaved={(saved) => {
+              if (saved) setSavedDetails(saved);
+              onCloseDetails();
+            }}
+            onCancel={onCloseDetails}
+          />
           {/* Phase 18 Plan 18-02: the TOC panel — popover="manual", NON-modal
             (no dialog role, no modal state, no popup hint — Pitfall 3; the
             first non-dialog overlay, D18-01). The controlled seam above owns
