@@ -572,6 +572,127 @@ it("keeps chapter navigation without chapter status or completion actions (issue
   expect(screen.queryByRole("button", { name: /Mark (un)?finished/ })).not.toBeInTheDocument();
 });
 
+// ── Issue #181: duplicate headings — the current entry tracks IDENTITY ──────
+// (data-block-index), never heading text. With two identically named
+// sections ("A Letter to James P. Cannon" ×6 in the reported PDF), entering
+// the 2nd must mark the 2nd entry current; tracking by text treated the
+// 2nd as "no change" and left aria-current on the 1st.
+
+describe("TocPanel: duplicate headings mark the entered entry current (#181)", () => {
+  const article = parseArticle({
+    ...baseArticle,
+    blocks: [
+      para("Intro."),
+      heading(2, "A Letter"),
+      para("First letter body."),
+      heading(2, "A Letter"),
+      para("Second letter body."),
+    ],
+  });
+
+  function currentHref(container: HTMLElement): (string | null)[] {
+    return Array.from(container.querySelectorAll('[aria-current="true"]')).map((el) =>
+      el.getAttribute("href"),
+    );
+  }
+
+  it("scrolling: passing the 2nd of two identically named headings marks the 2nd entry", () => {
+    vi.useFakeTimers();
+    try {
+      const articleEl = document.createElement("article");
+      const tops = new Map<number, number>([
+        [1, 0],
+        [3, 400],
+      ]);
+      for (const idx of [1, 3]) {
+        const h = document.createElement("h2");
+        h.dataset.blockIndex = String(idx);
+        h.textContent = "A Letter";
+        h.getBoundingClientRect = () => ({ top: tops.get(idx)! }) as DOMRect;
+        articleEl.append(h);
+      }
+      document.body.append(articleEl);
+      const { container } = mountPanel(article, { articleEl });
+      fireEvent.scroll(window);
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(currentHref(container)).toEqual(["#toc-1"]);
+
+      // The reader scrolls on: the 2nd "A Letter" crosses the sentinel.
+      tops.set(1, -400);
+      tops.set(3, 0);
+      fireEvent.scroll(window);
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(currentHref(container)).toEqual(["#toc-3"]);
+      articleEl.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("paginated: a page swap onto the 2nd identically named heading marks the 2nd entry", async () => {
+    vi.useFakeTimers();
+    try {
+      const articleEl = document.createElement("article");
+      const fragment = document.createElement("section");
+      fragment.className = "page-fragment";
+      const first = document.createElement("h2");
+      first.dataset.blockIndex = "1";
+      first.textContent = "A Letter";
+      fragment.append(first);
+      articleEl.append(fragment);
+      document.body.append(articleEl);
+      const { container } = mountPanel(article, { articleEl, mode: "paginated" });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(currentHref(container)).toEqual(["#toc-1"]);
+
+      const second = document.createElement("h2");
+      second.dataset.blockIndex = "3";
+      second.textContent = "A Letter";
+      await act(async () => {
+        fragment.replaceChildren(second);
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(currentHref(container)).toEqual(["#toc-3"]);
+      articleEl.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// ── Issue #181: Top means the start of the OPEN article — "Top of chapter"
+// when that article is a chapter of a book. ─────────────────────────────────
+
+describe("TocPanel: Top entry label (#181)", () => {
+  const article = parseArticle({
+    ...baseArticle,
+    blocks: [heading(2, "Moorings"), para("Body")],
+  });
+
+  it("reads 'Top of chapter' when the open article is a chapter", () => {
+    mountPanel(article, { isChapter: true });
+    const nav = screen.getByRole("navigation", { name: "Table of contents" });
+    expect(within(nav).getAllByRole("link")[0]!.textContent).toBe("Top of chapter");
+  });
+
+  it("reads 'Top of article' otherwise", () => {
+    mountPanel(article);
+    const nav = screen.getByRole("navigation", { name: "Table of contents" });
+    expect(within(nav).getAllByRole("link")[0]!.textContent).toBe("Top of article");
+  });
+});
+
 afterEach(() => {
   document.body.innerHTML = "";
 });

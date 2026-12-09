@@ -46,8 +46,8 @@ export const FOCUS_SETTLE_MS = 120;
 
 /**
  * settleFocus — the D4-07 double-call discipline, standalone: BOTH calls on
- * the same closure. Exported for tails that are pure focus sinks (the TOC
- * "Top" entry) so the rAF + 120ms pattern still has exactly one home.
+ * the same closure. Exported so the rAF + 120ms pattern still has exactly
+ * one home for any tail that is a pure focus sink.
  */
 export function settleFocus(onSettled: () => void): void {
   requestAnimationFrame(onSettled);
@@ -83,6 +83,15 @@ export interface JumpToOffsetInput {
    * tails keep it off — an at-total highlight still scrolls to its passage.
    */
   readonly endLanding?: boolean;
+  /**
+   * Opt-in start landing (issue #181 — the contents Top entry): a scrolling
+   * offset at or before 0 lands at the absolute document TOP
+   * (window.scrollTo 0) instead of scrolling the first body block to the
+   * viewport start, so the article h1 above it is in view. Paginated mode
+   * needs no special case: offset 0 resolves to page 1 through the same
+   * window-aware jump every other entry uses.
+   */
+  readonly startLanding?: boolean;
   /**
    * Focus/settle callback, run through the D4-07 guard (rAF + 120ms
    * double-call on this exact closure). Omit for tails with no focus claim
@@ -122,6 +131,9 @@ export function jumpToOffset(
     // 260908-oht: absolute document bottom so the first scroll-save re-pins
     // total instead of un-finishing a finished article.
     window.scrollTo(0, document.documentElement.scrollHeight);
+  } else if (input.startLanding && offset <= 0) {
+    // Issue #181: the top of the document, h1 included — silent + instant.
+    window.scrollTo(0, 0);
   } else {
     // Issue #65: a passage inside a note (a note highlight) lands on that
     // note — the body blocks never contain it.

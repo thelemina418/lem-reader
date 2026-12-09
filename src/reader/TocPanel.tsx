@@ -34,7 +34,7 @@
 
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanonicalArticle } from "../content/types";
-import { deriveToc } from "../content/toc";
+import { deriveToc, TOP_OF_CHAPTER_TEXT } from "../content/toc";
 import type { TocEntry } from "../content/toc";
 import { useSectionSpy } from "./sectionSpy";
 
@@ -59,6 +59,11 @@ export interface TocPanelProps {
    * unchanged. The parent passes its live effective mode.
    */
   mode?: "scrolling" | "paginated";
+  /**
+   * Issue #181: the open article is a chapter of a book — the Top entry
+   * reads "Top of chapter" (it still lands on the open article's start).
+   */
+  isChapter?: boolean;
   /**
    * Entry activation (click or Enter). The parent closes the panel through
    * its seam and runs the mode-aware D5-11 jump — the panel itself never
@@ -101,7 +106,7 @@ function buildTocTree(entries: TocEntry[]): TocNode[] {
  * ownership split against the parent's controlled seam.
  */
 export const TocPanel = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel(
-  { article, articleEl, open, mode = "scrolling", onActivate },
+  { article, articleEl, open, mode = "scrolling", isChapter = false, onActivate },
   ref,
 ) {
   // Derived entries are computed, never persisted (Pitfall 9 — zero
@@ -205,7 +210,7 @@ export const TocPanel = forwardRef<HTMLDivElement, TocPanelProps>(function TocPa
         }
       }}
     >
-      {entry.text}
+      {entry.blockIndex === -1 && isChapter ? TOP_OF_CHAPTER_TEXT : entry.text}
     </a>
   );
 

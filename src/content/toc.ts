@@ -67,6 +67,14 @@ export interface TocEntry {
 const TOP_TEXT = "Top of article";
 
 /**
+ * Issue #181 — the Top entry's copy when the open article is a chapter of a
+ * book (an EPUB chapter, or a chapter assignment). Top always means the
+ * start of the OPEN article: it never leaves the chapter for the book's
+ * beginning. The panel swaps the label; the derived entry is unchanged.
+ */
+export const TOP_OF_CHAPTER_TEXT = "Top of chapter";
+
+/**
  * Derive the TOC structure from a canonical article.
  *
  * Emits the synthetic Top entry (offset 0), then exactly one entry per

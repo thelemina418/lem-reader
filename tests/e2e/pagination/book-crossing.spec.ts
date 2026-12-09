@@ -352,7 +352,7 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
     await openChapter(page, C0.id);
     await walkToTrueEnd(page);
     await page.getByRole("button", { name: "Table of contents" }).click();
-    await expect(page.getByRole("link", { name: "Top of article" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Top of chapter" })).toBeVisible();
     await page.evaluate(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
       document.querySelector<HTMLAnchorElement>('a[href="#toc--1"]')!.click();

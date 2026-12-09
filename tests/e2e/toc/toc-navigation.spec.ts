@@ -623,7 +623,8 @@ test.describe("TOC navigation (18-04 — corpus extension)", () => {
     await expect(tocTrigger(page)).toHaveAttribute("aria-expanded", "false");
     await openToc(page);
     const nav = page.getByRole("navigation", { name: "Table of contents" });
-    await expect(nav.getByRole("link", { name: "Top of article" })).toBeVisible();
+    // Issue #181: a chapter's Top entry names the chapter it stays inside.
+    await expect(nav.getByRole("link", { name: "Top of chapter" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Moorings" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "The ferry at dawn" })).toBeVisible();
 

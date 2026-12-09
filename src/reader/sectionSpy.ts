@@ -19,9 +19,13 @@
 //   - The rule: the most-recently-passed heading — the LAST heading whose
 //     viewport-relative top has crossed HEADER_PX + 8 (the sentinel line
 //     just under the 48px sticky header) — is "current".
-//   - Notify on CHANGE only (tracked by text), debounced ~250ms, so a scroll
-//     within the same section (or a fast scroll past several headings)
-//     cannot flood the consumer (Pitfall 6 anti-flood).
+//   - Notify on CHANGE only, debounced ~250ms, so a scroll within the same
+//     section (or a fast scroll past several headings) cannot flood the
+//     consumer (Pitfall 6 anti-flood). Change is tracked by heading
+//     IDENTITY — its data-block-index — not its text (issue #181): two
+//     identically named sections are two sections, and entering the 2nd
+//     must notify. A selector match without a block identity (the synthetic
+//     "Page N begins" h2) falls back to its text.
 //   - FULL cleanup: observer disconnect, scroll listener removal, pending
 //     rAF cancel, debounce timer clear — nothing fires after unmount.
 import { useEffect, useRef } from "react";
@@ -87,6 +91,17 @@ const HEADER_PX = 48;
 const NOTIFY_DEBOUNCE_MS = 250;
 
 /**
+ * The change-tracking key for a heading (issue #181): its block identity
+ * when it has one — the paginated fragment's heading and the measurement
+ * clone's share it, so a fragment swap onto the same heading is no change —
+ * else its text. Never "" for a non-empty text (that is the none state).
+ */
+function headingKey(heading: HTMLHeadingElement, text: string): string {
+  const idx = heading.dataset.blockIndex;
+  return idx !== undefined && idx !== "" ? `block:${idx}` : `text:${text}`;
+}
+
+/**
  * Watch the article's headings and notify (debounced, on change only) with
  * the most-recently-passed heading element. See the module header for the
  * full detection contract.
@@ -98,7 +113,7 @@ export function useSectionSpy({
   onCurrent,
   onNone,
 }: UseSectionSpyOptions): void {
-  // Ref-tracked current section text so we notify only on CHANGE (Pitfall 6
+  // Ref-tracked current section key so we notify only on CHANGE (Pitfall 6
   // — non-flooding). Refs are stable across renders so the callbacks always
   // see the latest value without re-registering. Persists across article
   // swaps exactly like the original component-level ref did.
@@ -125,8 +140,10 @@ export function useSectionSpy({
      */
     const notify = (current: HTMLHeadingElement) => {
       const text = current.textContent?.trim() ?? "";
-      if (!text || text === currentRef.current) return;
-      currentRef.current = text;
+      if (!text) return;
+      const key = headingKey(current, text);
+      if (key === currentRef.current) return;
+      currentRef.current = key;
       if (timer !== null) {
         window.clearTimeout(timer);
       }
@@ -139,7 +156,7 @@ export function useSectionSpy({
     /**
      * "No heading is current" — only for consumers that asked (onNone), so
      * the announcer's change tracking is untouched. currentRef "" is the
-     * none state (heading texts are non-empty by the notify guard), so a
+     * none state (heading keys are non-empty by the notify guard), so a
      * later return to the same heading notifies again.
      */
     const notifyNone = () => {
@@ -231,7 +248,10 @@ export function useSectionSpy({
     // ── SCROLLING geometry — the ORIGINAL rule, byte-identical (the
     // SectionAnnouncer contract; section-announce.spec.ts must stay green
     // with zero diff). Snapshot at effect setup, IO + rAF-throttled scroll
-    // fallback, most-recently-passed-heading sentinel. ────────────────────
+    // fallback, most-recently-passed-heading sentinel. Issue #181 changed
+    // only the change KEY (identity, not text): the announcer's
+    // `Section: {text}.` string for a 2nd identically named section is the
+    // same string, so its live region does not change. ───────────────────
     const headings = Array.from(articleEl.querySelectorAll<HTMLHeadingElement>(selector));
     if (headings.length === 0) return;
 
@@ -251,8 +271,8 @@ export function useSectionSpy({
       }
       // Pitfall 6: only notify when the section actually changes. A scroll
       // within the same section produces no notify.
-      if (text && text !== currentRef.current) {
-        currentRef.current = text;
+      if (text && headingKey(current, text) !== currentRef.current) {
+        currentRef.current = headingKey(current, text);
         if (timer !== null) {
           window.clearTimeout(timer);
         }

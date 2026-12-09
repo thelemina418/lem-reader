@@ -47,9 +47,9 @@ import { computeTopVisibleOffset, notesRegionTop, queryBlocks } from "../reader/
 // surface the repagination budget protects.
 import { StatusRegion } from "../ui/StatusRegion";
 // Issue #5 — the ONE mode-aware passage-jump tail (deep-link, restore,
-// back-nav, TOC, and the D4-10 mode-swap re-anchor all call it) + the D4-07
-// settleFocus discipline.
-import { jumpToOffset, settleFocus } from "../reader/jumpToOffset";
+// back-nav, TOC — its Top entry included (#181) — and the D4-10 mode-swap
+// re-anchor all call it).
+import { jumpToOffset } from "../reader/jumpToOffset";
 import type { JumpToOffsetInput } from "../reader/jumpToOffset";
 import { useScrollSave } from "../reader/useScrollSave";
 import {
@@ -3436,12 +3436,16 @@ export function ArticleView({
    * [data-block-index] on the visible surface, tabIndex -1, focus). The same
    * entry lands on the same structural destination in BOTH modes because the
    * currency is the canonical offset — never a page number, never DOM
-   * identity (ORNT-03). The Top entry (blockIndex -1, offset 0) is the one
-   * pure focus-sink tail: scroll-to-top / page 1 with focus on the article
-   * h1 (the D14-03 articleH1Ref precedent) through the exported settleFocus
-   * discipline. The hash router is NEVER touched — activations were
-   * intercepted in the panel (preventDefault; Pitfall 4), and this handler
-   * never assigns the hash (no re-parse, no remount).
+   * identity (ORNT-03). Issue #181: the Top entry (blockIndex -1) is NOT a
+   * special case — it runs the same window-aware jump to the start of the
+   * OPEN article (offset 0; a chapter assignment's own start, so Top never
+   * leaves the chapter), then focuses the article h1 (the D14-03
+   * articleH1Ref precedent) — or, for a chapter inside a work, that
+   * chapter's opening heading (the boundary-landing precedent). The old
+   * turnToPage(0) only turned within the loaded reading window, so from a
+   * far window it stayed mid-book. The hash router is NEVER touched —
+   * activations were intercepted in the panel (preventDefault; Pitfall 4),
+   * and this handler never assigns the hash (no re-parse, no remount).
    */
   const handleTocJump = useCallback(
     (entry: TocEntry) => {
@@ -3454,24 +3458,20 @@ export function ArticleView({
       if (panel?.matches(":popover-open")) panel.hidePopover();
       if (!article) return;
 
-      if (entry.blockIndex === -1) {
-        // Top of article: offset 0 → scroll-to-top / page 1; focus the h1.
-        if (isPaginated) {
-          surfaceRef.current?.turnToPage(0);
-        } else {
-          markProgrammaticScroll();
-          window.scrollTo({ top: 0 });
-        }
-        settleFocus(() => articleH1Ref.current?.focus());
-        return;
-      }
-
-      jumpProgrammatically(article, entry.offset, {
+      const isTop = entry.blockIndex === -1;
+      // Top of a chapter inside a work: that chapter's start and heading.
+      const focusBlock = isTop ? (assignment?.destination?.startBlock ?? -1) : entry.blockIndex;
+      jumpProgrammatically(article, isTop ? (assignment?.startOffset ?? 0) : entry.offset, {
         mode: isPaginated ? "paginated" : "scrolling",
         surface: surfaceRef.current,
         blocks: articleRef.current ? queryBlocks(articleRef.current) : [],
+        startLanding: isTop,
         onSettled: () => {
-          const el = resolveTocDestination(entry.blockIndex);
+          if (focusBlock === -1) {
+            articleH1Ref.current?.focus();
+            return;
+          }
+          const el = resolveTocDestination(focusBlock);
           if (!el) return;
           el.tabIndex = -1;
           el.classList.add("toc-destination"); // the :focus-visible ring hook
@@ -3479,14 +3479,7 @@ export function ArticleView({
         },
       });
     },
-    [
-      article,
-      isPaginated,
-      resolveTocDestination,
-      handoff,
-      jumpProgrammatically,
-      markProgrammaticScroll,
-    ],
+    [article, isPaginated, assignment, resolveTocDestination, handoff, jumpProgrammatically],
   );
 
   // A pending book session must remain cancellable even while the target
@@ -4572,6 +4565,7 @@ export function ArticleView({
             articleEl={articleEl}
             open={tocOpen}
             mode={isPaginated ? "paginated" : "scrolling"}
+            isChapter={assignment !== null || article.ingestionMeta?.source === "epub-chapter"}
             onActivate={handleTocJump}
           />
           {/* Phase 5 Plan 05-03 Task 2: AnnotationsDrawer — native <dialog>
