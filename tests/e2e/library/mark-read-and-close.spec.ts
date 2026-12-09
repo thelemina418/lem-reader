@@ -130,18 +130,14 @@ test.describe("Issue #2 — the Mark read and close completion gesture", () => {
     });
     // The shared close contract: back lands on a library route — the entry
     // BEFORE the fragment navigation (hashless BASE or "#/", both parse to
-    // the All view; never the article).
+    // the Unfinished landing; never the article).
     await expect(page).toHaveURL(/(#\/?)?$/);
-    // The policy counts the article finished (structural agreement).
+    // The policy counts the article finished (structural agreement), and
+    // the finished row has left the Unfinished landing.
     await expect(page.getByRole("link", { name: "Finished (1)" })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(
-      page
-        .locator(".library-row")
-        .filter({ hasText: ARTICLE_TITLE })
-        .getByText("Finished", { exact: true }),
-    ).toBeVisible();
+    await expect(page.locator(".library-row").filter({ hasText: ARTICLE_TITLE })).toHaveCount(0);
   }
 
   test("flow placement: marks read, closes to the library, persists the end-pin (scrolling mode)", async ({

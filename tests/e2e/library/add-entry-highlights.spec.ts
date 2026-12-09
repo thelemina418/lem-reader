@@ -40,7 +40,7 @@ function libraryAddButton(page: Page) {
   return page.locator("button.library-add-button");
 }
 
-/** The dialog's live region (the top status card). */
+/** The dialog's live region (the status slot in the actions row). */
 function statusCard(page: Page) {
   return page.locator("dialog.add-dialog .status");
 }
@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Add entry points (#84 — the Highlights header Add icon)", () => {
-  test("the icon renders ONLY on Highlights; Library keeps the h1-row button; the Reader stays quiet", async ({
+  test("the icon renders on Notebook, Feed and Collections; Library keeps the h1-row button; the Reader stays quiet", async ({
     page,
   }) => {
     // Library: no header icon — the h1-row primary button is the ONE Add.
@@ -74,6 +74,14 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
     // Highlights.
     const navLinks = page.locator("nav.shell-nav a");
     await expect(navLinks).toHaveCount(3); // empty library: Read is hidden
+
+    // Feed and Collections carry the same plain Add to Library icon.
+    await page.goto(`${BASE}/#/feed`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(addTrigger(page)).toHaveAttribute("aria-label", "Add to Library");
+    await page.goto(`${BASE}/#/collections`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(addTrigger(page)).toHaveAttribute("aria-label", "Add to Library");
 
     // Reader: quiet chrome — no Add icon next to the reading controls.
     await page.goto(`${BASE}/#/article/${libraryFixtures[0]!.id}`);
@@ -146,7 +154,7 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
     await urlField.fill(YT_URL);
     await page.getByRole("button", { name: /^add$/i, exact: true }).click();
 
-    // The refusal renders in the TOP status card and the content slot
+    // The refusal renders in the actions-row status and the content slot
     // swaps IN PLACE: picker + source forms hide, the transcript flow
     // shows, and only ONE actions row exists.
     const dlg = page.locator("dialog.add-dialog");

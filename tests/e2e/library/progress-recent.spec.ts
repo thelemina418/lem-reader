@@ -185,7 +185,9 @@ async function clearLocations(page: Page): Promise<void> {
 async function openLibrary(page: Page) {
   // Force a full page reload so the LibraryView load effect re-runs against
   // whatever rows are now in Dexie (location seeds, ingested articles).
-  await page.goto(`${BASE}/#/`);
+  // All (#/all) — these rows include finished ones, which the Unfinished
+  // landing at #/ leaves out.
+  await page.goto(`${BASE}/#/all`);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({

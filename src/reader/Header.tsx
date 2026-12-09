@@ -287,16 +287,19 @@ export function Header({
       <div className="header-start">
         {/*
           D15-05: the wordmark is the brand link. href is the FIXED literal
-          "#/" (never view-tracking) — activation lands the All view, the
+          "#/" (never view-tracking) — activation lands the Unfinished view, the
           same target as the cold fallback and BackToLibrary's fallback.
           Accessible name is the text "Keepbook" — NO aria-label, no
           "home" suffix (D15-10). The brand NEVER carries aria-current
           (D15-09); its semantic role is app-home, distinct from the Library
-          destination link even though the href matches.
+          destination link even though the href matches. The name shows
+          beside the logo everywhere but Reader (quiet chrome there — the
+          text is clipped, still the accessible name); on phones it shows
+          without the logo, and below 380px it is clipped too.
         */}
         <a className="app-wordmark" href="#/">
           <span className="app-logo" aria-hidden="true" />
-          <span className="visually-hidden">Keepbook</span>
+          <span className="app-wordmark-text">Keepbook</span>
         </a>
         {/*
           Plan 15-02 (D15-02/D15-08, revised by decision #68): the
@@ -435,8 +438,10 @@ export function Header({
         {/*
           Issue #84 (decision #70 — Add-to-Library placement): the quiet
           44×44 header Add icon, FIRST in .header-controls so Highlights
-          reads [add][gear]. Visible ONLY on the Highlights destination —
-          hidden on Library (the h1-row primary button stays Library's ONE
+          reads [add][gear]. Visible on every destination but two (Notebook,
+          Feed, Collections and a collection's own page — where it stays a
+          plain Add to Library; the page's own "Add reading" adds to the
+          collection) — hidden on Library (the h1-row primary button stays Library's ONE
           Add affordance, D16-03) and on Reader (quiet-chrome; the ≤420px
           staged-collapse arithmetic is untouched — a 6th 44px control
           would move the ≈410px threshold). The shell nav stays exactly
@@ -446,7 +451,7 @@ export function Header({
           anatomy: .btn-icon geometry, aria-haspopup="dialog" +
           aria-expanded, accent tint only while expanded.
         */}
-        {destination === "annotations" && (
+        {destination !== "reader" && destination !== "library" && (
           <button
             type="button"
             className="btn btn-icon add-trigger"

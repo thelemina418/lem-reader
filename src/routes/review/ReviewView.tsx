@@ -107,6 +107,7 @@ import { firstFragmentExcerpt, fullQuoteDisplay } from "../../annotations/excerp
 import { hasNoteContent } from "../../annotations/noteText";
 import {
   derivationRowCount,
+  limitDerivation,
   LONG_REVIEW_LIST_ROWS,
   selectReviewSections,
   type ArticleNoteReviewEntry,
@@ -120,6 +121,7 @@ import {
   type ReviewSort,
   type ReviewTypeFilter,
 } from "./reviewFilter";
+import { ShowMoreButton, useListBatch, useRevealFocus } from "../../ui/listBatch";
 import { formatIsoDate } from "../../ingestion/library/formatDate";
 import { useClassifiedReview } from "./useClassifiedReview";
 import { revealFocusedRow } from "./revealFocusedRow";
@@ -943,6 +945,30 @@ export function ReviewView({
   // current one agrees (so the copy holds steady across keystrokes that
   // keep matching nothing), with no classification still in flight.
   const derivedEmpty = !pending && isEmpty(shownDerivation) && isEmpty(derivation);
+  // Long notebooks draw in batches ("Show more"): the first rows of the
+  // shown derivation, the rest one button press away. Any filter, search,
+  // sort or scope change is a new list and starts at one batch. Counts and
+  // status copy read the full derivation above.
+  const batch = useListBatch(
+    [
+      effectiveFilters.articleTag,
+      effectiveFilters.annotationTag,
+      effectiveFilters.articleId,
+      effectiveFilters.confidence,
+      effectiveFilters.type,
+      effectiveFilters.query,
+      effectiveSort,
+    ].join("|"),
+  );
+  const drawnDerivation = useMemo(
+    () => limitDerivation(shownDerivation, batch.limit),
+    [shownDerivation, batch.limit],
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+  useRevealFocus(batch.revealFrom, batch.revealHandled, (index) => {
+    const row = listRef.current?.querySelectorAll<HTMLElement>("li.review-item")[index];
+    return row?.querySelector<HTMLElement>("a, button") ?? null;
+  });
 
   // Serialize complete slot applications, including their fresh tag read.
   // Snapshot refresh is asynchronous; it cannot supply the next union's base.
@@ -1394,16 +1420,22 @@ export function ReviewView({
           brought on screen (WebKit does not do it for a skipped card above
           the viewport; see revealFocusedRow). */}
       <div
+        ref={listRef}
         className={
-          derivationRowCount(shownDerivation) >= LONG_REVIEW_LIST_ROWS
+          derivationRowCount(drawnDerivation) >= LONG_REVIEW_LIST_ROWS
             ? "review-list review-list-long"
             : "review-list"
         }
         aria-busy={listBusy || undefined}
         onFocus={revealFocusedRow}
       >
-        <ReviewSections derivation={shownDerivation} renderEntry={renderEntry} />
+        <ReviewSections derivation={drawnDerivation} renderEntry={renderEntry} />
       </div>
+      <ShowMoreButton
+        className="review-show-more"
+        remaining={derivationRowCount(shownDerivation) - derivationRowCount(drawnDerivation)}
+        onShowMore={batch.showMore}
+      />
       {/* Plan 10-05 curation wiring (+ issue #117's tags editor). All three
           dialogs are always mounted
           (showModal requires DOM presence). The commit handlers share ONE

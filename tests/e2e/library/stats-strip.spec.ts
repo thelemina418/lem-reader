@@ -191,7 +191,8 @@ async function seedLocation(page: Page, articleId: string, graphemeOffset: numbe
  * effect runs once per mount).
  */
 async function openLibrary(page: Page) {
-  await page.goto(`${BASE}/#/`);
+  // All (#/all): finished rows stay listed (the Unfinished landing drops them).
+  await page.goto(`${BASE}/#/all`);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({

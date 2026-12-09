@@ -1182,6 +1182,8 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     for (const id of chapterIds.slice(1)) {
       await seedFinishedLocation(page, id);
     }
+    // A finished book lives in All (the Unfinished landing at #/ drops it).
+    await page.goto(`${BASE}/#/all`);
     await reloadLibrary(page);
     // Finished book: leaves the continue strip (FINISHED_THRESHOLD
     // convention) but stays in the library — the D8-12/D12 algebra swaps

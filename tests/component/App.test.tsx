@@ -99,19 +99,19 @@ describe("parseHash — route parser (unit)", () => {
 
   it("maps an empty hash to the list view", () => {
     history.replaceState(null, "", "");
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   it("maps a bare '#/' to the list view", () => {
     history.replaceState(null, "", "#/");
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   it("maps an unrecognized route hash to the list view", () => {
     window.location.hash = "#/article/"; // trailing slash — no id capture
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
     history.replaceState(null, "", "#/unknown/route");
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   // Plan 14-02 (D14-12/D14-16) — reading-state view segments are REAL hash
@@ -128,16 +128,21 @@ describe("parseHash — route parser (unit)", () => {
     expect(parseHash()).toEqual({ name: "list", view: "in-progress" });
   });
 
+  it("maps '#/all' to the list view with view 'all' (Unfinished owns '#/')", () => {
+    history.replaceState(null, "", "#/all");
+    expect(parseHash()).toEqual({ name: "list", view: "all" });
+  });
+
   it("maps '#/finished' to the list view with view 'finished'", () => {
     history.replaceState(null, "", "#/finished");
     expect(parseHash()).toEqual({ name: "list", view: "finished" });
   });
 
-  it("maps an unknown '#/…' view segment to the All view (D14-16 fallback)", () => {
+  it("maps an unknown '#/…' view segment to the Unfinished landing (D14-16 fallback)", () => {
     // Unknown #/ segments fall back to All — the existing unknown-route →
     // list discipline extended to the view field; no new error surface.
     history.replaceState(null, "", "#/unknown-view");
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   // Plan 10-02 (D10-03, RECV-01.h) — the /h/ deep-link grammar + the
@@ -157,12 +162,12 @@ describe("parseHash — route parser (unit)", () => {
     // group AND the $ anchor, so the whole regex misses and the parser
     // falls through to the list fallback. This documents that behavior.
     history.replaceState(null, "", "#/article/a-one/h/");
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   it("maps '#/review/x' (unknown sub-route) to the list view", () => {
     history.replaceState(null, "", "#/review/x");
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   // The destination renames: the internal grammar name stays "review" (OQ3
@@ -186,7 +191,7 @@ describe("parseHash — route parser (unit)", () => {
     (hash) => {
       // The D14-16 fallback discipline: only the exact literals route.
       history.replaceState(null, "", hash);
-      expect(parseHash()).toEqual({ name: "list", view: "all" });
+      expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
     },
   );
 
@@ -237,7 +242,7 @@ describe("parseHash — route parser (unit)", () => {
 
   it("maps '#/feed/x' (unknown sub-route) to the list view", () => {
     history.replaceState(null, "", "#/feed/x");
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 });
 

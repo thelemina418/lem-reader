@@ -366,29 +366,36 @@ const FIXTURE_ENTRIES = libraryFixtures.map((f) => ({
 }));
 const EMPTY_COUNTS = countByState(FIXTURE_ENTRIES, [], new Map(), textLengthOf);
 
-type ViewName = "all" | "unread" | "in-progress" | "finished";
+// Unfinished (CONTEXT.md) is the landing view at #/; All moved to #/all.
+type ViewName = "unfinished" | "all" | "unread" | "in-progress" | "finished";
 const VIEW_HREFS: Record<ViewName, string> = {
-  all: "#/",
+  unfinished: "#/",
+  all: "#/all",
   unread: "#/unread",
   "in-progress": "#/in-progress",
   finished: "#/finished",
 };
 const VIEW_LABELS: Record<ViewName, string> = {
+  unfinished: "Unfinished",
   all: "All",
   unread: "Unread",
   "in-progress": "In progress",
   finished: "Finished",
 };
 const EMPTY_HEADINGS: Record<ViewName, string> = {
+  unfinished: "Nothing unfinished",
   all: "Your library is empty",
   unread: "Nothing unread",
   "in-progress": "Nothing in progress",
   finished: "Nothing finished yet",
 };
 
-/** Expected count for a view — countByState (unread), or standalone+books (all). */
+/** Expected count for a view — countByState (unread), standalone+books
+ * (all), or unread + in progress (unfinished). */
 function expectedCountFor(view: ViewName): number {
-  return view === "all" ? EXPECTED_ALL_COUNT : EXPECTED_COUNTS[view];
+  if (view === "all") return EXPECTED_ALL_COUNT;
+  if (view === "unfinished") return EXPECTED_COUNTS.unread + EXPECTED_COUNTS["in-progress"];
+  return EXPECTED_COUNTS[view];
 }
 
 /** Expected ROWS for a view — membership via the same two derivations the
@@ -396,6 +403,7 @@ function expectedCountFor(view: ViewName): number {
  * lock: counts CANNOT disagree with membership — D14-23/D14-24). */
 function expectedRowsFor(view: ViewName): number {
   if (view === "all") return EXPECTED_ALL_COUNT;
+  if (view === "unfinished") return expectedRowsFor("unread") + expectedRowsFor("in-progress");
   const state = view;
   const standaloneRows = STANDALONE_ENTRIES.filter(
     (e) => articleReadingState(e.location, e.total) === state,
@@ -447,6 +455,9 @@ async function openView(page: Page, hash: string): Promise<void> {
  * counts exactly (D14-23 — structural agreement, every view renders all
  * four labels). */
 async function expectSwitcherCounts(page: Page): Promise<void> {
+  await expect(
+    page.getByRole("link", { name: `Unfinished (${expectedCountFor("unfinished")})` }),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: `All (${EXPECTED_ALL_COUNT})` })).toBeVisible();
   await expect(
     page.getByRole("link", { name: `Unread (${EXPECTED_COUNTS.unread})` }),
@@ -523,7 +534,7 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     expect(bookReadingState(BOOK_MISSING_ROW, LATEST_BY_ARTICLE, textLengthOf)).toBe("in-progress");
   });
 
-  for (const view of ["all", "unread", "in-progress", "finished"] as const) {
+  for (const view of ["unfinished", "all", "unread", "in-progress", "finished"] as const) {
     test(`agreement on ${VIEW_HREFS[view]}: count labels, rendered rows, empty state, and aria-current all agree with the imported policy`, async ({
       page,
     }) => {
@@ -578,6 +589,10 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     await expect(page.locator(".library-list > li")).toHaveCount(libraryFixtures.length);
 
     await openView(page, "#/");
+    await expect(page.getByRole("heading", { name: "Nothing unfinished" })).toHaveCount(0);
+    await expect(page.locator(".library-list > li")).toHaveCount(libraryFixtures.length);
+
+    await openView(page, "#/all");
     await expect(page.getByRole("heading", { name: "Your library is empty" })).toHaveCount(0);
     await expect(page.locator(".library-list > li")).toHaveCount(libraryFixtures.length);
   });
@@ -626,14 +641,13 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     );
   });
 
-  test("unknown #/ segment falls back to the All view (D14-16)", async ({ page }) => {
+  test("unknown #/ segment falls back to the Unfinished landing (D14-16)", async ({ page }) => {
     await seedCorpus(page);
     await openView(page, "#/bogus-view");
-    await expect(page.getByRole("link", { name: `All (${EXPECTED_ALL_COUNT})` })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(page.locator(".library-list > li")).toHaveCount(EXPECTED_ALL_COUNT);
+    await expect(
+      page.getByRole("link", { name: `Unfinished (${expectedCountFor("unfinished")})` }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".library-list > li")).toHaveCount(expectedRowsFor("unfinished"));
   });
 
   test("reload on #/finished stays Finished with aria-current on the Finished link (D14-17)", async ({
@@ -941,7 +955,8 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await openView(page, "#/");
+    // The all-done book is finished: it lives in All, not the Unfinished landing.
+    await openView(page, "#/all");
 
     // Expand the all-done book row and open its first chapter through the
     // real chapter link (a reader click — push + warm arrival).

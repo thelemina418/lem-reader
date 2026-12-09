@@ -24,6 +24,10 @@ _Avoid_: Annotations review, Highlights review (for the combined surface), My Ke
 The destination showing recent items from the feeds the reader follows, where new feeds are followed. A feed is one site's source of items; the Feed is the one stream they make together. Canonical route #/feed; #/discover remains a legacy alias.
 _Avoid_: Discover, Feeds (for the destination)
 
+**Unfinished**:
+The library view a reader lands on: every reading not yet finished — unread and in progress together, books included. The whole library is the All view, one choice away.
+_Avoid_: To read, Queue, Inbox, Active
+
 **Reading details**:
 The one editor for what the reader says about an article rather than what it contains — its article tags and its display title, author, published date, and source link. Opened from the reader and from the library row alike.
 _Avoid_: tag menu, edit metadata, article info

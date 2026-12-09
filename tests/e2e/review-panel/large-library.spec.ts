@@ -5,7 +5,8 @@
 // from a deferred (time-sliced) render, and lets offscreen cards skip
 // rendering (content-visibility). None of that may change what a keyboard
 // or screen-reader user can reach:
-//   - every annotation still renders as a row, in one list;
+//   - every annotation still renders as a row, in one list (once every
+//     "Show more" batch is drawn);
 //   - EVERY row's controls are keyboard-reachable: in the tab order (not
 //     inert, hidden or tabindex=-1), they take focus, and focus brings
 //     them on screen; Tab crosses from one article's section to the next;
@@ -36,6 +37,11 @@ async function openAnnotations(page: Page): Promise<number> {
   await page.goto(`${BASE}/#/notebook`);
   await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   const expected = lib.highlights.length + lib.articleNotes.length;
+  // The list draws in "Show more" batches of 50; this file proves the
+  // whole long list, so draw every batch first.
+  await expect(page.locator("li.review-item")).toHaveCount(50, { timeout: 60_000 });
+  const more = page.locator(".review-show-more button");
+  while ((await more.count()) > 0) await more.click();
   await expect(page.locator("li.review-item")).toHaveCount(expected, { timeout: 60_000 });
   // A long list: offscreen cards skip rendering — the path this file proves.
   await expect(page.locator(".review-list")).toHaveClass(/\breview-list-long\b/);
@@ -49,6 +55,11 @@ test.describe("Annotations destination — large library (issue #102)", () => {
     page,
   }) => {
     const expected = await openAnnotations(page);
+    // The in-page pass below focuses ~1,300 controls; on hosted WebKit it
+    // alone runs close to four minutes (it waits frames for WebKit's focus
+    // reveal), so this test gets more room than openAnnotations' 240s.
+    // (Set after openAnnotations, whose own setTimeout would replace it.)
+    test.setTimeout(480_000);
     await expect(page.locator(".review-count")).toHaveText(`${expected} annotations`);
     // Nothing honest is hidden while the list settles: no empty-state copy.
     await expect(page.getByText("No annotations match these filters.")).toHaveCount(0);
@@ -188,7 +199,8 @@ test.describe("Annotations destination — large library (issue #102)", () => {
     }).toPass({ timeout: 30_000 });
     await page.goBack();
     await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
-    await expect(rows(page)).toHaveCount(expected, { timeout: 60_000 });
+    // A fresh visit draws one batch again (the Notebook keeps no return state).
+    await expect(rows(page)).toHaveCount(50, { timeout: 60_000 });
     const search = page.getByRole("searchbox", { name: "Search annotations" });
     await search.fill("harbor");
     await expect

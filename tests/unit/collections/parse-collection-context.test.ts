@@ -43,12 +43,12 @@ describe("parseHash — the /col/ collection-context suffix (issue #247)", () =>
     // the group AND the $ anchor, so the regex misses and the parser falls
     // through to the list fallback (the /h/ trailing-slash precedent).
     window.location.hash = "#/article/a-one/col/col-7";
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   it("rejects an out-of-charset collection id (uppercase) — list fallback", () => {
     window.location.hash = "#/article/a-one/col/Col-7/entry-3";
-    expect(parseHash()).toEqual({ name: "list", view: "all" });
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   it("does not capture a /col/ suffix after an /h/ deep-link (the two suffixes never combine)", () => {

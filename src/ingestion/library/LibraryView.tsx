@@ -77,7 +77,12 @@ import { LibrarySortSelect } from "./LibrarySortSelect";
 // the choice survives visits and rides the export/import bundle (D9-12).
 import { useSettings } from "../../settings/SettingsContext";
 import { effectiveTitle } from "./effectiveMetadata";
-import { articleReadingState, bookReadingState, countByState } from "./readingState";
+import {
+  articleReadingState,
+  bookReadingState,
+  countByState,
+  type ReadingState,
+} from "./readingState";
 import type { LibraryViewName } from "../../App";
 import { setDocumentTitle } from "./pageMeta";
 import { recordCompletion } from "../../persistence/completionsStore";
@@ -134,6 +139,7 @@ import { ReprocessBookDialog } from "./ReprocessBookDialog";
 // Issue #98 (decision #96) — the ONE polite status-region primitive; this
 // page's load region renders through it (the state-kind table's error kind).
 import { StatusRegion } from "../../ui/StatusRegion";
+import { LIST_BATCH, ShowMoreButton, useListBatch, useRevealFocus } from "../../ui/listBatch";
 
 /** A book pending destructive confirmation (Plan 12-05 — BookRow's Remove
  * book trigger is the only setter caller; BookRemoveConfirm consumes it). */
@@ -186,17 +192,31 @@ const VIEW_LINKS: ReadonlyArray<{
   href: string;
   label: string;
 }> = [
-  { view: "all", href: "#/", label: "All" },
+  { view: "unfinished", href: "#/", label: "Unfinished" },
   { view: "unread", href: "#/unread", label: "Unread" },
   { view: "in-progress", href: "#/in-progress", label: "In progress" },
   { view: "finished", href: "#/finished", label: "Finished" },
+  { view: "all", href: "#/all", label: "All" },
 ];
+
+/** Whether a reading in `state` belongs to `view` — the ONE membership
+ * rule the list and the switcher counts share. Unfinished is every state
+ * but finished; All is every state. */
+function inView(view: LibraryViewName, state: ReadingState): boolean {
+  if (view === "all") return true;
+  if (view === "unfinished") return state !== "finished";
+  return state === view;
+}
 
 // Plan 14-02 (D14-26) — per-view empty-state copy (calm D8-04 voice). All
 // keeps the byte-stable D8-04 pair; the previous filtered-empty copy render
 // is intentionally superseded (nothing pins that copy — verified by repo
 // grep): an empty view is membership-driven, a filtered-out view is not.
 const EMPTY_COPY: Record<LibraryViewName, { heading: string; body: string }> = {
+  unfinished: {
+    heading: "Nothing unfinished",
+    body: "Add something new, or revisit a finished reading.",
+  },
   all: {
     heading: "Your library is empty",
     // Plan 16-03 (D16-04) — the empty All view routes readers to Add via
@@ -248,9 +268,12 @@ export function LibraryView({
   // lastLaunchedRef holds the article id whose Open-article link launched
   // this visit's departure (null until a launch click — a Highlights
   // round-trip captures null, the §Interaction 8 branch).
-  const liveContextRef = useRef<{ view: LibraryViewName; query: string; activeTag: string | null }>(
-    { view, query: "", activeTag: null },
-  );
+  const liveContextRef = useRef<{
+    view: LibraryViewName;
+    query: string;
+    activeTag: string | null;
+    shownLimit?: number;
+  }>({ view, query: "", activeTag: null });
   const lastLaunchedRef = useRef<string | null>(null);
   // Plan 15-03 (Pitfall 8) — StrictMode separation for the capture below.
   // dev StrictMode simulates an unmount/remount on EVERY mount: effect →
@@ -316,6 +339,19 @@ export function LibraryView({
   const [query, setQuery] = useState(() => peekLibraryContext()?.query ?? "");
   const [activeTag, setActiveTag] = useState<string | null>(
     () => peekLibraryContext()?.activeTag ?? null,
+  );
+  // Long lists draw in batches ("Show more"). A new view, search, tag or
+  // sort is a new list and starts at one batch; a return visit to the SAME
+  // view redraws as many rows as it left with, so the launched row and the
+  // restored scroll are there to land on.
+  const batch = useListBatch(
+    `${view}|${query}|${activeTag ?? ""}|${librarySort}`,
+    (() => {
+      const session = peekLibraryContext();
+      return session !== null && viewMatches(view, session.view) && session.shownLimit !== undefined
+        ? session.shownLimit
+        : LIST_BATCH;
+    })(),
   );
   // Plan 08-04 — row-level trash trigger state. When non-null, RemoveConfirm
   // is open; the reader confirms or cancels. invalidateLibrarySnapshot()
@@ -412,7 +448,7 @@ export function LibraryView({
   // below always reads the CURRENT context. A StrictMode double render
   // rewrites byte-identical values; the initial value above only exists
   // for the very first render (before any assignment).
-  liveContextRef.current = { view, query, activeTag };
+  liveContextRef.current = { view, query, activeTag, shownLimit: batch.limit };
 
   // Plan 14-02 Task 3 (D14-02/D14-25/D14-03) — the library title, set once
   // on mount and CONSTANT across views (the URL carries the view); h1 focus
@@ -465,7 +501,7 @@ export function LibraryView({
     // A hashchange that stays on a list view did NOT unmount this
     // instance (brand-link view switch) — release the lock so tracking
     // resumes from the post-navigation truth.
-    const LIST_HASHES = new Set(["", "#/", "#/unread", "#/in-progress", "#/finished"]);
+    const LIST_HASHES = new Set(["", "#/", "#/unread", "#/in-progress", "#/finished", "#/all"]);
     const onHash = () => {
       if (LIST_HASHES.has(window.location.hash)) navLockRef.current = false;
     };
@@ -627,15 +663,17 @@ export function LibraryView({
   const viewArticles =
     view === "all"
       ? standaloneArticles
-      : standaloneArticles.filter(
-          (a) =>
+      : standaloneArticles.filter((a) =>
+          inView(
+            view,
             articleReadingState(
               locationsByArticle.get(a.id),
               totalsById.get(a.id) ?? 0,
               snapshot.completionByTargetKey.get(
                 completionTargetKey({ kind: "article", articleId: a.id }),
               ),
-            ) === view,
+            ),
+          ),
         );
   const viewBooks =
     view === "all"
@@ -646,12 +684,15 @@ export function LibraryView({
           // throws "called on incompatible receiver undefined" the moment a
           // book row exists (the render crashed with any located book).
           (book) =>
-            bookReadingState(
-              book,
-              locationsByArticle,
-              (id) => totalsById.get(id),
-              snapshot.completionByTargetKey,
-            ) === view,
+            inView(
+              view,
+              bookReadingState(
+                book,
+                locationsByArticle,
+                (id) => totalsById.get(id),
+                snapshot.completionByTargetKey,
+              ),
+            ),
         );
 
   // Plan 14-02 (D14-23/D14-24) — switcher counts fold through countByState
@@ -673,6 +714,12 @@ export function LibraryView({
     snapshot.completionByTargetKey,
   );
   const allCount = standaloneArticles.length + books.length;
+  const viewCount = (v: LibraryViewName): number =>
+    v === "all"
+      ? allCount
+      : v === "unfinished"
+        ? stateCounts.unread + stateCounts["in-progress"]
+        : stateCounts[v];
 
   // Filter the standalone half exactly as before (D8-06 + D8-07 — chapter
   // members are partitioned out above, and filterLibrary excludes any
@@ -707,9 +754,19 @@ export function LibraryView({
   const orderedEntries = orderLibraryEntries(visibleItems, visibleBooks, librarySort, {
     latestLocationByArticleId: locationsByArticle,
   });
+  // The batched list: draw `batch.limit` rows, then "Show more".
+  const shownEntries = orderedEntries.slice(0, batch.limit);
+  useRevealFocus(
+    batch.revealFrom,
+    batch.revealHandled,
+    (index) =>
+      (listRef.current?.children[index] as HTMLElement | undefined)?.querySelector<HTMLElement>(
+        ".library-card-link",
+      ) ?? null,
+  );
 
   return (
-    <main id="main">
+    <main id="main" className="library-main">
       {/* Issue #67 (locked IA, variant A) — the library home reads as: the
           header row (h1 + Add) with the stats line merged into the header
           block → the ONE toolbar band (switcher + search + tags) → the
@@ -835,9 +892,7 @@ export function LibraryView({
               {/* D14-23 — counts live in the accessible names, rendered ONLY
                   at status ready (loading shows bare labels — never a
                   parenthetical zero lie). */}
-              {status === "ready"
-                ? `${label} (${linkView === "all" ? allCount : stateCounts[linkView]})`
-                : label}
+              {status === "ready" ? `${label} (${viewCount(linkView)})` : label}
             </a>
           ))}
         </nav>
@@ -897,8 +952,10 @@ export function LibraryView({
           // strips the shared card chrome — the library no-content stays
           // reading-measure page copy, not a floating card.
           <StatusRegion className="library-empty">
-            <h2>{EMPTY_COPY[view].heading}</h2>
-            <p>{EMPTY_COPY[view].body}</p>
+            {/* An empty library reads as empty on every view that shows
+                everything it could — the Unfinished landing included. */}
+            <h2>{EMPTY_COPY[allCount === 0 ? "all" : view].heading}</h2>
+            <p>{EMPTY_COPY[allCount === 0 ? "all" : view].body}</p>
           </StatusRegion>
         ) : (
           <>
@@ -927,7 +984,7 @@ export function LibraryView({
                 descending addedAt order, a LibraryRow for standalone articles
                 and a BookRow for books (chapters nested INSIDE the li, never
                 top-level siblings — the 08-05 direct-child lesson). */}
-              {orderedEntries.map((entry) =>
+              {shownEntries.map((entry) =>
                 entry.kind === "article" ? (
                   <LibraryRow
                     key={entry.article.id}
@@ -998,6 +1055,11 @@ export function LibraryView({
                 ),
               )}
             </ul>
+            <ShowMoreButton
+              className="library-show-more"
+              remaining={orderedEntries.length - shownEntries.length}
+              onShowMore={batch.showMore}
+            />
             {/* Plan 16-01 (D16-13) — the filtered-to-zero feedback branch.
               Rendered ONLY when the view's MEMBERSHIP is non-empty (the
               membership-empty ternary arm above owns the EMPTY_COPY render

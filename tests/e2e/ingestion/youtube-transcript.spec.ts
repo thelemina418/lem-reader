@@ -344,7 +344,9 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     await expect(row.locator(".library-card-meta .meta").first()).toHaveText("Calm Signal");
 
     // The finished state rides the ordinary row control (no special-casing,
-    // chaptered or not — issue #17).
+    // chaptered or not — issue #17). All keeps the finished row listed (the
+    // Unfinished landing drops it).
+    await page.getByRole("link", { name: /^All \(/ }).click();
     await row.getByRole("button", { name: `Mark as read: ${CHAPTERED.provenance.title}` }).click();
     await expect(row.locator(".finished-mark")).toHaveText("Finished");
     await page.reload();
@@ -479,8 +481,8 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     );
     await expect(dialog).toBeVisible();
     // Issue #84 — the swap is IN PLACE: the picker + source forms hide
-    // (mount-preserving), the status card sits ABOVE the swapped flow in
-    // the one-anatomy order, and the stacked second action row is gone.
+    // (mount-preserving), the status sits in the actions row below the
+    // swapped flow, and the stacked second action row is gone.
     await expect(dialog.locator("fieldset.add-source-picker")).toBeHidden();
     await expect(dialog.locator(".add-source-content")).toBeHidden();
     await expect(dialog.locator(".add-transcript-actions")).toHaveCount(0);
@@ -491,10 +493,11 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
         return !!(
           status &&
           form &&
-          status.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
+          status.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_PRECEDING &&
+          status.parentElement?.classList.contains("add-dialog-actions")
         );
       }),
-      "the status card must precede the transcript flow in DOM order",
+      "the status sits in the actions row, after the transcript flow",
     ).toBe(true);
     // The shared bottom submit flipped to the transcript target (#84).
     const addTranscript = dialog.locator("button.add-dialog-submit");
