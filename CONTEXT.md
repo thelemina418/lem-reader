@@ -159,3 +159,7 @@ _Avoid_: content order, stream order (that is how the file stores text), layout 
 **Embed card**:
 What the article shows in place of embedded content from another service — a video, a social post — captured when the article was added: what it is, who made it, its text or title, and a way to open the original. Nothing from the other service is loaded while reading. A card that could not capture the content says so on itself.
 _Avoid_: embed (for what the reader sees), widget, player, preview
+
+**Contents entry**:
+One row in the reader's Contents: either a heading within the article that is open, or the single top row that returns to its start — labeled "Top of chapter" when the article is a chapter of a book, since it never leaves that chapter for the book's beginning. Every entry stays in the list at once, fully expanded, however many there are.
+_Avoid_: chapter (a contents entry is a heading inside one article, not a division between articles), section (when meaning the row rather than the text it leads to)

@@ -6,7 +6,7 @@ export default defineConfig({
   ...functional,
   testIgnore: [],
   testMatch:
-    /(?:calibration|perf|library-nav|review-panel|page-turn|selection-start)\.harness\.spec\.ts/,
+    /(?:calibration|perf|library-nav|review-panel|page-turn|selection-start|toc-panel)\.harness\.spec\.ts/,
   // Pinned: measurements must run under the same concurrency wherever they
   // execute, so a quiet box's load-aware functional cap (issue #185) never
   // changes calibration/perf conditions. Comparisons stay like-for-like

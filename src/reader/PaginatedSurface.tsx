@@ -410,9 +410,16 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
     // — D5-04). Returns null outside the provider so legacy component tests
     // that render PaginatedSurface without a provider regress nothing.
     const overlayCtx = useOptionalHighlightOverlay();
-    const fragmentHighlights: ArticleBodyHighlight[] | undefined = overlayCtx
-      ? overlayCtx.highlights
-          .filter((h) => h.resolvedPosition !== null)
+    // Issue #182 — memoized on the context's highlight list and bases so
+    // the memoized PageFragmentView sees a stable `highlights` identity
+    // across shell re-renders (a fresh array per render re-rendered the
+    // whole page on every contents-panel or section-spy state change).
+    const overlayHighlights = overlayCtx?.highlights;
+    const overlayBases = overlayCtx?.bases;
+    const fragmentHighlights: ArticleBodyHighlight[] | undefined = useMemo(
+      () =>
+        overlayHighlights
+          ?.filter((h) => h.resolvedPosition !== null)
           .map((h) => ({
             id: h.record.id,
             position: h.resolvedPosition!,
@@ -426,9 +433,10 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
             // Issue #196 — the custom snapshot + its tint, derived against
             // the SAME context bases the scrolling twin uses (one derivation,
             // one conditional spelling, one anatomy in both reading modes).
-            ...customSnapshotFields(h.record.customColor, overlayCtx.bases),
-          }))
-      : undefined;
+            ...customSnapshotFields(h.record.customColor, overlayBases),
+          })),
+      [overlayHighlights, overlayBases],
+    );
 
     // Refs mirror the latest committed state so the imperative handle and the
     // pagination effect read fresh values without re-registering closures.

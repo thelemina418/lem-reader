@@ -35,6 +35,7 @@
 // container slicing path is implemented but not yet exercised by the engine;
 // Plan 05's corpus matrix lands container coverage and proves the recursive
 // slicing path.
+import { memo } from "react";
 import type { CanonicalArticle } from "../content/types";
 import { BlockView, FootnoteBodyContent } from "../content/render/BlockRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
@@ -108,8 +109,10 @@ import type { PageFragment } from "./types";
  *                  HighlightOverlay context; absent/empty → no marks (the
  *                  pre-Phase-5 path, byte-unchanged so existing tests regress
  *                  nothing).
+ *
+ * Exported memoized as {@link PageFragmentView} (issue #182).
  */
-export function PageFragmentView({
+function PageFragmentViewImpl({
   fragment,
   pageIndex,
   article,
@@ -298,6 +301,26 @@ export function PageFragmentView({
     </LegacyReferenceAnchorsContext.Provider>
   );
 }
+
+/**
+ * Issue #182 — the mounted page, memoized (the ArticleBody discipline): it is
+ * the article body in paginated mode, and the reader shell re-renders for
+ * reasons that never touch it (the contents panel opening, the section spy,
+ * the per-turn page-state mirror). Props compare by identity, except
+ * `style`, which the surface rebuilds per render and compares by height.
+ * Context updates (live highlights) still propagate.
+ */
+export const PageFragmentView = memo(
+  PageFragmentViewImpl,
+  (prev, next) =>
+    prev.fragment === next.fragment &&
+    prev.pageIndex === next.pageIndex &&
+    prev.article === next.article &&
+    prev.lang === next.lang &&
+    prev.highlights === next.highlights &&
+    prev.spokenRange === next.spokenRange &&
+    prev.style?.height === next.style?.height,
+);
 
 /**
  * One footnote entry of a mounted page (issue #235): the SAME accessible
