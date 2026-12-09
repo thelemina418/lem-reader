@@ -90,7 +90,7 @@
 // appear once per submission arm) and the outcome union it returns is
 // what this dialog renders its copy from. This file keeps ONLY form
 // chrome, size validation, and the calm refusal copy mapping.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { EPUB_MAX_BYTES, MAX_PASTED_TRANSCRIPT_CHARS, PDF_MAX_BYTES } from "./types";
 // Plan 16-02 Task 1 — the refusal-copy map lives in ./ingestCopy; this
 // dialog consumes the same export the retired control did (no fork — the
@@ -376,7 +376,14 @@ export function AddDialog({
   // guards). On EVERY false→true transition the session state RESETS
   // (D16-08 — the dialog always opens on Web address, fresh: no
   // last-used-source memory, no stale typed text, no stale pick).
-  useEffect(() => {
+  //
+  // A LAYOUT effect, not a passive one: the reset's state updates must
+  // commit before the shown dialog can take input. From a passive effect
+  // they queue at default priority, so a fast click on "Paste text" (a
+  // discrete, higher-priority update) could apply first and then be
+  // overwritten by the late reset — the hosted-CI flake on PR #192 where
+  // the dialog snapped back to Web address mid-fill.
+  useLayoutEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
     if (open && !dlg.open) {

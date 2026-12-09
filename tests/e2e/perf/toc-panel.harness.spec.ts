@@ -24,9 +24,9 @@
 // dev server still starts; it is simply not the one measured).
 //
 // Chromium only. Report-only: results land in
-// .perf-interaction-tmp/toc-panel.json and on stdout. No budget: the
-// proposed budget waits for the owner's approval (AGENTS.md) before it
-// enters CI — budget.json is NOT touched here.
+// .perf-interaction-tmp/toc-panel.json and on stdout. The owner-approved
+// budget (#182) is gated UNTHROTTLED, with this method, by the @timing spec
+// tests/e2e/toc/toc-panel-budget.spec.ts — budget.json is NOT touched here.
 
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";

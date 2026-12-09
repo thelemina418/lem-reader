@@ -89,13 +89,13 @@ test("scrolling with the panel closed: section changes re-render neither the bod
     await quiet(page, 400);
   }
   const { counts } = await readRenderProbe(page);
-  // The spy did run: the panel's current entry moved with the reading…
-  expect(counts["TocPanel"] ?? 0).toBeGreaterThan(0);
-  // …and the panel re-rendered only for that (at most once per section
-  // change), not on every reader commit.
-  expect(counts["TocPanel"] ?? 0).toBeLessThanOrEqual(STEPS);
-  // Only the two rows whose current state flipped re-render per change.
+  // The spy did run: the current entry moved with the reading…
+  expect(counts["TocEntryLink"] ?? 0).toBeGreaterThan(0);
+  // …and only the two rows whose current state flipped re-render per
+  // change; the panel itself (and with it the 1,000-row list) never does —
+  // the current entry lives in a per-row store, not panel state.
   expect(counts["TocEntryLink"] ?? 0).toBeLessThanOrEqual(2 * STEPS);
+  expect(counts["TocPanel"] ?? 0).toBe(0);
   expect(await bodyRenders(page)).toEqual(NONE);
 });
 
