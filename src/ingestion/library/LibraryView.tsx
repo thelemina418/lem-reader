@@ -77,7 +77,12 @@ import { LibrarySortSelect } from "./LibrarySortSelect";
 // the choice survives visits and rides the export/import bundle (D9-12).
 import { useSettings } from "../../settings/SettingsContext";
 import { effectiveTitle } from "./effectiveMetadata";
-import { articleReadingState, bookReadingState, countByState } from "./readingState";
+import {
+  articleReadingState,
+  bookReadingState,
+  countByState,
+  type ReadingState,
+} from "./readingState";
 import type { LibraryViewName } from "../../App";
 import { setDocumentTitle } from "./pageMeta";
 import { recordCompletion } from "../../persistence/completionsStore";
@@ -186,17 +191,31 @@ const VIEW_LINKS: ReadonlyArray<{
   href: string;
   label: string;
 }> = [
-  { view: "all", href: "#/", label: "All" },
+  { view: "unfinished", href: "#/", label: "Unfinished" },
   { view: "unread", href: "#/unread", label: "Unread" },
   { view: "in-progress", href: "#/in-progress", label: "In progress" },
   { view: "finished", href: "#/finished", label: "Finished" },
+  { view: "all", href: "#/all", label: "All" },
 ];
+
+/** Whether a reading in `state` belongs to `view` — the ONE membership
+ * rule the list and the switcher counts share. Unfinished is every state
+ * but finished; All is every state. */
+function inView(view: LibraryViewName, state: ReadingState): boolean {
+  if (view === "all") return true;
+  if (view === "unfinished") return state !== "finished";
+  return state === view;
+}
 
 // Plan 14-02 (D14-26) — per-view empty-state copy (calm D8-04 voice). All
 // keeps the byte-stable D8-04 pair; the previous filtered-empty copy render
 // is intentionally superseded (nothing pins that copy — verified by repo
 // grep): an empty view is membership-driven, a filtered-out view is not.
 const EMPTY_COPY: Record<LibraryViewName, { heading: string; body: string }> = {
+  unfinished: {
+    heading: "Nothing unfinished",
+    body: "Add something new, or revisit a finished reading.",
+  },
   all: {
     heading: "Your library is empty",
     // Plan 16-03 (D16-04) — the empty All view routes readers to Add via
@@ -465,7 +484,7 @@ export function LibraryView({
     // A hashchange that stays on a list view did NOT unmount this
     // instance (brand-link view switch) — release the lock so tracking
     // resumes from the post-navigation truth.
-    const LIST_HASHES = new Set(["", "#/", "#/unread", "#/in-progress", "#/finished"]);
+    const LIST_HASHES = new Set(["", "#/", "#/unread", "#/in-progress", "#/finished", "#/all"]);
     const onHash = () => {
       if (LIST_HASHES.has(window.location.hash)) navLockRef.current = false;
     };
@@ -627,15 +646,17 @@ export function LibraryView({
   const viewArticles =
     view === "all"
       ? standaloneArticles
-      : standaloneArticles.filter(
-          (a) =>
+      : standaloneArticles.filter((a) =>
+          inView(
+            view,
             articleReadingState(
               locationsByArticle.get(a.id),
               totalsById.get(a.id) ?? 0,
               snapshot.completionByTargetKey.get(
                 completionTargetKey({ kind: "article", articleId: a.id }),
               ),
-            ) === view,
+            ),
+          ),
         );
   const viewBooks =
     view === "all"
@@ -646,12 +667,15 @@ export function LibraryView({
           // throws "called on incompatible receiver undefined" the moment a
           // book row exists (the render crashed with any located book).
           (book) =>
-            bookReadingState(
-              book,
-              locationsByArticle,
-              (id) => totalsById.get(id),
-              snapshot.completionByTargetKey,
-            ) === view,
+            inView(
+              view,
+              bookReadingState(
+                book,
+                locationsByArticle,
+                (id) => totalsById.get(id),
+                snapshot.completionByTargetKey,
+              ),
+            ),
         );
 
   // Plan 14-02 (D14-23/D14-24) — switcher counts fold through countByState
@@ -673,6 +697,12 @@ export function LibraryView({
     snapshot.completionByTargetKey,
   );
   const allCount = standaloneArticles.length + books.length;
+  const viewCount = (v: LibraryViewName): number =>
+    v === "all"
+      ? allCount
+      : v === "unfinished"
+        ? stateCounts.unread + stateCounts["in-progress"]
+        : stateCounts[v];
 
   // Filter the standalone half exactly as before (D8-06 + D8-07 — chapter
   // members are partitioned out above, and filterLibrary excludes any
@@ -835,9 +865,7 @@ export function LibraryView({
               {/* D14-23 — counts live in the accessible names, rendered ONLY
                   at status ready (loading shows bare labels — never a
                   parenthetical zero lie). */}
-              {status === "ready"
-                ? `${label} (${linkView === "all" ? allCount : stateCounts[linkView]})`
-                : label}
+              {status === "ready" ? `${label} (${viewCount(linkView)})` : label}
             </a>
           ))}
         </nav>
@@ -897,8 +925,10 @@ export function LibraryView({
           // strips the shared card chrome — the library no-content stays
           // reading-measure page copy, not a floating card.
           <StatusRegion className="library-empty">
-            <h2>{EMPTY_COPY[view].heading}</h2>
-            <p>{EMPTY_COPY[view].body}</p>
+            {/* An empty library reads as empty on every view that shows
+                everything it could — the Unfinished landing included. */}
+            <h2>{EMPTY_COPY[allCount === 0 ? "all" : view].heading}</h2>
+            <p>{EMPTY_COPY[allCount === 0 ? "all" : view].body}</p>
           </StatusRegion>
         ) : (
           <>

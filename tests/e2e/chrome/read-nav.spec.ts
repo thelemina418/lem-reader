@@ -369,12 +369,12 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     const read = readLink(page);
     await expect(read).toHaveAttribute("href", `#/article/${A_ID}`);
 
-    // Mark the target (A) read via its library row action; the finished
-    // mark proves the invalidation reload has landed (the ordering gate
-    // for the pointer assertion below).
+    // Mark the target (A) read via its library row action; the row leaving
+    // the Unfinished landing proves the invalidation reload has landed (the
+    // ordering gate for the pointer assertion below).
     const rowA = libraryRowFor(page, A_ID);
     await rowA.getByRole("button", { name: /^Mark as read:/ }).click();
-    await expect(rowA.locator(".finished-mark")).toBeVisible();
+    await expect(rowA).toHaveCount(0);
 
     // The SAME derivation now yields B — no reload needed (the snapshot
     // broadcast re-runs AppInner's derivation).
@@ -384,7 +384,7 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     // hidden ENTIRELY (count 0 — never a disabled shell).
     const rowB = libraryRowFor(page, B_ID);
     await rowB.getByRole("button", { name: /^Mark as read:/ }).click();
-    await expect(rowB.locator(".finished-mark")).toBeVisible();
+    await expect(rowB).toHaveCount(0);
     await expect(readLink(page)).toHaveCount(0);
   });
 

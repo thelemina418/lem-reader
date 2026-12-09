@@ -796,6 +796,9 @@ test("outside collections, chapter status stays out of the library and the ToC (
       updatedAt: "2026-10-01T12:00:00.000Z",
     }),
   ]);
+  // All keeps the row in view once it is marked read (the Unfinished
+  // landing at #/ would drop it).
+  await page.goto(`${BASE}/#/all`);
   await page.reload();
 
   // The library state action is the direct whole-reading toggle — no

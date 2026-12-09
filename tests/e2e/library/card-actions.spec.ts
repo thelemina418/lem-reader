@@ -2,11 +2,12 @@ import { test, expect } from "@playwright/test";
 import { BASE } from "../_base";
 
 test("card navigation and read status stay independent and persist", async ({ page }) => {
-  await page.goto(BASE);
+  // All keeps finished rows in view (the Unfinished landing at #/ drops them).
+  await page.goto(`${BASE}/#/all`);
   const card = page.locator(".library-row").filter({ hasText: "Getting started with Keepbook" });
   await card.getByRole("button", { name: /^Mark as read:/ }).click();
   await expect(card.getByText("Finished", { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(BASE + "/");
+  await expect(page).toHaveURL(BASE + "/#/all");
   await page.reload();
   await card.getByRole("button", { name: /^Mark as unread:/ }).click();
   await expect(card.getByRole("button", { name: /^Mark as read:/ })).toBeVisible();

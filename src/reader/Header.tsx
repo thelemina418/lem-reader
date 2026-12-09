@@ -287,7 +287,7 @@ export function Header({
       <div className="header-start">
         {/*
           D15-05: the wordmark is the brand link. href is the FIXED literal
-          "#/" (never view-tracking) — activation lands the All view, the
+          "#/" (never view-tracking) — activation lands the Unfinished view, the
           same target as the cold fallback and BackToLibrary's fallback.
           Accessible name is the text "Keepbook" — NO aria-label, no
           "home" suffix (D15-10). The brand NEVER carries aria-current

@@ -87,7 +87,9 @@ import { canonicalLegacyHash } from "./routes/legacyHash";
 // segment (All / Unread / In progress / Finished are REAL hash routes).
 // Exported alongside the View/parseHash surface below (same grammar
 // surface, declared at its definition site).
-export type LibraryViewName = "all" | "unread" | "in-progress" | "finished";
+// Unfinished (CONTEXT.md) is the landing view at #/: unread and in progress
+// together. All moved to #/all.
+export type LibraryViewName = "unfinished" | "unread" | "in-progress" | "finished" | "all";
 
 type View =
   | { name: "list"; view: LibraryViewName }
@@ -249,7 +251,10 @@ function parseHash(): View {
   if (window.location.hash === "#/finished") {
     return { name: "list", view: "finished" };
   }
-  return { name: "list", view: "all" };
+  if (window.location.hash === "#/all") {
+    return { name: "list", view: "all" };
+  }
+  return { name: "list", view: "unfinished" };
 }
 
 // Plan 14-02 (D14-13) — the four view-route hrefs, as template constants.
@@ -257,10 +262,11 @@ function parseHash(): View {
 // T-14-04: history.replaceState throws on cross-origin URLs, and a constant
 // table can never carry one).
 const VIEW_HREFS: Record<LibraryViewName, string> = {
-  all: "#/",
+  unfinished: "#/",
   unread: "#/unread",
   "in-progress": "#/in-progress",
   finished: "#/finished",
+  all: "#/all",
 };
 
 /**

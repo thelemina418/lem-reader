@@ -357,7 +357,7 @@ test.describe("library sort control (issue #115)", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await openView(page, "#/");
+    await openView(page, "#/all");
 
     const select = page.getByRole("combobox", { name: "Sort library by" });
     await expect(select).toBeVisible();
@@ -384,7 +384,7 @@ test.describe("library sort control (issue #115)", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await openView(page, "#/");
+    await openView(page, "#/all");
 
     const select = page.getByRole("combobox", { name: "Sort library by" });
     await select.selectOption({ label: "Recently opened" });
@@ -409,7 +409,7 @@ test.describe("library sort control (issue #115)", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await openView(page, "#/");
+    await openView(page, "#/all");
 
     const select = page.getByRole("combobox", { name: "Sort library by" });
     await select.selectOption({ label: "Title" });
@@ -512,7 +512,7 @@ test.describe("library sort control (issue #115)", () => {
 
   test("the choice persists across a reload (visits)", async ({ page }) => {
     await seedCorpus(page);
-    await openView(page, "#/");
+    await openView(page, "#/all");
 
     const select = page.getByRole("combobox", { name: "Sort library by" });
     await select.selectOption({ label: "Title" });
@@ -538,7 +538,7 @@ test.describe("library sort control (issue #115)", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await openView(page, "#/");
+    await openView(page, "#/all");
 
     // Native select = one keyboard stop. Walk Tab from the search field
     // until the sort select focuses. Engine divergence (the 09-06
@@ -572,7 +572,7 @@ test.describe("library sort control (issue #115)", () => {
     // reflow condition via setViewportSize.
     await page.setViewportSize({ width: 320, height: 800 });
     await seedCorpus(page);
-    await openView(page, "#/");
+    await openView(page, "#/all");
 
     const select = page.getByRole("combobox", { name: "Sort library by" });
     await expect(select).toBeVisible();
