@@ -292,11 +292,14 @@ export function Header({
           Accessible name is the text "Keepbook" — NO aria-label, no
           "home" suffix (D15-10). The brand NEVER carries aria-current
           (D15-09); its semantic role is app-home, distinct from the Library
-          destination link even though the href matches.
+          destination link even though the href matches. The name shows
+          beside the logo everywhere but Reader (quiet chrome there — the
+          text is clipped, still the accessible name); on phones it shows
+          without the logo, and below 380px it is clipped too.
         */}
         <a className="app-wordmark" href="#/">
           <span className="app-logo" aria-hidden="true" />
-          <span className="visually-hidden">Keepbook</span>
+          <span className="app-wordmark-text">Keepbook</span>
         </a>
         {/*
           Plan 15-02 (D15-02/D15-08, revised by decision #68): the

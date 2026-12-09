@@ -709,7 +709,7 @@ export function LibraryView({
   });
 
   return (
-    <main id="main">
+    <main id="main" className="library-main">
       {/* Issue #67 (locked IA, variant A) — the library home reads as: the
           header row (h1 + Add) with the stats line merged into the header
           block → the ONE toolbar band (switcher + search + tags) → the

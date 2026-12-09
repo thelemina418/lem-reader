@@ -40,7 +40,7 @@ function libraryAddButton(page: Page) {
   return page.locator("button.library-add-button");
 }
 
-/** The dialog's live region (the top status card). */
+/** The dialog's live region (the status slot in the actions row). */
 function statusCard(page: Page) {
   return page.locator("dialog.add-dialog .status");
 }
@@ -146,7 +146,7 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
     await urlField.fill(YT_URL);
     await page.getByRole("button", { name: /^add$/i, exact: true }).click();
 
-    // The refusal renders in the TOP status card and the content slot
+    // The refusal renders in the actions-row status and the content slot
     // swaps IN PLACE: picker + source forms hide, the transcript flow
     // shows, and only ONE actions row exists.
     const dlg = page.locator("dialog.add-dialog");
