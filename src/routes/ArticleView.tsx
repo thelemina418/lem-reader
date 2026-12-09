@@ -113,6 +113,7 @@ import { endPinOffset, atScrollBottom, mainTextEndInView } from "../reader/readi
 // Issue #246 — the shared-completion seam (records + transition writer) and
 // the crossing algebra (which forward reading move completes which chapter).
 import { useChapterCompletion } from "../reader/useChapterCompletion";
+import { swallowGesture } from "../reader/swallowGesture";
 import { chapterCompletedByMove } from "../content/completion";
 import { BLOCK_SEPARATOR } from "../content/normalizeText";
 import { offsetProgressRatio } from "../pagination/progress";
@@ -867,7 +868,7 @@ export function ArticleView({
   // overlay; D18-01). Three coordinated pieces, and only these:
   //   (a) prop ↔ shown-state sync (captures the trigger BEFORE showPopover),
   //   (b) the ONE toggle-event close seam (state reset + focus restore),
-  //   (c) the width-scoped outside-pointerdown policy (sheet mode only).
+  //   (c) the outside-pointerdown dismissal (every width).
   // TocPanel owns its own manual-Esc keydown (routes into hidePopover, so
   // Esc lands in the same seam) and the entry-activation onActivate below.
   const tocPanelRef = useRef<HTMLDivElement>(null);
@@ -889,7 +890,7 @@ export function ArticleView({
   }, [tocOpen]);
 
   // (b) The ONE close seam: trigger toggle, Esc (via TocPanel's keydown),
-  // entry activation (handleTocJump), the sheet-mode outside pointerdown
+  // entry activation (handleTocJump), the outside pointerdown
   // below, and view swaps (App's [view] reset → prop false → (a)'s
   // hidePopover) ALL funnel through this single toggle listener — state
   // reset + focus-restore-to-trigger fire exactly once per close. There is
@@ -907,24 +908,27 @@ export function ArticleView({
     return () => el.removeEventListener("toggle", handleToggle);
   }, [onCloseToc]);
 
-  // (c) Width-scoped outside dismissal (UI-SPEC rule 4): at ≥640px the rail
-  // is a persistent reading companion — outside clicks NEVER dismiss; at
-  // ≤639px the full-width sheet covers the page, so a pointerdown outside
-  // the panel (and outside the trigger) closes it through the seam. The
-  // width check runs at EVENT time (a resized viewport needs no re-render).
+  // (c) Outside dismissal at every width: the panel is a dropdown, not a
+  // persistent rail. A pointerdown outside the panel (and outside the
+  // trigger) closes it through the seam. On the page, that gesture ONLY
+  // closes — swallowGesture eats it, so it never turns a page, follows a
+  // link, starts a selection, or moves focus. In the header band the
+  // gesture closes AND reaches its control: the reader asked for another
+  // tool, not merely to put this one away. Capture phase on window, so the
+  // page's own pointer handlers never see a swallowed gesture.
   useEffect(() => {
     if (!tocOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!window.matchMedia("(max-width: 639px)").matches) return;
       const el = tocPanelRef.current;
       const target = event.target;
-      if (!el || !(target instanceof Node)) return;
+      if (!el || !(target instanceof Element)) return;
       if (el.contains(target)) return;
       if (tocTriggerRef.current?.contains(target)) return;
+      if (!target.closest(".app-header")) swallowGesture(event);
       el.hidePopover(); // routes through the one toggle seam
     };
-    window.addEventListener("pointerdown", onPointerDown, { passive: true });
-    return () => window.removeEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
   }, [tocOpen]);
 
   // (d) Manual Esc, the trigger half (UI-SPEC rule 3: "a keydown handler on

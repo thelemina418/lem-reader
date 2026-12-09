@@ -6294,26 +6294,13 @@ main:has(.readaloud-bar)
 }
 /* ≤639px full-width sheet (the sub-640 family — one shell, one rule). Still
  * non-inert: the page behind stays keyboard-escapable (D18-04); the
- * parent's width-scoped outside-pointerdown policy owns dismissal. */
+ * parent's outside-pointerdown dismissal owns closing. */
 @media (max-width: 639px) {
   .toc-panel {
     width: 100%;
     inset-inline: 0;
   }
 }
-/* Paginated reading: the panel opens BELOW the page indicator and the
- * orientation label (the "N of M · section" corner), never over them — the
- * contents and "you are here" read together. 48px band + ribbon + the
- * 8px inset + the 44px running-head row + 16px air clears both lines at
- * every width. */
-body:has(main.paginated-main) .toc-panel {
-  top: calc(48px + var(--ribbon-height) + var(--space-sm) + var(--touch) + var(--space-md));
-  max-height: calc(
-    100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-md) -
-      var(--space-xs)
-  );
-}
-
 /* Panel title — the 16px status-h2 chrome register (UI-SPEC §Typography). */
 .toc-title {
   margin: 0;

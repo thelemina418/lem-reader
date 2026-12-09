@@ -17,8 +17,8 @@
 //     internal scroll (D18-15), and the hand-rolled Escape routing.
 //   - The PARENT (ArticleView, the tag-popover seam adapted): the controlled
 //     open state (showPopover/hidePopover sync), the ONE toggle-event close
-//     seam (state reset + focus restore to the trigger), the width-scoped
-//     outside-click policy, and the mode-aware jump handler.
+//     seam (state reset + focus restore to the trigger), the
+//     outside-click dismissal, and the mode-aware jump handler.
 //
 // Entry honesty (ORNT-04): entry text renders as React text children
 // (auto-escaped — T-18-01; content is already Zod- + DOMPurify-sanitized at
