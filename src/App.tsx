@@ -34,6 +34,11 @@ import { invalidateLibrarySnapshot } from "./ingestion/library/librarySnapshotBu
 // Type-only (erased — no fetch): the tag-stats shape for the memo below.
 import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
+import type { ReviewDetailsRequest } from "./ingestion/AddDialog";
+import type { CanonicalArticle } from "./content/types";
+// Already in the entry chunk through ArticleView — static costs nothing.
+import { ReadingDetailsDialog } from "./ingestion/library/ReadingDetailsDialog";
+import { dexieLibrarySource } from "./ingestion/LibrarySource";
 
 const LibraryView = lazy(() =>
   import("./ingestion/library/LibraryView").then((m) => ({ default: m.LibraryView })),
@@ -439,6 +444,46 @@ function AppInner() {
     },
     [view],
   );
+  // "Review details after adding" — Reading details on the article the
+  // Add dialog just saved, then the landing the dialog handed over (open
+  // the article, or the quiet confirmation). The dialog stays mounted once
+  // used (the issue #112 discipline: its own close path restores focus).
+  const [reviewDetails, setReviewDetails] = useState<{
+    request: ReviewDetailsRequest;
+    article: CanonicalArticle;
+  } | null>(null);
+  const [reviewDetailsReady, setReviewDetailsReady] = useState(false);
+  const landAfterAdd = useCallback(
+    (request: ReviewDetailsRequest) => {
+      if (request.openAfter) {
+        window.location.hash = `#/article/${request.articleId}`;
+      } else if (request.notice !== null) {
+        handleQuietSave(request.notice);
+      }
+    },
+    [handleQuietSave],
+  );
+  const handleReviewDetails = useCallback(
+    (request: ReviewDetailsRequest) => {
+      void dexieLibrarySource.open(request.articleId).then(
+        (article) => {
+          if (article === null) {
+            landAfterAdd(request);
+            return;
+          }
+          setReviewDetailsReady(true);
+          setReviewDetails({ request, article });
+        },
+        () => landAfterAdd(request),
+      );
+    },
+    [landAfterAdd],
+  );
+  const finishReviewDetails = () => {
+    const current = reviewDetails;
+    setReviewDetails(null);
+    if (current !== null) landAfterAdd(current.request);
+  };
 
   useEffect(() => {
     // Plan 15-03 (D15-11..14 / Pitfall 3) — the app owns scroll on Back.
@@ -662,9 +707,21 @@ function AppInner() {
             onQuietSave={handleQuietSave}
             tagStats={addTagStats}
             destination={addDestination}
+            onReviewDetails={handleReviewDetails}
           />
         </Suspense>
       ) : null}
+      {reviewDetailsReady && (
+        <ReadingDetailsDialog
+          open={reviewDetails !== null}
+          article={reviewDetails?.article ?? null}
+          onSaved={() => {
+            invalidateLibrarySnapshot();
+            finishReviewDetails();
+          }}
+          onCancel={finishReviewDetails}
+        />
+      )}
       <StorageRecoverySurfaces />
       {/* Plan 10-02 — three-view swap: list → review → article (branch
           order per the plan). ReviewView takes no props (it re-derives its

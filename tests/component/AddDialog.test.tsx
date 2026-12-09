@@ -101,7 +101,11 @@ vi.mock("../../src/settings/SettingsContext", () => ({
   useSettings: () => useSettingsTestDouble(),
 }));
 
-import { AddDialog } from "../../src/ingestion/AddDialog";
+import {
+  AddDialog,
+  BOOK_DETAILS_UNAVAILABLE,
+  type ReviewDetailsRequest,
+} from "../../src/ingestion/AddDialog";
 import {
   ingestUrl,
   ingestHtml,
@@ -251,6 +255,7 @@ function renderDialog(overrides?: {
   onCancel?: () => void;
   onSaved?: () => void;
   onQuietSave?: (notice: string) => void;
+  onReviewDetails?: (request: ReviewDetailsRequest) => void;
 }) {
   const onCancel = overrides?.onCancel ?? vi.fn(() => navEvents.push("cancel"));
   const onSaved = overrides?.onSaved ?? vi.fn(() => navEvents.push("saved"));
@@ -263,6 +268,7 @@ function renderDialog(overrides?: {
       onSaved={onSaved}
       onQuietSave={onQuietSave}
       tagStats={[]}
+      onReviewDetails={overrides?.onReviewDetails}
     />,
   );
   return { onCancel, onSaved, onQuietSave, ...utils };
@@ -1135,11 +1141,12 @@ describe("AddDialog — transcript content swap (issue #84)", () => {
     expect(document.getElementById("ingest-file")).not.toBeNull();
   });
 
-  it("the status card renders ABOVE the content slot (the one-anatomy order)", async () => {
+  it("the status renders IN the actions row, before Cancel — appearing never moves the form", async () => {
     await refuseWithBotCheck();
     const status = screen.getByRole("status");
-    const picker = document.querySelector("fieldset.add-source-picker")!;
-    expect(status.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(status.parentElement?.classList.contains("add-dialog-actions")).toBe(true);
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(status.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("the shared bottom submit flips to 'Add transcript' targeting the transcript form; the second action row is retired", async () => {
@@ -1258,5 +1265,102 @@ describe("AddDialog — transcript content swap (issue #84)", () => {
     await waitFor(() => {
       expect(navEvents).toEqual(["saved", "quiet:Saved to your library.", "cancel"]);
     });
+  });
+});
+
+// ── "Review details after adding" ────────────────────────────────────────────
+// A remembered checkbox (absent = off). On, a successful ARTICLE save closes
+// the dialog and hands the host the new article for Reading details, with
+// the landing the dialog would have made. Books have no Reading details
+// yet (issue #180): the save lands as before and says so.
+describe("AddDialog — Review details after adding", () => {
+  async function addUrl(user: ReturnType<typeof userEvent.setup>) {
+    ingestUrlMock.mockResolvedValue({
+      article: sampleArticle(),
+      confidence: { state: "confident" },
+      assets: [],
+    });
+    await user.type(
+      screen.getByRole("textbox", { name: "Add by URL" }),
+      "https://example.com/article",
+    );
+    await user.click(screen.getByRole("button", { name: /^add$/i }));
+  }
+
+  it("renders UNCHECKED by default and writes the preference when toggled", async () => {
+    const user = userEvent.setup();
+    renderDialog({ onReviewDetails: vi.fn() });
+    const box = screen.getByRole("checkbox", {
+      name: "Review details after adding",
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await user.click(box);
+    expect(updateSpy).toHaveBeenCalledWith({ reviewDetailsAfterAdd: true });
+  });
+
+  it("is absent when the host offers no Reading details", () => {
+    renderDialog();
+    expect(screen.queryByRole("checkbox", { name: "Review details after adding" })).toBeNull();
+  });
+
+  it("CHECKED article save hands the host the article with the open landing, instead of navigating", async () => {
+    const user = userEvent.setup();
+    settingsHolder.settings = { ...DEFAULT_SETTINGS, reviewDetailsAfterAdd: true };
+    const onReviewDetails = vi.fn((r: ReviewDetailsRequest) =>
+      navEvents.push(`review:${r.articleId}`),
+    );
+    renderDialog({ onReviewDetails });
+    await addUrl(user);
+    await waitFor(() => {
+      expect(navEvents).toEqual(["saved", "cancel", "review:ingested-id"]);
+    });
+    expect(onReviewDetails).toHaveBeenCalledWith({
+      articleId: "ingested-id",
+      openAfter: true,
+      notice: "Saved to your library.",
+    });
+  });
+
+  it("with Open after adding OFF, the host gets the quiet landing to finish", async () => {
+    const user = userEvent.setup();
+    settingsHolder.settings = {
+      ...DEFAULT_SETTINGS,
+      openAfterAdd: false,
+      reviewDetailsAfterAdd: true,
+    };
+    const onReviewDetails = vi.fn();
+    renderDialog({ onReviewDetails });
+    await addUrl(user);
+    await waitFor(() => expect(onReviewDetails).toHaveBeenCalledTimes(1));
+    expect(onReviewDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ openAfter: false, notice: "Saved to your library." }),
+    );
+    expect(navEvents.some((e) => e.startsWith("quiet:") || e.startsWith("hash:"))).toBe(false);
+  });
+
+  it("a book save skips Reading details and says book details can't be edited yet", async () => {
+    const user = userEvent.setup();
+    settingsHolder.settings = {
+      ...DEFAULT_SETTINGS,
+      openAfterAdd: false,
+      reviewDetailsAfterAdd: true,
+    };
+    const onReviewDetails = vi.fn();
+    ingestEpubMock.mockResolvedValue(sampleBookResult());
+    renderDialog({ onReviewDetails });
+    await user.click(screen.getByRole("radio", { name: "Upload file" }));
+    await user.upload(
+      fileInput(),
+      new File(["PK"], "sample.epub", { type: "application/epub+zip" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Add file" }));
+    await waitFor(() => {
+      expect(navEvents).toEqual([
+        "saved",
+        `quiet:Saved to your library. 2 chapters could not be read. ${BOOK_DETAILS_UNAVAILABLE}`,
+        "cancel",
+      ]);
+    });
+    expect(onReviewDetails).not.toHaveBeenCalled();
   });
 });

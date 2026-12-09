@@ -187,7 +187,28 @@ export type AddDialogProps = {
    * after adding" choice is absent.
    */
   destination?: CollectionImportDestination | null;
+  /**
+   * "Review details after adding" — when the remembered checkbox is on, a
+   * successful ARTICLE save closes this dialog and hands the host the new
+   * article so it opens Reading details on it. The host then finishes the
+   * landing the dialog would have made: `openAfter` opens the article,
+   * otherwise `notice` is the quiet confirmation (null in collection mode —
+   * the collection page has already announced). Books have no Reading
+   * details yet (issue #180), so a book save never calls this.
+   */
+  onReviewDetails?: (request: ReviewDetailsRequest) => void;
 };
+
+/** What the host needs to open Reading details after a save, then land. */
+export type ReviewDetailsRequest = {
+  articleId: string;
+  openAfter: boolean;
+  notice: string | null;
+};
+
+/** The confirmation sentence a book save carries when "Review details
+ * after adding" is on: books have no Reading details yet (issue #180). */
+export const BOOK_DETAILS_UNAVAILABLE = "Book details can't be edited yet.";
 
 /**
  * The per-source submit label (D16-05) — the byte-stable anchors the e2e
@@ -207,6 +228,7 @@ export function AddDialog({
   onQuietSave,
   tagStats,
   destination = null,
+  onReviewDetails,
 }: AddDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   // Capture the previously-focused element (the Add button) on open so
@@ -222,6 +244,7 @@ export function AddDialog({
   // the D16-08 fresh-session reset never touches it.
   const { settings, update } = useSettings();
   const openAfterAdd = settings.openAfterAdd;
+  const reviewDetailsAfterAdd = settings.reviewDetailsAfterAdd ?? false;
 
   // ── Session state (D16-07/D16-08) ──────────────────────────────────────
   // Lifted out of the per-source inputs so typed values survive source
@@ -441,10 +464,14 @@ export function AddDialog({
    * confirmation is honest without a separate disclosure card.
    */
   function quietNoticeFor(outcome: SavedArticleResult | SavedBookResult): string {
-    if (outcome.outcome === "saved-book" && outcome.skippedChapterCount > 0) {
-      return `Saved to your library. ${skippedChaptersCopy(outcome.skippedChapterCount)}`;
+    const sentences = ["Saved to your library."];
+    if (outcome.outcome === "saved-book") {
+      if (outcome.skippedChapterCount > 0) {
+        sentences.push(skippedChaptersCopy(outcome.skippedChapterCount));
+      }
+      if (reviewDetailsAfterAdd) sentences.push(BOOK_DETAILS_UNAVAILABLE);
     }
-    return "Saved to your library.";
+    return sentences.join(" ");
   }
 
   /**
@@ -496,10 +523,27 @@ export function AddDialog({
       if (outcome.saved) onSaved();
       onCancel();
       destination?.onImported(outcome);
+      // Review details on the reading this import added — a whole article
+      // only (books and chapters have no Reading details yet, issue #180).
+      if (reviewDetailsAfterAdd && onReviewDetails && outcome.outcome === "added") {
+        const target = outcome.collection.entries.find((e) => e.id === outcome.entryId)?.target;
+        if (target?.kind === "article") {
+          onReviewDetails({ articleId: target.articleId, openAfter: false, notice: null });
+        }
+      }
       return;
     }
     setStatus("success");
     onSaved();
+    if (outcome.outcome === "saved-article" && reviewDetailsAfterAdd && onReviewDetails) {
+      onCancel();
+      onReviewDetails({
+        articleId: outcome.articleId,
+        openAfter: openAfterAdd,
+        notice: quietNoticeFor(outcome),
+      });
+      return;
+    }
     const targetId =
       outcome.outcome === "saved-article" ? outcome.articleId : outcome.firstChapterArticleId;
     if (openAfterAdd && targetId !== undefined) {
@@ -706,22 +750,6 @@ export function AddDialog({
             Saves to your library and adds it to the end of this collection.
           </p>
         )}
-
-        {/* Issue #84 (decision #70) — the ONE status region now sits
-            ABOVE the form (the one-anatomy order: status card → content
-            slot → actions row): the ONE StatusRegion primitive (issue
-            #98), quiet-card styling, collapsed via CSS when idle (:empty).
-            Hosts the submitting progress and every refusal copy (incl.
-            the bot-check context that explains the transcript swap) —
-            issue #163: SUCCESS no longer announces here, the dialog
-            closes onto its landing (the reader route, or the library's
-            status region for the quiet arm). Refusals + submitting
-            announce here. aria-atomic="true" so the SR re-announces the
-            whole phrase on every change (not just the diff). The region
-            NEVER unmounts (a live region must exist before its content
-            changes to announce reliably) and NEVER renders below the
-            actions row. */}
-        <StatusRegion>{status !== "idle" && message !== null && <p>{message}</p>}</StatusRegion>
 
         {/* D16-05 — the visible 3-way source-first picker. Native
             fieldset/legend/radio semantics (the SettingsPanel L370-402
@@ -980,10 +1008,13 @@ export function AddDialog({
             SettingsContext — remembered across sessions and dialog
             reopens, never reset by D16-08). Disabled while a submission
             is in flight, matching the tags fieldset's gate. */}
-        {/* Issue #15 — absent in collection mode: the reader stays on the
-            collection page, focused on the new entry. */}
-        {destination === null && (
-          <div className="add-open-after">
+        {/* Issue #15 — "Open after adding" is absent in collection mode:
+            the reader stays on the collection page, focused on the new
+            entry. "Review details after adding" shows in both modes: it
+            opens Reading details on the saved article before the landing
+            (books are skipped — issue #180). */}
+        <div className="add-open-after">
+          {destination === null && (
             <label className="add-open-after-row">
               <input
                 type="checkbox"
@@ -993,10 +1024,34 @@ export function AddDialog({
               />
               <span>Open after adding</span>
             </label>
-          </div>
-        )}
+          )}
+          {onReviewDetails && (
+            <label className="add-open-after-row">
+              <input
+                type="checkbox"
+                checked={reviewDetailsAfterAdd}
+                disabled={submitting}
+                onChange={(e) => update({ reviewDetailsAfterAdd: e.target.checked })}
+              />
+              <span>Review details after adding</span>
+            </label>
+          )}
+        </div>
 
         <div className="dialog-actions add-dialog-actions">
+          {/* The ONE status region lives IN the actions row, beside the
+              button that started the work: submitting progress and every
+              refusal copy (incl. the bot-check context that explains the
+              transcript swap) announce here. Its slot reserves room for
+              the longest refusal, so a status appearing never moves the
+              form above it (it used to sit above the form as a card and
+              push everything down). Success does not announce here — the
+              dialog closes onto its landing (issue #163). The region NEVER
+              unmounts: a live region must exist before its content
+              changes to announce reliably. */}
+          <StatusRegion className="add-dialog-status">
+            {status !== "idle" && message !== null && <p>{message}</p>}
+          </StatusRegion>
           {/* D16-10 — the Cancel control is inert while a submission is in
               flight (defense in depth alongside the cancel-event gate).
               Issue #163 — the outcome row is gone: success closes the

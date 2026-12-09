@@ -1232,6 +1232,13 @@ const ReaderSettingsObjectSchema = z.object({
   // deletes the key, and the next save persists that it has been seen.
   // Optional, no default: absent means "nothing to tell".
   retiredThemeNotice: z.enum(["trans-light", "bi-dark"]).optional(),
+  // The remembered "Review details after adding" add-dialog checkbox: a
+  // successful article save opens Reading details on the new article
+  // before its landing (then "Open after adding" decides the landing). The
+  // showCorrectionButton mould: an ADDITIVE OPTIONAL with no hydration
+  // default and no schemaVersion bump, absence READS as off. Kept LAST so
+  // every older block's key order stays a prefix of this one.
+  reviewDetailsAfterAdd: z.boolean().optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in

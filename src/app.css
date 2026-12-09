@@ -2292,18 +2292,22 @@ dialog.add-dialog {
   opacity: 0.5;
   cursor: default;
 }
-.add-dialog-inner .status {
-  margin: 0;
-  padding: var(--space-md);
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
+/* The status slot shares the actions row with Cancel + Add: it takes the
+   row's free width and reserves three lines of the quiet meta voice, so
+   the longest refusal fits without the row (or the centered dialog)
+   changing height. Plain text, no card — it reads as the row's caption. */
+.add-dialog-status {
+  flex: 1 1 14rem;
+  align-self: center;
+  min-width: 0;
+  min-height: calc(3 * 1.45em);
+  display: flex;
+  align-items: center;
+  font: 14px/1.45 var(--font-ui);
+  color: var(--ink-soft);
 }
-.add-dialog-inner .status:empty {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  margin-block: calc(-1 * var(--space-lg));
+.add-dialog-status p {
+  margin: 0;
 }
 /* Issue #163 — the remembered "Open after adding" checkbox: a plain
    labeled row above the actions row (the outcome preference governs the
@@ -2312,7 +2316,13 @@ dialog.add-dialog {
    label voice and a comfortable row gap. Disabled rides the shared
    button:disabled opacity above. */
 .add-open-after {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-lg);
   min-width: 0;
+}
+.add-open-after:empty {
+  display: none;
 }
 .add-open-after-row {
   display: flex;
@@ -2342,6 +2352,11 @@ dialog.add-dialog {
   .add-dialog-actions > button {
     flex: 1;
     min-height: 68px;
+  }
+  /* Full width above the buttons; two lines fit the longest refusal. */
+  .add-dialog-status {
+    flex-basis: 100%;
+    min-height: calc(2 * 1.45em);
   }
 }
 
