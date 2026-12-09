@@ -32,7 +32,7 @@
 // Zero motion: open/close is an instant state change (A11Y-06 / UI-SPEC
 // rule 15) — no transition/animation properties on any toc-* selector.
 
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanonicalArticle } from "../content/types";
 import { deriveToc, TOP_OF_CHAPTER_TEXT } from "../content/toc";
 import type { TocEntry } from "../content/toc";
@@ -102,10 +102,57 @@ function buildTocTree(entries: TocEntry[]): TocNode[] {
 }
 
 /**
+ * One entry link — intercepted activation, aria-current token "true".
+ * Issue #182: memoized, so a current-entry change re-renders the two rows
+ * whose `current` flipped, not every row of a 1,000-entry list. Every entry
+ * stays in the DOM (no virtualization, no collapsing — screen-reader list
+ * counts, find-in-page and focus stability depend on it).
+ */
+const TocEntryLink = memo(function TocEntryLink({
+  entry,
+  label,
+  current,
+  onActivate,
+}: {
+  entry: TocEntry;
+  label: string;
+  current: boolean;
+  onActivate: (entry: TocEntry) => void;
+}) {
+  return (
+    <a
+      href={`#toc-${entry.blockIndex}`}
+      aria-current={current ? "true" : undefined}
+      onClick={(event) => {
+        // Link semantics without router side effects (Pitfall 4). The
+        // fragment-only href never parses — activation is always ours.
+        event.preventDefault();
+        onActivate(entry);
+      }}
+      onKeyDown={(event) => {
+        // Enter interception: preventing default on keydown suppresses the
+        // browser's synthesized click, so exactly ONE activation fires.
+        if (event.key === "Enter") {
+          event.preventDefault();
+          onActivate(entry);
+        }
+      }}
+    >
+      {label}
+    </a>
+  );
+});
+
+/**
  * TocPanel — the non-modal TOC surface. See the module header for the
  * ownership split against the parent's controlled seam.
+ *
+ * Issue #182 — memoized: the reader shell re-renders for reasons that never
+ * concern the panel (scroll-driven progress, page-state mirrors), and the
+ * panel's own state (the spy's current entry) stays inside it, so neither
+ * side re-renders the other.
  */
-export const TocPanel = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel(
+const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel(
   { article, articleEl, open, mode = "scrolling", isChapter = false, onActivate },
   ref,
 ) {
@@ -190,45 +237,39 @@ export const TocPanel = forwardRef<HTMLDivElement, TocPanelProps>(function TocPa
     }
   }, []);
 
-  /** One entry link — intercepted activation, aria-current token "true". */
-  const renderEntry = (entry: TocEntry) => (
-    <a
-      href={`#toc-${entry.blockIndex}`}
-      aria-current={entry.blockIndex === currentKey ? "true" : undefined}
-      onClick={(event) => {
-        // Link semantics without router side effects (Pitfall 4). The
-        // fragment-only href never parses — activation is always ours.
-        event.preventDefault();
-        onActivate(entry);
-      }}
-      onKeyDown={(event) => {
-        // Enter interception: preventing default on keydown suppresses the
-        // browser's synthesized click, so exactly ONE activation fires.
-        if (event.key === "Enter") {
-          event.preventDefault();
-          onActivate(entry);
-        }
-      }}
-    >
-      {entry.blockIndex === -1 && isChapter ? TOP_OF_CHAPTER_TEXT : entry.text}
-    </a>
-  );
+  // A stable activation for the memoized rows: the latest parent handler,
+  // read at activation time.
+  const onActivateRef = useRef(onActivate);
+  onActivateRef.current = onActivate;
+  const activate = useCallback((entry: TocEntry) => onActivateRef.current(entry), []);
 
   /** The nested ul list. Each li carries its entry's depth as data-depth —
    *  the per-depth indent hook (a skipped level indents deeper than a
    *  direct child, and mixed-depth siblings under one parent — h2→h5 then
    *  h3 — each get their exact depth; a single ul-level indent cannot
-   *  express that). */
-  const renderList = (nodes: TocNode[]): React.ReactNode => (
-    <ul className="toc-list">
-      {nodes.map((node) => (
-        <li key={node.entry.blockIndex} data-depth={node.entry.depth}>
-          {renderEntry(node.entry)}
-          {node.children.length > 0 && renderList(node.children)}
-        </li>
-      ))}
-    </ul>
-  );
+   *  express that). Issue #182: built once per (tree, current entry) — the
+   *  panel opening and closing reuses the same element tree, so React skips
+   *  the whole list. */
+  const list = useMemo(() => {
+    const renderList = (nodes: TocNode[]): React.ReactNode => (
+      <ul className="toc-list">
+        {nodes.map((node) => (
+          <li key={node.entry.blockIndex} data-depth={node.entry.depth}>
+            <TocEntryLink
+              entry={node.entry}
+              label={
+                node.entry.blockIndex === -1 && isChapter ? TOP_OF_CHAPTER_TEXT : node.entry.text
+              }
+              current={node.entry.blockIndex === currentKey}
+              onActivate={activate}
+            />
+            {node.children.length > 0 && renderList(node.children)}
+          </li>
+        ))}
+      </ul>
+    );
+    return renderList(tree);
+  }, [tree, currentKey, isChapter, activate]);
 
   return (
     <div ref={setRefs} popover="manual" className="toc-panel" onKeyDown={handleKeyDown}>
@@ -236,7 +277,9 @@ export const TocPanel = forwardRef<HTMLDivElement, TocPanelProps>(function TocPa
       {/* D18-13: the headingless article IS the empty state — the honest
             note below the title, same chrome, never a refusal. */}
       {entries.length === 1 && <p className="toc-empty">{HEADINGLESS_NOTE}</p>}
-      <nav aria-label="Table of contents">{renderList(tree)}</nav>
+      <nav aria-label="Table of contents">{list}</nav>
     </div>
   );
 });
+
+export const TocPanel = memo(TocPanelImpl);

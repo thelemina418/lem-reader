@@ -6211,6 +6211,9 @@ main:has(.readaloud-bar)
   width: min(320px, calc(100vw - 2 * var(--space-md)));
   max-height: calc(100dvh - 48px - 2 * var(--space-xs));
   overflow-y: auto;
+  /* Issue #182 — wheeling/touch-scrolling past the list's end never chains
+   * to the page underneath (which moved the reading and re-ran the spy). */
+  overscroll-behavior: contain;
   margin: 0;
   padding: var(--space-lg) var(--space-md);
   background: var(--surface-raised);
