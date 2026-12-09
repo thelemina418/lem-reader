@@ -55,6 +55,11 @@ test.describe("Annotations destination — large library (issue #102)", () => {
     page,
   }) => {
     const expected = await openAnnotations(page);
+    // The in-page pass below focuses ~1,300 controls; on hosted WebKit it
+    // alone runs close to four minutes (it waits frames for WebKit's focus
+    // reveal), so this test gets more room than openAnnotations' 240s.
+    // (Set after openAnnotations, whose own setTimeout would replace it.)
+    test.setTimeout(480_000);
     await expect(page.locator(".review-count")).toHaveText(`${expected} annotations`);
     // Nothing honest is hidden while the list settles: no empty-state copy.
     await expect(page.getByText("No annotations match these filters.")).toHaveCount(0);
