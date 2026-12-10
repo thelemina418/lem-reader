@@ -61,7 +61,7 @@ How closely the reader can follow speech with a given voice — word, sentence, 
 _Avoid_: degradation ladder, fallback mode, capability tier
 
 **Full-page reading**:
-A temporary way of reading with the app's header gone and the page filling the screen (true fullscreen where the device allows it). Only the progress ribbon and, while read-aloud is active, the transport bar stay; a way out appears on pointer movement, tap, or keyboard focus, and Escape always leaves. Entering and leaving keep the reader's place. Not remembered between sessions, and not a reading mode — both reading modes work inside it.
+A temporary way of reading with the app's header gone and the page filling the screen (true fullscreen where the device allows it). Only the progress ribbon and, while read-aloud is active, the transport bar stay; the running head goes too. The way out and the page-turn controls (the chevrons and the page indicator) appear together on reveal — pointer movement, a tap, or keyboard focus on one of them — floating over the page, and fade again after a moment idle; keyboard and swipe page turns work while they are hidden, and Escape always leaves. Entering and leaving keep the reader's place. Not remembered between sessions, and not a reading mode — both reading modes work inside it.
 _Avoid_: focus mode (focus means keyboard focus here), zen mode, immersive mode, distraction-free mode
 
 **Transport bar**:
