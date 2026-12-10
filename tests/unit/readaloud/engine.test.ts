@@ -355,12 +355,13 @@ describe("transport — pause / resume / stop + stale-event guards", () => {
 // ─── 6. spoken-range channel (issue #42) ─────────────────────────────────────
 
 describe("spoken ranges — the visual marker channel (issue #42)", () => {
-  it("an utterance start emits the whole chunk as the passage marker", () => {
+  it("a word-level utterance start emits only the chunk's first word (issue #193)", () => {
     const h = makeEngine();
     playWordCapable(h);
     h.adapter.last!.events.onstart?.();
-    // chunk 0 = [0,9): the passage marker spans the utterance.
-    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 0, end: 9 });
+    // chunk 0 "Zero one." = [0,9): the marker lands on "Zero" [0,4), never
+    // the whole sentence.
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 0, end: 4 });
   });
 
   it("a word boundary emits the word's range via charLength", () => {
@@ -405,9 +406,9 @@ describe("spoken ranges — the visual marker channel (issue #42)", () => {
     h.adapter.last!.events.onend?.(); // chunk 0 done → sentinel [9,9)
     expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 9, end: 9 });
     // chunk 1's start event carries the SAME start (9) — the equal-start
-    // rule lets the passage marker replace the sentinel instead of dropping.
+    // rule lets the first-word marker replace the sentinel instead of dropping.
     h.adapter.last!.events.onstart?.();
-    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 9, end: 20 });
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 9, end: 14 });
   });
 
   it("stale events from a stopped session emit nothing (generation guard)", () => {
@@ -419,6 +420,87 @@ describe("spoken ranges — the visual marker channel (issue #42)", () => {
     h.adapter.last!.events.onstart?.();
     expect(h.spokenRanges).toHaveLength(count);
   });
+});
+
+// ─── 6b. the sentence-start marker by follow level (issue #193) ─────────────
+
+describe("sentence-start marker — word-sized for word voices (issue #193)", () => {
+  // Resolve the probe to a non-word level and settle into chunk 0.
+  function playAtLevel(h: Harness, level: "sentence" | "passage" | "progress-only"): void {
+    h.engine.play(0);
+    if (level === "sentence") {
+      h.adapter.last!.events.onboundary?.({ name: "sentence", charIndex: 0 });
+      h.adapter.last!.events.onend?.();
+    } else if (level === "passage") {
+      h.adapter.last!.events.onend?.();
+    } else {
+      vi.advanceTimersByTime(2000);
+    }
+    vi.advanceTimersByTime(60);
+    expect(h.levels).toEqual([level]);
+  }
+
+  function isWholeChunk(range: { start: number; end: number }, c: SpeechChunk): boolean {
+    return range.start === c.startGrapheme && range.end === c.endGrapheme;
+  }
+
+  it("word level: every onstart emission is word-sized, never the whole chunk", () => {
+    const chunks = makeChunks();
+    const h = makeEngine(chunks);
+    playWordCapable(h);
+    const expected = [
+      { start: 0, end: 4 }, // "Zero"
+      { start: 9, end: 14 }, // "Three"
+      { start: 20, end: 23 }, // "Six"
+    ];
+    for (let i = 0; i < chunks.length; i++) {
+      const before = h.spokenRanges.length;
+      h.adapter.last!.events.onstart?.();
+      const emitted = h.spokenRanges.slice(before);
+      expect(emitted).toEqual([expected[i]]);
+      expect(isWholeChunk(emitted[0]!, chunks[i]!)).toBe(false);
+      h.adapter.last!.events.onend?.();
+    }
+  });
+
+  it("word level: a paused seek emits the target's first word, never the whole chunk", () => {
+    const chunks = makeChunks();
+    const h = makeEngine(chunks);
+    playWordCapable(h);
+    h.adapter.last!.events.onstart?.();
+    h.engine.pause();
+    const before = h.spokenRanges.length;
+    h.engine.seekWhilePaused(12); // into chunk 1 "Three four."
+    expect(h.spokenRanges.slice(before)).toEqual([{ start: 9, end: 14 }]);
+    for (const range of h.spokenRanges) {
+      for (const c of chunks) expect(isWholeChunk(range, c)).toBe(false);
+    }
+  });
+
+  it("word level: the first word follows the whitespace rule", () => {
+    const h = makeEngine([chunk("Hello, wide world.", 0)]);
+    playWordCapable(h);
+    h.adapter.last!.events.onstart?.();
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 0, end: 6 });
+  });
+
+  for (const level of ["sentence", "passage", "progress-only"] as const) {
+    it(`${level} level: onstart keeps marking the whole chunk`, () => {
+      const h = makeEngine();
+      playAtLevel(h, level);
+      h.adapter.last!.events.onstart?.();
+      expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 0, end: 9 });
+    });
+
+    it(`${level} level: a paused seek keeps marking the whole chunk`, () => {
+      const h = makeEngine();
+      playAtLevel(h, level);
+      h.adapter.last!.events.onstart?.();
+      h.engine.pause();
+      h.engine.seekWhilePaused(21);
+      expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 20, end: 30 });
+    });
+  }
 });
 
 // ─── 7. seekTo — the #43 skip-controls track (issue #42 review) ─────────────
@@ -437,10 +519,10 @@ describe("seekTo — jump the playing session; the floors reset", () => {
     expect(h.levels).toEqual(["word"]);
     expect(h.adapter.last!.request.volume).toBe(1);
     expect(h.adapter.last!.request.text).toBe("Zero one.");
-    // onstart emits the whole chunk — a BACKWARD spoken start accepted,
-    // because seekTo reset the monotonic floor.
+    // onstart emits the chunk's first word — a BACKWARD spoken start
+    // accepted, because seekTo reset the monotonic floor.
     h.adapter.last!.events.onstart?.();
-    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 0, end: 9 });
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 0, end: 4 });
     expect(h.progress[h.progress.length - 1]).toBe(0);
   });
 
@@ -457,7 +539,7 @@ describe("seekTo — jump the playing session; the floors reset", () => {
     vi.advanceTimersByTime(60);
     h.adapter.last!.events.onstart?.();
     expect(h.adapter.last!.request.text).toBe("Six seven.");
-    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 20, end: 30 });
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 20, end: 23 });
   });
 
   it("a target beyond the final speakable passage finishes instead of wrapping", () => {
@@ -506,7 +588,8 @@ describe("seekWhilePaused — the paused seek preserves the paused state (issue 
     expect(h.engine.getState()).toBe("paused"); // paused preserved
     // The canonical save + the marker followed the seek WITHOUT playback.
     expect(h.progress[h.progress.length - 1]).toBe(20); // chunk 2's start
-    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 20, end: 30 });
+    // Word follow level: the marker lands on the target's first word.
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 20, end: 23 });
     expect(h.spokenRanges.length).toBe(rangesBefore + 1);
   });
 
@@ -729,7 +812,7 @@ describe("retune — rate change on the PLAYING session", () => {
     expect(h.adapter.last!.request.voiceURI).toBe("test-voice");
     // The floors reset: the re-queued utterance's start re-emits the marker.
     h.adapter.last!.events.onstart?.();
-    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 9, end: 20 });
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 9, end: 14 });
   });
 
   it("is a no-op when nothing changed", () => {
