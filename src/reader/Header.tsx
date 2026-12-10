@@ -31,7 +31,10 @@
 // D15-17) while staying keyboard/SR-reachable, and below 800px the
 // destination links move behind the Menu disclosure (issue #19; threshold
 // raised by #167 so the full Reader row never overlaps), so the row holds
-// only the brand and 44px icon buttons.
+// only the brand and 44px icon buttons. Issue #195's Full page button
+// joins the overflow tools (inline at 640px+, folded on phones), so the
+// phone row's budget is unchanged. While Full-page reading is on the whole
+// band is display:none and its 48px leaves every budget (--header-h: 0px).
 //
 // Mirrors src/a11y/SkipLink.tsx minimal-component discipline (single
 // responsibility, verbatim UI-SPEC microcopy, class hook matches CSS).
@@ -50,6 +53,7 @@ import {
   MenuIcon,
   MoreIcon,
   ReadAloudIcon,
+  FullPageIcon,
 } from "../ui/icons";
 
 interface HeaderProps {
@@ -163,6 +167,12 @@ interface HeaderProps {
   readAloudEntry?: "hidden" | "idle" | "active";
   /** Start a read-aloud session when idle; stop it when active. */
   onToggleReadAloud?: () => void;
+  /**
+   * Issue #195 — enter Full-page reading (ArticleView's ONE path, shared
+   * with the F shortcut). The header is hidden while the mode is on, so the
+   * button only ever enters; the ✕ over the page, F and Escape leave.
+   */
+  onToggleFullPage?: () => void;
 }
 
 export function Header({
@@ -186,6 +196,7 @@ export function Header({
   onToggleCorrectionView,
   readAloudEntry = "hidden",
   onToggleReadAloud,
+  onToggleFullPage,
 }: HeaderProps) {
   // Header is a useSettings consumer so the toggle's aria-pressed + glyph
   // reflect the LIVE preference without App prop-drilling. App stays unchanged.
@@ -638,6 +649,28 @@ export function Header({
                     onToggle={onToggleCorrectionView}
                   />
                 )}
+              {/*
+                Issue #195 — Full page (CONTEXT.md "Full-page reading"):
+                the header leaves and the page fills the screen. Last of
+                the overflow tools: inline at 640px+, folded on phones so
+                the phone row's four-icon budget holds. A plain button —
+                the band is gone while the mode is on, so it only enters.
+              */}
+              {onToggleFullPage && (
+                <button
+                  type="button"
+                  className="btn btn-icon full-page-toggle"
+                  aria-label="Full page"
+                  aria-keyshortcuts="F"
+                  title="Full page: hide the header and fill the screen (F)"
+                  onClick={() => {
+                    closeToolsToToggle();
+                    onToggleFullPage();
+                  }}
+                >
+                  <FullPageIcon />
+                </button>
+              )}
             </div>
           </div>
         )}

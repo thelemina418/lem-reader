@@ -247,6 +247,8 @@ import { isSameText, textStamp } from "../content/sameText";
 import { ReadingActionsProvider } from "../content/render/ReadingActionsProvider";
 import { useNoticeHide } from "../reader/useNoticeHide";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
+import { useFullPageReading } from "../reader/useFullPageReading";
+import { FullPageExit } from "../reader/FullPageExit";
 
 /** The D4-10 mode-toggle handler signature (App threads a ref of this shape). */
 type ModeToggleHandler = () => void;
@@ -338,6 +340,13 @@ export interface ArticleViewProps {
    */
   readAloudToggleHandlerRef?: React.RefObject<(() => void) | null>;
   onReadAloudEntryChange?: (entry: "hidden" | "idle" | "active") => void;
+  /**
+   * Issue #195 — the Full-page reading bridge (the correction-toggle
+   * pattern): ArticleView registers its enter/leave handler so the header's
+   * Full page button shares the F shortcut's ONE path (with its passage
+   * capture); cleared on unmount.
+   */
+  fullPageToggleHandlerRef?: React.RefObject<(() => void) | null>;
   /**
    * Phase 5 Plan 05-03 (D5-09): annotations drawer open state — owned by App
    * (same lifting pattern as settingsOpen) so Header (the trigger) and this
@@ -499,6 +508,7 @@ export function ArticleView({
   onCorrectionViewChange,
   readAloudToggleHandlerRef,
   onReadAloudEntryChange,
+  fullPageToggleHandlerRef,
   drawerOpen,
   onCloseDrawer,
   detailsOpen,
@@ -1847,6 +1857,69 @@ export function ArticleView({
       window.removeEventListener("keydown", onKey);
     };
   }, [article, articleEl]);
+
+  // Issue #195 — Full-page reading (src/reader/useFullPageReading.ts). The
+  // header leaving (and the fullscreen viewport) changes the page budget, so
+  // entering and leaving keep the passage like the reading-mode toggle
+  // (D4-10): the anchor is captured BEFORE the header changes. Paged
+  // reading repaginates on the viewport resize, and PaginatedSurface's
+  // D4-11 intent anchor keeps the passage; scrolling reading lands the
+  // captured passage after the commit (the paginated→scrolling apply).
+  const pendingFullPageAnchorRef = useRef<number | null>(null);
+  const fullPage = useFullPageReading({
+    enabled: article !== null,
+    onBeforeChange: (entering) => {
+      handoff.cancelPending();
+      // The Contents dropdown hangs from the header; it closes with it.
+      const toc = tocPanelRef.current;
+      if (entering && toc?.matches(":popover-open")) toc.hidePopover();
+      pendingFullPageAnchorRef.current = captureModeSwapAnchor(!isPaginatedRef.current);
+      markProgrammaticScroll();
+    },
+  });
+  const fullPageActive = fullPage.active;
+  useEffect(() => {
+    const offset = pendingFullPageAnchorRef.current;
+    pendingFullPageAnchorRef.current = null;
+    if (offset === null || isPaginatedRef.current || correctionActiveRef.current) return;
+    if (!article || !articleRef.current) return;
+    const rafId = requestAnimationFrame(() => {
+      if (!articleRef.current) return;
+      jumpProgrammatically(article, offset, {
+        mode: "scrolling",
+        surface: null,
+        blocks: queryBlocks(articleRef.current),
+        endLanding: true,
+      });
+    });
+    return () => cancelAnimationFrame(rafId);
+    // The flip alone drives the landing; article and the jump are read as
+    // they stand at that moment (an article swap ends the mode anyway).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullPageActive]);
+  const fullPageToggle = fullPage.toggle;
+  useEffect(() => {
+    if (!fullPageToggleHandlerRef) return;
+    fullPageToggleHandlerRef.current = fullPageToggle;
+    return () => {
+      fullPageToggleHandlerRef.current = null;
+    };
+  }, [fullPageToggle, fullPageToggleHandlerRef]);
+  // Leaving by the ✕ unmounts it: focus that sat on it returns to the
+  // header's Full page button (on phones, the band's overflow disclosure
+  // that holds it), never <body>.
+  // The header may return a beat later (after the fullscreen exit lands),
+  // so the focus move waits for the flip.
+  const refocusFullPageToggleRef = useRef(false);
+  const leaveFullPageFromExit = () => {
+    refocusFullPageToggleRef.current = document.activeElement?.closest(".full-page-exit") != null;
+    fullPage.leave();
+  };
+  useEffect(() => {
+    if (fullPageActive || !refocusFullPageToggleRef.current) return;
+    refocusFullPageToggleRef.current = false;
+    focusBandControl(".full-page-toggle");
+  }, [fullPageActive]);
 
   // Spec #68 / issues #70, #71 — the Correction view renders the correction
   // engine's view model (every block, hidden ones marked), whose offset maps
@@ -3824,6 +3897,9 @@ export function ArticleView({
           never paint during the paginated pending window either (it would
           appear, then vanish at the swap — the exact first-load jump this
           plan closes). */}
+      {/* Issue #195 — the way out of Full-page reading, first in the
+          reader's tab order. Fixed over the page: it never reflows text. */}
+      {fullPageActive && <FullPageExit onExit={leaveFullPageFromExit} />}
       {!isPaginated && correctionEntry === null && (
         <ProgressHairline progress={progress} placement="viewport" />
       )}
@@ -3851,13 +3927,13 @@ export function ArticleView({
           readers. Mirrors the skip-link pattern.
         */}
         <p className="visually-hidden">
-          Keyboard shortcuts: M switches reading mode. D switches between light and dark. PageUp and
-          PageDown, ArrowLeft and ArrowRight, and Space and Shift+Space turn pages. To highlight
-          selected text, keyboard users can press H, or N to highlight and open a note. Hold a slot
-          number (1–9, or 0 for slot 10) while selecting with the pointer to save a highlight; use
-          Undo or Escape to remove the new highlight. Screen-reader users: after selecting text, Tab
-          to the "Highlight" toolbar button and press Enter — screen readers reserve single-letter
-          keys like H and N for their own navigation.
+          Keyboard shortcuts: M switches reading mode. F enters and leaves full-page reading. D
+          switches between light and dark. PageUp and PageDown, ArrowLeft and ArrowRight, and Space
+          and Shift+Space turn pages. To highlight selected text, keyboard users can press H, or N
+          to highlight and open a note. Hold a slot number (1–9, or 0 for slot 10) while selecting
+          with the pointer to save a highlight; use Undo or Escape to remove the new highlight.
+          Screen-reader users: after selecting text, Tab to the "Highlight" toolbar button and press
+          Enter — screen readers reserve single-letter keys like H and N for their own navigation.
         </p>
         {/* Phase 5 Plan 05-02 (D5-12, A11Y-08): polite live region for
             annotation announces. Concise copy ("Highlight saved." / "Highlight

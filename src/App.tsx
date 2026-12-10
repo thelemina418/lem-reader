@@ -417,6 +417,11 @@ function AppInner() {
   // ArticleView registers start-or-stop and reports the entry state.
   const readAloudToggleHandlerRef = useRef<(() => void) | null>(null);
   const [readAloudEntry, setReadAloudEntry] = useState<"hidden" | "idle" | "active">("hidden");
+  // Issue #195 — the Full-page reading bridge (same pattern): the mounted
+  // ArticleView registers enter/leave for the header's Full page button.
+  // The state itself lives in the reader (it is never remembered), and the
+  // header hides through CSS on the root attribute the reader sets.
+  const fullPageToggleHandlerRef = useRef<(() => void) | null>(null);
   // Plan 13-04 (D13-15 / Pitfall 7): in-app navigation flag. Flips true on
   // the FIRST in-app hashchange AFTER initial mount and never flips back.
   // The initial load fires no hashchange — so a fresh deep-link tab AND a
@@ -708,6 +713,7 @@ function AppInner() {
         onToggleCorrectionView={() => correctionToggleHandlerRef.current?.()}
         readAloudEntry={view.name === "article" ? readAloudEntry : "hidden"}
         onToggleReadAloud={() => readAloudToggleHandlerRef.current?.()}
+        onToggleFullPage={() => fullPageToggleHandlerRef.current?.()}
       />
       <SettingsPanel
         open={settingsOpen}
@@ -797,6 +803,7 @@ function AppInner() {
             onCorrectionViewChange={setCorrectionViewActive}
             readAloudToggleHandlerRef={readAloudToggleHandlerRef}
             onReadAloudEntryChange={setReadAloudEntry}
+            fullPageToggleHandlerRef={fullPageToggleHandlerRef}
             drawerOpen={drawerOpen}
             onCloseDrawer={() => setDrawerOpen(false)}
             detailsOpen={detailsOpen}
