@@ -9328,24 +9328,58 @@ dialog.reprocess-book {
 :root[data-full-page] .app-header {
   display: none;
 }
-/* The way out: a ✕ at the top inline-end, floating OVER the page (fixed —
-   revealing it never reflows text or repaginates). Visible after pointer
-   movement or a tap (data-revealed, ~2s), and whenever it holds keyboard
-   focus. While faded it takes no pointer events, so a tap there reaches
-   the page and only reveals it. The fade is a transition, which the
-   global reduced-motion gate makes instant. */
+/* The paged running head (Back to library + the quiet title row) leaves
+   too; its row goes to the page. The single-row template keeps the page
+   viewport in the 1fr track now that the header row is gone. Entering and
+   leaving repaginate once with the header's own change. */
+:root[data-full-page] .article-body.paginated-surface > header {
+  display: none;
+}
+:root[data-full-page] .article-body.paginated-surface {
+  grid-template-rows: minmax(0, 1fr);
+}
+/* The way out: a ✕ at the top inline-end, floating OVER the page (fixed). */
 .full-page-exit {
   position: fixed;
   top: calc(var(--ribbon-top) + var(--space-xs));
   inset-inline-end: var(--space-xs);
   z-index: var(--z-popover);
+}
+/* Reveal (one rule set for the ✕, the page-turn chevrons and the page
+   indicator with its orientation label): all are fixed chrome, so showing
+   them never reflows text or repaginates. At rest they are transparent and
+   take no pointer events (a tap there reaches the page and only reveals);
+   [data-full-page-revealed] follows pointer movement or a tap for ~2s, and
+   any of the controls holding keyboard focus keeps them all shown. The
+   fade is a transition, which the global reduced-motion gate makes
+   instant. Keyboard and swipe page turns never depend on the chevrons. */
+:root[data-full-page] .full-page-exit,
+:root[data-full-page] .page-turn,
+:root[data-full-page] .page-indicator,
+:root[data-full-page] .reading-orientation {
   opacity: 0;
   pointer-events: none;
   transition: opacity 240ms ease;
 }
-.full-page-exit[data-revealed="true"],
-.full-page-exit:focus,
-.full-page-exit:focus-visible {
+:root[data-full-page][data-full-page-revealed] .full-page-exit,
+:root[data-full-page][data-full-page-revealed] .page-turn,
+:root[data-full-page][data-full-page-revealed] .page-indicator,
+:root[data-full-page][data-full-page-revealed] .reading-orientation,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-indicator,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .reading-orientation {
   opacity: 1;
+}
+:root[data-full-page][data-full-page-revealed] .full-page-exit,
+:root[data-full-page][data-full-page-revealed] .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn {
   pointer-events: auto;
+}
+/* A boundary chevron keeps its muted register when shown. */
+:root[data-full-page][data-full-page-revealed] .page-turn[aria-disabled="true"],
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus)
+  .page-turn[aria-disabled="true"] {
+  opacity: 0.4;
 }

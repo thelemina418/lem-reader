@@ -188,6 +188,66 @@ test.describe("Full-page reading (issue #195)", () => {
     expect(await fullPageOn(page)).toBe(false);
   });
 
+  test("paged: chevrons, page indicator and running head rest hidden; pointer movement reveals the page-turn controls", async ({
+    page,
+  }) => {
+    await installFullscreen(page, "refuse");
+    await wipe(page);
+    await openPaginated(page, FIXTURE, { width: 1280, height: 800 });
+    await readOn(page, 1);
+    const chevron = page.getByRole("button", { name: "Previous page" });
+    const indicator = page.locator(".page-indicator");
+    const runningHead = page.locator(".article-body.paginated-surface > header");
+    await expect(chevron).toHaveCSS("opacity", "1");
+    await expect(runningHead).toBeVisible();
+
+    await markPaginationEpoch(page);
+    await page.keyboard.press("f");
+    await expect(header(page)).toBeHidden();
+    await waitForRepagination(page);
+    // At rest: the running head is gone; the chevrons and indicator are
+    // transparent and take no pointer events.
+    await expect(runningHead).toBeHidden();
+    await expect(chevron).toHaveCSS("opacity", "0");
+    await expect(chevron).toHaveCSS("pointer-events", "none");
+    await expect(page.getByRole("button", { name: "Previous page" })).toHaveCSS("opacity", "0");
+    await expect(indicator).toHaveCSS("opacity", "0");
+    await expect(exitButton(page)).toHaveCSS("opacity", "0");
+    // Keyboard page turns still work while they are hidden.
+    const before = (await readPagination(page))!;
+    await page.keyboard.press("ArrowRight");
+    await waitForTurnAcknowledged(page, before, "next");
+
+    // Pointer movement reveals the ✕, the chevrons and the indicator
+    // together; revealing never repaginates.
+    const seq = (await readPagination(page))!.publicationSeq;
+    await page.mouse.move(600, 400);
+    await page.mouse.move(620, 410);
+    await expect(chevron).toHaveCSS("opacity", "1");
+    await expect(chevron).toHaveCSS("pointer-events", "auto");
+    await expect(indicator).toHaveCSS("opacity", "1");
+    await expect(exitButton(page)).toHaveCSS("opacity", "1");
+    await expect(runningHead).toBeHidden();
+    expect((await readPagination(page))!.publicationSeq).toBe(seq);
+    // ~2s idle: they fade again.
+    await expect(chevron).toHaveCSS("opacity", "0", { timeout: 5_000 });
+    await expect(indicator).toHaveCSS("opacity", "0");
+    // Keyboard focus on a chevron keeps them all shown.
+    await page.evaluate(() =>
+      document.querySelector<HTMLElement>(".page-turn-previous")!.focus({ preventScroll: true }),
+    );
+    await expect(chevron).toHaveCSS("opacity", "1");
+    await expect(indicator).toHaveCSS("opacity", "1");
+    await expect(exitButton(page)).toHaveCSS("opacity", "1");
+
+    // Leaving restores the running head.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("f");
+    await expect(header(page)).toBeVisible();
+    await expect(runningHead).toBeVisible();
+    await expect(chevron).toHaveCSS("opacity", "1");
+  });
+
   test("scrolling: entering and leaving keep the passage at the reading line", async ({ page }) => {
     await wipe(page);
     await page.setViewportSize({ width: 1024, height: 600 });
