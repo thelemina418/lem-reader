@@ -4,7 +4,66 @@
 // fights the reader — manual navigation suspends following, and following
 // silently resumes when speech re-enters the reader's current view.
 import { describe, expect, it } from "vitest";
-import { paginatedFollowDecision, scrollingFollowDecision } from "../../../src/readaloud/follow";
+import {
+  paginatedFollowDecision,
+  scrollingFollowDecision,
+  spokenMarkersFor,
+} from "../../../src/readaloud/follow";
+
+describe("spokenMarkersFor — which read-aloud markers show (issue #197)", () => {
+  const word = { start: 4, end: 8 };
+  const sentence = { start: 0, end: 20 };
+
+  it("word level, sentence off (the default): the spoken word only", () => {
+    expect(
+      spokenMarkersFor({
+        followLevel: "word",
+        spokenRange: word,
+        sentenceRange: sentence,
+        showSentence: false,
+      }),
+    ).toEqual({ word, sentence: null });
+  });
+
+  it("word level, sentence on: the word over the sentence band", () => {
+    const markers = spokenMarkersFor({
+      followLevel: "word",
+      spokenRange: word,
+      sentenceRange: sentence,
+      showSentence: true,
+    });
+    // Identity-stable: the render memo comparators see the same objects.
+    expect(markers.word).toBe(word);
+    expect(markers.sentence).toBe(sentence);
+  });
+
+  for (const level of ["sentence", "passage", "progress-only"] as const) {
+    for (const showSentence of [false, true]) {
+      it(`${level} level, setting ${showSentence ? "on" : "off"}: the sentence is the one indicator`, () => {
+        // At these levels the spoken range IS the chunk being spoken.
+        const markers = spokenMarkersFor({
+          followLevel: level,
+          spokenRange: sentence,
+          sentenceRange: sentence,
+          showSentence,
+        });
+        expect(markers.word).toBeNull();
+        expect(markers.sentence).toBe(sentence);
+      });
+    }
+  }
+
+  it("nothing spoken yet draws nothing", () => {
+    expect(
+      spokenMarkersFor({
+        followLevel: "word",
+        spokenRange: null,
+        sentenceRange: null,
+        showSentence: true,
+      }),
+    ).toEqual({ word: null, sentence: null });
+  });
+});
 
 describe("paginatedFollowDecision", () => {
   it("turns to the spoken page while following (the auto page-turn)", () => {

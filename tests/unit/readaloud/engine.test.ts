@@ -100,6 +100,8 @@ interface Harness {
   progress: number[];
   /** Issue #42 — the spoken-range channel ([start, end) pairs, in order). */
   spokenRanges: { start: number; end: number }[];
+  /** Issue #197 — the spoken-sentence channel (whole chunks, in order). */
+  spokenSentences: { start: number; end: number }[];
   finished: number;
   /** Issue #239 — the finish reports (the fromPaused flag rides along). */
   finishInfos: { fromPaused: boolean }[];
@@ -120,6 +122,7 @@ function makeEngine(
     levels: [],
     progress: [],
     spokenRanges: [],
+    spokenSentences: [],
     finished: 0,
     finishInfos: [],
     errors: [],
@@ -137,6 +140,7 @@ function makeEngine(
       onFollowLevel: (l) => h.levels.push(l),
       onProgress: (o) => h.progress.push(o),
       onSpokenRange: (range) => h.spokenRanges.push(range),
+      onSpokenSentence: (range) => h.spokenSentences.push(range),
       onFinish: (info) => {
         h.finished += 1;
         h.finishInfos.push(info);
@@ -501,6 +505,44 @@ describe("sentence-start marker — word-sized for word voices (issue #193)", ()
       expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 20, end: 30 });
     });
   }
+});
+
+// ─── 6c. the spoken-sentence channel (issue #197) ───────────────────────────
+
+describe("spoken-sentence channel — the whole chunk beside the word (issue #197)", () => {
+  it("word level: each utterance start reports its first word AND the whole chunk", () => {
+    const chunks = makeChunks();
+    const h = makeEngine(chunks);
+    playWordCapable(h);
+    for (const c of chunks) {
+      h.adapter.last!.events.onstart?.();
+      expect(h.spokenSentences[h.spokenSentences.length - 1]).toEqual({
+        start: c.startGrapheme,
+        end: c.endGrapheme,
+      });
+      h.adapter.last!.events.onend?.();
+    }
+    expect(h.spokenSentences).toHaveLength(chunks.length);
+  });
+
+  it("word boundaries move the word only — the sentence channel stays quiet", () => {
+    const h = makeEngine();
+    playWordCapable(h);
+    h.adapter.last!.events.onstart?.();
+    const sentences = h.spokenSentences.length;
+    h.adapter.last!.events.onboundary?.({ name: "word", charIndex: 5, charLength: 3 });
+    expect(h.spokenRanges[h.spokenRanges.length - 1]).toEqual({ start: 5, end: 8 });
+    expect(h.spokenSentences).toHaveLength(sentences);
+  });
+
+  it("a paused seek reports the landing chunk on the sentence channel", () => {
+    const h = makeEngine();
+    playWordCapable(h);
+    h.adapter.last!.events.onstart?.();
+    h.engine.pause();
+    h.engine.seekWhilePaused(21);
+    expect(h.spokenSentences[h.spokenSentences.length - 1]).toEqual({ start: 20, end: 30 });
+  });
 });
 
 // ─── 7. seekTo — the #43 skip-controls track (issue #42 review) ─────────────

@@ -118,6 +118,12 @@
   /* Issue #42: the synthetic spoken-word marker fill, shape-distinct from
      annotation fills via its solid accent underline (A11Y-05). */
   --spoken-highlight: #e2d9c2;
+  /* Issue #197: the spoken-sentence fill — the quieter band beneath the
+     spoken word, half-way from --spoken-highlight back to the page. Derived
+     here once for every theme (custom ones included): both ends keep ink at
+     4.5:1, and an sRGB mix of the two stays between them, so the band does
+     too. */
+  --spoken-sentence-highlight: color-mix(in srgb, var(--spoken-highlight) 50%, var(--surface));
 
   /* UI-SPEC §Spacing Scale (multiples of 4) */
   --space-xs: 4px;
@@ -3192,14 +3198,46 @@ mark.highlight[data-margin-paired] {
    line-height change), so marker churn can never perturb page geometry or
    the pagination measurements. No :focus-visible rule: the mark is not
    focusable by construction. */
-mark.spoken-word {
-  background-color: var(--spoken-highlight);
+/* Issue #197: the look is a device setting — applyTheme writes the
+   --spoken-word-* / --spoken-sentence-* properties from
+   src/settings/spokenMarkers.ts; the fallbacks are the shipped look. The
+   spoken word ALWAYS keeps its underline (WCAG 1.4.1). The settings samples
+   (.spoken-*-sample) share these rules, so preview = render. */
+mark.spoken-word,
+.spoken-word-sample {
+  background-color: var(--spoken-word-bg, var(--spoken-highlight));
   color: inherit;
   border-radius: var(--radius-2xs);
   text-decoration: underline;
-  text-decoration-color: var(--accent);
-  text-decoration-thickness: 2px;
+  text-decoration-color: var(--spoken-word-underline, var(--accent));
+  text-decoration-thickness: var(--spoken-word-underline-width, 2px);
   text-underline-offset: 3px;
+}
+/* Issue #197: the word inside the shown spoken sentence — a word without
+   its own fill shows the sentence's band beneath it. */
+mark.spoken-word.in-sentence,
+.spoken-sentence-sample .spoken-word-sample {
+  background-color: var(--spoken-word-in-sentence-bg, var(--spoken-highlight));
+}
+/* Issue #197: the spoken sentence — the quieter band beneath the spoken
+   word (CONTEXT.md "Spoken sentence"). Same layout-neutral, motion-free
+   discipline as mark.spoken-word; its own class and fill token. */
+mark.spoken-sentence,
+.spoken-sentence-sample {
+  background-color: var(--spoken-sentence-bg, var(--spoken-sentence-highlight));
+  color: inherit;
+  text-decoration-line: var(--spoken-sentence-decoration, none);
+  text-decoration-color: var(--spoken-sentence-underline, var(--accent));
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+@media (forced-colors: active) {
+  /* Forced colors drop the fills: the sentence keeps a dotted underline so
+     it still reads apart from the word's solid one. */
+  mark.spoken-sentence {
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+  }
 }
 
 /* ── Issue #220: the armed hold's live selection paint ─────────────────── */
@@ -7716,6 +7754,28 @@ dialog.highlight-popover .tag-entry legend {
   color: var(--ink-soft);
 }
 .ribbon-preview .ribbon-swatch {
+  margin-inline-start: 0;
+}
+/* Issue #197 — the read-aloud marker samples: a small page tile holding
+   "Aa" drawn by the marker rules themselves (.spoken-word-sample /
+   .spoken-sentence-sample share mark.spoken-*'s rules — preview = render).
+   Decorative (aria-hidden); the row's text label names the choice. */
+.spoken-marker-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline: var(--space-sm);
+  padding-block: 2px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  line-height: 1.4;
+}
+.ribbon-preview .spoken-marker-swatch {
   margin-inline-start: 0;
 }
 .highlight-slot-preview {

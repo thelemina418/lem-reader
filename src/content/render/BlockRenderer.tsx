@@ -53,7 +53,7 @@ import {
 // reserved id that keeps the synthetic read-aloud highlight out of the a11y
 // tree, and the synthetic-entry builder the scrolling walk consumes. The
 // mark anatomy itself is the shared SpokenMark (one copy for both twins).
-import { isSpokenMarkerId, spokenMarkerEntry } from "../../annotations/spokenMarker";
+import { spokenMarkKind, spokenMarkerEntries } from "../../annotations/spokenMarker";
 import { SpokenMark } from "./SpokenMark";
 // Issue #118 — the ONE shared mark-trait helpers (className + aria-label),
 // used verbatim by the InlineRenderer prose twin.
@@ -382,8 +382,13 @@ export function BlockView({
               // the SAME aria-hidden, non-focusable anatomy as the prose
               // path (the shared SpokenMark) — never in the accessibility
               // tree, never a popover target.
-              if (isSpokenMarkerId(seg.entry.id)) {
-                return <SpokenMark key={i}>{seg.text}</SpokenMark>;
+              const spokenKind = spokenMarkKind(seg.entry.id);
+              if (spokenKind !== null) {
+                return (
+                  <SpokenMark key={i} kind={spokenKind}>
+                    {seg.text}
+                  </SpokenMark>
+                );
               }
               const status = seg.entry.status ?? "confident";
               // Issue #118 — the named-color modifier + the announced label
@@ -866,6 +871,7 @@ export const ArticleBody = memo(
     article,
     highlights: explicitHighlights,
     spokenRange,
+    spokenSentenceRange,
     blockWindow,
     measurementProjection = false,
     contentRange,
@@ -917,6 +923,13 @@ export const ArticleBody = memo(
      * per-word re-render stays scoped to the marker channel.
      */
     spokenRange?: GraphemeRange | null;
+    /**
+     * Issue #197: the spoken sentence's range, drawn beneath the spoken word
+     * (mark.spoken-sentence, cut around the word and the annotations). Same
+     * contract as spokenRange: null/absent → no band; never on the hidden
+     * measurement body.
+     */
+    spokenSentenceRange?: GraphemeRange | null;
     /**
      * Issue #244 — a node rendered in-flow directly AFTER the block with
      * this data-block-index (scrolling whole-article bodies only — the
@@ -1015,8 +1028,15 @@ export const ArticleBody = memo(
     // Issue #42: the synthetic spoken-word entry joins the SAME slicing
     // input — the slicer clips it per block like any highlight; the
     // renderers branch on the reserved id for the aria-hidden anatomy.
-    if (spokenRange != null) {
-      effectiveHighlights.push(spokenMarkerEntry(spokenRange));
+    // Issue #197 — the spoken sentence joins too, cut around the word and
+    // the annotations (the slicer draws disjoint ranges only).
+    if (spokenRange != null || spokenSentenceRange != null) {
+      effectiveHighlights.push(
+        ...spokenMarkerEntries(
+          { word: spokenRange ?? null, sentence: spokenSentenceRange ?? null },
+          effectiveHighlights,
+        ),
+      );
     }
 
     // 260820: the linear cumulative block-start index (see
@@ -1264,6 +1284,7 @@ export const ArticleBody = memo(
     prev.blockWindow === next.blockWindow &&
     prev.highlights === next.highlights &&
     prev.spokenRange === next.spokenRange &&
+    prev.spokenSentenceRange === next.spokenSentenceRange &&
     prev.measurementProjection === next.measurementProjection &&
     prev.contentRange === next.contentRange &&
     prev.boundarySlot?.afterBlockIndex === next.boundarySlot?.afterBlockIndex &&

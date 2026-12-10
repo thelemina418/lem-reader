@@ -689,6 +689,15 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // present only when the export carried them.
       progressRibbonThicknessPx: p.progressRibbonThicknessPx,
       progressRibbonPlacement: p.progressRibbonPlacement,
+      // Issue #197 — the read-aloud marker looks: additive optionals,
+      // present only when the export carried them.
+      spokenWordStyle: p.spokenWordStyle,
+      spokenWordColor: p.spokenWordColor,
+      spokenWordCustomColor: p.spokenWordCustomColor,
+      spokenSentenceVisible: p.spokenSentenceVisible,
+      spokenSentenceStyle: p.spokenSentenceStyle,
+      spokenSentenceColor: p.spokenSentenceColor,
+      spokenSentenceCustomColor: p.spokenSentenceCustomColor,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

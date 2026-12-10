@@ -94,6 +94,9 @@ export interface UseReadAloudHandlers {
    * progress currency only; hosts must not move the marker for it.
    */
   onListenSpoken?: (range: GraphemeRange) => void;
+  /** Issue #197 — the spoken-sentence channel: the whole chunk being
+   * spoken, emitted right after each chunk's start range. */
+  onListenSpokenSentence?: (range: GraphemeRange) => void;
   /** The article completed by ear (or through the seek-to-end seam). The
    * handler FLUSHES the departing position and decides (issue #239): return
    * "continue" to hold the session end for a whole-book handoff — the host
@@ -322,6 +325,7 @@ export function useReadAloud(
           handlersRef.current.onListenProgress(offset);
         },
         onSpokenRange: (range) => handlersRef.current.onListenSpoken?.(range),
+        onSpokenSentence: (range) => handlersRef.current.onListenSpokenSentence?.(range),
         onFinish: (info) => {
           // The handler ALWAYS runs — it flushes the departing position for
           // every finish, paused or not. Issue #239 — its "continue"
