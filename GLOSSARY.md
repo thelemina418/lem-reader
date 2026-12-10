@@ -93,7 +93,7 @@ Whether the chosen theme shows its Light or its Dark version, or follows the dev
 _Avoid_: theme (when meaning light/dark), dark theme, color scheme
 
 **Progress ribbon**:
-The band under the header showing how far through the current reading the reader is. It is decorative; screen readers hear progress another way. Its look is a device setting, kept across theme and appearance changes.
+The band along the top edge (under the header) or the bottom edge of the reading view showing how far through the current reading the reader is. It is decorative; screen readers hear progress another way. Its placement and look are device settings, kept across theme and appearance changes. At the bottom it sits on the very edge, below the transport bar, so it never moves when read-aloud starts or stops. It stays in full-page reading — it is the orientation cue that remains.
 _Avoid_: hairline, progress bar (when meaning the reader's ribbon)
 
 **Custom theme**:
