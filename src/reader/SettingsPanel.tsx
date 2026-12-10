@@ -119,15 +119,19 @@ const LazyImportPreviewDialog = lazy(() =>
 // bus module (the broadcast without the graph).
 import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotBus";
 
-/** Issue #46 — a non-default place for focus to land when Settings opens. */
-export type SettingsFocusTarget = "export-bundle";
+// Issue #198 — the ONE Settings-launch seam owns the focus-target vocabulary
+// (issue #46's "export-bundle" plus the highlight-slot targets).
+import { settingsFocusSelector, type SettingsFocusTarget } from "./settingsLaunch";
 
 interface SettingsPanelProps {
   open: boolean;
   onClose: () => void;
   /** Issue #46 — where focus lands on open: the first control by default;
    * "export-bundle" expands "Your data" and focuses "Export library bundle"
-   * (the Legacy-domain notice's action — it never starts the export). */
+   * (the Legacy-domain notice's action — it never starts the export).
+   * Issue #198 — "highlight-slots" expands Highlights and focuses the slot
+   * editor's heading; { slotName } also expands that slot's editor and
+   * focuses its name field. */
   initialFocus?: SettingsFocusTarget;
 }
 
@@ -266,17 +270,18 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       // library bundle") wins: its collapsed "Your data" group is expanded
       // so it can take focus. A disabled target (busy, insecure context)
       // falls back to the default.
-      const target = initialFocus
-        ? dlg.querySelector<HTMLButtonElement>(`[data-settings-focus="${initialFocus}"]`)
+      const found = initialFocus
+        ? dlg.querySelector<HTMLElement>(settingsFocusSelector(initialFocus))
         : null;
-      if (target && !target.disabled) {
+      const target = found && !(found as HTMLButtonElement).disabled ? found : null;
+      if (target) {
         const group = target.closest("details");
         if (group) group.open = true;
       }
       // Default: the first focusable control — the .settings-close button
       // (panel header) in DOM order.
       const first =
-        (target && !target.disabled ? target : null) ??
+        target ??
         dlg.querySelector<HTMLElement>(
           "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
         ) ??
@@ -1007,7 +1012,15 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 Shows each highlight's note beside its passage when the screen is wide enough.
               </p>
             </fieldset>
-            {open && <HighlightSlotSettings />}
+            {open && (
+              <HighlightSlotSettings
+                // Issue #198 — a New slot launch opens Settings on that
+                // slot's editor (its name field takes focus on open).
+                initialOpenSlotId={
+                  typeof initialFocus === "object" ? initialFocus.slotName : undefined
+                }
+              />
+            )}
           </details>
           <details className="settings-group">
             <summary>Your data</summary>

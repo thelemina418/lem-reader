@@ -3666,6 +3666,28 @@ dialog.highlight-popover .tag-entry {
   text-align: start;
   white-space: normal;
 }
+/* Issue #198 — New slot… / Edit slots… under the pills: quiet text actions,
+   wrapping at narrow widths; the at-ten reason wraps onto its own line. */
+.highlight-slot-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+.highlight-slot-entry-actions .btn {
+  min-height: calc(var(--touch) - 12px);
+  padding-block: 0;
+  font-size: 13px;
+}
+.highlight-slot-entry-actions .btn[aria-disabled="true"] {
+  color: var(--ink-soft);
+  cursor: default;
+}
+.highlight-slot-entry-actions .settings-help {
+  flex-basis: 100%;
+  font-size: 13px;
+}
 .highlight-slot-entry .status {
   margin-top: var(--space-xs);
   font-family: var(--font-ui);
@@ -7418,6 +7440,16 @@ dialog.highlight-popover .tag-entry legend {
   flex-direction: column;
   gap: var(--space-lg);
   margin-block-start: var(--space-sm);
+}
+/* Issue #198 — the slot editor's heading (Edit slots… lands focus here); the
+   same register as the group's "Notes" legend. The bottom margin is the
+   flex gap's job. */
+.highlight-slots-heading {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
 }
 /* The collapsed accordion rows: one full-width disclosure button per slot.
    A quiet list — hairline separators, no card walls (the field feedback: the

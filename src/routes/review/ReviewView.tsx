@@ -134,6 +134,7 @@ import { DeleteHighlightConfirm, HIGHLIGHT_REMOVE_FAILED_COPY } from "./DeleteHi
 // Issue #119 — the in-place highlight-color editor: the SAME picker component
 // the reader's NotePopover hosts, wrapped in this surface's dialog grammar.
 import { ReviewColorDialog } from "./ReviewColorDialog";
+import { useSlotEditing } from "../../reader/annotations/useSlotEditing";
 // Issue #119 — the ONE color write seam (the same seam the reader's picker
 // commits through) + the shared named-color labels (A11Y-05 — the review row
 // and dialog carry the visible text label, never color alone).
@@ -746,6 +747,8 @@ export function ReviewView({
   // Like notes, color is keyed to highlightId alone, so the dialog opens for
   // ANY row — ambiguous and orphan-tail rows included.
   const [colorTarget, setColorTarget] = useState<HighlightReviewEntry | null>(null);
+  // Issue #198 — the color dialog's Edit slots… (the ONE Settings-launch seam).
+  const slotEditing = useSlotEditing();
   // Issue #210 — the article-note row whose editor session is open, plus
   // the clicked Edit trigger (focus returns to it on a safe close). The
   // session is INLINE in the row: no navigation, no reading-position
@@ -1539,6 +1542,7 @@ export function ReviewView({
             : ""
         }
         onClose={() => setColorTarget(null)}
+        onEditSlots={slotEditing?.editSlots}
       />
     </main>
   );

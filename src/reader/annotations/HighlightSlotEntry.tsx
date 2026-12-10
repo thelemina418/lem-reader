@@ -32,6 +32,7 @@ import { SlotSwatch } from "./SlotSwatch";
 import type { HighlightTintBases } from "../../settings/highlightTint";
 // Issue #41 — the ONE label vocabulary (an unnamed slot reads "Slot 6 · Neutral").
 import { slotDisplayName } from "../../annotations/highlightSlots";
+import { SLOTS_FULL_COPY } from "./useSlotEditing";
 
 /** "Apply slot 2: Yellow" / "Apply Slot 6 · Neutral" — the pill's name. */
 function applyLabel(slot: HighlightSlot, index: number): string {
@@ -57,6 +58,15 @@ interface HighlightSlotEntryProps {
    * fields back before this resolves.
    */
   onApply: (slot: HighlightSlot) => Promise<void>;
+  /** Issue #198 — "Edit slots…": the host closes itself the normal way,
+   * then Settings opens at the slot editor. Absent: not offered. */
+  onEditSlots?: () => void;
+  /** Issue #198 — "New slot…" (the annotation panel only). Absent: not
+   * offered. */
+  onNewSlot?: () => void;
+  /** Issue #198 — all ten slots are in use: New slot… stays visible but
+   * unavailable, and says why. */
+  slotsFull?: boolean;
 }
 
 /**
@@ -72,10 +82,14 @@ export function HighlightSlotEntry({
   bases,
   onApply,
   compact = false,
+  onEditSlots,
+  onNewSlot,
+  slotsFull = false,
 }: HighlightSlotEntryProps) {
   const [statusCopy, setStatusCopy] = useState<string | null>(null);
   const { activeLabel, inspectionProps } = useActionInspection();
   const labelId = useId();
+  const fullId = useId();
 
   async function commit(slot: HighlightSlot) {
     setStatusCopy(null);
@@ -115,6 +129,40 @@ export function HighlightSlotEntry({
           </button>
         ))}
       </div>
+      {(onEditSlots || onNewSlot) && (
+        <div className="highlight-slot-entry-actions">
+          {onNewSlot && (
+            // Issue #198 — at ten slots it stays visible and focusable
+            // (aria-disabled, never `disabled` — the slot editor's bound
+            // discipline) with its reason shown beside it.
+            <button
+              type="button"
+              className="btn btn-quiet highlight-slot-entry-new"
+              aria-disabled={slotsFull ? true : undefined}
+              aria-describedby={slotsFull ? fullId : undefined}
+              onClick={() => {
+                if (!slotsFull) onNewSlot();
+              }}
+            >
+              New slot…
+            </button>
+          )}
+          {onEditSlots && (
+            <button
+              type="button"
+              className="btn btn-quiet highlight-slot-entry-edit"
+              onClick={onEditSlots}
+            >
+              Edit slots…
+            </button>
+          )}
+          {onNewSlot && slotsFull && (
+            <span className="settings-help" id={fullId}>
+              {SLOTS_FULL_COPY}
+            </span>
+          )}
+        </div>
+      )}
       {compact && (
         <div
           id={labelId}

@@ -703,3 +703,39 @@ it("starts with Reading open and preserves independent disclosure choices while 
   expect(appearance.open).toBe(true);
   expect(data.open).toBe(false);
 });
+
+// Issue #198 — the Settings-launch focus targets for the slot editor.
+describe("SettingsPanel — highlight-slot focus targets (issue #198)", () => {
+  function highlightsGroup(): HTMLDetailsElement {
+    const summary = Array.from(document.querySelectorAll(".settings-group > summary")).find(
+      (el) => el.textContent === "Highlights",
+    );
+    return summary!.parentElement as HTMLDetailsElement;
+  }
+
+  it('"highlight-slots" expands Highlights and focuses the slot editor heading', () => {
+    render(
+      <SettingsProvider>
+        <SettingsPanel open={true} onClose={() => undefined} initialFocus="highlight-slots" />
+      </SettingsProvider>,
+    );
+    expect(highlightsGroup().open).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Slots" }));
+    // No slot editor is expanded: the reader starts from the list.
+    expect(screen.queryByLabelText("Slot 2 name")).toBeNull();
+  });
+
+  it("{ slotName } expands that slot's editor and focuses its name field", () => {
+    render(
+      <SettingsProvider>
+        <SettingsPanel
+          open={true}
+          onClose={() => undefined}
+          initialFocus={{ slotName: "slot-2" }}
+        />
+      </SettingsProvider>,
+    );
+    expect(highlightsGroup().open).toBe(true);
+    expect(document.activeElement).toBe(screen.getByLabelText("Slot 2 name"));
+  });
+});

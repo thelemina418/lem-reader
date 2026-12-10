@@ -482,17 +482,23 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(320);
-    // Compact controls keep all six actions in one row at the reflow target.
+    // Compact controls keep the five slot pills in one row at the reflow
+    // target. Issue #198 — with New slot ("+") the seven 44px actions no
+    // longer fit one 320px row: the "+ / Highlight + note" group wraps
+    // below as a whole (the .selection-toolbar-main contract), every target
+    // full-size and inside the viewport.
     const buttons = toolbar.getByRole("button");
     const boxes = await buttons.evaluateAll((elements) =>
       elements.map((el) => {
         const rect = el.getBoundingClientRect();
-        return { top: rect.top, width: rect.width, height: rect.height };
+        return { top: rect.top, right: rect.right, width: rect.width, height: rect.height };
       }),
     );
-    expect(boxes).toHaveLength(6);
-    expect(new Set(boxes.map((rect) => Math.round(rect.top))).size).toBe(1);
+    expect(boxes).toHaveLength(7);
+    expect(new Set(boxes.slice(0, 5).map((rect) => Math.round(rect.top))).size).toBe(1);
+    expect(new Set(boxes.slice(5).map((rect) => Math.round(rect.top))).size).toBe(1);
     for (const rect of boxes) {
+      expect(rect.right).toBeLessThanOrEqual(320);
       expect(rect.width).toBeGreaterThanOrEqual(44);
       expect(rect.height).toBeGreaterThanOrEqual(44);
     }
