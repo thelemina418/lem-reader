@@ -89,14 +89,26 @@ export interface ReadAloudEngineCallbacks {
   onProgress?(canonicalGrapheme: number): void;
   /** Issue #42 — the spoken-range channel for the visual marker: the
    * canonical [start, end) grapheme range speech is currently inside. A word
-   * boundary emits the word's range; an utterance start emits the whole
-   * chunk (the passage marker until the first boundary arrives); a chunk
-   * completion emits a zero-width [end, end) sentinel that carries progress
-   * but must NOT move the marker (the next utterance's start immediately
-   * replaces it). Starts never move backward within a session — a skip-BACK
+   * boundary emits the word's range. An utterance start (and a paused
+   * seek/skip landing) emits the chunk's start range, sized by the follow
+   * level (issue #193): at "word" it is the chunk's FIRST WORD only (the
+   * same whitespace rule as mapBoundaryRangeToCanonical) — the Spoken word
+   * never covers more than one word, not even for an instant at a
+   * sentence's start; at "sentence"/"passage"/"progress-only" it is the
+   * whole chunk, the honest position for a voice that reports no words. A
+   * chunk completion emits a zero-width [end, end) sentinel that carries
+   * progress but must NOT move the marker (the next utterance's start
+   * immediately replaces it). Starts never move backward within a session — a skip-BACK
    * transport (#43) resets the floor explicitly by routing through seekTo()
    * (or stop→play for a fresh session), never through this channel alone. */
   onSpokenRange?(range: GraphemeRange): void;
+  /** Issue #197 — the spoken-sentence channel: the WHOLE chunk being spoken
+   * (a chunk is the reading's sentence unit), emitted right after the
+   * chunk's start range on onSpokenRange (utterance start, paused seek/skip
+   * landing), at every follow level. The host decides what to draw: at
+   * "word" it is the band beneath the spoken word; at the other levels the
+   * spoken range already IS the chunk. */
+  onSpokenSentence?(range: GraphemeRange): void;
   /** The last chunk finished — the article was completed by ear. Issue
    * #239 — fromPaused distinguishes a seekToEnd() finish that landed while
    * PAUSED (the reader is HOLDING the book — the host must not hand off to
@@ -389,9 +401,9 @@ export class ReadAloudEngine {
     this.lastReported = -1;
     this.lastSpokenStart = -1;
     this.reportProgress(chunk.startGrapheme);
-    // The whole-chunk passage range (an utterance start never fires while
-    // paused, so the seek itself emits the marker's landing range).
-    this.reportSpoken({ start: chunk.startGrapheme, end: chunk.endGrapheme });
+    // The marker's landing range (an utterance start never fires while
+    // paused, so the seek itself emits it) — sized by the follow level.
+    this.reportChunkStart(chunk);
   }
 
   /**
@@ -743,9 +755,10 @@ export class ReadAloudEngine {
           this.chunkQueuedUnstarted = false;
           this.spokenThisSession = true;
           utteranceProgress(chunk.startGrapheme);
-          // Passage marker until the first boundary arrives (for a
-          // progress-only voice this IS the marker: the whole chunk).
-          this.reportSpoken({ start: chunk.startGrapheme, end: chunk.endGrapheme });
+          // The chunk's start range: its first word for a word voice (issue
+          // #193 — never a whole-sentence flash before the first boundary);
+          // the whole chunk for a voice that reports no words.
+          this.reportChunkStart(chunk);
         },
         onboundary: (event) => {
           if (this.isStale(generation)) return;
@@ -808,6 +821,23 @@ export class ReadAloudEngine {
     this.callbacks.onProgress?.(canonical);
   }
 
+  /** Issue #193 — the marker range a chunk's start emits (utterance start,
+   * paused seek/skip landing). At follow level "word" it is the chunk's
+   * first word, found by the same whitespace rule a length-less boundary
+   * uses — never the whole chunk; at every other level the whole chunk is
+   * the honest position. */
+  private chunkStartRange(chunk: SpeechChunk): GraphemeRange {
+    if (this.followLevel !== "word") {
+      return { start: chunk.startGrapheme, end: chunk.endGrapheme };
+    }
+    return (
+      mapBoundaryRangeToCanonical(chunk, { charIndex: 0 }) ?? {
+        start: chunk.startGrapheme,
+        end: chunk.startGrapheme,
+      }
+    );
+  }
+
   /** Issue #42 spoken-range guard: backward starts are dropped; equal starts
    * pass (the chunk-boundary passage refresh after the zero-width end
    * sentinel), so the marker always reflects the CURRENT utterance. */
@@ -815,6 +845,17 @@ export class ReadAloudEngine {
     if (range.start < this.lastSpokenStart) return;
     this.lastSpokenStart = range.start;
     this.callbacks.onSpokenRange?.(range);
+  }
+
+  /** A chunk's start (utterance start, paused seek/skip landing): its start
+   * range through the spoken-range guard, then — issue #197 — the whole
+   * chunk on the spoken-sentence channel. A start the guard drops (a stale
+   * backward start) reports neither. */
+  private reportChunkStart(chunk: SpeechChunk): void {
+    const range = this.chunkStartRange(chunk);
+    if (range.start < this.lastSpokenStart) return;
+    this.reportSpoken(range);
+    this.callbacks.onSpokenSentence?.({ start: chunk.startGrapheme, end: chunk.endGrapheme });
   }
 
   private setState(state: TransportState): void {

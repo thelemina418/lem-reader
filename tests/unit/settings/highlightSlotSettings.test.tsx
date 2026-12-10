@@ -448,7 +448,7 @@ function rowToggles(): HTMLElement[] {
 }
 
 describe("HighlightSlotSettings — add, remove, reorder (issue #41)", () => {
-  it("Add slot appends an unnamed Neutral slot, opens it, and focuses its name field", async () => {
+  it("Add slot appends an unnamed copy of the default slot, opens it, and focuses its name field", async () => {
     const latest = await mountWithLatest();
     fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
     const slots = latest.current!.highlightSlots;

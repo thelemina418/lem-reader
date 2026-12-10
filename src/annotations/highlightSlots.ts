@@ -112,14 +112,30 @@ export function newSlotId(): string {
   return `s-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Issue #41 — append an unnamed Neutral slot with no tags. At the
- * ten-slot bound the SAME list returns (nothing to add). */
-export function addSlot(slots: HighlightSlot[]): HighlightSlot[] {
+/** Issue #41 — append a new slot; issue #198 — it starts as a COPY of the
+ * default slot's color choice (named fill, remembered hex, which source is
+ * active) and tags, unnamed, so it reads "Slot N · <color>". One rule for
+ * every place a slot is made (Settings' Add, the annotation panel's New
+ * slot…, the selection toolbar's +). At the ten-slot bound the SAME list
+ * returns (nothing to add). */
+export function addSlot(slots: HighlightSlot[], defaultHighlightSlotId: string): HighlightSlot[] {
   if (slots.length >= MAX_HIGHLIGHT_SLOTS) return slots;
   const taken = new Set(slots.map((s) => s.id));
   let id = newSlotId();
   while (taken.has(id)) id = newSlotId();
-  return [...slots, { id, name: "", color: "default", customColorActive: false, tags: [] }];
+  const source = slots[defaultSlotIndex(slots, defaultHighlightSlotId)];
+  return [
+    ...slots,
+    {
+      id,
+      name: "",
+      color: source?.color ?? "default",
+      // Absent stays absent (the stored row stays JSON-clean).
+      ...(source?.customColor !== undefined ? { customColor: source.customColor } : {}),
+      customColorActive: source?.customColorActive ?? false,
+      tags: [...(source?.tags ?? [])],
+    },
+  ];
 }
 
 /**

@@ -81,10 +81,21 @@
      the lit underline is a border COLOR by default (the wash joins it via
      border-image in the specialty section below). */
   --progress-fill: var(--accent);
-  /* Issue #168 — the progress ribbon's height (the Medium default; applyTheme
+  /* Issue #168 — the progress ribbon's height (the 4px default; applyTheme
      and the index.html paint hint write the reader's thickness, 0px when
-     the ribbon is hidden). It is part of the paginated page budget. */
+     the ribbon is hidden). It is part of the paginated page budget. Issue
+     #196 — the placement splits it by edge: --ribbon-top feeds the chrome
+     offsets under the header, --ribbon-bottom the chrome offsets above the
+     viewport's bottom edge; the other edge's share is 0px. The page budget
+     always spends the whole --ribbon-height. */
   --ribbon-height: 4px;
+  --ribbon-top: 4px;
+  --ribbon-bottom: 0px;
+  /* Issue #195 — the app header's share of the reader's budgets: the 48px
+     band, or 0px while Full-page reading hides it (below). Every reader
+     offset and page budget that clears the header spends this, so the
+     page fills the screen and the ribbon keeps its placement. */
+  --header-h: 48px;
   --band-edge: var(--brass-bright);
   --lit-underline: var(--brass-bright);
   /* Warm paper (sepia) — the optional manila reading room, a deliberate
@@ -112,6 +123,12 @@
   /* Issue #42: the synthetic spoken-word marker fill, shape-distinct from
      annotation fills via its solid accent underline (A11Y-05). */
   --spoken-highlight: #e2d9c2;
+  /* Issue #197: the spoken-sentence fill — the quieter band beneath the
+     spoken word, half-way from --spoken-highlight back to the page. Derived
+     here once for every theme (custom ones included): both ends keep ink at
+     4.5:1, and an sRGB mix of the two stays between them, so the band does
+     too. */
+  --spoken-sentence-highlight: color-mix(in srgb, var(--spoken-highlight) 50%, var(--surface));
 
   /* UI-SPEC §Spacing Scale (multiples of 4) */
   --space-xs: 4px;
@@ -887,12 +904,14 @@ main#main.library-main {
    scroll/rubber-band seam. */
 main#main.paginated-main {
   box-sizing: border-box;
-  height: calc(100vh - 48px);
-  height: calc(100dvh - 48px);
-  /* Issue #168 — the ribbon sits at the top of main: its height joins the
-     top inset so the page starts below it and the surface (budgeted with
-     the same --ribbon-height) fills main exactly. */
-  padding-block: calc(var(--space-2xl) + var(--ribbon-height)) var(--space-2xl);
+  height: calc(100vh - var(--header-h));
+  height: calc(100dvh - var(--header-h));
+  /* Issue #168 — the ribbon's height joins the inset on its edge (issue
+     #196: top under the header, or bottom at the viewport's edge), so the
+     page clears it and the surface (budgeted with the same --ribbon-height)
+     fills main exactly. */
+  padding-block: calc(var(--space-2xl) + var(--ribbon-top))
+    calc(var(--space-2xl) + var(--ribbon-bottom));
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -1190,7 +1209,7 @@ a:hover {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--touch) + var(--space-md));
+  bottom: calc(var(--touch) + var(--space-md) + var(--ribbon-bottom));
   display: flex;
   /* Issue #124 — a column: the hidden-notice card stacks with this one. */
   flex-direction: column;
@@ -2402,14 +2421,15 @@ dialog.add-dialog {
   pointer-events: none; /* decorative — never intercepts clicks */
 }
 /* The reader's progress ribbon (issue #168, GLOSSARY "Progress ribbon"),
-   fixed immediately under the 48px header. Its height is the reader's
-   thickness (--ribbon-height: Thin 2 / Medium 4 / Bold 6px) and is spent
+   fixed immediately under the 48px header (or, issue #196, on the bottom
+   edge — below). Its height is the reader's thickness (--ribbon-height:
+   the 2–32px slider, 4px by default) and is spent
    from the paginated page budget below. The track is raised so the unread
    part reads as a channel, not a faint tint. Fill = the reader's walked
    color (--ribbon-fill) or the theme's --progress-fill. */
 .progress-hairline-viewport {
   position: fixed;
-  top: 48px; /* immediately under the .app-header (min-height: 48px) */
+  top: var(--header-h); /* immediately under the .app-header (min-height: 48px) */
   left: 0;
   right: 0;
   height: var(--ribbon-height);
@@ -2418,6 +2438,14 @@ dialog.add-dialog {
     --z-chrome
   ); /* above article content, below .app-header (z-index: 10) and
                  below dialogs (top-layer, unaffected by z-index) */
+}
+/* Issue #196 — Bottom placement: the ribbon sits on the viewport's very
+   edge. Every bottom chrome band (the read-aloud transport, the chevrons'
+   phone seats, the completion / chapter-nav buttons) rides --ribbon-bottom
+   above it, so the ribbon never moves when read-aloud starts or stops. */
+:root[data-progress-ribbon-placement="bottom"] .progress-hairline-viewport {
+  top: auto;
+  bottom: 0;
 }
 /* Hidden removes the space too: --ribbon-height is 0px, and the element
    stops painting at all. */
@@ -2504,7 +2532,7 @@ dialog.add-dialog {
      feature-gated — source-order doubling (the old height fallback trick)
      would make var() consumers invalid at computed-value time on legacy
      engines instead of falling back. */
-  --paginated-budget: calc(100vh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));
+  --paginated-budget: calc(100vh - var(--header-h) - var(--ribbon-height) - 2 * var(--space-2xl));
   height: var(--paginated-budget);
   /* Mobile browser chrome changes the visible page height without changing
      legacy `vh`. Size the source geometry box to the dynamic viewport so the
@@ -2545,7 +2573,9 @@ dialog.add-dialog {
 }
 @supports (height: 100dvh) {
   .article-body.paginated-surface {
-    --paginated-budget: calc(100dvh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));
+    --paginated-budget: calc(
+      100dvh - var(--header-h) - var(--ribbon-height) - 2 * var(--space-2xl)
+    );
   }
 }
 
@@ -2726,7 +2756,7 @@ dialog.add-dialog {
    intercepts chevron clicks. */
 .page-indicator {
   position: fixed;
-  top: calc(48px + var(--ribbon-height) + var(--space-sm));
+  top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm));
   right: var(--space-sm);
   font:
     400 14px/1.45 system-ui,
@@ -2752,7 +2782,7 @@ dialog.add-dialog {
 
 .reading-orientation {
   position: fixed;
-  top: calc(48px + var(--ribbon-height) + var(--space-sm) + 1.6em);
+  top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm) + 1.6em);
   right: var(--space-sm);
   max-width: min(60vw, 24em);
   font: 400 14px/1.45 var(--font-ui);
@@ -2814,7 +2844,7 @@ dialog.add-dialog {
 @media (max-width: 639px) {
   .page-turn {
     top: auto;
-    bottom: var(--space-xs);
+    bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   }
   /* The centered chapter link shares that band: keep its text between the
      corner chevrons. */
@@ -2827,7 +2857,7 @@ dialog.add-dialog {
      budget, 40px shorter than the phone layout), so the 24px glyph sits in
      that band, clear of the text — no extra page budget is spent. */
   body:has(.readaloud-bar--expanded) .page-turn {
-    bottom: calc(var(--space-xs) + var(--readaloud-h, 0px));
+    bottom: calc(var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, 0px));
   }
 }
 /* Standard visible-focus baseline (UI-SPEC §Interaction 4 — inherits the
@@ -3175,14 +3205,46 @@ mark.highlight[data-margin-paired] {
    line-height change), so marker churn can never perturb page geometry or
    the pagination measurements. No :focus-visible rule: the mark is not
    focusable by construction. */
-mark.spoken-word {
-  background-color: var(--spoken-highlight);
+/* Issue #197: the look is a device setting — applyTheme writes the
+   --spoken-word-* / --spoken-sentence-* properties from
+   src/settings/spokenMarkers.ts; the fallbacks are the shipped look. The
+   spoken word ALWAYS keeps its underline (WCAG 1.4.1). The settings samples
+   (.spoken-*-sample) share these rules, so preview = render. */
+mark.spoken-word,
+.spoken-word-sample {
+  background-color: var(--spoken-word-bg, var(--spoken-highlight));
   color: inherit;
   border-radius: var(--radius-2xs);
   text-decoration: underline;
-  text-decoration-color: var(--accent);
-  text-decoration-thickness: 2px;
+  text-decoration-color: var(--spoken-word-underline, var(--accent));
+  text-decoration-thickness: var(--spoken-word-underline-width, 2px);
   text-underline-offset: 3px;
+}
+/* Issue #197: the word inside the shown spoken sentence — a word without
+   its own fill shows the sentence's band beneath it. */
+mark.spoken-word.in-sentence,
+.spoken-sentence-sample .spoken-word-sample {
+  background-color: var(--spoken-word-in-sentence-bg, var(--spoken-highlight));
+}
+/* Issue #197: the spoken sentence — the quieter band beneath the spoken
+   word (CONTEXT.md "Spoken sentence"). Same layout-neutral, motion-free
+   discipline as mark.spoken-word; its own class and fill token. */
+mark.spoken-sentence,
+.spoken-sentence-sample {
+  background-color: var(--spoken-sentence-bg, var(--spoken-sentence-highlight));
+  color: inherit;
+  text-decoration-line: var(--spoken-sentence-decoration, none);
+  text-decoration-color: var(--spoken-sentence-underline, var(--accent));
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+@media (forced-colors: active) {
+  /* Forced colors drop the fills: the sentence keeps a dotted underline so
+     it still reads apart from the word's solid one. */
+  mark.spoken-sentence {
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+  }
 }
 
 /* ── Issue #220: the armed hold's live selection paint ─────────────────── */
@@ -3665,6 +3727,28 @@ dialog.highlight-popover .tag-entry {
   overflow-wrap: anywhere;
   text-align: start;
   white-space: normal;
+}
+/* Issue #198 — New slot… / Edit slots… under the pills: quiet text actions,
+   wrapping at narrow widths; the at-ten reason wraps onto its own line. */
+.highlight-slot-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+.highlight-slot-entry-actions .btn {
+  min-height: calc(var(--touch) - 12px);
+  padding-block: 0;
+  font-size: 13px;
+}
+.highlight-slot-entry-actions .btn[aria-disabled="true"] {
+  color: var(--ink-soft);
+  cursor: default;
+}
+.highlight-slot-entry-actions .settings-help {
+  flex-basis: 100%;
+  font-size: 13px;
 }
 .highlight-slot-entry .status {
   margin-top: var(--space-xs);
@@ -5448,7 +5532,7 @@ dialog.book-remove-confirm {
 }
 .article-body .chapter-nav-page {
   position: fixed;
-  bottom: var(--space-xs);
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
   right: 0;
   margin: 0;
@@ -5501,7 +5585,7 @@ dialog.book-remove-confirm {
 }
 .mark-read-close-page {
   position: fixed;
-  bottom: var(--space-xs);
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
   right: 0;
   width: fit-content;
@@ -5510,7 +5594,9 @@ dialog.book-remove-confirm {
 }
 .article-body:has(.mark-read-close-page) .chapter-nav-page,
 .article-body:has(.chapter-nav-next) .chapter-nav-page.chapter-nav-previous {
-  bottom: calc(var(--space-xs) + 48px); /* touch-target band: stack, never overlap */
+  bottom: calc(
+    var(--space-xs) + var(--ribbon-bottom) + 48px
+  ); /* touch-target band: stack, never overlap */
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -5553,7 +5639,8 @@ dialog.book-remove-confirm {
  * ════════════════════════════════════════════════════════════════════════ */
 .readaloud-bar {
   position: fixed;
-  bottom: var(--space-xs);
+  /* Issue #196 — a Bottom ribbon owns the very edge; the bar sits above it. */
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
   right: 0;
   display: flex;
@@ -5678,7 +5765,9 @@ dialog.book-remove-confirm {
 /* Scrolling mode: the extra bottom padding lets the last lines scroll clear
  * ABOVE the expanded bar instead of stopping behind it. */
 body:has(.readaloud-bar--expanded) main#main:not(.paginated-main) {
-  padding-bottom: calc(var(--space-3xl) + var(--readaloud-h, 0px) + var(--space-xs));
+  padding-bottom: calc(
+    var(--space-3xl) + var(--ribbon-bottom) + var(--readaloud-h, 0px) + var(--space-xs)
+  );
 }
 /* Paginated mode: shrink the pinned surface by the band's intrusion past the
  * 48px calm inset (clamped at 0 — inset-covered bands reserve nothing) so
@@ -5711,14 +5800,18 @@ body:has(.readaloud-bar) {
 main:has(.readaloud-bar) .mark-read-close-page,
 main:has(.readaloud-bar) .article-body .chapter-nav-page,
 main:has(.readaloud-bar) .article-body:has(.mark-read-close-page) .chapter-nav-page {
-  bottom: calc(var(--space-xs) + var(--readaloud-h, var(--readaloud-idle-h)));
+  bottom: calc(
+    var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, var(--readaloud-idle-h))
+  );
 }
 /* A one-page middle chapter exposes both directions. Keep their touch
  * targets separate above the transport just as without read-aloud. */
 main:has(.readaloud-bar)
   .article-body:has(.chapter-nav-next)
   .chapter-nav-page.chapter-nav-previous {
-  bottom: calc(var(--space-xs) + var(--readaloud-h, var(--readaloud-idle-h)) + 48px);
+  bottom: calc(
+    var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, var(--readaloud-idle-h)) + 48px
+  );
 }
 
 /* Plan 13-04 (POLISH-03 / D13-13) — the SLIMMED article header anatomy:
@@ -5908,26 +6001,31 @@ main:has(.readaloud-bar)
  * space to the article page. */
 @media (max-width: 639px) {
   main#main.paginated-main {
-    padding-block: calc(var(--space-sm) + var(--ribbon-height)) var(--space-2xl);
+    padding-block: calc(var(--space-sm) + var(--ribbon-top))
+      calc(var(--space-2xl) + var(--ribbon-bottom));
   }
 
   .article-body.paginated-surface {
-    height: calc(100vh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl));
-    height: calc(100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl));
+    height: calc(
+      100vh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)
+    );
+    height: calc(
+      100dvh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)
+    );
   }
 
   .article-body.paginated-surface > header {
     min-height: var(--touch);
     max-height: calc(
-      (100vh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
+      (100vh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
     );
     max-height: calc(
-      (100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
+      (100dvh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
     );
   }
 
   .page-indicator {
-    top: calc(48px + var(--ribbon-height) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
   }
 
   /* The orientation label hangs ~11px below the 44px row at the inline
@@ -5938,7 +6036,9 @@ main:has(.readaloud-bar)
   }
 
   .reading-orientation {
-    top: calc(48px + var(--ribbon-height) + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em);
+    top: calc(
+      var(--header-h) + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em
+    );
   }
 }
 
@@ -5977,31 +6077,31 @@ main:has(.readaloud-bar)
    place at the column's inline start, a real 44×44 box. */
 @media (min-width: 640px) {
   main#main.paginated-main {
-    padding-block-start: calc(var(--space-lg) + var(--ribbon-height));
+    padding-block-start: calc(var(--space-lg) + var(--ribbon-top));
   }
   .article-body.paginated-surface {
     --paginated-budget: calc(
-      100vh - 48px - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
+      100vh - var(--header-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
     );
   }
   @supports (height: 100dvh) {
     .article-body.paginated-surface {
       --paginated-budget: calc(
-        100dvh - 48px - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
+        100dvh - var(--header-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
       );
     }
   }
   /* The indicator (1.45em) and the label (1.6em below it) are a ~43px
      stack: seated at the row's top they sit centered on its 44px. */
   .page-indicator {
-    top: calc(48px + var(--ribbon-height) + var(--space-lg));
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-lg));
   }
   /* Without a label the indicator's one line centers on the row alone. */
   .page-orientation-row:not(:has(.reading-orientation)) .page-indicator {
-    top: calc(48px + var(--ribbon-height) + var(--space-lg) + (var(--touch) - 1.45em) / 2);
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-lg) + (var(--touch) - 1.45em) / 2);
   }
   .reading-orientation {
-    top: calc(48px + var(--ribbon-height) + var(--space-lg) + 1.6em);
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-lg) + 1.6em);
   }
   /* Keep the running head clear of that stack wherever the column reaches
      it: the label's widest box (min(60vw, 24em) at 14px) + its 8px inset,
@@ -7419,6 +7519,16 @@ dialog.highlight-popover .tag-entry legend {
   gap: var(--space-lg);
   margin-block-start: var(--space-sm);
 }
+/* Issue #198 — the slot editor's heading (Edit slots… lands focus here); the
+   same register as the group's "Notes" legend. The bottom margin is the
+   flex gap's job. */
+.highlight-slots-heading {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
 /* The collapsed accordion rows: one full-width disclosure button per slot.
    A quiet list — hairline separators, no card walls (the field feedback: the
    stacked editors were a wall). */
@@ -7631,6 +7741,19 @@ dialog.highlight-popover .tag-entry legend {
   display: block;
   inline-size: 100%;
 }
+/* Issue #196 — the thickness slider's live sample: a full-width tile tall
+   enough for the 32px maximum, the fill at the chosen height. Decorative
+   (aria-hidden) — the legend's "N px" carries the value. */
+.ribbon-thickness-sample {
+  display: flex;
+  align-items: center;
+  box-sizing: content-box;
+  block-size: 32px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
 .ribbon-previews {
   display: flex;
   gap: var(--space-md);
@@ -7644,6 +7767,28 @@ dialog.highlight-popover .tag-entry legend {
   color: var(--ink-soft);
 }
 .ribbon-preview .ribbon-swatch {
+  margin-inline-start: 0;
+}
+/* Issue #197 — the read-aloud marker samples: a small page tile holding
+   "Aa" drawn by the marker rules themselves (.spoken-word-sample /
+   .spoken-sentence-sample share mark.spoken-*'s rules — preview = render).
+   Decorative (aria-hidden); the row's text label names the choice. */
+.spoken-marker-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline: var(--space-sm);
+  padding-block: 2px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-body);
+  line-height: 1.4;
+}
+.ribbon-preview .spoken-marker-swatch {
   margin-inline-start: 0;
 }
 .highlight-slot-preview {
@@ -7780,7 +7925,11 @@ dialog.annotation-panel[open] {
      label at 400% zoom). */
   pointer-events: none;
   inset-inline-start: 0;
-  inset-block-end: calc(100% + var(--space-xs));
+  /* Issue #194 — the name floats BELOW the pill row (the footer
+     ActionButton pattern): above it, an empty collapsed note leaves the
+     row first in the panel and the dialog's overflow clips the label;
+     with a note showing, it covered the text box. */
+  inset-block-start: calc(100% + var(--space-xs));
   box-sizing: border-box;
   width: max-content;
   max-width: 100%;
@@ -8295,7 +8444,7 @@ dialog.annotation-panel[open] {
    like .mark-read-close-page (the button IS the box's content). */
 .article-body:has(.collection-end-nav.chapter-nav-page) .collection-end-nav.chapter-nav-page {
   position: fixed;
-  bottom: calc(var(--space-xs) + var(--readaloud-h, 0px));
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, 0px));
   left: 0;
   right: 0;
   width: fit-content;
@@ -8306,7 +8455,7 @@ dialog.annotation-panel[open] {
 .article-body:has(.collection-end-nav.chapter-nav-page) .mark-read-close-page,
 .article-body:has(.collection-end-nav.chapter-nav-page) .chapter-nav-page:not(.collection-end-nav) {
   bottom: calc(
-    var(--space-xs) + var(--readaloud-h, 0px) + 72px
+    var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, 0px) + 72px
   ); /* clear the card and speech bar */
 }
 
@@ -8801,7 +8950,7 @@ dialog.reprocess-book {
 .correction-commands {
   position: fixed;
   inset-inline: 0;
-  bottom: 0;
+  bottom: var(--ribbon-bottom);
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
@@ -9164,4 +9313,85 @@ dialog.reprocess-book {
 }
 .review-show-more {
   margin-block-start: var(--space-lg);
+}
+
+/* ── Full-page reading (issue #195, CONTEXT.md) ─────────────────────────────
+   The reader sets [data-full-page] on the root while the mode is on. The
+   header band leaves entirely (nav, gear, Contents and the other article
+   triggers, the mode toggle), and --header-h gives its 48px back to every
+   reader budget, so the page fills the screen. What stays: the progress
+   ribbon at its chosen placement (top now sits on the viewport edge) and,
+   while read-aloud runs, the transport bar. */
+:root[data-full-page] {
+  --header-h: 0px;
+}
+:root[data-full-page] .app-header {
+  display: none;
+}
+/* The paged running head (Back to library + the quiet title row) leaves
+   too; its row goes to the page. The single-row template keeps the page
+   viewport in the 1fr track now that the header row is gone. Entering and
+   leaving repaginate once with the header's own change. */
+/* Visually gone, NOT display:none: the h1 inside is the article's focus
+   target (articleH1Ref, tabIndex -1) and its one top-level heading, so it
+   must stay in the accessibility tree. The back affordance is removed
+   outright so no invisible control sits in the tab order. */
+:root[data-full-page] .article-body.paginated-surface > header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+:root[data-full-page] .article-body.paginated-surface > header .back-to-library {
+  display: none;
+}
+:root[data-full-page] .article-body.paginated-surface {
+  grid-template-rows: minmax(0, 1fr);
+}
+/* The way out: a ✕ at the top inline-end, floating OVER the page (fixed). */
+.full-page-exit {
+  position: fixed;
+  top: calc(var(--ribbon-top) + var(--space-xs));
+  inset-inline-end: var(--space-xs);
+  z-index: var(--z-popover);
+}
+/* Reveal (one rule set for the ✕, the page-turn chevrons and the page
+   indicator with its orientation label): all are fixed chrome, so showing
+   them never reflows text or repaginates. At rest they are transparent and
+   take no pointer events (a tap there reaches the page and only reveals);
+   [data-full-page-revealed] follows pointer movement or a tap for ~2s, and
+   any of the controls holding keyboard focus keeps them all shown. The
+   fade is a transition, which the global reduced-motion gate makes
+   instant. Keyboard and swipe page turns never depend on the chevrons. */
+:root[data-full-page] .full-page-exit,
+:root[data-full-page] .page-turn,
+:root[data-full-page] .page-indicator,
+:root[data-full-page] .reading-orientation {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+:root[data-full-page][data-full-page-revealed] .full-page-exit,
+:root[data-full-page][data-full-page-revealed] .page-turn,
+:root[data-full-page][data-full-page-revealed] .page-indicator,
+:root[data-full-page][data-full-page-revealed] .reading-orientation,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-indicator,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .reading-orientation {
+  opacity: 1;
+}
+:root[data-full-page][data-full-page-revealed] .full-page-exit,
+:root[data-full-page][data-full-page-revealed] .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn {
+  pointer-events: auto;
+}
+/* A boundary chevron keeps its muted register when shown. */
+:root[data-full-page][data-full-page-revealed] .page-turn[aria-disabled="true"],
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus)
+  .page-turn[aria-disabled="true"] {
+  opacity: 0.4;
 }

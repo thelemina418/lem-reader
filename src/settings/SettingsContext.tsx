@@ -332,6 +332,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }
 
+/** Issue #198 — the non-throwing read, for optional entry points (New slot)
+ * on surfaces that also render without a provider (single-surface unit
+ * renders). Null outside <SettingsProvider>. */
+export function useOptionalSettings(): SettingsContextValue | null {
+  return useContext(SettingsContext);
+}
+
 export function useSettings(): SettingsContextValue {
   const ctx = useContext(SettingsContext);
   if (!ctx) {

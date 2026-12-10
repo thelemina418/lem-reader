@@ -184,6 +184,9 @@ export interface UseAnnotationStateResult {
   createHighlight: (
     position: TextPositionSelector,
     preset?: HighlightSlotPreset,
+    /** Issue #198 — false for a creation that gets no undo grace (the
+     * toolbar's New slot): the announcement then does not offer Escape. */
+    undoable?: boolean,
   ) => Promise<string | null>;
   /**
    * Delete a highlight + cascade-delete its note atomically (D5-12). The
@@ -445,6 +448,7 @@ export function useAnnotationState(
     async (
       position: TextPositionSelector,
       preset?: HighlightSlotPreset,
+      undoable = true,
     ): Promise<string | null> => {
       // crypto.randomUUID() per RESEARCH.md Open Question #2 (no collision
       // with fn-N footnote ids which match /^fn-\d+$/).
@@ -498,7 +502,10 @@ export function useAnnotationState(
         // Issue #220 — one polite announcement per creation, on EVERY path
         // (gesture, slot pill, H, N — all funnel through this ONE creation
         // seam). It names the undo grace; the toolbar itself auto-dismisses.
-        callbacksRef.current.onStatusAnnounce?.("Highlight saved. Press Escape to undo.");
+        // Issue #198 — a creation with no grace never promises one.
+        callbacksRef.current.onStatusAnnounce?.(
+          undoable ? "Highlight saved. Press Escape to undo." : "Highlight saved.",
+        );
         return id;
       } catch (e) {
         // STATE-05: classify + route to StorageBanner. The in-memory highlight

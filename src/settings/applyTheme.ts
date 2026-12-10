@@ -54,6 +54,7 @@ import { FONT_STACKS, SPACING_PRESETS } from "./tokens";
 import { CUSTOM_COLOR_PROPS, resolveCustomTheme } from "./customTheme";
 import { activeCustomVersion } from "./customThemes";
 import { resolveProgressRibbon } from "./progressRibbon";
+import { resolveSpokenMarkers, spokenMarkerCssVars } from "./spokenMarkers";
 import { resolvePalette } from "./themeResolution";
 import type { ResolvedAppearance } from "./themeResolution";
 
@@ -87,10 +88,24 @@ export function applyTheme(s: ReaderSettings, appearance: ResolvedAppearance): v
   // space goes too, so the surface's ResizeObserver repaginates), and a
   // non-theme color writes --ribbon-fill already walked to 3:1 against the
   // active surface. The theme fill removes the inline write so the theme's
-  // --progress-fill paints.
+  // --progress-fill paints. Issue #196 — the placement splits the height
+  // into --ribbon-top / --ribbon-bottom (the other edge's share is 0), so
+  // top chrome offsets and bottom chrome offsets each spend only their own
+  // edge while the page budget spends the whole --ribbon-height.
   const ribbon = resolveProgressRibbon(s, appearance);
   root.dataset.progressRibbon = ribbon.visible ? "shown" : "hidden";
+  root.dataset.progressRibbonPlacement = ribbon.placement;
   root.style.setProperty("--ribbon-height", `${ribbon.heightPx}px`);
+  const atBottom = ribbon.placement === "bottom";
+  root.style.setProperty("--ribbon-top", `${atBottom ? 0 : ribbon.heightPx}px`);
+  root.style.setProperty("--ribbon-bottom", `${atBottom ? ribbon.heightPx : 0}px`);
   if (ribbon.fill !== undefined) root.style.setProperty("--ribbon-fill", ribbon.fill);
   else root.style.removeProperty("--ribbon-fill");
+  // Issue #197 — the read-aloud markers' looks (device settings): style and
+  // color as custom properties, colors already walked against the active
+  // theme (theme-default choices reference the theme's own tokens).
+  const markerVars = spokenMarkerCssVars(resolveSpokenMarkers(s, appearance));
+  for (const [prop, value] of Object.entries(markerVars)) {
+    root.style.setProperty(prop, value);
+  }
 }

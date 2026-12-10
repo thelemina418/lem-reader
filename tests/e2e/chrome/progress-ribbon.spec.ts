@@ -1,16 +1,22 @@
 // tests/e2e/chrome/progress-ribbon.spec.ts
 // Issue #168 — the reader's progress ribbon settings in a real browser
 // (layout truth is Playwright's, never jsdom's):
-//   1. Medium (4px) is the default, directly under the 48px header.
-//   2. Thickness joins the paginated page budget: Bold repaginates the
+//   1. 4px is the default, directly under the 48px header.
+//   2. Thickness joins the paginated page budget: 6px repaginates the
 //      surface 2px shorter WITHOUT moving the reading position.
 //   3. Hidden removes the space, not just the paint: the ribbon is gone and
 //      the page surface gains its height back — position unchanged again.
 //   4. A non-theme color paints the ribbon at ≥ 3:1 against the page —
 //      and at ≥ 4.5:1 under High Contrast (issue #170).
+//   5. Issue #196 — the thickness slider is keyboard operable and announced
+//      with its value; at 32px with Bottom placement and the read-aloud
+//      transport showing, the ribbon sits on the very edge below the bar
+//      and nothing is covered, in both reading modes.
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
 import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { installFakeSpeech } from "../readaloud/_speech";
+import { clearAllRows, playAndAwaitProbe, READALOUD_ARTICLE_HREF } from "../readaloud/_harness";
 import {
   markPaginationEpoch,
   openPaginated,
@@ -78,7 +84,7 @@ function luminance(rgb: string): number {
 test.describe("progress ribbon (issue #168)", () => {
   test.setTimeout(60_000);
 
-  test("Medium is the default, directly under the header", async ({ page }) => {
+  test("4px is the default, directly under the header", async ({ page }) => {
     await openPaginated(page, FIXTURE, { width: 1280, height: 800 });
     const header = await page.locator(".app-header").boundingBox();
     const track = await ribbon(page).boundingBox();
@@ -100,9 +106,9 @@ test.describe("progress ribbon (issue #168)", () => {
     expect(start.anchorOffset).toBeGreaterThan(0);
     const mediumSurface = await surfaceHeight(page);
 
-    // Bold: 2px more ribbon, 2px less page — same passage.
+    // 6px: 2px more ribbon, 2px less page — same passage.
     const bold = await changeAndRepaginate(page, (dlg) =>
-      dlg.getByRole("radio", { name: "Bold" }).check(),
+      dlg.getByRole("slider", { name: "Ribbon thickness" }).fill("6"),
     );
     expect((await ribbon(page).boundingBox())!.height).toBe(6);
     expect(await surfaceHeight(page)).toBeCloseTo(mediumSurface - 2, 0);
@@ -171,4 +177,155 @@ test.describe("progress ribbon (issue #168)", () => {
       expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(4.5);
     });
   }
+
+  test("the thickness slider is keyboard operable and announced with its value (issue #196)", async ({
+    page,
+  }) => {
+    await page.goto(`${BASE}/#/article/${FIXTURE}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const dlg = await openRibbonSettings(page);
+    const slider = dlg.getByRole("slider", { name: "Ribbon thickness" });
+    await expect(slider).toHaveValue("4");
+    await expect(slider).toHaveAttribute("aria-valuetext", "4 px");
+    await slider.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue("5");
+    await expect(slider).toHaveAttribute("aria-valuetext", "5 px");
+    await expect(dlg.getByRole("group", { name: /^Ribbon thickness/ })).toContainText("5 px");
+    // The live sample paints at the chosen height (preview = render).
+    await expect
+      .poll(() =>
+        dlg
+          .locator(".ribbon-thickness-sample .ribbon-swatch-fill")
+          .evaluate((el) => el.getBoundingClientRect().height),
+      )
+      .toBe(5);
+    await page.keyboard.press("End");
+    await expect(slider).toHaveValue("32");
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveValue("2");
+    await page.keyboard.press("Escape");
+    await expect(dlg).toBeHidden();
+    expect((await ribbon(page).boundingBox())!.height).toBe(2);
+  });
 });
+
+/** Issue #196 acceptance — 32px, Bottom, transport bar showing. A phone
+ * (390×844: the transport wraps to its tallest band and the chevrons take
+ * the bottom-corner seats) and a desktop window (one-row band, mid-height
+ * chevrons). 375×667 is not used: there the wrapped band alone already
+ * collapses the page into the scrolling fallback whatever the ribbon. */
+const BOTTOM_VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+] as const;
+
+for (const viewport of BOTTOM_VIEWPORTS)
+  test.describe(`Bottom placement at 32px under the read-aloud transport, ${viewport.width}×${viewport.height} (issue #196)`, () => {
+    test.setTimeout(90_000);
+    test.use({ viewport });
+
+    async function openWithBottomRibbon(page: Page) {
+      await installFakeSpeech(page, "word");
+      await page.goto(`${BASE}/`);
+      await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+        timeout: 10_000,
+      });
+      await clearAllRows(page);
+      await page.goto(`${BASE}/${READALOUD_ARTICLE_HREF}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const dlg = await openRibbonSettings(page);
+      await dlg.getByRole("slider", { name: "Ribbon thickness" }).fill("32");
+      await dlg
+        .getByRole("group", { name: "Ribbon placement" })
+        .getByRole("radio", { name: "Bottom" })
+        .check();
+      await page.keyboard.press("Escape");
+      await expect(dlg).toBeHidden();
+    }
+
+    /** The ribbon's box must be the viewport's bottom 32px. */
+    async function expectRibbonOnBottomEdge(page: Page) {
+      const box = (await ribbon(page).boundingBox())!;
+      expect(box.height).toBe(32);
+      expect(box.y + box.height).toBe(viewport.height);
+      return box;
+    }
+
+    async function bandTop(page: Page): Promise<number> {
+      return page.locator(".readaloud-cluster").evaluate((el) => el.getBoundingClientRect().top);
+    }
+
+    async function bandBottom(page: Page): Promise<number> {
+      return page.locator(".readaloud-cluster").evaluate((el) => el.getBoundingClientRect().bottom);
+    }
+
+    test("paginated: the page, the chevrons and the bar all clear the ribbon", async ({ page }) => {
+      await openWithBottomRibbon(page);
+      await expect(page.locator("article.paginated-surface")).toBeVisible();
+      const idle = await expectRibbonOnBottomEdge(page);
+
+      await playAndAwaitProbe(page);
+      // The ribbon never moves when read-aloud starts; the bar sits above it.
+      const playing = await expectRibbonOnBottomEdge(page);
+      expect(playing.y).toBe(idle.y);
+      expect(await bandBottom(page)).toBeLessThanOrEqual(playing.y + 1);
+
+      // The page — its lowest text box too, once the engine repaginates —
+      // ends at or above the bar.
+      await expect
+        .poll(async () => {
+          const top = await bandTop(page);
+          return page.evaluate((barTop) => {
+            const surface = document.querySelector("article.paginated-surface");
+            let leaf: number | null = null;
+            // The current page's lowest text box (visually hidden status
+            // text excluded; no text yet = pagination pending, never a pass).
+            for (const el of document.querySelectorAll(".page-fragment *")) {
+              if (el.children.length > 0) continue;
+              if (el.closest(".visually-hidden") || !(el.textContent ?? "").trim()) continue;
+              const b = el.getBoundingClientRect().bottom;
+              leaf = leaf === null ? b : Math.max(leaf, b);
+            }
+            if (!surface || leaf === null) return Number.POSITIVE_INFINITY;
+            return Math.max(surface.getBoundingClientRect().bottom, leaf) - barTop;
+          }, top);
+        })
+        .toBeLessThanOrEqual(1);
+      // The phone chevrons ride above the ribbon too.
+      for (const chevron of await page.locator(".page-turn").all()) {
+        if (!(await chevron.isVisible())) continue;
+        const box = (await chevron.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual(playing.y + 1);
+      }
+
+      // ...and it stays put when read-aloud stops.
+      await page.locator(".readaloud-bar").getByRole("button", { name: "Stop" }).click();
+      await expect(page.locator(".readaloud-bar")).toHaveCount(0);
+      expect((await expectRibbonOnBottomEdge(page)).y).toBe(idle.y);
+    });
+
+    test("scrolling: the last prose scrolls clear of the bar and the ribbon", async ({ page }) => {
+      await openWithBottomRibbon(page);
+      await page.getByRole("button", { name: "Paginated reading" }).click();
+      await expect(page.locator("#main")).not.toHaveClass(/paginated-main/);
+      const idle = await expectRibbonOnBottomEdge(page);
+
+      await playAndAwaitProbe(page);
+      const playing = await expectRibbonOnBottomEdge(page);
+      expect(playing.y).toBe(idle.y);
+      expect(await bandBottom(page)).toBeLessThanOrEqual(playing.y + 1);
+
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect
+        .poll(async () => {
+          const top = await bandTop(page);
+          return page.evaluate((barTop) => {
+            const paragraphs = document.querySelectorAll(".article-body p");
+            const last = paragraphs[paragraphs.length - 1];
+            return last ? last.getBoundingClientRect().bottom - barTop : Number.POSITIVE_INFINITY;
+          }, top);
+        })
+        .toBeLessThanOrEqual(1);
+    });
+  });

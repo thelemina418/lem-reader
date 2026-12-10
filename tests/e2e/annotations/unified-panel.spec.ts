@@ -176,6 +176,61 @@ test("clearing a note keeps the editor expanded until the next session", async (
   await expect(noteTextarea(page)).toBeFocused();
 });
 
+test("slot pill labels float below the row: inside the panel with an empty note, clear of a showing note", async ({
+  page,
+}) => {
+  // Issue #194 — with an empty collapsed note the slot row is first in the
+  // panel; a label above it landed past the dialog's top edge and clipped.
+  await openArticle(page, FIXTURES[0]!);
+  const block = await findFirstBlockWithText(page, 24);
+  await selectRangeInBlock(page, block, 0, 18);
+  await page
+    .getByRole("toolbar", { name: "Highlight actions" })
+    .getByRole("button", { name: "Slot 2: Yellow" })
+    .click();
+  await expect(page.locator("mark.highlight").first()).toBeVisible();
+  const panel = await openHighlightControls(page);
+  await expect(noteTextarea(page)).not.toBeVisible();
+  const label = panel.locator(".annotation-panel-slot-label");
+  const pill = panel.getByRole("button", { name: "Apply slot 3: Green" });
+  const expectInsidePanel = async () => {
+    const panelBox = (await panel.boundingBox())!;
+    const labelBox = (await label.boundingBox())!;
+    const pillBox = (await pill.boundingBox())!;
+    expect(labelBox.y).toBeGreaterThanOrEqual(pillBox.y + pillBox.height);
+    expect(labelBox.y).toBeGreaterThanOrEqual(panelBox.y);
+    expect(labelBox.x).toBeGreaterThanOrEqual(panelBox.x);
+    expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height);
+    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
+  };
+  await pill.hover();
+  await expect(label).toBeVisible();
+  await expect(label).toHaveText("Apply slot 3: Green");
+  await expectInsidePanel();
+  // Keyboard focus names the pill the same way, in the same place.
+  await page.mouse.move(0, 0);
+  await expect(label).toBeHidden();
+  await pill.focus();
+  await pressTab(page);
+  await pressTab(page, { shift: true });
+  await expect(pill).toBeFocused();
+  await expect(label).toHaveText("Apply slot 3: Green");
+  await expectInsidePanel();
+  // With the note showing, the label stays clear of its text box.
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(noteTextarea(page)).toBeFocused();
+  await pill.hover();
+  await expect(label).toHaveText("Apply slot 3: Green");
+  const noteBox = (await noteTextarea(page).boundingBox())!;
+  const labelBox = (await label.boundingBox())!;
+  const overlaps =
+    labelBox.y < noteBox.y + noteBox.height &&
+    noteBox.y < labelBox.y + labelBox.height &&
+    labelBox.x < noteBox.x + noteBox.width &&
+    noteBox.x < labelBox.x + labelBox.width;
+  expect(overlaps).toBe(false);
+});
+
 test("delete confirms unsaved writing and Keep restores it within the same panel", async ({
   page,
 }) => {

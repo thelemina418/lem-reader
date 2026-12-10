@@ -1,11 +1,13 @@
 // src/reader/ProgressRibbonSettings.tsx
 // Issue #168 — the progress ribbon's controls in the settings panel's
 // Appearance group (GLOSSARY "Progress ribbon"): Show / Hide, thickness
-// (Thin / Medium / Bold), and color (Theme default, a highlight color, or
-// Custom). Device settings — a theme change never touches them.
+// (issue #196: a 2–32px slider with its value and a live sample at that
+// height), placement (Top / Bottom), and color (Theme default, a highlight
+// color, or Custom). Device settings — a theme change never touches them.
 //
 // The panel's own control patterns: fieldset + legend + native radio rows
-// (Typeface / Spacing), the checkbox row + help line (Show read-aloud
+// (Typeface / Spacing), the legend-valued native range (Text size), the
+// checkbox row + help line (Show read-aloud
 // controls), and the slot editor's native color input with its
 // commit-on-settle draft (useColorDraft — one settings write per settle,
 // never one per picker tick). Dependent controls render only while the
@@ -16,7 +18,7 @@
 // the visible text label names each choice (A11Y-05).
 import type { CSSProperties } from "react";
 import { HIGHLIGHT_COLOR_CHOICES } from "../annotations/highlightColors";
-import type { ProgressRibbonColor, ProgressRibbonThickness } from "../content/schema";
+import type { ProgressRibbonColor, ProgressRibbonPlacement } from "../content/schema";
 import { useSettings } from "../settings/SettingsContext";
 import { highlightBases } from "../settings/highlightTint";
 import {
@@ -25,13 +27,12 @@ import {
   ribbonFillOn,
   ribbonPreviewSurfaces,
 } from "../settings/progressRibbon";
-import { PROGRESS_RIBBON_THICKNESS_PX } from "../settings/tokens";
+import { PROGRESS_RIBBON_THICKNESS_RANGE } from "../settings/tokens";
 import { useColorDraft } from "./HighlightSlotSettings";
 
-const THICKNESS_CHOICES: ReadonlyArray<{ id: ProgressRibbonThickness; label: string }> = [
-  { id: "thin", label: "Thin" },
-  { id: "medium", label: "Medium" },
-  { id: "bold", label: "Bold" },
+const PLACEMENT_CHOICES: ReadonlyArray<{ id: ProgressRibbonPlacement; label: string }> = [
+  { id: "top", label: "Top" },
+  { id: "bottom", label: "Bottom" },
 ];
 
 /** A decorative ribbon sample: the fill on its surface at the ribbon's
@@ -70,9 +71,9 @@ export function ProgressRibbonSettings() {
     onPatch: ({ customColor }) => update({ progressRibbonCustomColor: customColor }),
   });
   const ground = highlightBases(settings, resolvedAppearance);
-  // Swatches show the BOLD height so the colors are legible whatever the
-  // chosen thickness (the thickness rows carry their own samples).
-  const swatchPx = PROGRESS_RIBBON_THICKNESS_PX.bold;
+  // Color swatches show a fixed 6px so the colors are legible whatever the
+  // chosen thickness (the thickness slider carries its own live sample).
+  const swatchPx = 6;
   const customHex = colorDraft ?? storedCustom ?? PROGRESS_RIBBON_CUSTOM_SEED;
   const customView = {
     ...settings,
@@ -105,27 +106,60 @@ export function ProgressRibbonSettings() {
         <span>Show progress ribbon</span>
       </label>
       <p id="progress-ribbon-help" className="settings-help">
-        Shows how far you have read, just under the header. Hiding it gives its space back to the
-        page.
+        Shows how far you have read, under the header or along the bottom edge. Hiding it gives its
+        space back to the page.
       </p>
       {ribbon.visible && (
         <>
           <fieldset className="settings-section">
-            <legend>Ribbon thickness</legend>
-            {THICKNESS_CHOICES.map((choice) => (
+            <legend>
+              Ribbon thickness <span className="settings-value">{ribbon.thicknessPx} px</span>
+            </legend>
+            {/* Issue #196 — whole pixels, 2–32. Arrow keys step 1px; the
+                value is announced with its unit (aria-valuetext). The
+                sample below paints at the chosen height — preview = render. */}
+            <input
+              type="range"
+              name="progress-ribbon-thickness"
+              min={PROGRESS_RIBBON_THICKNESS_RANGE.min}
+              max={PROGRESS_RIBBON_THICKNESS_RANGE.max}
+              step={PROGRESS_RIBBON_THICKNESS_RANGE.step}
+              value={ribbon.thicknessPx}
+              aria-label="Ribbon thickness"
+              aria-valuetext={`${ribbon.thicknessPx} px`}
+              onChange={(e) => {
+                const next = Number(e.currentTarget.value);
+                if (
+                  Number.isInteger(next) &&
+                  next >= PROGRESS_RIBBON_THICKNESS_RANGE.min &&
+                  next <= PROGRESS_RIBBON_THICKNESS_RANGE.max
+                ) {
+                  update({ progressRibbonThicknessPx: next });
+                }
+              }}
+            />
+            <span className="ribbon-thickness-sample" aria-hidden="true">
+              <span
+                className="ribbon-swatch-fill"
+                style={{
+                  background: ribbon.fill ?? "var(--progress-fill)",
+                  height: `${ribbon.thicknessPx}px`,
+                }}
+              />
+            </span>
+          </fieldset>
+          <fieldset className="settings-section">
+            <legend>Ribbon placement</legend>
+            {PLACEMENT_CHOICES.map((choice) => (
               <label className="settings-row" key={choice.id}>
                 <input
                   type="radio"
-                  name="progress-ribbon-thickness"
+                  name="progress-ribbon-placement"
                   value={choice.id}
-                  checked={ribbon.thickness === choice.id}
-                  onChange={() => update({ progressRibbonThickness: choice.id })}
+                  checked={ribbon.placement === choice.id}
+                  onChange={() => update({ progressRibbonPlacement: choice.id })}
                 />
                 <span>{choice.label}</span>
-                <RibbonSwatch
-                  fill={ribbon.fill}
-                  heightPx={PROGRESS_RIBBON_THICKNESS_PX[choice.id]}
-                />
               </label>
             ))}
           </fieldset>

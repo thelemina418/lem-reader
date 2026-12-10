@@ -40,6 +40,8 @@ import { hasNoteContent } from "../../annotations/noteText";
 // Issue #222 — the ONE color control: one wrapping row of slot pills (the named
 // color picker is gone — the slots are THE color vocabulary).
 import { HighlightSlotEntry } from "./HighlightSlotEntry";
+// Issue #198 — Edit slots… / New slot… (the ONE Settings-launch seam).
+import { useSlotEditing } from "./useSlotEditing";
 import { TagEntry } from "../TagEntry";
 import { effectiveZoom } from "./anchorPosition";
 import { marginNoteTopFor } from "./MarginNotes";
@@ -641,24 +643,39 @@ export function NotePopover(): React.ReactElement | null {
     }
   }, [ensureNoteSaved]);
 
-  const requestDismiss = useCallback(async (): Promise<void> => {
-    if (workingRef.current) return;
+  const requestDismiss = useCallback(async (): Promise<boolean> => {
+    if (workingRef.current) return false;
     if (sessionIdRef.current === null) {
       handleClose();
-      return;
+      return true;
     }
     const ok = await guardedSave();
     if (ok) {
       dismissalPendingRef.current = false;
       handleClose();
+      return true;
     } else {
       dismissalPendingRef.current = true;
       // Focus moves to Retry — AFTER the register's re-render mounts it (the
       // requestDismiss resumption runs before React flushes the "error"
       // phase, so the querySelector-focus below would miss).
       focusRetryOnRenderRef.current = true;
+      return false;
     }
   }, [guardedSave, handleClose]);
+
+  // Issue #198 — Edit slots… / New slot… close the panel the normal way (the
+  // guarded dismissal saves first), THEN continue — after the close event
+  // has returned focus to the reading place, so Settings captures that place
+  // as its own return target. A refused dismissal (the save failed) keeps
+  // the panel open and drops the continuation: the reader's next action is
+  // theirs (Retry completes only the close).
+  const afterCloseRef = useRef<(() => void) | null>(null);
+  const dismissThen = async (after: () => void): Promise<void> => {
+    afterCloseRef.current = after;
+    if (!(await requestDismiss())) afterCloseRef.current = null;
+  };
+  const slotEditing = useSlotEditing();
 
   // Issue #177 — move focus to the Retry control once the failed write's
   // re-render has mounted it (the reader asked to leave and was refused —
@@ -782,6 +799,10 @@ export function NotePopover(): React.ReactElement | null {
         if (!restoreTo.hasAttribute("tabindex")) restoreTo.setAttribute("tabindex", "-1");
         restoreTo.focus();
       }
+      // Issue #198 — the Edit slots… / New slot… continuation, once.
+      const after = afterCloseRef.current;
+      afterCloseRef.current = null;
+      after?.();
     };
     const handleCancelEvent = (event: Event) => {
       event.preventDefault();
@@ -1145,6 +1166,25 @@ export function NotePopover(): React.ReactElement | null {
                 slots={highlightSlots}
                 bases={bases}
                 onApply={(slot) => applyHighlightSlot(resolved.record.id, slot)}
+                // Issue #198 — absent without a Settings to open.
+                slotsFull={slotEditing?.atMax}
+                onEditSlots={
+                  slotEditing ? () => void dismissThen(slotEditing.editSlots) : undefined
+                }
+                onNewSlot={
+                  slotEditing
+                    ? () => {
+                        const highlightId = resolved.record.id;
+                        void dismissThen(
+                          () =>
+                            void slotEditing.newSlot(
+                              () => Promise.resolve(highlightId),
+                              applyHighlightSlot,
+                            ),
+                        );
+                      }
+                    : undefined
+                }
               />
             )}
             <button

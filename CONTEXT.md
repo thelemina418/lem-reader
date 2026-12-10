@@ -49,12 +49,20 @@ The reader feature that speaks an article's text while showing where speech is.
 _Avoid_: TTS mode, text-to-speech, narrator
 
 **Spoken word**:
-The single moving indicator marking the word being spoken right now; it is position, not an annotation.
+The single moving indicator marking the word being spoken right now; it is position, not an annotation. Only shown when the voice reports words — it never covers more than one word, not even for an instant at a sentence's start. It always keeps an underline, so it is never told apart from a highlight by color alone. Its look is a device setting.
 _Avoid_: TTS highlight, speech mark, cursor
+
+**Spoken sentence**:
+The quieter indicator marking the whole sentence being spoken, drawn beneath the spoken word; position, not an annotation. Off unless the reader turns it on — except that when the voice reports only sentences, it is the one indicator shown. Its look is a device setting.
+_Avoid_: active sentence, sentence highlight, current line
 
 **Follow level**:
 How closely the reader can follow speech with a given voice — word, sentence, passage, or progress-only. Determined by the voice's timing capability, discovered per session; never promised by the platform.
 _Avoid_: degradation ladder, fallback mode, capability tier
+
+**Full-page reading**:
+A temporary way of reading with the app's header gone and the page filling the screen (true fullscreen where the device allows it). Only the progress ribbon and, while read-aloud is active, the transport bar stay; the running head goes too. The way out and the page-turn controls (the chevrons and the page indicator) appear together on reveal — pointer movement, a tap, or keyboard focus on one of them — floating over the page, and fade again after a moment idle; keyboard and swipe page turns work while they are hidden, and Escape always leaves. Entering and leaving keep the reader's place. Not remembered between sessions, and not a reading mode — both reading modes work inside it.
+_Avoid_: focus mode (focus means keyboard focus here), zen mode, immersive mode, distraction-free mode
 
 **Transport bar**:
 The fixed reader control bar for read-aloud: play/pause, stop, skips, follow level, and rate.
@@ -101,11 +109,11 @@ A whole-article estimate of how long the text takes to read at a fixed typical p
 _Avoid_: time read, time left, reading speed (the accrued "read here" time is a different thing)
 
 **Highlight slot**:
-One of one to ten ordered, numbered presets (short name, one color choice, zero or more highlight tags) that quick highlight creation copies from. The reader adds, removes, and reorders slots; a slot's number is its position, so reordering changes which number (and which digit) names it. A slot is configuration, not a live relation: editing, moving, or removing a slot never changes historical highlights. The default slot is an explicit choice of a particular slot — it follows that slot when it moves, applying another slot never rewrites it, and removing the default slot makes slot 1 the default. There is always at least one slot; an unnamed slot reads by its number and color ("Slot 6 · Neutral"). The color choice is either a named fill or a custom color snapshot — the reader-chosen hex stored verbatim on the slot and copied onto each highlight at creation — and the slot remembers its hex even while a named fill is active, dormant until Custom is chosen again; highlight records keep no dormant hex (a named pick on a highlight clears its snapshot — the slot is the memory home). The painted tint is always derived for the active theme (ADR 0008), so the snapshot stays independent of the mutable slot. The slots are THE color vocabulary everywhere a highlight's color is chosen: the annotation panel's color & tags row (the legend names both effects — applying a slot also joins its tags), the review color dialog, and the selection toolbar all render the same slot pills, in slot order — the default fill's label reads "Neutral" (the schema id stays "default"; slot 1's shipped name stays "Default"), so no pill and slot share a label.
+One of one to ten ordered, numbered presets (short name, one color choice, zero or more highlight tags) that quick highlight creation copies from. The reader adds, removes, and reorders slots; a new slot starts as a copy of the default slot's color and tags, unnamed; a slot's number is its position, so reordering changes which number (and which digit) names it. A slot is configuration, not a live relation: editing, moving, or removing a slot never changes historical highlights. Making a new slot from an open highlight applies it to that highlight once, when the reader finishes editing the slot — still a copy, never a link. The default slot is an explicit choice of a particular slot — it follows that slot when it moves, applying another slot never rewrites it, and removing the default slot makes slot 1 the default. There is always at least one slot; an unnamed slot reads by its number and color ("Slot 6 · Neutral"). The color choice is either a named fill or a custom color snapshot — the reader-chosen hex stored verbatim on the slot and copied onto each highlight at creation — and the slot remembers its hex even while a named fill is active, dormant until Custom is chosen again; highlight records keep no dormant hex (a named pick on a highlight clears its snapshot — the slot is the memory home). The painted tint is always derived for the active theme (ADR 0008), so the snapshot stays independent of the mutable slot. The slots are THE color vocabulary everywhere a highlight's color is chosen: the annotation panel's color & tags row (the legend names both effects — applying a slot also joins its tags), the review color dialog, and the selection toolbar all render the same slot pills, in slot order — the default fill's label reads "Neutral" (the schema id stays "default"; slot 1's shipped name stays "Default"), so no pill and slot share a label.
 _Avoid_: color preset, palette, quick color (the slot carries tags and a name, not only a color), color picker (the pills are the picker)
 
 **Selection toolbar**:
-The floating actions over a finished selection — framed as one save action ("Save highlight as:") across the slot pills, plus Highlight + note. It appears on pointer-up, never mid-sweep, and a fresh pointerdown dismisses it — chrome never survives into a new gesture. Enter from the reading context commits the default slot; a slot tap commits its slot.
+The floating actions over a finished selection — framed as one save action ("Save highlight as:") across the slot pills, plus New slot ("+", which saves the highlight at once and then opens the new slot for editing) and Highlight + note. It appears on pointer-up, never mid-sweep, and a fresh pointerdown dismisses it — chrome never survives into a new gesture. Enter from the reading context commits the default slot; a slot tap commits its slot.
 _Avoid_: popover, annotation panel (that is the dialog on an existing highlight), highlight toolbar
 
 **Slot hold**:
@@ -121,7 +129,7 @@ The short window after a creation during which Escape deletes the just-created, 
 _Avoid_: undo timer, auto-dismiss (that is the toolbar leaving)
 
 **Escape ladder**:
-Escape acts on the topmost layer only: the open dialog dismisses (saving), then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels. Escape is never a blanket delete.
+Escape acts on the topmost layer only: the open dialog dismisses (saving), then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels, and only then does full-page reading end. Escape is never a blanket delete.
 _Avoid_: Escape deletes the highlight (as an unqualified description)
 
 **Footnote reference**:

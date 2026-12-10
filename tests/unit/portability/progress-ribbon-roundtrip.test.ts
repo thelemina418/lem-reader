@@ -93,4 +93,53 @@ describe("progress ribbon settings travel in the versioned bundle (issue #168)",
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.settings).toMatchObject(ribbon);
   });
+
+  // Issue #196 — the slider stores a NEW numeric field; a legacy enum must
+  // round-trip unchanged, with no numeric or placement key minted on the way.
+  async function roundTrip(prefs: Record<string, unknown>) {
+    const { saveSettings, loadSettings } = await import("../../../src/persistence/settingsStore");
+    const service = await import("../../../src/portability/ExportImportService");
+    const { detectImportPreview, resolveImportPlan } =
+      await import("../../../src/portability/conflicts");
+    await saveSettings({ ...DEFAULT_SETTINGS, ...prefs });
+    const { bytes } = await service.buildBundle();
+    await wipeDatabase();
+    const validation = await service.validateBundle(
+      new File([new Uint8Array(bytes)], "lem-reader-bundle-v1.zip", { type: "application/zip" }),
+    );
+    expect(validation.ok).toBe(true);
+    if (!validation.ok) throw new Error("bundle refused");
+    const exported = validation.bundle.preferences;
+    const preview = await detectImportPreview(validation.bundle);
+    const plan = await resolveImportPlan(
+      validation.bundle,
+      preview,
+      ALL_SKIP,
+      true,
+      undefined,
+      validation.assets,
+    );
+    await service.applyImport(plan);
+    const result = await loadSettings();
+    if (!result.ok) throw new Error("settings did not load");
+    return { exported, imported: result.settings };
+  }
+
+  it("a legacy thickness enum round-trips unchanged (issue #196)", async () => {
+    const { exported, imported } = await roundTrip({ progressRibbonThickness: "thin" });
+    for (const prefs of [exported, imported]) {
+      expect(prefs.progressRibbonThickness).toBe("thin");
+      expect(Object.hasOwn(prefs, "progressRibbonThicknessPx")).toBe(false);
+      expect(Object.hasOwn(prefs, "progressRibbonPlacement")).toBe(false);
+    }
+    const { resolveProgressRibbon } = await import("../../../src/settings/progressRibbon");
+    expect(resolveProgressRibbon(imported, "light").heightPx).toBe(2);
+  });
+
+  it("the slider thickness and Bottom placement round-trip (issue #196)", async () => {
+    const ribbon = { progressRibbonThicknessPx: 32, progressRibbonPlacement: "bottom" } as const;
+    const { exported, imported } = await roundTrip(ribbon);
+    expect(exported).toMatchObject(ribbon);
+    expect(imported).toMatchObject(ribbon);
+  });
 });

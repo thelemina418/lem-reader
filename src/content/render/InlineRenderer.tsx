@@ -26,7 +26,7 @@ import { highlightAriaLabelForText, highlightClassName } from "../../annotations
 // non-focusable <mark> — per-word updates never enter the accessibility
 // tree, never take focus, and never open the annotation popover. The ONE
 // mark anatomy lives in SpokenMark (shared with the code-block path).
-import { isSpokenMarkerId } from "../../annotations/spokenMarker";
+import { spokenMarkKind } from "../../annotations/spokenMarker";
 import { SpokenMark } from "./SpokenMark";
 // Issue #196 — the ONE --highlight-custom inline-style spelling (the tint
 // was derived at the mapping site; this just carries it onto the mark).
@@ -186,8 +186,13 @@ export function InlineList({
           // Un-highlighted gap slice — render its runs directly.
           return <span key={i}>{slice.runs.map((r, j) => run(r, j))}</span>;
         }
-        if (isSpokenMarkerId(slice.highlightId)) {
-          return <SpokenMark key={i}>{slice.runs.map((r, j) => run(r, j))}</SpokenMark>;
+        const spokenKind = spokenMarkKind(slice.highlightId);
+        if (spokenKind !== null) {
+          return (
+            <SpokenMark key={i} kind={spokenKind}>
+              {slice.runs.map((r, j) => run(r, j))}
+            </SpokenMark>
+          );
         }
         // Highlighted slice — wrap in <mark class="highlight">. The modifiers
         // reflect the D5-02 tri-state (Plan 05-04): confident → bare fill;

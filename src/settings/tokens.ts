@@ -52,13 +52,25 @@ export function formatRate(rate: number): string {
   return rate.toFixed(2).replace(/\.?0+$/, "");
 }
 
-// Issue #168 — the progress ribbon's thickness ladder (GLOSSARY "Progress
-// ribbon"): Thin is the pre-#168 2px hairline, Medium the new default. The
-// value is both the ribbon's painted height and its share of the paginated
-// page budget (--ribbon-height in app.css), so a thickness change
-// repaginates. index.html carries an inline copy (the mirror paint hint).
+// Issue #168 — the progress ribbon's retired thickness ladder (GLOSSARY
+// "Progress ribbon"). Issue #196 replaced the three steps with a 2–32px
+// slider; a stored legacy step still reads through this map (Thin 2 /
+// Medium 4 / Bold 6) when no numeric thickness is stored, so older rows and
+// exports keep their look byte-unchanged. index.html carries an inline copy
+// (the mirror paint hint).
 export const PROGRESS_RIBBON_THICKNESS_PX = {
   thin: 2,
   medium: 4,
   bold: 6,
+} as const;
+
+// Issue #196 — the ribbon thickness slider's range (px, 1px steps). The
+// value is both the ribbon's painted height and its share of the page
+// budget (--ribbon-height in app.css), so a thickness change repaginates.
+// index.html carries an inline copy (the mirror paint hint).
+export const PROGRESS_RIBBON_THICKNESS_RANGE = {
+  min: 2,
+  max: 32,
+  step: 1,
+  default: 4,
 } as const;
