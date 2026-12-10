@@ -9332,7 +9332,19 @@ dialog.reprocess-book {
    too; its row goes to the page. The single-row template keeps the page
    viewport in the 1fr track now that the header row is gone. Entering and
    leaving repaginate once with the header's own change. */
+/* Visually gone, NOT display:none: the h1 inside is the article's focus
+   target (articleH1Ref, tabIndex -1) and its one top-level heading, so it
+   must stay in the accessibility tree. The back affordance is removed
+   outright so no invisible control sits in the tab order. */
 :root[data-full-page] .article-body.paginated-surface > header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+:root[data-full-page] .article-body.paginated-surface > header .back-to-library {
   display: none;
 }
 :root[data-full-page] .article-body.paginated-surface {

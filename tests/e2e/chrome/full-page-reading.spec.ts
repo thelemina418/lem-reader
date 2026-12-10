@@ -198,6 +198,7 @@ test.describe("Full-page reading (issue #195)", () => {
     const chevron = page.getByRole("button", { name: "Previous page" });
     const indicator = page.locator(".page-indicator");
     const runningHead = page.locator(".article-body.paginated-surface > header");
+    const backLink = runningHead.locator(".back-to-library");
     await expect(chevron).toHaveCSS("opacity", "1");
     await expect(runningHead).toBeVisible();
 
@@ -205,9 +206,13 @@ test.describe("Full-page reading (issue #195)", () => {
     await page.keyboard.press("f");
     await expect(header(page)).toBeHidden();
     await waitForRepagination(page);
-    // At rest: the running head is gone; the chevrons and indicator are
-    // transparent and take no pointer events.
-    await expect(runningHead).toBeHidden();
+    // At rest: the running head is visually gone (the back affordance
+    // removed outright) while its h1 stays the page's heading for assistive
+    // tech; the chevrons and indicator are transparent and take no pointer
+    // events.
+    await expect(backLink).toBeHidden();
+    await expect(runningHead).toHaveCSS("width", "1px");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(chevron).toHaveCSS("opacity", "0");
     await expect(chevron).toHaveCSS("pointer-events", "none");
     await expect(page.getByRole("button", { name: "Previous page" })).toHaveCSS("opacity", "0");
@@ -227,7 +232,7 @@ test.describe("Full-page reading (issue #195)", () => {
     await expect(chevron).toHaveCSS("pointer-events", "auto");
     await expect(indicator).toHaveCSS("opacity", "1");
     await expect(exitButton(page)).toHaveCSS("opacity", "1");
-    await expect(runningHead).toBeHidden();
+    await expect(backLink).toBeHidden();
     expect((await readPagination(page))!.publicationSeq).toBe(seq);
     // ~2s idle: they fade again.
     await expect(chevron).toHaveCSS("opacity", "0", { timeout: 5_000 });
@@ -245,6 +250,7 @@ test.describe("Full-page reading (issue #195)", () => {
     await page.keyboard.press("f");
     await expect(header(page)).toBeVisible();
     await expect(runningHead).toBeVisible();
+    await expect(backLink).toBeVisible();
     await expect(chevron).toHaveCSS("opacity", "1");
   });
 
