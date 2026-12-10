@@ -33,6 +33,7 @@ import type { HighlightTintBases } from "../../settings/highlightTint";
 // Issue #41 — the ONE label vocabulary (an unnamed slot reads "Slot 6 · Neutral").
 import { slotDisplayName } from "../../annotations/highlightSlots";
 import { SLOTS_FULL_COPY } from "./useSlotEditing";
+import { GearIcon, PlusIcon } from "../../ui/icons";
 
 /** "Apply slot 2: Yellow" / "Apply Slot 6 · Neutral" — the pill's name. */
 function applyLabel(slot: HighlightSlot, index: number): string {
@@ -128,8 +129,46 @@ export function HighlightSlotEntry({
             {!compact && <span className="highlight-slot-name">{slotDisplayName(slot, i)}</span>}
           </button>
         ))}
+        {/* Issue #198 field feedback — in the compact panel, New slot and
+            Edit slots are icon actions ON the pill row (their own text row
+            made the form clunky). Named the pills' way: aria-label plus the
+            shared floating label on hover, focus, or touch inspection. At
+            ten slots New slot stays focusable (aria-disabled) and its
+            reason is the description and the floating label. */}
+        {compact && onNewSlot && (
+          <button
+            type="button"
+            className="highlight-slot-choice highlight-slot-tool highlight-slot-entry-new"
+            aria-label="New slot"
+            aria-disabled={slotsFull ? true : undefined}
+            aria-describedby={slotsFull ? fullId : labelId}
+            {...inspectionProps(slotsFull ? SLOTS_FULL_COPY : "New slot", () => {
+              if (!slotsFull) onNewSlot();
+            })}
+          >
+            <span className="highlight-slot-tool-ring" aria-hidden="true">
+              <PlusIcon />
+            </span>
+          </button>
+        )}
+        {compact && onEditSlots && (
+          <button
+            type="button"
+            className="highlight-slot-choice highlight-slot-tool highlight-slot-entry-edit"
+            aria-label="Edit slots"
+            aria-describedby={labelId}
+            {...inspectionProps("Edit slots", onEditSlots)}
+          >
+            <GearIcon />
+          </button>
+        )}
+        {compact && onNewSlot && slotsFull && (
+          <span className="visually-hidden" id={fullId}>
+            {`${SLOTS_FULL_COPY}.`}
+          </span>
+        )}
       </div>
-      {(onEditSlots || onNewSlot) && (
+      {!compact && (onEditSlots || onNewSlot) && (
         <div className="highlight-slot-entry-actions">
           {onNewSlot && (
             // Issue #198 — at ten slots it stays visible and focusable
