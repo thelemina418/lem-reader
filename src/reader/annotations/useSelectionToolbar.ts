@@ -682,8 +682,12 @@ export function useSelectionToolbar({
         // save), and the focusin effect retired the grace at open.
         // Rung 2 — the undo grace: delete the just-created, UNEDITED
         // highlight (one shot).
+        // Each rung that acts claims the key (preventDefault), so the
+        // ladder's last rung — leaving full-page reading (issue #195) —
+        // never fires on the same press.
         const g = graceRef.current;
         if (g !== null) {
+          event.preventDefault();
           setGrace(null); // consume first — one shot, never a repeat
           // Issue #174 — deleteHighlight RETHROWS after routing a failed
           // write to StorageBanner (the optimistic removal rolls back, so
@@ -699,6 +703,7 @@ export function useSelectionToolbar({
         // during ordinary keyboard reading; when the reader had Tabbed into
         // the toolbar, unmounting it already drops focus to body).
         if (isToolbarRectActive()) {
+          event.preventDefault();
           dismissFromFocusExit();
           window.getSelection()?.removeAllRanges();
           document.body.focus();
@@ -709,6 +714,7 @@ export function useSelectionToolbar({
         // highlight is never what a mid-hold Escape means — and with the
         // ladder above, a live grace would already have fired).
         if (armedSlotRef.current !== null && pointerDownRef.current) {
+          event.preventDefault();
           holdCancelledRef.current = true;
         }
         // Otherwise nothing.

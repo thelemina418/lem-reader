@@ -91,6 +91,11 @@
   --ribbon-height: 4px;
   --ribbon-top: 4px;
   --ribbon-bottom: 0px;
+  /* Issue #195 — the app header's share of the reader's budgets: the 48px
+     band, or 0px while Full-page reading hides it (below). Every reader
+     offset and page budget that clears the header spends this, so the
+     page fills the screen and the ribbon keeps its placement. */
+  --header-h: 48px;
   --band-edge: var(--brass-bright);
   --lit-underline: var(--brass-bright);
   /* Warm paper (sepia) — the optional manila reading room, a deliberate
@@ -893,8 +898,8 @@ main#main.library-main {
    scroll/rubber-band seam. */
 main#main.paginated-main {
   box-sizing: border-box;
-  height: calc(100vh - 48px);
-  height: calc(100dvh - 48px);
+  height: calc(100vh - var(--header-h));
+  height: calc(100dvh - var(--header-h));
   /* Issue #168 — the ribbon's height joins the inset on its edge (issue
      #196: top under the header, or bottom at the viewport's edge), so the
      page clears it and the surface (budgeted with the same --ribbon-height)
@@ -2418,7 +2423,7 @@ dialog.add-dialog {
    color (--ribbon-fill) or the theme's --progress-fill. */
 .progress-hairline-viewport {
   position: fixed;
-  top: 48px; /* immediately under the .app-header (min-height: 48px) */
+  top: var(--header-h); /* immediately under the .app-header (min-height: 48px) */
   left: 0;
   right: 0;
   height: var(--ribbon-height);
@@ -2521,7 +2526,7 @@ dialog.add-dialog {
      feature-gated — source-order doubling (the old height fallback trick)
      would make var() consumers invalid at computed-value time on legacy
      engines instead of falling back. */
-  --paginated-budget: calc(100vh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));
+  --paginated-budget: calc(100vh - var(--header-h) - var(--ribbon-height) - 2 * var(--space-2xl));
   height: var(--paginated-budget);
   /* Mobile browser chrome changes the visible page height without changing
      legacy `vh`. Size the source geometry box to the dynamic viewport so the
@@ -2562,7 +2567,9 @@ dialog.add-dialog {
 }
 @supports (height: 100dvh) {
   .article-body.paginated-surface {
-    --paginated-budget: calc(100dvh - 48px - var(--ribbon-height) - 2 * var(--space-2xl));
+    --paginated-budget: calc(
+      100dvh - var(--header-h) - var(--ribbon-height) - 2 * var(--space-2xl)
+    );
   }
 }
 
@@ -2743,7 +2750,7 @@ dialog.add-dialog {
    intercepts chevron clicks. */
 .page-indicator {
   position: fixed;
-  top: calc(48px + var(--ribbon-top) + var(--space-sm));
+  top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm));
   right: var(--space-sm);
   font:
     400 14px/1.45 system-ui,
@@ -2769,7 +2776,7 @@ dialog.add-dialog {
 
 .reading-orientation {
   position: fixed;
-  top: calc(48px + var(--ribbon-top) + var(--space-sm) + 1.6em);
+  top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm) + 1.6em);
   right: var(--space-sm);
   max-width: min(60vw, 24em);
   font: 400 14px/1.45 var(--font-ui);
@@ -5961,22 +5968,26 @@ main:has(.readaloud-bar)
   }
 
   .article-body.paginated-surface {
-    height: calc(100vh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl));
-    height: calc(100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl));
+    height: calc(
+      100vh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)
+    );
+    height: calc(
+      100dvh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)
+    );
   }
 
   .article-body.paginated-surface > header {
     min-height: var(--touch);
     max-height: calc(
-      (100vh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
+      (100vh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
     );
     max-height: calc(
-      (100dvh - 48px - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
+      (100dvh - var(--header-h) - var(--ribbon-height) - var(--space-sm) - var(--space-2xl)) * 0.25
     );
   }
 
   .page-indicator {
-    top: calc(48px + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
   }
 
   /* The orientation label hangs ~11px below the 44px row at the inline
@@ -5987,7 +5998,9 @@ main:has(.readaloud-bar)
   }
 
   .reading-orientation {
-    top: calc(48px + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em);
+    top: calc(
+      var(--header-h) + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em
+    );
   }
 }
 
@@ -6030,27 +6043,27 @@ main:has(.readaloud-bar)
   }
   .article-body.paginated-surface {
     --paginated-budget: calc(
-      100vh - 48px - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
+      100vh - var(--header-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
     );
   }
   @supports (height: 100dvh) {
     .article-body.paginated-surface {
       --paginated-budget: calc(
-        100dvh - 48px - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
+        100dvh - var(--header-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)
       );
     }
   }
   /* The indicator (1.45em) and the label (1.6em below it) are a ~43px
      stack: seated at the row's top they sit centered on its 44px. */
   .page-indicator {
-    top: calc(48px + var(--ribbon-top) + var(--space-lg));
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-lg));
   }
   /* Without a label the indicator's one line centers on the row alone. */
   .page-orientation-row:not(:has(.reading-orientation)) .page-indicator {
-    top: calc(48px + var(--ribbon-top) + var(--space-lg) + (var(--touch) - 1.45em) / 2);
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-lg) + (var(--touch) - 1.45em) / 2);
   }
   .reading-orientation {
-    top: calc(48px + var(--ribbon-top) + var(--space-lg) + 1.6em);
+    top: calc(var(--header-h) + var(--ribbon-top) + var(--space-lg) + 1.6em);
   }
   /* Keep the running head clear of that stack wherever the column reaches
      it: the label's widest box (min(60vw, 24em) at 14px) + its 8px inset,
@@ -9240,4 +9253,39 @@ dialog.reprocess-book {
 }
 .review-show-more {
   margin-block-start: var(--space-lg);
+}
+
+/* ── Full-page reading (issue #195, CONTEXT.md) ─────────────────────────────
+   The reader sets [data-full-page] on the root while the mode is on. The
+   header band leaves entirely (nav, gear, Contents and the other article
+   triggers, the mode toggle), and --header-h gives its 48px back to every
+   reader budget, so the page fills the screen. What stays: the progress
+   ribbon at its chosen placement (top now sits on the viewport edge) and,
+   while read-aloud runs, the transport bar. */
+:root[data-full-page] {
+  --header-h: 0px;
+}
+:root[data-full-page] .app-header {
+  display: none;
+}
+/* The way out: a ✕ at the top inline-end, floating OVER the page (fixed —
+   revealing it never reflows text or repaginates). Visible after pointer
+   movement or a tap (data-revealed, ~2s), and whenever it holds keyboard
+   focus. While faded it takes no pointer events, so a tap there reaches
+   the page and only reveals it. The fade is a transition, which the
+   global reduced-motion gate makes instant. */
+.full-page-exit {
+  position: fixed;
+  top: calc(var(--ribbon-top) + var(--space-xs));
+  inset-inline-end: var(--space-xs);
+  z-index: var(--z-popover);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+.full-page-exit[data-revealed="true"],
+.full-page-exit:focus,
+.full-page-exit:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
 }
