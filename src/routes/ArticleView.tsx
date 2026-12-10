@@ -141,6 +141,7 @@ import type { HighlightOverlayValue } from "../reader/annotations/HighlightOverl
 // dismissal) lives behind the useSelectionToolbar hook; this route renders
 // the toolbar purely from the returned controller state.
 import { useSelectionToolbar } from "../reader/annotations/useSelectionToolbar";
+import { useSlotEditing } from "../reader/annotations/useSlotEditing";
 // Issue #196 — the active-theme base pair for the custom highlight tints
 // (one resolver; the provider + toolbar + editor preview all share it).
 import { highlightBases } from "../settings/highlightTint";
@@ -1070,6 +1071,7 @@ export function ArticleView({
     handleActivateSlot,
     retireGraceFor,
     handleHighlightAndNote,
+    createWithNewSlot,
     dismissFromFocusExit: dismissToolbarFromFocusExit,
   } = useSelectionToolbar({
     article,
@@ -1080,6 +1082,20 @@ export function ArticleView({
     highlightSlots: settings.highlightSlots,
     defaultHighlightSlotIndex: defaultSlotPosition,
   });
+  // Issue #198 — the toolbar's New slot ("+"): the highlight is saved first
+  // (with the new slot, no undo grace), then Settings opens on the slot; the
+  // edited slot applies once to that highlight when Settings closes.
+  const slotEditing = useSlotEditing();
+  const handleToolbarNewSlot = useMemo(
+    () =>
+      slotEditing
+        ? () =>
+            void slotEditing.newSlot(createWithNewSlot, async (id, slot) => {
+              await highlightApiRef.current?.applyHighlightSlot(id, slot);
+            })
+        : undefined,
+    [slotEditing, createWithNewSlot],
+  );
 
   // useScrollSave must be called unconditionally (rules of hooks). It no-ops
   // while article is null (the hook early-returns its scroll listener when
@@ -4519,6 +4535,8 @@ export function ArticleView({
                 bases={highlightBasesMemo}
                 onActivateSlot={handleActivateSlot}
                 onFocusExit={dismissToolbarFromFocusExit}
+                onNewSlot={handleToolbarNewSlot}
+                slotsFull={slotEditing?.atMax}
               />
               {/* One annotation panel owns controls, note, tags, and confirmation.
               Native modal focus protects writing and reader shortcuts. */}

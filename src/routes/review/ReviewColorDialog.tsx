@@ -80,6 +80,10 @@ interface ReviewColorDialogProps {
   /** Invoked on EVERY close path (Done, Esc, scrim). Nothing is written
    * here — applies have already committed. */
   onClose: () => void;
+  /** Issue #198 — "Edit slots…": close this dialog the normal way, then
+   * (once its focus has returned to the row) continue — the host opens
+   * Settings at the slot editor. Absent: not offered. */
+  onEditSlots?: () => void;
 }
 
 export function ReviewColorDialog({
@@ -90,6 +94,7 @@ export function ReviewColorDialog({
   applySlot,
   excerpt,
   onClose,
+  onEditSlots,
 }: ReviewColorDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // Capture the previously-focused element on open so the close handler can
@@ -102,6 +107,10 @@ export function ReviewColorDialog({
   // openRef check keeps one cleanup owner, the ImportPreviewDialog fix).
   const openRef = useRef(open);
   openRef.current = open;
+  // Issue #198 — the Edit slots… continuation, run once by the close
+  // listener AFTER focus is back on the row (Settings captures that row as
+  // its own return target; no stacked dialogs).
+  const afterCloseRef = useRef<(() => void) | null>(null);
 
   // Sync the `open` prop with the underlying <dialog> state.
   useEffect(() => {
@@ -140,6 +149,9 @@ export function ReviewColorDialog({
     const handleClose = () => {
       triggerRef.current?.focus();
       if (openRef.current) onClose();
+      const after = afterCloseRef.current;
+      afterCloseRef.current = null;
+      after?.();
     };
     const handleScrimClick = (e: MouseEvent) => {
       if (e.target === dlg) onClose();
@@ -184,7 +196,20 @@ export function ReviewColorDialog({
           excerpt can collide across rows) prevents previous failures or
           late completions from appearing on another highlight. */}
       {open && (
-        <HighlightSlotEntry key={highlightId} slots={slots} bases={bases} onApply={applySlot} />
+        <HighlightSlotEntry
+          key={highlightId}
+          slots={slots}
+          bases={bases}
+          onApply={applySlot}
+          onEditSlots={
+            onEditSlots
+              ? () => {
+                  afterCloseRef.current = onEditSlots;
+                  onClose();
+                }
+              : undefined
+          }
+        />
       )}
       <div className="highlight-popover-actions">
         {/* Pure dismissal — every apply has already committed through

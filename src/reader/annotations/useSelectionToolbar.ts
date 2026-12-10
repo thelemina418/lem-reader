@@ -226,6 +226,9 @@ export interface SelectionToolbarController {
   retireGraceFor: (id: string) => void;
   /** Activate "Highlight + note" — toolbar button + N shortcut. */
   handleHighlightAndNote: () => void;
+  /** Issue #198 — save the selection as a highlight with a new slot's
+   * payload, no undo grace; resolves its id (null: nothing saved). */
+  createWithNewSlot: (slot: HighlightSlot) => Promise<string | null>;
   /** Focus-exit dismissal (the toolbar's focusout → this). */
   dismissFromFocusExit: () => void;
 }
@@ -525,10 +528,14 @@ export function useSelectionToolbar({
    * selection.
    */
   const runCreation = useCallback(
-    async (withNote: boolean, preset: HighlightSlotPreset): Promise<void> => {
+    async (
+      withNote: boolean,
+      preset: HighlightSlotPreset,
+      armUndo = true,
+    ): Promise<string | null> => {
       const api = highlightApiRef.current;
       const readingRoot = readingRootRef.current;
-      if (!api || !readingRoot || pendingSavesRef.current > 0) return;
+      if (!api || !readingRoot || pendingSavesRef.current > 0) return null;
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
         const active = document.activeElement;
@@ -541,22 +548,25 @@ export function useSelectionToolbar({
           selection.removeAllRanges();
           selection.addRange(lastValidRangeRef.current);
         } else {
-          return;
+          return null;
         }
       }
       const dialogGeneration = dialogGenerationRef.current;
       const result: CreateFromSelectionResult = await api.createHighlightFromSelection(
         readingRoot,
         preset,
+        armUndo,
       );
-      if (!result.ok) return; // invalid selection — toolbar shows the hint
+      if (!result.ok) return null; // invalid selection — toolbar shows the hint
       // Clear the selection so the <mark> renders cleanly, then the toolbar
       // state so it dismisses on highlight creation (UI-SPEC §Interaction
       // 25). Runs BEFORE any focus move (Enter does not move focus), so the
       // focus-exit dismissal can only ever be a no-op after this.
       window.getSelection()?.removeAllRanges();
       clearToolbarState();
-      armGrace(result.highlightId, dialogGeneration);
+      // Issue #198 — New slot ("+") arms no undo grace: Settings takes over
+      // at once (the reader deletes the highlight from the panel if unwanted).
+      if (armUndo) armGrace(result.highlightId, dialogGeneration);
       if (withNote) {
         // N: open the note popover for the new highlight. Strictly ordered:
         // state-clear → toolbar unmount → popover opens — any focusout the
@@ -566,6 +576,7 @@ export function useSelectionToolbar({
         // highlight survives — exactly the panel anchor's contract).
         api.setOpenPopoverFor(result.highlightId);
       }
+      return result.highlightId;
     },
     [highlightApiRef, readingRootRef, clearToolbarState, armGrace],
   );
@@ -591,6 +602,16 @@ export function useSelectionToolbar({
       void runCreation(false, slotPreset(slotAt(index)));
     },
     [slotAt, runCreation],
+  );
+  /**
+   * Issue #198 — the toolbar's New slot ("+"): save the highlight NOW with
+   * the new slot's payload (a copy of the default at this moment) through
+   * the same creation path, with no undo grace. Resolves the new
+   * highlight's id, or null when nothing was saved.
+   */
+  const createWithNewSlot = useCallback(
+    (slot: HighlightSlot): Promise<string | null> => runCreation(false, slotPreset(slot), false),
+    [runCreation],
   );
   const handleHighlightRef = useRef(handleHighlight);
   handleHighlightRef.current = handleHighlight;
@@ -1099,6 +1120,7 @@ export function useSelectionToolbar({
     handleActivateSlot,
     retireGraceFor,
     handleHighlightAndNote,
+    createWithNewSlot,
     dismissFromFocusExit,
   };
 }

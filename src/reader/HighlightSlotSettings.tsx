@@ -64,7 +64,8 @@
 // is the memory home: highlight records keep no dormant hex.
 //
 // Issue #41 (ADR 0012) — the slots are an ORDERED list of one to ten. "Add
-// slot" appends an unnamed Neutral slot (opened, focus on its name); each
+// slot" appends an unnamed slot — issue #198: a copy of the default slot's
+// color and tags — (opened, focus on its name); each
 // expanded editor carries Move up / Move down (announced, focus stays on the
 // pressed control — no drag and drop) and Remove (an inline confirmation;
 // removing the default makes slot 1 the default, with a visible note). Rows
@@ -544,7 +545,14 @@ function HighlightSlotEditor({
  * useSettings; each patch rebuilds the slot array immutably (and strips an
  * undefined-valued customColor so the stored row stays JSON-clean).
  */
-export function HighlightSlotSettings(): React.ReactElement {
+export function HighlightSlotSettings({
+  initialOpenSlotId,
+}: {
+  /** Issue #198 — the slot whose editor starts expanded (a New slot launch
+   * from the annotation panel or the selection toolbar). Read once, at
+   * mount: the editors mount per Settings session. */
+  initialOpenSlotId?: string;
+} = {}): React.ReactElement {
   const { settings, resolvedAppearance, update } = useSettings();
   const slots = settings.highlightSlots;
   const defaultId = settings.defaultHighlightSlotId;
@@ -558,7 +566,11 @@ export function HighlightSlotSettings(): React.ReactElement {
   // Issue #222 — the ONE expanded editor (null = all collapsed; the calm
   // first paint is a collapsed list). Issue #41 — named by IDENTITY, so the
   // open editor travels with its slot when it moves.
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(() =>
+    initialOpenSlotId !== undefined && slots.some((s) => s.id === initialOpenSlotId)
+      ? initialOpenSlotId
+      : null,
+  );
   // Issue #41 — the slot whose inline remove confirmation is showing.
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   // Issue #41 — the polite announcement of the last list change ("Moved to
@@ -599,7 +611,8 @@ export function HighlightSlotSettings(): React.ReactElement {
   const atMax = slots.length >= MAX_HIGHLIGHT_SLOTS;
   const onAdd = (): void => {
     if (atMax) return;
-    const next = addSlot(slots);
+    // Issue #198 — a copy of the default slot's color and tags, unnamed.
+    const next = addSlot(slots, defaultId);
     const added = next[next.length - 1]!;
     update({ highlightSlots: next });
     setOpenId(added.id);
@@ -638,6 +651,12 @@ export function HighlightSlotSettings(): React.ReactElement {
 
   return (
     <div className="highlight-slots-editor">
+      {/* Issue #198 — the slot editor's heading: the landing spot for
+          "Edit slots…" (the annotation panel, the review color dialog).
+          tabIndex -1 — focusable by script, never a Tab stop. */}
+      <h3 className="highlight-slots-heading" tabIndex={-1} data-settings-focus="highlight-slots">
+        Slots
+      </h3>
       <p className="settings-help">
         Up to ten numbered presets for new highlights. A preset&apos;s number is its place in the
         list and its shortcut key (0 for the tenth). Editing, moving, or removing a preset never

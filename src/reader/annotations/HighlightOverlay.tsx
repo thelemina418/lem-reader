@@ -156,6 +156,8 @@ export interface HighlightOverlayValue {
   createHighlightFromSelection: (
     readingRoot: HTMLElement,
     preset?: HighlightSlotPreset,
+    /** Issue #198 — false: no undo grace follows (see createHighlight). */
+    undoable?: boolean,
   ) => Promise<CreateFromSelectionResult>;
   /**
    * Check the current selection validity (capture + D5-13 overlap check)
@@ -407,6 +409,7 @@ export function HighlightOverlayProvider({
     async (
       readingRoot: HTMLElement,
       preset?: HighlightSlotPreset,
+      undoable?: boolean,
     ): Promise<CreateFromSelectionResult> => {
       const capture = captureCurrentSelection(readingRoot);
       if (!capture.ok) {
@@ -434,7 +437,7 @@ export function HighlightOverlayProvider({
       try {
         // Issue #195 — the creating slot's color + tags ride the record; the
         // validated capture rides the RESULT (the toolbar's Undo flip).
-        const id = await state.createHighlight(capture.position, preset);
+        const id = await state.createHighlight(capture.position, preset, undoable);
         if (id === null) {
           // Contract-defensive: the current useAnnotationState honors D2-13
           // (a failed save keeps the in-memory highlight and still resolves

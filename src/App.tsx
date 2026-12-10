@@ -72,7 +72,13 @@ import { Header } from "./reader/Header";
 // slider, and a first-open chunk fetch would stall the panel on slow
 // networks). Its heavy PORTABILITY import graph moves to action-time
 // dynamic imports inside SettingsPanel instead (see the D-08 comment there).
-import { SettingsPanel, type SettingsFocusTarget } from "./reader/SettingsPanel";
+import { SettingsPanel } from "./reader/SettingsPanel";
+import {
+  SettingsLauncherContext,
+  type OpenSettings,
+  type SettingsFocusTarget,
+  type SettingsLaunch,
+} from "./reader/settingsLaunch";
 import { StorageBanner } from "./reader/StorageBanner";
 import { WipeConfirm } from "./reader/WipeConfirm";
 import { SettingsProvider, useSettings } from "./settings/SettingsContext";
@@ -354,9 +360,14 @@ function AppInner() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Issue #46 — the Legacy-domain notice opens Settings focused on "Export
   // library bundle"; every other trigger opens it at the first control.
+  // Issue #198 — every non-gear trigger reaches Settings through the ONE
+  // launch seam (settingsLaunch.ts): a focus target plus an optional
+  // one-time callback that runs when THIS session closes.
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(undefined);
-  const openSettings = useCallback((focus?: SettingsFocusTarget) => {
-    setSettingsFocus(focus);
+  const settingsClosedRef = useRef<NonNullable<SettingsLaunch["onClosed"]> | null>(null);
+  const openSettings = useCallback<OpenSettings>((launch) => {
+    setSettingsFocus(launch?.focus);
+    settingsClosedRef.current = launch?.onClosed ?? null;
     setSettingsOpen(true);
   }, []);
   // Phase 5 Plan 05-03 (D5-09): annotations drawer open state — same lifting
@@ -381,6 +392,20 @@ function AppInner() {
   // Header badge stays in sync without Header needing to consume the provider.
   const [annotationCount, setAnnotationCount] = useState(0);
   const { settings, update } = useSettings();
+  // Issue #198 — run a launch's one-time onClosed after Settings closes, with
+  // the settings as the reader left them. Deferred one task: the slot
+  // editor settles an in-flight color draft when it unmounts in this same
+  // commit, and that write must be part of what the callback reads.
+  const latestSettingsRef = useRef(settings);
+  useEffect(() => {
+    latestSettingsRef.current = settings;
+  }, [settings]);
+  useEffect(() => {
+    const run = settingsClosedRef.current;
+    if (settingsOpen || run === null) return;
+    settingsClosedRef.current = null;
+    window.setTimeout(() => run(latestSettingsRef.current), 0);
+  }, [settingsOpen]);
   // D4-10 bridge — ArticleView registers its handler here; null on the list.
   const modeToggleHandlerRef = useRef<ModeToggleHandler | null>(null);
   // Spec #68 / issue #70 — the Correction view bridge (same pattern): the
@@ -658,7 +683,8 @@ function AppInner() {
   }, [deferredStatus, deferredSnapshot, derive]);
 
   return (
-    <>
+    // Issue #198 — the ONE Settings-launch seam for surfaces deep in the tree.
+    <SettingsLauncherContext.Provider value={openSettings}>
       <SkipLink />
       <Header
         onOpenSettings={() => openSettings()}
@@ -745,7 +771,7 @@ function AppInner() {
             addOpen={addOpen}
             onOpenAdd={openAdd}
             savedNotice={addSavedNotice}
-            onOpenExport={() => openSettings("export-bundle")}
+            onOpenExport={() => openSettings({ focus: "export-bundle" })}
           />
         ) : view.name === "review" ? (
           <ReviewView hasAppHistory={hasAppHistory} scopedArticleId={view.articleId} />
@@ -782,7 +808,7 @@ function AppInner() {
           />
         )}
       </Suspense>
-    </>
+    </SettingsLauncherContext.Provider>
   );
 }
 
