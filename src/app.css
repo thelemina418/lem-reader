@@ -7917,6 +7917,34 @@ dialog.annotation-panel[open] {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
+/* Issue #198 field feedback — New slot / Edit slots as icon actions on the
+   compact pill row: same 44px target as a pill. New slot reads as an empty
+   slot (a dashed ring around +); Edit slots is the settings gear, since it
+   opens Settings. */
+.highlight-slot-entry-compact .highlight-slot-tool {
+  color: var(--ink-soft);
+}
+.highlight-slot-entry-compact .highlight-slot-tool:hover {
+  color: var(--ink);
+}
+.highlight-slot-tool-ring svg {
+  width: 16px;
+  height: 16px;
+}
+.highlight-slot-tool-ring {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border: 1.5px dashed currentColor;
+  border-radius: 50%;
+}
+.highlight-slot-entry-compact .highlight-slot-tool[aria-disabled="true"] {
+  color: var(--ink-soft);
+  opacity: 0.55;
+  cursor: default;
+}
 .annotation-panel-slot-label {
   position: absolute;
   z-index: 1;

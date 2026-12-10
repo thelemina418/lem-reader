@@ -90,7 +90,7 @@ test.describe("New slot and Edit slots from annotating (issue #198)", () => {
     await highlightWith(page, "Slot 2: Yellow");
 
     const panel = await openHighlightControls(page);
-    await panel.getByRole("button", { name: "New slot…" }).click();
+    await panel.getByRole("button", { name: "New slot", exact: true }).click();
 
     // The panel closed (no stacked dialogs); Settings is open on the new
     // slot — a copy of the default (Neutral), unnamed — with its name focused.
@@ -158,7 +158,7 @@ test.describe("New slot and Edit slots from annotating (issue #198)", () => {
     await highlightWith(page, "Slot 2: Yellow");
 
     const panel = await openHighlightControls(page);
-    await panel.getByRole("button", { name: "New slot…" }).click();
+    await panel.getByRole("button", { name: "New slot", exact: true }).click();
     const settings = settingsPanel(page);
     await expect(settings.getByLabel("Slot 6 name")).toBeFocused();
     const editor = settings.getByRole("group", { name: "Slot 6", exact: true });
@@ -198,13 +198,18 @@ test.describe("New slot and Edit slots from annotating (issue #198)", () => {
     await expect(settings).not.toBeVisible();
     expect(await countHighlightsInDexie(page, FIXTURE)).toBe(0);
 
-    // Panel New slot…: visible, unavailable, with the explanation shown.
+    // Panel New slot (an icon on the pill row): visible, unavailable, its
+    // description and floating label give the reason.
     await toolbar(page).getByRole("button", { name: "Slot 1: Default" }).click();
     await expect(page.locator("mark.highlight")).toHaveCount(1);
     const panel = await openHighlightControls(page);
-    const newSlot = panel.getByRole("button", { name: "New slot…" });
+    const newSlot = panel.getByRole("button", { name: "New slot", exact: true });
     await expect(newSlot).toHaveAttribute("aria-disabled", "true");
-    await expect(panel.getByText("All 10 slots are in use")).toBeVisible();
+    await expect(newSlot).toHaveAccessibleDescription("All 10 slots are in use.");
+    await newSlot.hover();
+    await expect(panel.locator(".annotation-panel-slot-label")).toHaveText(
+      "All 10 slots are in use",
+    );
     await newSlot.click({ force: true });
     await expect(highlightControls(page)).toHaveCount(1);
     await expect(settings).not.toBeVisible();
@@ -212,7 +217,7 @@ test.describe("New slot and Edit slots from annotating (issue #198)", () => {
     // Edit slots… still works: the panel closes, Settings opens at the slot
     // editor's heading; closing returns to the reading place, the panel not
     // reopened.
-    await panel.getByRole("button", { name: "Edit slots…" }).click();
+    await panel.getByRole("button", { name: "Edit slots", exact: true }).click();
     await expect(highlightControls(page)).toHaveCount(0);
     await expect(settings).toBeVisible();
     await expect(settings.getByRole("heading", { name: "Slots" })).toBeFocused();
