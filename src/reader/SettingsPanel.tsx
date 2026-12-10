@@ -41,6 +41,7 @@ import { RestoreStarterButton } from "./RestoreStarterButton";
 // is form-heavy and settings-only; the panel stays readable).
 import { HighlightSlotSettings } from "./HighlightSlotSettings";
 import { ProgressRibbonSettings } from "./ProgressRibbonSettings";
+import { SpokenMarkerSettings } from "./SpokenMarkerSettings";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { useSettings } from "../settings/SettingsContext";
@@ -978,6 +979,9 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                     Changes apply right away — even while reading aloud.
                   </p>
                 </fieldset>
+                {/* Issue #197 — how the spoken word and the spoken sentence
+                  look (device settings). */}
+                <SpokenMarkerSettings />
               </>
             ) : !speechAvailable ? (
               <p className="settings-help">{SPEECH_BROWSER_NOTICE}</p>

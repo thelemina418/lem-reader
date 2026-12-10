@@ -196,6 +196,11 @@ export interface PaginatedSurfaceProps {
    */
   spokenRange?: GraphemeRange | null;
   /**
+   * Issue #197 — the spoken sentence's range, threaded the same way
+   * (mark.spoken-sentence beneath the spoken word). Null/absent → no band.
+   */
+  spokenSentenceRange?: GraphemeRange | null;
+  /**
    * Issue #42 — fired when the reader MANUALLY turns a page (chevrons,
    * keyboard, swipe — the commitTurn paths). The read-aloud follower uses
    * this to suspend auto page-turns so it never fights the reader.
@@ -314,6 +319,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       orientationLabel,
       animatePageTurns = false,
       spokenRange,
+      spokenSentenceRange,
       onUserTurn,
       hasPreviousWindow = false,
       hasNextWindow = false,
@@ -1206,6 +1212,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
           lang={article.lang}
           highlights={fragmentHighlights}
           spokenRange={spokenRange}
+          spokenSentenceRange={spokenSentenceRange}
           style={
             isFirst && firstPageReservedPx > 0
               ? { height: `calc(100% - ${firstPageReservedPx}px)` }

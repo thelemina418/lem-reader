@@ -102,6 +102,13 @@ export interface ReadAloudEngineCallbacks {
    * transport (#43) resets the floor explicitly by routing through seekTo()
    * (or stop→play for a fresh session), never through this channel alone. */
   onSpokenRange?(range: GraphemeRange): void;
+  /** Issue #197 — the spoken-sentence channel: the WHOLE chunk being spoken
+   * (a chunk is the reading's sentence unit), emitted right after the
+   * chunk's start range on onSpokenRange (utterance start, paused seek/skip
+   * landing), at every follow level. The host decides what to draw: at
+   * "word" it is the band beneath the spoken word; at the other levels the
+   * spoken range already IS the chunk. */
+  onSpokenSentence?(range: GraphemeRange): void;
   /** The last chunk finished — the article was completed by ear. Issue
    * #239 — fromPaused distinguishes a seekToEnd() finish that landed while
    * PAUSED (the reader is HOLDING the book — the host must not hand off to
@@ -396,7 +403,7 @@ export class ReadAloudEngine {
     this.reportProgress(chunk.startGrapheme);
     // The marker's landing range (an utterance start never fires while
     // paused, so the seek itself emits it) — sized by the follow level.
-    this.reportSpoken(this.chunkStartRange(chunk));
+    this.reportChunkStart(chunk);
   }
 
   /**
@@ -751,7 +758,7 @@ export class ReadAloudEngine {
           // The chunk's start range: its first word for a word voice (issue
           // #193 — never a whole-sentence flash before the first boundary);
           // the whole chunk for a voice that reports no words.
-          this.reportSpoken(this.chunkStartRange(chunk));
+          this.reportChunkStart(chunk);
         },
         onboundary: (event) => {
           if (this.isStale(generation)) return;
@@ -838,6 +845,17 @@ export class ReadAloudEngine {
     if (range.start < this.lastSpokenStart) return;
     this.lastSpokenStart = range.start;
     this.callbacks.onSpokenRange?.(range);
+  }
+
+  /** A chunk's start (utterance start, paused seek/skip landing): its start
+   * range through the spoken-range guard, then — issue #197 — the whole
+   * chunk on the spoken-sentence channel. A start the guard drops (a stale
+   * backward start) reports neither. */
+  private reportChunkStart(chunk: SpeechChunk): void {
+    const range = this.chunkStartRange(chunk);
+    if (range.start < this.lastSpokenStart) return;
+    this.reportSpoken(range);
+    this.callbacks.onSpokenSentence?.({ start: chunk.startGrapheme, end: chunk.endGrapheme });
   }
 
   private setState(state: TransportState): void {

@@ -1458,6 +1458,8 @@ export function ArticleView({
   // route's standard latest-ref pattern: the engine always calls the
   // freshest setter through the indirection ref.
   const spokenSetterRef = useRef<(range: GraphemeRange) => void>(() => {});
+  // Issue #197 — the spoken-sentence setter, through the same indirection.
+  const spokenSentenceSetterRef = useRef<(range: GraphemeRange) => void>(() => {});
 
   // Issue #40 (ADR 0001 — listening is reading): the read-aloud session.
   //   - Play starts at the reader's current canonical position (the live
@@ -1522,6 +1524,7 @@ export function ArticleView({
         noteReadingMove(prevListened, offset);
       },
       onListenSpoken: (range) => spokenSetterRef.current(range),
+      onListenSpokenSentence: (range) => spokenSentenceSetterRef.current(range),
       onListenFinished: (info) => {
         if (!article) return;
         // Issue #58 — a session started inside a note read that note only:
@@ -1615,9 +1618,12 @@ export function ArticleView({
     articleEl,
     surfaceRef,
     announcement: readAloudAnnouncement,
+    followLevel: readAloudFollowLevel,
+    showSpokenSentence: settings.spokenSentenceVisible ?? false,
   });
   spokenSetterRef.current = follow.updateSpokenRange;
-  const { spokenRange, reacquire: reacquireFollow } = follow;
+  spokenSentenceSetterRef.current = follow.updateSpokenSentence;
+  const { spokenMarkers, reacquire: reacquireFollow } = follow;
 
   // Issue #238 — the surface's manual-turn signal, wrapped: any real page
   // turn (keys, chevrons, swipe, an internal window crossing) supersedes
@@ -4147,7 +4153,8 @@ export function ArticleView({
                             initialAnchorOffset={currentAnchorOffsetRef.current}
                             onAnchorChange={handleAnchorChange}
                             routeFootnoteLink={routePagedFootnoteLink}
-                            spokenRange={follow.spokenRange}
+                            spokenRange={spokenMarkers.word}
+                            spokenSentenceRange={spokenMarkers.sentence}
                             onUserTurn={handleSurfaceUserTurn}
                             // Issue #238 — the whole-book turn seam: when the book
                             // has a neighboring existing chapter, the ordinary
@@ -4412,7 +4419,8 @@ export function ArticleView({
                         )}
                         <ArticleBody
                           article={article}
-                          spokenRange={spokenRange}
+                          spokenRange={spokenMarkers.word}
+                          spokenSentenceRange={spokenMarkers.sentence}
                           contentRange={assignment?.destination}
                           {...(assignmentBoundarySlot !== undefined
                             ? { boundarySlot: assignmentBoundarySlot }

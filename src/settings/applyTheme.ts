@@ -54,6 +54,7 @@ import { FONT_STACKS, SPACING_PRESETS } from "./tokens";
 import { CUSTOM_COLOR_PROPS, resolveCustomTheme } from "./customTheme";
 import { activeCustomVersion } from "./customThemes";
 import { resolveProgressRibbon } from "./progressRibbon";
+import { resolveSpokenMarkers, spokenMarkerCssVars } from "./spokenMarkers";
 import { resolvePalette } from "./themeResolution";
 import type { ResolvedAppearance } from "./themeResolution";
 
@@ -100,4 +101,11 @@ export function applyTheme(s: ReaderSettings, appearance: ResolvedAppearance): v
   root.style.setProperty("--ribbon-bottom", `${atBottom ? ribbon.heightPx : 0}px`);
   if (ribbon.fill !== undefined) root.style.setProperty("--ribbon-fill", ribbon.fill);
   else root.style.removeProperty("--ribbon-fill");
+  // Issue #197 — the read-aloud markers' looks (device settings): style and
+  // color as custom properties, colors already walked against the active
+  // theme (theme-default choices reference the theme's own tokens).
+  const markerVars = spokenMarkerCssVars(resolveSpokenMarkers(s, appearance));
+  for (const [prop, value] of Object.entries(markerVars)) {
+    root.style.setProperty(prop, value);
+  }
 }

@@ -68,8 +68,9 @@ import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 // Issue #42: the synthetic spoken-word marker entry — appended to the SAME
 // per-entry highlight translation the annotation highlights ride, then
 // rendered (via the InlineRenderer/BlockView branch on the reserved id) as
-// the aria-hidden spoken-word mark.
-import { spokenMarkerEntry } from "../annotations/spokenMarker";
+// the aria-hidden spoken-word mark. Issue #197: the spoken sentence's pieces
+// ride the same path (mark.spoken-sentence).
+import { spokenMarkerEntries } from "../annotations/spokenMarker";
 import type { PageFragment } from "./types";
 
 /**
@@ -119,6 +120,7 @@ function PageFragmentViewImpl({
   lang,
   highlights,
   spokenRange,
+  spokenSentenceRange,
   style,
 }: {
   fragment: PageFragment;
@@ -135,6 +137,11 @@ function PageFragmentViewImpl({
    * the hidden measurement body.
    */
   spokenRange?: GraphemeRange | null;
+  /**
+   * Issue #197: the spoken sentence's range, drawn beneath the spoken word
+   * (mark.spoken-sentence) through the same path. Null/absent → no band.
+   */
+  spokenSentenceRange?: GraphemeRange | null;
   /**
    * Plan 13-04 (Option A): optional style pass-through. The surface sets
    * the page-1 fragment's flow height to calc(100% - firstPageReservedPx)
@@ -164,6 +171,18 @@ function PageFragmentViewImpl({
   // Homogeneous pages: body entries render through BlockView here; footnote
   // entries render ONLY in the footnotes region below.
   const bodyEntries = fragment.blocks.filter((entry) => entry.footnoteIndex === undefined);
+  // Issue #42 / #197: the page's annotation highlights plus the read-aloud
+  // markers (the sentence cut around the word and the annotations).
+  const pageHighlights: readonly ArticleBodyHighlight[] =
+    spokenRange != null || spokenSentenceRange != null
+      ? [
+          ...(highlights ?? []),
+          ...spokenMarkerEntries(
+            { word: spokenRange ?? null, sentence: spokenSentenceRange ?? null },
+            highlights ?? [],
+          ),
+        ]
+      : (highlights ?? []);
   return (
     <LegacyReferenceAnchorsContext.Provider value={legacyReferenceAnchorIds(article)}>
       <section className="page-fragment" aria-label={`Page ${pageIndex + 1}`} style={style}>
@@ -187,12 +206,9 @@ function PageFragmentViewImpl({
           // the article-global translation is exact, and the slicer's per-kind
           // output is byte-identical to the scrolling twin's.)
           let unified: ReturnType<typeof sliceBlockHighlights> = null;
-          // Issue #42: the spoken marker rides the same intersection path —
-          // one synthetic entry appended to the page's annotation highlights.
-          const entryHighlights: readonly ArticleBodyHighlight[] =
-            spokenRange != null
-              ? [...(highlights ?? []), spokenMarkerEntry(spokenRange)]
-              : (highlights ?? []);
+          // Issue #42: the spoken markers ride the same intersection path —
+          // synthetic entries appended to the page's annotation highlights.
+          const entryHighlights = pageHighlights;
           if (entryHighlights.length > 0) {
             const entrySlices = sliceHighlightsForEntry(
               entryHighlights,
@@ -286,11 +302,7 @@ function PageFragmentViewImpl({
                   entry={entry}
                   article={article}
                   lang={lang}
-                  highlights={
-                    spokenRange != null
-                      ? [...(highlights ?? []), spokenMarkerEntry(spokenRange)]
-                      : (highlights ?? [])
-                  }
+                  highlights={pageHighlights}
                   seenHighlightIds={seenHighlightIds}
                 />
               ))}
@@ -319,6 +331,7 @@ export const PageFragmentView = memo(
     prev.lang === next.lang &&
     prev.highlights === next.highlights &&
     prev.spokenRange === next.spokenRange &&
+    prev.spokenSentenceRange === next.spokenSentenceRange &&
     prev.style?.height === next.style?.height,
 );
 

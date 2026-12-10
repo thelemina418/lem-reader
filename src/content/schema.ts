@@ -989,6 +989,10 @@ export function defaultHighlightSlots(): HighlightSlot[] {
 export const PROGRESS_RIBBON_THICKNESSES = ["thin", "medium", "bold"] as const;
 /** Issue #196 — the progress ribbon's edge of the reading view. */
 export const PROGRESS_RIBBON_PLACEMENTS = ["top", "bottom"] as const;
+/** Issue #197 — how a read-aloud marker (Spoken word / Spoken sentence) is
+ * drawn: a fill, an underline, or both. The spoken word ALWAYS keeps an
+ * underline (WCAG 1.4.1) — its "fill" is a fill plus a thin underline. */
+export const SPOKEN_MARKER_STYLES = ["fill", "underline", "fill-underline"] as const;
 
 const ReaderSettingsObjectSchema = z.object({
   // STATE-04 migration hook: Phase 4 (Plan 04-02, D4-12) bumped the canonical
@@ -1256,6 +1260,30 @@ const ReaderSettingsObjectSchema = z.object({
   // "bottom" (the viewport's very edge, below the read-aloud transport).
   // Same mould; absence READS as "top".
   progressRibbonPlacement: z.enum(PROGRESS_RIBBON_PLACEMENTS).optional(),
+  // Issue #197 — the read-aloud markers' looks (CONTEXT.md "Spoken word",
+  // "Spoken sentence"): style and color for each, plus whether the Spoken
+  // sentence shows for a word-level voice. Device settings in the ribbon
+  // mould: ADDITIVE OPTIONALS with no hydration default and no
+  // schemaVersion bump, so older rows and export blocks stay byte-unchanged.
+  // Absence READS as the shipped look (spoken word: fill + underline in the
+  // theme's colors; spoken sentence: hidden, a theme fill) —
+  // resolveSpokenMarkers in src/settings/spokenMarkers.ts is the one place
+  // absence is interpreted. Colors use the ribbon's vocabulary: "theme", a
+  // highlight color name, or "custom" (the hex beside it, a dormant memory).
+  // Kept LAST so every older block's key order stays a prefix of this one.
+  spokenWordStyle: z.enum(SPOKEN_MARKER_STYLES).optional(),
+  spokenWordColor: z.enum(["theme", ...HIGHLIGHT_COLOR_NAMES, "custom"] as const).optional(),
+  spokenWordCustomColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  spokenSentenceVisible: z.boolean().optional(),
+  spokenSentenceStyle: z.enum(SPOKEN_MARKER_STYLES).optional(),
+  spokenSentenceColor: z.enum(["theme", ...HIGHLIGHT_COLOR_NAMES, "custom"] as const).optional(),
+  spokenSentenceCustomColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1266,6 +1294,11 @@ export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number
 /** Issue #168 — the ribbon's color source ("theme", a highlight color, or
  * "custom"). */
 export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;
+/** Issue #197 — a read-aloud marker's style (see SPOKEN_MARKER_STYLES). */
+export type SpokenMarkerStyle = (typeof SPOKEN_MARKER_STYLES)[number];
+/** Issue #197 — a read-aloud marker's color source ("theme", a highlight
+ * color, or "custom") — the ribbon's vocabulary. */
+export type SpokenMarkerColor = NonNullable<ReaderSettings["spokenWordColor"]>;
 
 // Issue #86 (decision #73), extended by issues #120/#169/#171 — the
 // cross-field rules: an active Custom theme REQUIRES a customThemeId (the
@@ -1300,6 +1333,21 @@ export const ReaderSettingsSchema = ReaderSettingsObjectSchema.superRefine((s, c
       code: "custom",
       path: ["progressRibbonCustomColor"],
       message: 'progressRibbonColor "custom" requires a progressRibbonCustomColor',
+    });
+  }
+  // Issue #197 — the same rule for each read-aloud marker's Custom color.
+  if (s.spokenWordColor === "custom" && s.spokenWordCustomColor === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["spokenWordCustomColor"],
+      message: 'spokenWordColor "custom" requires a spokenWordCustomColor',
+    });
+  }
+  if (s.spokenSentenceColor === "custom" && s.spokenSentenceCustomColor === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["spokenSentenceCustomColor"],
+      message: 'spokenSentenceColor "custom" requires a spokenSentenceCustomColor',
     });
   }
   // Issue #171 — custom theme identities are unique (the slot rule), and
