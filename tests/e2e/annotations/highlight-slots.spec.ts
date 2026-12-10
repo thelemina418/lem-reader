@@ -435,10 +435,14 @@ test.describe("highlight slots in the reader (issue #195)", () => {
           }),
         )
         .toBe(true);
+      // Sub-pixel float tolerance only: a 44px button at a fractional y
+      // (Firefox: top 48.2000007, bottom 92.1999969) reports a 43.999996
+      // height from the coordinate subtraction, not a smaller target.
+      const minTarget = 44 - 0.01;
       for (const button of await toolbar.getByRole("button").all()) {
         const box = (await button.boundingBox())!;
-        expect(box.width).toBeGreaterThanOrEqual(44);
-        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(minTarget);
+        expect(box.height).toBeGreaterThanOrEqual(minTarget);
         expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       }
       const slotBox = (await slot.boundingBox())!;

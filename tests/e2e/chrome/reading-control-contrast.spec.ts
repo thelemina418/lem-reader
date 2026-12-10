@@ -202,7 +202,7 @@ test.describe("reading-control contrast (issue #192)", () => {
       // (--brass-bright, ≥ 3:1 on the band in every room), never the paper
       // ring. A real Tab from the adjacent trigger lands :focus-visible.
       if (test.info().project.name !== "webkit") {
-        await page.getByRole("button", { name: "Correct article layout", exact: true }).focus();
+        await page.getByRole("button", { name: "Full page", exact: true }).focus();
         await page.keyboard.press("Tab");
         await expect(toggle).toBeFocused();
         await expect(toggle).toHaveCSS("outline-color", room.brassBright);
@@ -228,9 +228,10 @@ test.describe("reading-control contrast (issue #192)", () => {
     // divergence is the established a11y.spec tabOrder precedent — its
     // keyboard-operation claim is the focus+Enter path above).
     if (test.info().project.name !== "webkit") {
-      // Spec #68 (#70): the Correction view toggle sits between the drawer
-      // trigger and the mode toggle, so the adjacent trigger is that toggle.
-      await page.getByRole("button", { name: "Correct article layout", exact: true }).focus();
+      // Spec #68 (#70) put the Correction view toggle before the mode toggle;
+      // #195's Full page button now sits between them, so it is the adjacent
+      // trigger.
+      await page.getByRole("button", { name: "Full page", exact: true }).focus();
       await page.keyboard.press("Tab");
       await expect(toggle).toBeFocused();
       const ring = await page.evaluate(() => {
