@@ -7780,7 +7780,11 @@ dialog.annotation-panel[open] {
      label at 400% zoom). */
   pointer-events: none;
   inset-inline-start: 0;
-  inset-block-end: calc(100% + var(--space-xs));
+  /* Issue #194 — the name floats BELOW the pill row (the footer
+     ActionButton pattern): above it, an empty collapsed note leaves the
+     row first in the panel and the dialog's overflow clips the label;
+     with a note showing, it covered the text box. */
+  inset-block-start: calc(100% + var(--space-xs));
   box-sizing: border-box;
   width: max-content;
   max-width: 100%;
