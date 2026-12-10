@@ -2,9 +2,12 @@
 // Issue #168 — the reader's progress ribbon settings, resolved (GLOSSARY
 // "Progress ribbon"). The ONE place the stored ribbon fields are read:
 //
-//   - absence reads as the shipped default (Medium, Theme default, shown) —
+//   - absence reads as the shipped default (4px, Theme default, shown, Top) —
 //     the fields are additive optionals with no hydration default, so rows
 //     and export blocks from before the ribbon settings stay byte-unchanged;
+//   - issue #196: the thickness is the slider's whole pixels
+//     (progressRibbonThicknessPx); absent, the retired Thin / Medium / Bold
+//     step reads as 2 / 4 / 6px, else 4px. Placement is Top or Bottom;
 //   - a highlight-color or custom choice is lightness-walked to 3:1 against
 //     the ACTIVE theme's surface (nonTextColorOn — the focus-ring walk), so
 //     the reader's pick stays the stored value and every theme and
@@ -18,15 +21,15 @@
 import type {
   ReaderSettings,
   ProgressRibbonColor,
-  ProgressRibbonThickness,
+  ProgressRibbonPlacement,
 } from "../content/schema";
 import { namedRibbonSeed, nonTextColorOn } from "./customTheme";
 import { highlightBases } from "./highlightTint";
 import type { HighlightTintBases } from "./highlightTint";
 import type { ResolvedAppearance } from "./themeResolution";
-import { PROGRESS_RIBBON_THICKNESS_PX } from "./tokens";
+import { PROGRESS_RIBBON_THICKNESS_PX, PROGRESS_RIBBON_THICKNESS_RANGE } from "./tokens";
 
-export const DEFAULT_PROGRESS_RIBBON_THICKNESS: ProgressRibbonThickness = "medium";
+export const DEFAULT_PROGRESS_RIBBON_PLACEMENT: ProgressRibbonPlacement = "top";
 export const DEFAULT_PROGRESS_RIBBON_COLOR: ProgressRibbonColor = "theme";
 /** The hex the Custom choice starts from on its first-ever activation — a
  * calm teal outside the named highlight hues (later activations reactivate
@@ -39,6 +42,8 @@ type RibbonSettings = Pick<
   | "customThemes"
   | "customThemeId"
   | "progressRibbonThickness"
+  | "progressRibbonThicknessPx"
+  | "progressRibbonPlacement"
   | "progressRibbonColor"
   | "progressRibbonCustomColor"
   | "progressRibbonVisible"
@@ -46,7 +51,10 @@ type RibbonSettings = Pick<
 
 export interface ResolvedProgressRibbon {
   visible: boolean;
-  thickness: ProgressRibbonThickness;
+  /** The chosen thickness in px (2–32), kept while hidden so Show restores
+   * it. */
+  thicknessPx: number;
+  placement: ProgressRibbonPlacement;
   /** The ribbon's height in the page budget: 0 when hidden — hidden removes
    * the space, not just the paint. */
   heightPx: number;
@@ -76,6 +84,22 @@ export function ribbonFillOn(s: RibbonSettings, ground: RibbonGround): string | 
     : nonTextColorOn(seed, ground.surface, ground.targets?.nonText);
 }
 
+/** Issue #196 — the ribbon's thickness in px: the slider's stored value,
+ * else the retired step's px, else the 4px default. A stored value outside
+ * the range (never written by this app) is clamped onto it. */
+export function ribbonThicknessPx(
+  s: Pick<RibbonSettings, "progressRibbonThickness" | "progressRibbonThicknessPx">,
+): number {
+  const { min, max } = PROGRESS_RIBBON_THICKNESS_RANGE;
+  if (s.progressRibbonThicknessPx !== undefined) {
+    return Math.min(max, Math.max(min, Math.round(s.progressRibbonThicknessPx)));
+  }
+  if (s.progressRibbonThickness !== undefined) {
+    return PROGRESS_RIBBON_THICKNESS_PX[s.progressRibbonThickness];
+  }
+  return PROGRESS_RIBBON_THICKNESS_RANGE.default;
+}
+
 /** The settings' ribbon, resolved against the active theme's surface in the
  * resolved appearance (issue #169). */
 export function resolveProgressRibbon(
@@ -83,11 +107,12 @@ export function resolveProgressRibbon(
   appearance: ResolvedAppearance,
 ): ResolvedProgressRibbon {
   const visible = s.progressRibbonVisible ?? true;
-  const thickness = s.progressRibbonThickness ?? DEFAULT_PROGRESS_RIBBON_THICKNESS;
+  const thicknessPx = ribbonThicknessPx(s);
   return {
     visible,
-    thickness,
-    heightPx: visible ? PROGRESS_RIBBON_THICKNESS_PX[thickness] : 0,
+    thicknessPx,
+    placement: s.progressRibbonPlacement ?? DEFAULT_PROGRESS_RIBBON_PLACEMENT,
+    heightPx: visible ? thicknessPx : 0,
     fill: ribbonFillOn(s, highlightBases(s, appearance)),
   };
 }

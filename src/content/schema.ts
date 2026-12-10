@@ -983,8 +983,12 @@ export function defaultHighlightSlots(): HighlightSlot[] {
   return shipped.map((slot, i) => ({ id: legacySlotId(i), ...slot }));
 }
 
-/** Issue #168 — the progress ribbon's thickness steps, thinnest first. */
+/** Issue #168 — the progress ribbon's retired thickness steps, thinnest
+ * first (issue #196 replaced them with progressRibbonThicknessPx; a stored
+ * step still reads). */
 export const PROGRESS_RIBBON_THICKNESSES = ["thin", "medium", "bold"] as const;
+/** Issue #196 — the progress ribbon's edge of the reading view. */
+export const PROGRESS_RIBBON_PLACEMENTS = ["top", "bottom"] as const;
 
 const ReaderSettingsObjectSchema = z.object({
   // STATE-04 migration hook: Phase 4 (Plan 04-02, D4-12) bumped the canonical
@@ -1239,11 +1243,26 @@ const ReaderSettingsObjectSchema = z.object({
   // default and no schemaVersion bump, absence READS as off. Kept LAST so
   // every older block's key order stays a prefix of this one.
   reviewDetailsAfterAdd: z.boolean().optional(),
+  // Issue #196 — the ribbon thickness slider (GLOSSARY "Progress ribbon"):
+  // whole pixels in the 2–32px range (src/settings/tokens.ts
+  // PROGRESS_RIBBON_THICKNESS_RANGE). The ribbon mould: an ADDITIVE
+  // OPTIONAL with no hydration default and no schemaVersion bump. Absence
+  // READS the legacy progressRibbonThickness step (Thin 2 / Medium 4 / Bold
+  // 6), else 4 — resolveProgressRibbon is the one place it is interpreted —
+  // so older rows and exports stay byte-unchanged. Kept after
+  // reviewDetailsAfterAdd so every older block's key order stays a prefix.
+  progressRibbonThicknessPx: z.number().int().min(2).max(32).optional(),
+  // Issue #196 — which edge the ribbon sits on: "top" (under the header) or
+  // "bottom" (the viewport's very edge, below the read-aloud transport).
+  // Same mould; absence READS as "top".
+  progressRibbonPlacement: z.enum(PROGRESS_RIBBON_PLACEMENTS).optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
  * src/settings/tokens.ts PROGRESS_RIBBON_THICKNESS_PX). */
 export type ProgressRibbonThickness = (typeof PROGRESS_RIBBON_THICKNESSES)[number];
+/** Issue #196 — the ribbon's edge ("top" or "bottom"). */
+export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number];
 /** Issue #168 — the ribbon's color source ("theme", a highlight color, or
  * "custom"). */
 export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;

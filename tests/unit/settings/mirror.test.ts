@@ -338,11 +338,34 @@ describe("index.html inline script sync checks", () => {
     expect(evalMarkedMap("PROGRESS_RIBBON_THICKNESS_PX")).toEqual(PROGRESS_RIBBON_THICKNESS_PX);
   });
 
+  it("inline PROGRESS_RIBBON_THICKNESS_RANGE copy equals tokens.ts (issue #196)", async () => {
+    const { PROGRESS_RIBBON_THICKNESS_RANGE } = await import("../../../src/settings/tokens");
+    expect(evalMarkedMap("PROGRESS_RIBBON_THICKNESS_RANGE")).toEqual(
+      PROGRESS_RIBBON_THICKNESS_RANGE,
+    );
+  });
+
+  // Each row: the stored patch → [--ribbon-height, --ribbon-top,
+  // --ribbon-bottom, the hidden flag, the placement flag].
   it.each([
-    [{ progressRibbonThickness: "bold" }, "6px", undefined],
-    [{ progressRibbonThickness: "bold", progressRibbonVisible: false }, "0px", "hidden"],
-    [{ progressRibbonThickness: "giant" }, undefined, undefined],
-  ])("paints the ribbon's space before React executes (%j)", (patch, height, flag) => {
+    [{ progressRibbonThickness: "bold" }, ["6px", "6px", "0px", undefined, undefined]],
+    [
+      { progressRibbonThickness: "bold", progressRibbonVisible: false },
+      ["0px", "0px", "0px", "hidden", undefined],
+    ],
+    [{ progressRibbonThickness: "giant" }, [undefined, undefined, undefined, undefined, undefined]],
+    // Issue #196 — the slider's px wins over the legacy step; Bottom moves
+    // the space to the bottom edge; absent thickness at Bottom is 4px.
+    [
+      { progressRibbonThickness: "bold", progressRibbonThicknessPx: 20 },
+      ["20px", "20px", "0px", undefined, undefined],
+    ],
+    [
+      { progressRibbonThicknessPx: 32, progressRibbonPlacement: "bottom" },
+      ["32px", "0px", "32px", undefined, "bottom"],
+    ],
+    [{ progressRibbonPlacement: "bottom" }, ["4px", "0px", "4px", undefined, "bottom"]],
+  ] as const)("paints the ribbon's space before React executes (%j)", (patch, expected) => {
     const script = INDEX_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     const props: Record<string, string> = {};
     const root = {
@@ -357,7 +380,11 @@ describe("index.html inline script sync checks", () => {
       document: { documentElement: root },
       localStorage: { getItem: () => JSON.stringify({ ...NON_DEFAULT, ...patch }) },
     });
+    const [height, top, bottom, flag, placement] = expected;
     expect(props["--ribbon-height"]).toBe(height);
+    expect(props["--ribbon-top"]).toBe(top);
+    expect(props["--ribbon-bottom"]).toBe(bottom);
     expect(root.dataset.progressRibbon).toBe(flag);
+    expect(root.dataset.progressRibbonPlacement).toBe(placement);
   });
 });

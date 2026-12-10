@@ -81,10 +81,16 @@
      the lit underline is a border COLOR by default (the wash joins it via
      border-image in the specialty section below). */
   --progress-fill: var(--accent);
-  /* Issue #168 — the progress ribbon's height (the Medium default; applyTheme
+  /* Issue #168 — the progress ribbon's height (the 4px default; applyTheme
      and the index.html paint hint write the reader's thickness, 0px when
-     the ribbon is hidden). It is part of the paginated page budget. */
+     the ribbon is hidden). It is part of the paginated page budget. Issue
+     #196 — the placement splits it by edge: --ribbon-top feeds the chrome
+     offsets under the header, --ribbon-bottom the chrome offsets above the
+     viewport's bottom edge; the other edge's share is 0px. The page budget
+     always spends the whole --ribbon-height. */
   --ribbon-height: 4px;
+  --ribbon-top: 4px;
+  --ribbon-bottom: 0px;
   --band-edge: var(--brass-bright);
   --lit-underline: var(--brass-bright);
   /* Warm paper (sepia) — the optional manila reading room, a deliberate
@@ -889,10 +895,12 @@ main#main.paginated-main {
   box-sizing: border-box;
   height: calc(100vh - 48px);
   height: calc(100dvh - 48px);
-  /* Issue #168 — the ribbon sits at the top of main: its height joins the
-     top inset so the page starts below it and the surface (budgeted with
-     the same --ribbon-height) fills main exactly. */
-  padding-block: calc(var(--space-2xl) + var(--ribbon-height)) var(--space-2xl);
+  /* Issue #168 — the ribbon's height joins the inset on its edge (issue
+     #196: top under the header, or bottom at the viewport's edge), so the
+     page clears it and the surface (budgeted with the same --ribbon-height)
+     fills main exactly. */
+  padding-block: calc(var(--space-2xl) + var(--ribbon-top))
+    calc(var(--space-2xl) + var(--ribbon-bottom));
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -1190,7 +1198,7 @@ a:hover {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--touch) + var(--space-md));
+  bottom: calc(var(--touch) + var(--space-md) + var(--ribbon-bottom));
   display: flex;
   /* Issue #124 — a column: the hidden-notice card stacks with this one. */
   flex-direction: column;
@@ -2402,8 +2410,9 @@ dialog.add-dialog {
   pointer-events: none; /* decorative — never intercepts clicks */
 }
 /* The reader's progress ribbon (issue #168, GLOSSARY "Progress ribbon"),
-   fixed immediately under the 48px header. Its height is the reader's
-   thickness (--ribbon-height: Thin 2 / Medium 4 / Bold 6px) and is spent
+   fixed immediately under the 48px header (or, issue #196, on the bottom
+   edge — below). Its height is the reader's thickness (--ribbon-height:
+   the 2–32px slider, 4px by default) and is spent
    from the paginated page budget below. The track is raised so the unread
    part reads as a channel, not a faint tint. Fill = the reader's walked
    color (--ribbon-fill) or the theme's --progress-fill. */
@@ -2418,6 +2427,14 @@ dialog.add-dialog {
     --z-chrome
   ); /* above article content, below .app-header (z-index: 10) and
                  below dialogs (top-layer, unaffected by z-index) */
+}
+/* Issue #196 — Bottom placement: the ribbon sits on the viewport's very
+   edge. Every bottom chrome band (the read-aloud transport, the chevrons'
+   phone seats, the completion / chapter-nav buttons) rides --ribbon-bottom
+   above it, so the ribbon never moves when read-aloud starts or stops. */
+:root[data-progress-ribbon-placement="bottom"] .progress-hairline-viewport {
+  top: auto;
+  bottom: 0;
 }
 /* Hidden removes the space too: --ribbon-height is 0px, and the element
    stops painting at all. */
@@ -2726,7 +2743,7 @@ dialog.add-dialog {
    intercepts chevron clicks. */
 .page-indicator {
   position: fixed;
-  top: calc(48px + var(--ribbon-height) + var(--space-sm));
+  top: calc(48px + var(--ribbon-top) + var(--space-sm));
   right: var(--space-sm);
   font:
     400 14px/1.45 system-ui,
@@ -2752,7 +2769,7 @@ dialog.add-dialog {
 
 .reading-orientation {
   position: fixed;
-  top: calc(48px + var(--ribbon-height) + var(--space-sm) + 1.6em);
+  top: calc(48px + var(--ribbon-top) + var(--space-sm) + 1.6em);
   right: var(--space-sm);
   max-width: min(60vw, 24em);
   font: 400 14px/1.45 var(--font-ui);
@@ -2814,7 +2831,7 @@ dialog.add-dialog {
 @media (max-width: 639px) {
   .page-turn {
     top: auto;
-    bottom: var(--space-xs);
+    bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   }
   /* The centered chapter link shares that band: keep its text between the
      corner chevrons. */
@@ -2827,7 +2844,7 @@ dialog.add-dialog {
      budget, 40px shorter than the phone layout), so the 24px glyph sits in
      that band, clear of the text — no extra page budget is spent. */
   body:has(.readaloud-bar--expanded) .page-turn {
-    bottom: calc(var(--space-xs) + var(--readaloud-h, 0px));
+    bottom: calc(var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, 0px));
   }
 }
 /* Standard visible-focus baseline (UI-SPEC §Interaction 4 — inherits the
@@ -5448,7 +5465,7 @@ dialog.book-remove-confirm {
 }
 .article-body .chapter-nav-page {
   position: fixed;
-  bottom: var(--space-xs);
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
   right: 0;
   margin: 0;
@@ -5501,7 +5518,7 @@ dialog.book-remove-confirm {
 }
 .mark-read-close-page {
   position: fixed;
-  bottom: var(--space-xs);
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
   right: 0;
   width: fit-content;
@@ -5510,7 +5527,9 @@ dialog.book-remove-confirm {
 }
 .article-body:has(.mark-read-close-page) .chapter-nav-page,
 .article-body:has(.chapter-nav-next) .chapter-nav-page.chapter-nav-previous {
-  bottom: calc(var(--space-xs) + 48px); /* touch-target band: stack, never overlap */
+  bottom: calc(
+    var(--space-xs) + var(--ribbon-bottom) + 48px
+  ); /* touch-target band: stack, never overlap */
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -5553,7 +5572,8 @@ dialog.book-remove-confirm {
  * ════════════════════════════════════════════════════════════════════════ */
 .readaloud-bar {
   position: fixed;
-  bottom: var(--space-xs);
+  /* Issue #196 — a Bottom ribbon owns the very edge; the bar sits above it. */
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
   right: 0;
   display: flex;
@@ -5678,7 +5698,9 @@ dialog.book-remove-confirm {
 /* Scrolling mode: the extra bottom padding lets the last lines scroll clear
  * ABOVE the expanded bar instead of stopping behind it. */
 body:has(.readaloud-bar--expanded) main#main:not(.paginated-main) {
-  padding-bottom: calc(var(--space-3xl) + var(--readaloud-h, 0px) + var(--space-xs));
+  padding-bottom: calc(
+    var(--space-3xl) + var(--ribbon-bottom) + var(--readaloud-h, 0px) + var(--space-xs)
+  );
 }
 /* Paginated mode: shrink the pinned surface by the band's intrusion past the
  * 48px calm inset (clamped at 0 — inset-covered bands reserve nothing) so
@@ -5711,14 +5733,18 @@ body:has(.readaloud-bar) {
 main:has(.readaloud-bar) .mark-read-close-page,
 main:has(.readaloud-bar) .article-body .chapter-nav-page,
 main:has(.readaloud-bar) .article-body:has(.mark-read-close-page) .chapter-nav-page {
-  bottom: calc(var(--space-xs) + var(--readaloud-h, var(--readaloud-idle-h)));
+  bottom: calc(
+    var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, var(--readaloud-idle-h))
+  );
 }
 /* A one-page middle chapter exposes both directions. Keep their touch
  * targets separate above the transport just as without read-aloud. */
 main:has(.readaloud-bar)
   .article-body:has(.chapter-nav-next)
   .chapter-nav-page.chapter-nav-previous {
-  bottom: calc(var(--space-xs) + var(--readaloud-h, var(--readaloud-idle-h)) + 48px);
+  bottom: calc(
+    var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, var(--readaloud-idle-h)) + 48px
+  );
 }
 
 /* Plan 13-04 (POLISH-03 / D13-13) — the SLIMMED article header anatomy:
@@ -5908,7 +5934,8 @@ main:has(.readaloud-bar)
  * space to the article page. */
 @media (max-width: 639px) {
   main#main.paginated-main {
-    padding-block: calc(var(--space-sm) + var(--ribbon-height)) var(--space-2xl);
+    padding-block: calc(var(--space-sm) + var(--ribbon-top))
+      calc(var(--space-2xl) + var(--ribbon-bottom));
   }
 
   .article-body.paginated-surface {
@@ -5927,7 +5954,7 @@ main:has(.readaloud-bar)
   }
 
   .page-indicator {
-    top: calc(48px + var(--ribbon-height) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
+    top: calc(48px + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2);
   }
 
   /* The orientation label hangs ~11px below the 44px row at the inline
@@ -5938,7 +5965,7 @@ main:has(.readaloud-bar)
   }
 
   .reading-orientation {
-    top: calc(48px + var(--ribbon-height) + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em);
+    top: calc(48px + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2 + 1.6em);
   }
 }
 
@@ -5977,7 +6004,7 @@ main:has(.readaloud-bar)
    place at the column's inline start, a real 44×44 box. */
 @media (min-width: 640px) {
   main#main.paginated-main {
-    padding-block-start: calc(var(--space-lg) + var(--ribbon-height));
+    padding-block-start: calc(var(--space-lg) + var(--ribbon-top));
   }
   .article-body.paginated-surface {
     --paginated-budget: calc(
@@ -5994,14 +6021,14 @@ main:has(.readaloud-bar)
   /* The indicator (1.45em) and the label (1.6em below it) are a ~43px
      stack: seated at the row's top they sit centered on its 44px. */
   .page-indicator {
-    top: calc(48px + var(--ribbon-height) + var(--space-lg));
+    top: calc(48px + var(--ribbon-top) + var(--space-lg));
   }
   /* Without a label the indicator's one line centers on the row alone. */
   .page-orientation-row:not(:has(.reading-orientation)) .page-indicator {
-    top: calc(48px + var(--ribbon-height) + var(--space-lg) + (var(--touch) - 1.45em) / 2);
+    top: calc(48px + var(--ribbon-top) + var(--space-lg) + (var(--touch) - 1.45em) / 2);
   }
   .reading-orientation {
-    top: calc(48px + var(--ribbon-height) + var(--space-lg) + 1.6em);
+    top: calc(48px + var(--ribbon-top) + var(--space-lg) + 1.6em);
   }
   /* Keep the running head clear of that stack wherever the column reaches
      it: the label's widest box (min(60vw, 24em) at 14px) + its 8px inset,
@@ -7631,6 +7658,19 @@ dialog.highlight-popover .tag-entry legend {
   display: block;
   inline-size: 100%;
 }
+/* Issue #196 — the thickness slider's live sample: a full-width tile tall
+   enough for the 32px maximum, the fill at the chosen height. Decorative
+   (aria-hidden) — the legend's "N px" carries the value. */
+.ribbon-thickness-sample {
+  display: flex;
+  align-items: center;
+  box-sizing: content-box;
+  block-size: 32px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
 .ribbon-previews {
   display: flex;
   gap: var(--space-md);
@@ -8299,7 +8339,7 @@ dialog.annotation-panel[open] {
    like .mark-read-close-page (the button IS the box's content). */
 .article-body:has(.collection-end-nav.chapter-nav-page) .collection-end-nav.chapter-nav-page {
   position: fixed;
-  bottom: calc(var(--space-xs) + var(--readaloud-h, 0px));
+  bottom: calc(var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, 0px));
   left: 0;
   right: 0;
   width: fit-content;
@@ -8310,7 +8350,7 @@ dialog.annotation-panel[open] {
 .article-body:has(.collection-end-nav.chapter-nav-page) .mark-read-close-page,
 .article-body:has(.collection-end-nav.chapter-nav-page) .chapter-nav-page:not(.collection-end-nav) {
   bottom: calc(
-    var(--space-xs) + var(--readaloud-h, 0px) + 72px
+    var(--space-xs) + var(--ribbon-bottom) + var(--readaloud-h, 0px) + 72px
   ); /* clear the card and speech bar */
 }
 
@@ -8805,7 +8845,7 @@ dialog.reprocess-book {
 .correction-commands {
   position: fixed;
   inset-inline: 0;
-  bottom: 0;
+  bottom: var(--ribbon-bottom);
   z-index: 2;
   display: flex;
   flex-wrap: wrap;

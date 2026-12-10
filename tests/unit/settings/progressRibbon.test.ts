@@ -11,6 +11,9 @@
 //      4.5:1 under High Contrast (issue #170); a pick that already passes is
 //      kept exactly.
 //   4. applyTheme writes --ribbon-height / --ribbon-fill / the hidden flag.
+//   5. Issue #196: the 2–32px slider thickness (absence reads the legacy
+//      step, else 4px) and Top / Bottom placement — additive optionals too;
+//      applyTheme splits the height into --ribbon-top / --ribbon-bottom.
 import { describe, expect, it } from "vitest";
 import {
   HIGHLIGHT_COLOR_NAMES,
@@ -57,6 +60,8 @@ describe("progress ribbon settings schema (additive, no version bump)", () => {
       "progressRibbonColor",
       "progressRibbonCustomColor",
       "progressRibbonVisible",
+      "progressRibbonThicknessPx",
+      "progressRibbonPlacement",
     ]) {
       expect(Object.hasOwn(parsed, key)).toBe(false);
     }
@@ -86,6 +91,10 @@ describe("progress ribbon settings schema (additive, no version bump)", () => {
     ["a non-hex custom color", { progressRibbonCustomColor: "teal" }],
     ["a non-boolean visibility", { progressRibbonVisible: "no" }],
     ["Custom without its hex", { progressRibbonColor: "custom" }],
+    ["a thickness under 2px", { progressRibbonThicknessPx: 1 }],
+    ["a thickness over 32px", { progressRibbonThicknessPx: 33 }],
+    ["a fractional thickness", { progressRibbonThicknessPx: 4.5 }],
+    ["an unknown placement", { progressRibbonPlacement: "left" }],
   ])("rejects %s", (_label, patch) => {
     expect(ReaderSettingsSchema.safeParse({ ...DEFAULT_SETTINGS, ...patch }).success).toBe(false);
   });
@@ -103,10 +112,11 @@ describe("progress ribbon settings schema (additive, no version bump)", () => {
 });
 
 describe("resolveProgressRibbon", () => {
-  it("absence reads as Medium, Theme default, shown", () => {
+  it("absence reads as 4px, Top, Theme default, shown", () => {
     expect(resolveProgressRibbon(DEFAULT_SETTINGS, "light")).toEqual({
       visible: true,
-      thickness: "medium",
+      thicknessPx: 4,
+      placement: "top",
       heightPx: 4,
       fill: undefined,
     });
@@ -116,10 +126,38 @@ describe("resolveProgressRibbon", () => {
     ["thin", 2],
     ["medium", 4],
     ["bold", 6],
-  ] as const)("%s is %ipx", (thickness, px) => {
+  ] as const)("a stored legacy %s step reads as %ipx (issue #196)", (thickness, px) => {
     expect(
       resolveProgressRibbon(settings({ progressRibbonThickness: thickness }), "light").heightPx,
     ).toBe(px);
+  });
+
+  it.each([2, 12, 32])("the slider's %ipx is the height", (px) => {
+    const r = resolveProgressRibbon(settings({ progressRibbonThicknessPx: px }), "light");
+    expect(r.thicknessPx).toBe(px);
+    expect(r.heightPx).toBe(px);
+  });
+
+  it("the slider's value wins over a stored legacy step", () => {
+    const r = resolveProgressRibbon(
+      settings({ progressRibbonThickness: "bold", progressRibbonThicknessPx: 20 }),
+      "light",
+    );
+    expect(r.heightPx).toBe(20);
+  });
+
+  it("Bottom placement reads back; hidden keeps the chosen thickness for Show", () => {
+    const r = resolveProgressRibbon(
+      settings({
+        progressRibbonPlacement: "bottom",
+        progressRibbonThicknessPx: 24,
+        progressRibbonVisible: false,
+      }),
+      "light",
+    );
+    expect(r.placement).toBe("bottom");
+    expect(r.thicknessPx).toBe(24);
+    expect(r.heightPx).toBe(0);
   });
 
   it("hidden removes the space whatever the thickness", () => {
@@ -273,5 +311,29 @@ describe("applyTheme writes the ribbon", () => {
     applyTheme(DEFAULT_SETTINGS, "light");
     expect(root.style.getPropertyValue("--ribbon-height")).toBe("4px");
     expect(root.dataset.progressRibbon).toBe("shown");
+  });
+
+  it("splits the height by placement (issue #196)", () => {
+    const root = document.documentElement;
+    applyTheme(settings({ progressRibbonThicknessPx: 32 }), "light");
+    expect(root.dataset.progressRibbonPlacement).toBe("top");
+    expect(root.style.getPropertyValue("--ribbon-height")).toBe("32px");
+    expect(root.style.getPropertyValue("--ribbon-top")).toBe("32px");
+    expect(root.style.getPropertyValue("--ribbon-bottom")).toBe("0px");
+
+    applyTheme(
+      settings({ progressRibbonThicknessPx: 32, progressRibbonPlacement: "bottom" }),
+      "light",
+    );
+    expect(root.dataset.progressRibbonPlacement).toBe("bottom");
+    expect(root.style.getPropertyValue("--ribbon-height")).toBe("32px");
+    expect(root.style.getPropertyValue("--ribbon-top")).toBe("0px");
+    expect(root.style.getPropertyValue("--ribbon-bottom")).toBe("32px");
+
+    applyTheme(
+      settings({ progressRibbonPlacement: "bottom", progressRibbonVisible: false }),
+      "light",
+    );
+    expect(root.style.getPropertyValue("--ribbon-bottom")).toBe("0px");
   });
 });
