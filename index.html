@@ -73,6 +73,11 @@
           // tokens:PROGRESS_RIBBON_THICKNESS_PX:start
           var PROGRESS_RIBBON_THICKNESS_PX = { thin: 2, medium: 4, bold: 6 };
           // tokens:PROGRESS_RIBBON_THICKNESS_PX:end
+          // Issue #196 — inline copy of src/settings/tokens.ts
+          // PROGRESS_RIBBON_THICKNESS_RANGE (the slider's px range).
+          // tokens:PROGRESS_RIBBON_THICKNESS_RANGE:start
+          var PROGRESS_RIBBON_THICKNESS_RANGE = { min: 2, max: 32, step: 1, default: 4 };
+          // tokens:PROGRESS_RIBBON_THICKNESS_RANGE:end
           // Issue #169 — inline copy of src/settings/themeResolution.ts
           // THEME_PALETTES: theme family × resolved appearance → the
           // [data-theme] palette. "Match system" resolves through
@@ -165,20 +170,42 @@
             var m = own.call(LEGACY_MEASURE, s.measure) ? LEGACY_MEASURE[s.measure] : s.measure;
             r.style.setProperty("--measure", m + "ch");
           }
-          // Issue #168 — the ribbon's space (0 when hidden; an absent or
-          // unknown thickness keeps the CSS Medium default). The color needs
-          // the contrast walk, so applyTheme paints it.
-          if (s.progressRibbonVisible === false) {
-            r.dataset.progressRibbon = "hidden";
-            r.style.setProperty("--ribbon-height", "0px");
+          // Issue #168 — the ribbon's space (0 when hidden). Issue #196 —
+          // the slider's px wins, else the retired step; an absent or
+          // unknown value keeps the CSS 4px default. The placement splits
+          // the height between the top and bottom edges (the
+          // resolveProgressRibbon + applyTheme rules). The color needs the
+          // contrast walk, so applyTheme paints it.
+          var ribbonPx = null;
+          if (
+            typeof s.progressRibbonThicknessPx === "number" &&
+            isFinite(s.progressRibbonThicknessPx)
+          ) {
+            ribbonPx = Math.min(
+              PROGRESS_RIBBON_THICKNESS_RANGE.max,
+              Math.max(
+                PROGRESS_RIBBON_THICKNESS_RANGE.min,
+                Math.round(s.progressRibbonThicknessPx),
+              ),
+            );
           } else if (
             typeof s.progressRibbonThickness === "string" &&
             own.call(PROGRESS_RIBBON_THICKNESS_PX, s.progressRibbonThickness)
           ) {
-            r.style.setProperty(
-              "--ribbon-height",
-              PROGRESS_RIBBON_THICKNESS_PX[s.progressRibbonThickness] + "px",
-            );
+            ribbonPx = PROGRESS_RIBBON_THICKNESS_PX[s.progressRibbonThickness];
+          }
+          if (s.progressRibbonVisible === false) {
+            r.dataset.progressRibbon = "hidden";
+            ribbonPx = 0;
+          }
+          var ribbonAtBottom = s.progressRibbonPlacement === "bottom";
+          if (ribbonAtBottom) r.dataset.progressRibbonPlacement = "bottom";
+          if (ribbonPx !== null || ribbonAtBottom) {
+            var ribbonH =
+              (ribbonPx === null ? PROGRESS_RIBBON_THICKNESS_RANGE.default : ribbonPx) + "px";
+            r.style.setProperty("--ribbon-height", ribbonH);
+            r.style.setProperty("--ribbon-top", ribbonAtBottom ? "0px" : ribbonH);
+            r.style.setProperty("--ribbon-bottom", ribbonAtBottom ? ribbonH : "0px");
           }
         } catch (e) {
           // The mirror is a hint — never route recovery UI (D13-03).

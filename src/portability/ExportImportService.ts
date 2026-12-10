@@ -685,6 +685,10 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       showCorrectionButton: p.showCorrectionButton,
       ...(legacyThemeApplied ? {} : { retiredThemeNotice: p.retiredThemeNotice }),
       reviewDetailsAfterAdd: p.reviewDetailsAfterAdd,
+      // Issue #196 — the slider thickness and placement: additive optionals,
+      // present only when the export carried them.
+      progressRibbonThicknessPx: p.progressRibbonThicknessPx,
+      progressRibbonPlacement: p.progressRibbonPlacement,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {
