@@ -7,8 +7,10 @@
 //
 // Contracts pinned (12-05-PLAN Task 1 <action> item 7, as amended by the
 // issue #67 locked IA — the title IS the resume affordance):
-//   1. the chevron button toggles aria-expanded + the controlled region
+//   1. the toggle button toggles aria-expanded + the controlled region
 //      (whose id matches aria-controls) — native disclosure semantics;
+//      issue #201: that button is the metaline's labelled "Book · N
+//      chapters" text with the chevron alongside (no icon-only chevron);
 //   2. ROW-CLICK does NOT toggle (two gestures, two targets);
 //   3. the title link targets the D12-07 last-read chapter id (and the
 //      first declared chapter while unread);
@@ -46,6 +48,10 @@ import { graphemeClusters, normalizeText } from "../../../src/content/normalizeT
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 
 const BOOK_ID = "epub-book000111";
+/** Issue #201 — the disclosure toggle IS the metaline's "Book · N chapters"
+ * text (visible label, carrying the count), named for its book so a list
+ * of books never reads as a run of identical buttons. */
+const TOGGLE_NAME = "Book · 3 chapters of The Synthetic Book";
 
 /** A minimal valid Book over three chapter ids. */
 function makeBook(overrides: Record<string, unknown> = {}): Book {
@@ -141,7 +147,7 @@ describe("BookRow — disclosure semantics (T-12-15 + D12-01)", () => {
       />,
     );
     const toggle = screen.getByRole("button", {
-      name: "Chapters of The Synthetic Book",
+      name: TOGGLE_NAME,
     });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const regionId = toggle.getAttribute("aria-controls");
@@ -163,7 +169,7 @@ describe("BookRow — disclosure semantics (T-12-15 + D12-01)", () => {
       />,
     );
     const toggle = screen.getByRole("button", {
-      name: "Chapters of The Synthetic Book",
+      name: TOGGLE_NAME,
     });
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -187,13 +193,56 @@ describe("BookRow — disclosure semantics (T-12-15 + D12-01)", () => {
       />,
     );
     const toggle = screen.getByRole("button", {
-      name: "Chapters of The Synthetic Book",
+      name: TOGGLE_NAME,
     });
     // Click the card body (the h2 title element inside article.book-card).
     await user.click(screen.getByRole("heading", { name: "The Synthetic Book" }));
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const region = document.getElementById(`chapters-${BOOK_ID}`);
     expect(region).toHaveAttribute("hidden", "");
+  });
+});
+
+describe("BookRow — the labelled chapter toggle (issue #201)", () => {
+  it("the toggle's visible label is the metaline's chapter count, chevron alongside", () => {
+    render(
+      <BookRow
+        book={makeBook()}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: TOGGLE_NAME });
+    // Label-in-name: the visible text (minus the aria-hidden chevron)
+    // is the metaline's count, and it starts the accessible name.
+    const visible = Array.from(toggle.querySelectorAll("span"))
+      .filter((s) => s.getAttribute("aria-hidden") !== "true")
+      .map((s) => s.textContent)
+      .join("");
+    expect(visible).toBe("Book · 3 chapters");
+    expect(TOGGLE_NAME.startsWith(visible)).toBe(true);
+    // The chevron rides inside the same button (one target, not two).
+    expect(toggle.querySelector('[aria-hidden="true"]')?.textContent).toBe("▸");
+    // No icon-only chevron button survives beside it.
+    expect(screen.queryByRole("button", { name: /^Chapters of/ })).toBeNull();
+    // The count is not ALSO repeated as a plain metaline paragraph.
+    expect(screen.queryByText("Book · 3 chapters", { selector: "p" })).toBeNull();
+  });
+
+  it("a one-chapter book reads in the singular", () => {
+    const only = [makeChapter(`${BOOK_ID}-c00`, "Chapter 1. Loomings", 0)];
+    render(
+      <BookRow
+        book={makeBook({ chapterArticleIds: [`${BOOK_ID}-c00`] })}
+        chapters={only}
+        snapshot={snapshotFor(only, [])}
+        onRemove={() => {}}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Book · 1 chapter of The Synthetic Book" }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 });
 
@@ -305,7 +354,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         onRemove={() => {}}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
     const link = screen.getByLabelText("Review 2 highlights for Chapter 2. The Carpet-Bag");
     expect(link).toHaveAttribute("href", `#/notebook?article=${BOOK_ID}-c01`);
     // Chapters without highlights stay gated off (the gate IS the zero state).
@@ -341,7 +390,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "The Synthetic Book" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
     for (const title of [
       "Chapter 1. Loomings",
       "Chapter 2. The Carpet-Bag",
@@ -361,7 +410,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         onRemove={() => {}}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
     // TagEntry renders the fieldset + legend + existing-tag chips. The chip
     // is asserted WITHIN the fieldset — the collapsed row's readonly tag
     // chips (issue #67 anatomy) also render the tag text outside it.
@@ -385,7 +434,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         onRemove={() => {}}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
     const list = document.querySelector(".book-chapter-list");
     expect(list).not.toBeNull();
     const headings = Array.from(list!.querySelectorAll("h3")).map((h) => h.textContent);

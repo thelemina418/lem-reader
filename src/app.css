@@ -5396,10 +5396,33 @@ h2.review-note-title {
    shared .library-card-link treatment — the 44px touch discipline comes
    from the title's inline-flex line box. */
 
-/* The disclosure chevron — quiet hairline button, 44px touch target,
-   inline with the card's meta cluster. aria-expanded conveys state beyond
-   the glyph rotation (forced-colors safety). */
-/* Issue #77 — .book-toggle rides .btn-icon. */
+/* Issue #201 — the disclosure toggle IS the metaline's "Book · N chapters"
+   text (the icon-only chevron went unfound): it rides .btn .btn-quiet (the
+   44px --touch target, hairline edge — ButtonBorder in forced-colors —
+   brass hover, shared transition, global :focus-visible ring) and only
+   swaps the signage caps for the details' .meta voice, chevron alongside.
+   It sits BESIDE the line-clamped details, never inside (the clamp's
+   overflow:hidden would clip the ring and the target). aria-expanded
+   conveys state beyond the glyph rotation. */
+.book-row-metaline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+.book-row-metaline > .library-card-meta {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.btn.book-toggle {
+  padding: 0 var(--space-md) 0 var(--space-sm);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
 .book-chevron {
   display: inline-block;
   font-size: 16px;
@@ -6691,7 +6714,8 @@ main#main > .status:empty {
 .library-row-actions a,
 /* Issue #67 — the book row's in-main interactive controls must stay
    clickable above the title link's stretched overlay (z-index 1): the
-   disclosure chevron and the expanded region's TagEntry controls.
+   disclosure toggle (issue #201 — the labelled "Book · N chapters"
+   button) and the expanded region's TagEntry controls.
    Chapter sub-row links/buttons carry their own elevation (nested
    .library-row contexts). */
 .book-toggle,
