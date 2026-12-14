@@ -693,6 +693,86 @@ describe("TocPanel: Top entry label (#181)", () => {
   });
 });
 
+// ── A book's Contents (CONTEXT.md **Contents entry**): the book's chapters in
+// order, the open chapter's headings nested beneath its row, the open
+// chapter's own row standing in for "Top of chapter". ───────────────────────
+
+describe("TocPanel: book chapters", () => {
+  const article = parseArticle({
+    ...baseArticle,
+    id: "ch-2",
+    blocks: [heading(2, "Moorings"), para("Body"), heading(3, "Knots"), para("Body")],
+  });
+  const chapters = [
+    { id: "ch-1", title: "One: Setting Out" },
+    { id: "ch-2", title: "Two: The Harbour" },
+    { id: "ch-3", title: "Three: Open Water" },
+  ];
+
+  function mountBook(overrides: Partial<Parameters<typeof TocPanel>[0]> = {}) {
+    const onChooseChapter = vi.fn();
+    const utils = mountPanel(article, {
+      isChapter: true,
+      book: { openId: "ch-2", chapters, onChooseChapter },
+      ...overrides,
+    });
+    const nav = screen.getByRole("navigation", { name: "Table of contents" });
+    return { ...utils, onChooseChapter, nav };
+  }
+
+  it("lists every chapter in book order, with the open chapter's headings nested beneath it", () => {
+    const { nav } = mountBook();
+    const topList = nav.querySelector(":scope > ul")!;
+    const rows = Array.from(topList.children).map((li) => li.querySelector("a")!.textContent);
+    expect(rows).toEqual(["One: Setting Out", "Two: The Harbour", "Three: Open Water"]);
+    const open = topList.children[1]!;
+    const nested = within(open as HTMLElement)
+      .getAllByRole("link")
+      .map((a) => a.textContent);
+    expect(nested).toEqual(["Two: The Harbour", "Moorings", "Knots"]);
+    expect(within(topList.children[0] as HTMLElement).getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("drops the separate 'Top of chapter' row: the open chapter's row is its top", () => {
+    const { nav, onActivate } = mountBook();
+    expect(within(nav).queryByText("Top of chapter")).toBeNull();
+    const openRow = within(nav).getByRole("link", { name: "Two: The Harbour" });
+    expect(openRow.getAttribute("aria-current")).toBe("true");
+    fireEvent.click(openRow);
+    expect(onActivate).toHaveBeenCalledWith(expect.objectContaining({ blockIndex: -1 }));
+  });
+
+  it("marks the reader's place on one row only", () => {
+    const { nav } = mountBook();
+    expect(nav.querySelectorAll("[aria-current]")).toHaveLength(1);
+  });
+
+  it("choosing another chapter hands its id to the parent and never routes itself", () => {
+    const { nav, onChooseChapter } = mountBook();
+    const other = within(nav).getByRole("link", { name: "Three: Open Water" });
+    expect(other.getAttribute("href")).toBe("#/article/ch-3");
+    const notPrevented = fireEvent.click(other);
+    expect(notPrevented).toBe(false);
+    expect(onChooseChapter).toHaveBeenCalledWith("ch-3");
+  });
+
+  it("leaves a modified click to the browser (a new tab opens the chapter route)", () => {
+    const { nav, onChooseChapter } = mountBook();
+    const other = within(nav).getByRole("link", { name: "One: Setting Out" });
+    const notPrevented = fireEvent.click(other, { ctrlKey: true });
+    expect(notPrevented).toBe(true);
+    expect(onChooseChapter).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the chapter's own headings when it is not among the listed chapters", () => {
+    const { nav } = mountBook({
+      book: { openId: "ch-9", chapters, onChooseChapter: vi.fn() },
+    });
+    expect(within(nav).getAllByRole("link")[0]!.textContent).toBe("Top of chapter");
+    expect(within(nav).queryByText("One: Setting Out")).toBeNull();
+  });
+});
+
 afterEach(() => {
   document.body.innerHTML = "";
 });

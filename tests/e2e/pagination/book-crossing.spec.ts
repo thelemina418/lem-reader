@@ -352,7 +352,12 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
     await openChapter(page, C0.id);
     await walkToTrueEnd(page);
     await page.getByRole("button", { name: "Table of contents" }).click();
-    await expect(page.getByRole("link", { name: "Top of chapter" })).toBeVisible();
+    // A book's Contents: the open chapter's own row is its top row.
+    await expect(
+      page
+        .getByRole("navigation", { name: "Table of contents" })
+        .getByRole("link", { name: C0.provenance.title }),
+    ).toBeVisible();
     await page.evaluate(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
       document.querySelector<HTMLAnchorElement>('a[href="#toc--1"]')!.click();

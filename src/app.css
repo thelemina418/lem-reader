@@ -6409,6 +6409,11 @@ main:has(.readaloud-bar)
 .toc-list li[data-depth="4"] > a {
   padding-inline-start: calc(4 * var(--space-md));
 }
+/* A book's Contents: the open chapter's headings nest one step in from the
+ * chapter rows (their own data-depth indent adds on top). */
+.toc-chapter > .toc-list {
+  margin-inline-start: var(--space-md);
+}
 /* The current entry: weight 600 + 2px stroke — emphasis by weight and
  * stroke, NEVER color alone (forced-colors safe; aria-current carries the
  * semantic state — D18-12, the shipped shell-nav discipline). Token is
