@@ -607,6 +607,8 @@ export function ArticleView({
     nextId: string | undefined;
     prevTitle: string | null;
     nextTitle: string | null;
+    /** The book's existing chapters in book order — Contents' chapter rows. */
+    chapters: { id: string; title: string }[];
   } | null>(() => {
     if (libraryStatus !== "ready") return null;
     const meta = article?.ingestionMeta;
@@ -641,6 +643,7 @@ export function ArticleView({
       nextId,
       prevTitle: titleOf(prevId),
       nextTitle: titleOf(nextId),
+      chapters: existingIds.map((id) => ({ id, title: titleOf(id) ?? "Untitled chapter" })),
     };
   }, [article, libraryStatus, snapshot]);
 
@@ -1396,7 +1399,9 @@ export function ArticleView({
   // (focus + boundary landing) is the effect just before the location
   // restore below.
   const flushChapterDeparture = useCallback(
-    (direction: "next" | "previous") => {
+    // "jump" (a Contents chapter choice) leaves mid-chapter: like a backward
+    // exit it flushes the real position — only a forward exit finishes.
+    (direction: "next" | "previous" | "jump") => {
       if (!article) return;
       // A deliberate forward exit finishes even a one-page chapter, whose
       // initial anchor deliberately stays 0 (opening alone is not reading).
@@ -3577,6 +3582,41 @@ export function ArticleView({
     [article, isPaginated, assignment, resolveTocDestination, handoff, jumpProgrammatically],
   );
 
+  // A book's Contents: choosing another chapter opens it at its START, never
+  // at the reader's saved place in it (CONTEXT.md **Contents entry** —
+  // Contents shows where things are; the Library's chapter rows resume). It
+  // rides the chapter-handoff machinery for exactly that landing: the
+  // departing chapter flushes its real position first (never the end-pin —
+  // a jump is not a finish), the forward landing puts the arriving chapter
+  // at its start with the h1 focused and the restore stood down, Back
+  // returns, and the collection context rides as on the Next chapter link.
+  const handleTocChapter = useCallback(
+    (chapterId: string) => {
+      const panel = tocPanelRef.current;
+      if (panel?.matches(":popover-open")) panel.hidePopover();
+      if (article === null || chapterId === article.id) return;
+      handoff.beginBoundaryTurn({
+        targetId: chapterId,
+        direction: "next",
+        hasAppHistory,
+        collectionContext: collectionRouteContext,
+        flushDeparting: () => flushChapterDeparture("jump"),
+      });
+    },
+    [article, handoff, hasAppHistory, collectionRouteContext, flushChapterDeparture],
+  );
+  const tocBook = useMemo(
+    () =>
+      chapterContext !== null && article !== null
+        ? {
+            openId: article.id,
+            chapters: chapterContext.chapters,
+            onChooseChapter: handleTocChapter,
+          }
+        : undefined,
+    [chapterContext, article, handleTocChapter],
+  );
+
   // A pending book session must remain cancellable even while the target
   // article is loading. Both route branches render the same transport copy.
   const readAloudBar = settings.showReadAloud && speechSynthesisAvailable() && (
@@ -4668,6 +4708,7 @@ export function ArticleView({
             open={tocOpen}
             mode={isPaginated ? "paginated" : "scrolling"}
             isChapter={assignment !== null || article.ingestionMeta?.source === "epub-chapter"}
+            book={tocBook}
             onActivate={handleTocJump}
           />
           {/* Phase 5 Plan 05-03 Task 2: AnnotationsDrawer — native <dialog>

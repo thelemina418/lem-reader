@@ -75,6 +75,21 @@ export interface TocPanelProps {
    */
   isChapter?: boolean;
   /**
+   * The open article's book — its chapters that imported, in book order
+   * (CONTEXT.md **Contents entry**). When present and the open article is
+   * among them, Contents lists the chapters with the open chapter's
+   * headings nested beneath its row; the open chapter's own row IS its top
+   * row (activating it runs onActivate with the Top entry). Other chapters
+   * show only their title — their headings would mean loading every
+   * chapter article.
+   */
+  book?: {
+    openId: string;
+    chapters: readonly { id: string; title: string }[];
+    /** Choose another chapter: the parent opens it at its start. */
+    onChooseChapter: (chapterId: string) => void;
+  };
+  /**
    * Entry activation (click or Enter). The parent closes the panel through
    * its seam and runs the mode-aware D5-11 jump — the panel itself never
    * navigates.
@@ -187,6 +202,37 @@ const TocEntryLink = memo(function TocEntryLink({
 });
 
 /**
+ * A chapter row other than the open one — a real chapter route, so a
+ * modified click (new tab/window) keeps native behavior; an ordinary
+ * activation is intercepted and handed to the parent, which lands the
+ * chapter at its start. Never current: the reader's place is marked on one
+ * row only, inside the open chapter.
+ */
+const TocChapterLink = memo(function TocChapterLink({
+  chapterId,
+  title,
+  onChoose,
+}: {
+  chapterId: string;
+  title: string;
+  onChoose: (chapterId: string) => void;
+}) {
+  return (
+    <a
+      href={`#/article/${chapterId}`}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          return;
+        event.preventDefault();
+        onChoose(chapterId);
+      }}
+    >
+      {title}
+    </a>
+  );
+});
+
+/**
  * TocPanel — the non-modal TOC surface. See the module header for the
  * ownership split against the parent's controlled seam.
  *
@@ -196,7 +242,7 @@ const TocEntryLink = memo(function TocEntryLink({
  * side re-renders the other.
  */
 const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel(
-  { article, articleEl, open, mode = "scrolling", isChapter = false, onActivate },
+  { article, articleEl, open, mode = "scrolling", isChapter = false, book, onActivate },
   ref,
 ) {
   // Derived entries are computed, never persisted (Pitfall 9 — zero
@@ -304,6 +350,14 @@ const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel
   const onActivateRef = useRef(onActivate);
   onActivateRef.current = onActivate;
   const activate = useCallback((entry: TocEntry) => onActivateRef.current(entry), []);
+  const onChooseChapterRef = useRef(book?.onChooseChapter);
+  onChooseChapterRef.current = book?.onChooseChapter;
+  const chooseChapter = useCallback((id: string) => onChooseChapterRef.current?.(id), []);
+  // Book mode only when the open article is one of the listed chapters (a
+  // chapter outside the record falls back to its own headings).
+  const bookChapters =
+    book !== undefined && book.chapters.some((c) => c.id === book.openId) ? book.chapters : null;
+  const openChapterId = book?.openId;
 
   /** The nested ul list. Each li carries its entry's depth as data-depth —
    *  the per-depth indent hook (a skipped level indents deeper than a
@@ -330,15 +384,48 @@ const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel
         ))}
       </ul>
     );
+    if (bookChapters !== null) {
+      // The open chapter's row is the Top entry under the chapter's title;
+      // its headings (the tree's other roots) nest beneath it.
+      const top = tree.find((node) => node.entry.blockIndex === -1);
+      const headings = tree.filter((node) => node.entry.blockIndex !== -1);
+      return (
+        <ul className="toc-list">
+          {bookChapters.map((chapter) =>
+            chapter.id === openChapterId && top !== undefined ? (
+              <li key={chapter.id} data-depth={0} className="toc-chapter toc-chapter-open">
+                <TocEntryLink
+                  entry={top.entry}
+                  label={chapter.title}
+                  store={store}
+                  onActivate={activate}
+                />
+                {headings.length > 0 && renderList(headings)}
+              </li>
+            ) : (
+              <li key={chapter.id} data-depth={0} className="toc-chapter">
+                <TocChapterLink
+                  chapterId={chapter.id}
+                  title={chapter.title}
+                  onChoose={chooseChapter}
+                />
+              </li>
+            ),
+          )}
+        </ul>
+      );
+    }
     return renderList(tree);
-  }, [tree, store, isChapter, activate]);
+  }, [tree, store, isChapter, activate, bookChapters, openChapterId, chooseChapter]);
 
   return (
     <div ref={setRefs} popover="manual" className="toc-panel" onKeyDown={handleKeyDown}>
       <h2 className="toc-title">Contents</h2>
       {/* D18-13: the headingless article IS the empty state — the honest
             note below the title, same chrome, never a refusal. */}
-      {entries.length === 1 && <p className="toc-empty">{HEADINGLESS_NOTE}</p>}
+      {entries.length === 1 && bookChapters === null && (
+        <p className="toc-empty">{HEADINGLESS_NOTE}</p>
+      )}
       <nav aria-label="Table of contents">{list}</nav>
     </div>
   );

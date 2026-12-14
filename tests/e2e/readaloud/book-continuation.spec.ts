@@ -543,7 +543,8 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
     // the SAME task as the final utterance's end — the newest intent wins
     // deterministically (the #238 same-task discipline).
     await page.getByRole("button", { name: "Table of contents" }).click();
-    await expect(page.getByRole("link", { name: "Top of chapter" })).toBeVisible();
+    // A book's Contents: the open chapter's own row (#toc--1) is its top row.
+    await expect(page.locator('.toc-panel a[href="#toc--1"]')).toBeVisible();
     await page.evaluate(() => {
       const w = window as unknown as { __speechFire: (event: string) => void };
       w.__speechFire("end");
