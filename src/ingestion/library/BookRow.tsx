@@ -5,10 +5,13 @@
 // library rows (the 08-05 `.library-list > li` direct-child lesson — e2e row
 // counts keep working because sub-rows are nested, not siblings).
 //
-// Native disclosure semantics (T-12-15): a REAL chevron `<button>` carrying
-// aria-expanded + aria-controls toggles a region whose id matches. Row-click
-// does NOT toggle — two gestures, two targets (12-RESEARCH Pattern 7 L316:
-// the row's primary action is Resume/open; the chevron owns disclosure).
+// Native disclosure semantics (T-12-15): a REAL `<button>` carrying
+// aria-expanded + aria-controls toggles a region whose id matches. Issue
+// #201 — that button is the metaline's labelled "Book · N chapters" text
+// with the chevron alongside (the old icon-only chevron went unfound).
+// Row-click does NOT toggle — two gestures, two targets (12-RESEARCH
+// Pattern 7 L316: the row's primary action is Resume/open; the toggle owns
+// disclosure).
 //
 // Issue #67 (locked IA, variant A) — the book row adopts the ONE row
 // anatomy (LibraryRow's): a MAIN column (title → metaline → tags →
@@ -122,6 +125,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
     ) === "finished";
   const chaptersRegionId = `chapters-${book.id}`;
   const chapterCount = book.chapterArticleIds.length;
+  const chapterCountLabel = `Book · ${chapterCount} ${chapterCount === 1 ? "chapter" : "chapters"}`;
 
   // Issue #67 — the title's link target: the D12-07 resume chapter while
   // one exists, else the first declared chapter (an unread book opens at
@@ -135,6 +139,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
   // can't silently read as "chapter 0".
   const ordinal: number | null =
     inProgress && resumeChapterId !== null ? chapterOrdinal(book, resumeChapterId) : null;
+  const hasDetails = book.authors.length > 0 || Boolean(estimatedReadingTime) || ordinal !== null;
 
   return (
     <li className="book-row">
@@ -152,19 +157,43 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               book.title
             )}
           </h2>
-          {/* Issue #67 — ONE metaline: kind+TOC size · authors · position. */}
-          <div className="library-card-meta">
-            <p className="meta">
-              Book · {chapterCount} {chapterCount === 1 ? "chapter" : "chapters"}
-            </p>
-            {book.authors.length > 0 && <p className="meta">{book.authors.join(", ")}</p>}
-            {estimatedReadingTime && (
-              <p className="meta library-row-estimate">{estimatedReadingTime}</p>
-            )}
-            {ordinal !== null && (
-              <p className="meta">
-                Chapter {ordinal} of {chapterCount}
-              </p>
+          {/* Issue #67 — ONE metaline: kind+TOC size · authors · position.
+              Issue #201 — the kind+TOC-size text IS the disclosure toggle
+              (an icon-only chevron went unfound): a REAL <button> with
+              aria-expanded + aria-controls, the chevron alongside its
+              visible label. It sits BESIDE the line-clamped details (never
+              inside — the clamp's overflow would clip its focus ring and
+              44px target). Row-click never toggles (two gestures, two
+              targets). */}
+          <div className="book-row-metaline">
+            <button
+              type="button"
+              className="book-toggle"
+              aria-expanded={open}
+              aria-controls={chaptersRegionId}
+              // The name STARTS with the visible label (label-in-name) and
+              // the book title completes it, so a list of books never
+              // reads as a run of identical buttons.
+              aria-label={`${chapterCountLabel} of ${book.title}`}
+              onClick={() => setOpen((prev) => !prev)}
+            >
+              <span className="book-chevron" aria-hidden="true">
+                ▸
+              </span>
+              <span>{chapterCountLabel}</span>
+            </button>
+            {hasDetails && (
+              <div className="library-card-meta">
+                {book.authors.length > 0 && <p className="meta">{book.authors.join(", ")}</p>}
+                {estimatedReadingTime && (
+                  <p className="meta library-row-estimate">{estimatedReadingTime}</p>
+                )}
+                {ordinal !== null && (
+                  <p className="meta">
+                    Chapter {ordinal} of {chapterCount}
+                  </p>
+                )}
+              </div>
             )}
           </div>
           {/* D12-04 — book tags display on the row (editing stays in the
@@ -174,20 +203,6 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               shared RowAnatomy piece: hairline + % while in progress, the
               quiet Finished chip at 1, nothing while unread. */}
           <RowProgress finished={isFinished} progress={progress} />
-          {/* T-12-15 — REAL disclosure button. aria-expanded + aria-controls
-              region; row-click never toggles (two gestures, two targets). */}
-          <button
-            type="button"
-            className="btn btn-icon book-toggle"
-            aria-expanded={open}
-            aria-controls={chaptersRegionId}
-            aria-label={`Chapters of ${book.title}`}
-            onClick={() => setOpen((prev) => !prev)}
-          >
-            <span className="book-chevron" aria-hidden="true">
-              ▸
-            </span>
-          </button>
           {/* The controlled disclosure region (always in the DOM so
               aria-controls resolves in both states; `hidden` collapses it). */}
           <div id={chaptersRegionId} className="book-chapters" hidden={!open}>
