@@ -870,7 +870,7 @@ test.describe("a11y 12-06 — library with a book", () => {
     expect(guarded.media).toContain("prefers-reduced-motion: no-preference");
   });
 
-  test("keyboard walkthrough: chevron aria-expanded via keyboard; Tab order reaches Resume, chapter links, Remove; focus ring visible", async ({
+  test("keyboard walkthrough: chapter toggle aria-expanded via keyboard; Tab order reaches Resume, chapter links, Remove; focus ring visible", async ({
     page,
   }) => {
     await seedBookLibrary(page);
@@ -937,9 +937,10 @@ test.describe("a11y 12-06 — library with a book", () => {
     await expect(page.locator("li.book-row")).toBeVisible({ timeout: 10_000 });
 
     // Keyboard-order proof (issue #67 — the TITLE is the resume affordance):
-    // the book title link is the focusable IMMEDIATELY before the chevron in
+    // the book title link is the focusable IMMEDIATELY before the chapter
+    // toggle (issue #201 — the labelled "Book · N chapters" button) in
     // DOM order — focus it (focusability, ALL engines), then ONE real Tab
-    // must land on the chevron (the DOM-order claim on chromium + firefox;
+    // must land on the toggle (the DOM-order claim on chromium + firefox;
     // webkit skips links in sequential nav — the 09-06 engine-divergence
     // precedent). The selector scopes to the book row's main-column h2 —
     // chapter sub-row links share the .library-card-link class but live
@@ -951,7 +952,7 @@ test.describe("a11y 12-06 — library with a book", () => {
     if (tabOrderFollowsDom()) {
       expect(
         await tabWalkFrom(page, resume, "li.book-row .book-toggle", 2),
-        "Tab from the title (resume) link must reach the book chevron (adjacent focusables)",
+        "Tab from the title (resume) link must reach the chapter toggle (adjacent focusables)",
       ).toBe(true);
       // Keyboard focus → the global :focus-visible ring (UI-SPEC §4): a
       // Tab-originated focus matches :focus-visible, so the computed
@@ -965,6 +966,11 @@ test.describe("a11y 12-06 — library with a book", () => {
       expect(focusRing.style).not.toBe("none");
     }
 
+    // Issue #201 — the labelled toggle keeps the row standard's 44px
+    // (--touch) target, all engines.
+    const toggleBox = await page.locator("li.book-row .book-toggle").boundingBox();
+    expect(toggleBox?.height ?? 0, "chapter toggle target height").toBeGreaterThanOrEqual(44);
+
     // aria-expanded toggles via KEYBOARD (Enter on the focused button) —
     // ALL engines (button activation, not sequential navigation).
     await page.locator("li.book-row .book-toggle").focus();
@@ -976,7 +982,7 @@ test.describe("a11y 12-06 — library with a book", () => {
       "false",
     );
 
-    // Sane order — DOM order: the title (resume) link BEFORE the chevron,
+    // Sane order — DOM order: the title (resume) link BEFORE the toggle,
     // chapter open links + the cluster trash AFTER it.
     const bookRow = page.locator("li.book-row");
     await expect(page.locator(resume)).toBeVisible();
@@ -993,7 +999,7 @@ test.describe("a11y 12-06 — library with a book", () => {
     expect(resumeIndex).toBeGreaterThan(-1);
     expect(toggleIndex).toBeGreaterThan(resumeIndex);
 
-    // Expand again, then walk forward from the (still-focused) chevron
+    // Expand again, then walk forward from the (still-focused) toggle
     // through the region: the chapter open link and the Remove button are
     // keyboard-reachable in DOM order after the toggle (chromium + firefox;
     // on webkit the structural DOM-order indices above + focus() +
@@ -1008,7 +1014,7 @@ test.describe("a11y 12-06 — library with a book", () => {
           "li.book-row .book-chapter-list a[href^='#/article/']",
           6,
         ),
-        "Tab from the chevron must reach the chapter sub-row open link",
+        "Tab from the chapter toggle must reach the chapter sub-row open link",
       ).toBe(true);
       // Continue the walk to the Remove book trigger (issue #67 — the
       // cluster trash icon; chapter sub-rows carry no cluster, so this is

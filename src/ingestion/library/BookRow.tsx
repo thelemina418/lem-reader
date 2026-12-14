@@ -139,7 +139,6 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
   // can't silently read as "chapter 0".
   const ordinal: number | null =
     inProgress && resumeChapterId !== null ? chapterOrdinal(book, resumeChapterId) : null;
-  const hasDetails = book.authors.length > 0 || Boolean(estimatedReadingTime) || ordinal !== null;
 
   return (
     <li className="book-row">
@@ -168,7 +167,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
           <div className="book-row-metaline">
             <button
               type="button"
-              className="book-toggle"
+              className="btn btn-quiet book-toggle"
               aria-expanded={open}
               aria-controls={chaptersRegionId}
               // The name STARTS with the visible label (label-in-name) and
@@ -182,19 +181,17 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               </span>
               <span>{chapterCountLabel}</span>
             </button>
-            {hasDetails && (
-              <div className="library-card-meta">
-                {book.authors.length > 0 && <p className="meta">{book.authors.join(", ")}</p>}
-                {estimatedReadingTime && (
-                  <p className="meta library-row-estimate">{estimatedReadingTime}</p>
-                )}
-                {ordinal !== null && (
-                  <p className="meta">
-                    Chapter {ordinal} of {chapterCount}
-                  </p>
-                )}
-              </div>
-            )}
+            <div className="library-card-meta">
+              {book.authors.length > 0 && <p className="meta">{book.authors.join(", ")}</p>}
+              {estimatedReadingTime && (
+                <p className="meta library-row-estimate">{estimatedReadingTime}</p>
+              )}
+              {ordinal !== null && (
+                <p className="meta">
+                  Chapter {ordinal} of {chapterCount}
+                </p>
+              )}
+            </div>
           </div>
           {/* D12-04 — book tags display on the row (editing stays in the
               expanded region's TagEntry) — the shared RowAnatomy piece. */}

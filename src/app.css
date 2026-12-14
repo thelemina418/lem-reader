@@ -5397,12 +5397,13 @@ h2.review-note-title {
    from the title's inline-flex line box. */
 
 /* Issue #201 — the disclosure toggle IS the metaline's "Book · N chapters"
-   text (the icon-only chevron went unfound): a quiet hairline button in the
-   details voice, chevron alongside, the 44px --touch target, the global
-   :focus-visible ring. It sits BESIDE the line-clamped details, never inside
-   (the clamp's overflow:hidden would clip the ring and the target). The
-   hairline border keeps a visible edge in forced-colors (ButtonBorder);
-   aria-expanded conveys state beyond the glyph rotation. */
+   text (the icon-only chevron went unfound): it rides .btn .btn-quiet (the
+   44px --touch target, hairline edge — ButtonBorder in forced-colors —
+   brass hover, shared transition, global :focus-visible ring) and only
+   swaps the signage caps for the details' .meta voice, chevron alongside.
+   It sits BESIDE the line-clamped details, never inside (the clamp's
+   overflow:hidden would clip the ring and the target). aria-expanded
+   conveys state beyond the glyph rotation. */
 .book-row-metaline {
   display: flex;
   flex-wrap: wrap;
@@ -5413,27 +5414,14 @@ h2.review-note-title {
   flex: 1 1 12rem;
   min-width: 0;
 }
-.book-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: var(--touch);
+.btn.book-toggle {
   padding: 0 var(--space-md) 0 var(--space-sm);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--ink-soft);
-  font-family: var(--font-ui);
   font-size: 14px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
   line-height: 1.45;
-  cursor: pointer;
-}
-.book-toggle:hover {
-  border-color: var(--brass);
-  color: var(--accent);
-}
-.book-toggle:active {
-  color: var(--accent-hover);
+  color: var(--ink-soft);
 }
 .book-chevron {
   display: inline-block;
