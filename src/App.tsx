@@ -62,6 +62,8 @@ const CollectionDetailView = lazy(() =>
     default: m.CollectionDetailView,
   })),
 );
+// Issue #207 — the book page (#/book/<id>), lazy like every other route view.
+const BookView = lazy(() => import("./routes/BookView").then((m) => ({ default: m.BookView })));
 const AddDialog = lazy(() =>
   import("./ingestion/AddDialog").then((m) => ({ default: m.AddDialog })),
 );
@@ -140,7 +142,10 @@ type View =
   // Dexie get, never markup, never property access; the T-10-02a
   // discipline).
   | { name: "collections" }
-  | { name: "collection"; id: string };
+  | { name: "collection"; id: string }
+  // Issue #207 — the book page (CONTEXT.md "Book page"): #/book/<id>, the id
+  // in the validated-record charset, consumed only as a lookup key.
+  | { name: "book"; id: string };
 
 function parseHash(): View {
   // Grammar order matters (10-RESEARCH Pattern 1): the /h/ suffix form
@@ -242,6 +247,13 @@ function parseHash(): View {
   }
   if (window.location.hash === "#/collections") {
     return { name: "collections" };
+  }
+  // Issue #207 — the book page (the T-15-01 closed grammar: the id charset
+  // is the validated-record grammar; anything else falls through to the
+  // list fallback).
+  const bookMatch = /^#\/book\/([a-z0-9-]+)$/.exec(window.location.hash);
+  if (bookMatch) {
+    return { name: "book", id: bookMatch[1] as string };
   }
   // Plan 14-02 (D14-12/D14-16) — view segments: a CLOSED literal allowlist
   // (each hash is compared === against one of the four view constants;
@@ -636,7 +648,7 @@ function AppInner() {
   // article is Reader. Header stays presentational —
   // it consumes this for the shell-nav aria-current discipline (D15-09).
   const destination =
-    view.name === "list"
+    view.name === "list" || view.name === "book"
       ? "library"
       : view.name === "review"
         ? "annotations"
@@ -785,6 +797,8 @@ function AppInner() {
           <DiscoverView hasAppHistory={hasAppHistory} />
         ) : view.name === "collections" ? (
           <CollectionsView hasAppHistory={hasAppHistory} />
+        ) : view.name === "book" ? (
+          <BookView key={view.id} bookId={view.id} hasAppHistory={hasAppHistory} />
         ) : view.name === "collection" ? (
           <CollectionDetailView
             collectionId={view.id}

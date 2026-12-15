@@ -5735,6 +5735,168 @@ dialog.book-remove-confirm {
   }
 }
 
+/* ── Issue #207 — covers, the shelf, and the book page ────────────────────
+ * CONTEXT.md "Cover", "Shelf", "Book page". Tokens only, so every theme
+ * (presets, custom rooms, High Contrast) re-themes the shelf automatically;
+ * flat by conviction (no shadows — the One Elevation Rule).
+ *
+ * The cover box holds a 2:3 shape; a stored cover stands on its bottom edge
+ * at its own proportions (books of different shapes share one baseline), a
+ * typeset cover fills the box. Covers are decorative beside the title text.
+ * ════════════════════════════════════════════════════════════════════════ */
+.book-cover-box {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+}
+.book-cover {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.book-cover-image {
+  align-items: flex-end;
+  justify-content: center;
+}
+.book-cover-image img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+}
+.book-cover-pending {
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+}
+/* The typeset cover: the title and author set in the reading face on the
+   raised surface, inside a thin brass rule — the gilt line of a cloth
+   binding, the one metal on the cover. Type scales with the cover (cqi),
+   so the large book-page cover and the shelf tile share one composition. */
+.book-cover-typeset {
+  box-sizing: border-box;
+  container-type: inline-size;
+  padding: 7%;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  color: var(--ink);
+  overflow: hidden;
+}
+.book-cover-typeset-frame {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8cqi;
+  min-width: 0;
+  padding: 14cqi 9cqi 11cqi;
+  border: 1px solid var(--brass);
+  text-align: center;
+}
+.book-cover-typeset-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: clamp(12px, 11.5cqi, 30px);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  text-wrap: balance;
+}
+.book-cover-typeset-author {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: clamp(10px, 7.5cqi, 18px);
+  font-style: italic;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* The book page (#/book/<id>) — the large cover beside the book's details
+   on the library's measure; below the room for both, they stack and the
+   cover narrows (a container query, so high zoom stacks too). */
+main#main.book-main {
+  container: book-page / inline-size;
+  max-width: 1100px;
+  margin-inline: auto;
+  padding-block-start: var(--space-xl);
+}
+.book-back {
+  margin-block-end: var(--space-lg);
+}
+.book-page {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: var(--space-xl) var(--space-2xl);
+  align-items: start;
+}
+@container book-page (max-width: 40rem) {
+  .book-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-lg);
+  }
+  .book-page-cover {
+    width: min(100%, 11rem);
+  }
+}
+.book-page-details {
+  min-width: 0;
+}
+.book-page-details h1,
+.book-missing h1,
+.book-placeholder-title {
+  margin: 0 0 var(--space-xs);
+  overflow-wrap: anywhere;
+}
+.book-page-author {
+  margin: 0 0 var(--space-md);
+  font-size: 20px;
+  font-style: italic;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.book-page-facts {
+  margin-block-end: var(--space-xs);
+}
+.book-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-block: var(--space-lg) 0;
+}
+.book-page-hint {
+  margin: var(--space-sm) 0 0;
+}
+.book-page-details .tag-entry {
+  margin-block-start: var(--space-lg);
+}
+.book-page-chapters {
+  margin-block-start: var(--space-2xl);
+  padding-block-start: var(--space-xl);
+  border-block-start: 1px solid var(--hairline);
+}
+.book-page-chapters h2 {
+  margin: 0;
+}
+.book-missing p {
+  max-width: 60ch;
+}
+
 /* ── Plan 12-06 (D12-08 + D12-05): epub-chapter reader chrome ────────────
  * .book-context — the calm "Book Title · Chapter N of M" line under the
  * provenance .meta (epub-chapter articles only; a plain p, never a heading).
