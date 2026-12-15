@@ -136,6 +136,9 @@ async function openArticle(page: Page): Promise<void> {
     undefined,
     { timeout: 10_000 },
   );
+  // Issue #205: page turns stay hidden under the cover until the chapter is
+  // prepared; the walk below needs them.
+  await expect(page.locator(".reader-cover")).toHaveCount(0, { timeout: 15_000 });
 }
 
 /** Toggle the reading mode via the header ModeToggle (the one toggle path,

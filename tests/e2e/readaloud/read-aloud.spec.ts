@@ -174,7 +174,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     // commit persists offset 0 through the same latest-wins save the
     // listened position uses — a real reader presses Play after the page
     // renders, and the listened offset must land after that write.
-    await expect(page.getByText(/1 of \d+/).first()).toBeVisible({
+    await expect(page.locator(".page-indicator", { hasText: /^1 of \d+$/ })).toBeVisible({
       timeout: 15_000,
     });
     await pressPrimaryWithoutFocus(page);

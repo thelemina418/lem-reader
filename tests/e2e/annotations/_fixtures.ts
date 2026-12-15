@@ -297,6 +297,9 @@ export async function waitForReadingSurface(page: Page): Promise<void> {
         (window as unknown as { __lemPagination?: { overflowSettled?: boolean } }).__lemPagination
           ?.overflowSettled === true,
     );
+    // Issue #205: the page is mounted under a cover (page turns hidden) until
+    // the chapter is prepared; the reader is usable once the cover lifts.
+    await expect(page.locator(".reader-cover")).toHaveCount(0, { timeout: 15_000 });
   }
 }
 
