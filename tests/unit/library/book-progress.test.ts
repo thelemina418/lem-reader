@@ -1,6 +1,7 @@
 // tests/unit/library/book-progress.test.ts
-// Plan 12-05 Task 1 — PURE coverage for the book derivations (D12-03
-// chapters-finished ratio + D12-07 last-read resume + D12-06 ordinal). No
+// Plan 12-05 Task 1 — PURE coverage for the book derivations (book
+// progress — issue #206's text measure, which replaced the D12-03
+// chapters-finished ratio — + D12-07 last-read resume + D12-06 ordinal). No
 // React, no Dexie — bookProgress.ts owns only algebra over Book +
 // LocationRecord inputs (the library-search.test.ts discipline for pure
 // helpers).
@@ -13,6 +14,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bookGraphemeTotal,
+  bookTextProgress,
   deriveBookProgress,
   resolveResumeChapterId,
   chapterOrdinal,
@@ -63,8 +65,80 @@ function latestOf(rows: LocationRecord[]): ReturnType<typeof latestLocationByArt
   return latestLocationByArticle(rows);
 }
 
-describe("deriveBookProgress (D12-03 — chapters-finished ratio)", () => {
-  it("counts a chapter finished at EXACTLY the FINISHED_THRESHOLD boundary (>=)", () => {
+// Issue #206 — book progress is TEXT read (CONTEXT.md "Book progress"):
+// the finished chapters' grapheme lengths plus the position in the current
+// chapter, over the book's grapheme length. These cases replaced the
+// D12-03 chapters-finished ratio deliberately.
+describe("bookTextProgress (issue #206 — the shared book-progress algebra)", () => {
+  const ids = ["c0", "c1", "c2"];
+  const lengths = lengthsOf({ c0: 1000, c1: 3000, c2: 6000 });
+  const offsets =
+    (map: Record<string, number>) =>
+    (id: string): number | undefined =>
+      map[id];
+
+  it("finished chapters count their whole length; the current chapter its position", () => {
+    // c0 finished (1000) + c1 at 1500 of 3000 → 2500 of 10000.
+    expect(bookTextProgress(ids, offsets({ c0: 1000, c1: 1500 }), lengths, "c1")).toBe(0.25);
+  });
+
+  it("weights chapters by their text, not their count", () => {
+    // Finishing the short first chapter is 10% of the book, not a third.
+    expect(bookTextProgress(ids, offsets({ c0: 1000 }), lengths, "c0")).toBe(0.1);
+    // Finishing the long last chapter alone is 60%.
+    expect(bookTextProgress(ids, offsets({ c2: 6000 }), lengths, "c2")).toBe(0.6);
+  });
+
+  it("an opened, unfinished chapter that is not the current one adds nothing", () => {
+    expect(bookTextProgress(ids, offsets({ c0: 900, c1: 300 }), lengths, "c1")).toBeCloseTo(
+      0.03,
+      10,
+    );
+  });
+
+  it("a finished chapter counts whole at EXACTLY the threshold (>=), wherever the reader is", () => {
+    // 0.98 x 1000 = 980 is AT the boundary.
+    expect(bookTextProgress(ids, offsets({ c0: 980 }), lengths, "c2")).toBe(0.1);
+    // One below it, not current: nothing.
+    expect(bookTextProgress(ids, offsets({ c0: 979 }), lengths, "c2")).toBe(0);
+    // One below it, current: its position.
+    expect(bookTextProgress(ids, offsets({ c0: 979 }), lengths, "c0")).toBeCloseTo(0.0979, 10);
+  });
+
+  it("a position in the current chapter's notes reads as its main text's end", () => {
+    // Spec #66 — inside the notes never FINISHES a chapter (finishedness
+    // lives in content/completion), but the main text has been read.
+    expect(bookTextProgress(ids, offsets({ c0: 1200 }), lengths, "c0")).toBe(0.1);
+    // Not current: an unfinished chapter adds nothing.
+    expect(bookTextProgress(ids, offsets({ c0: 1200 }), lengths, "c1")).toBe(0);
+  });
+
+  it("a chapter of unknown length (partial import) adds nothing to either side", () => {
+    const partial = lengthsOf({ c0: 1000, c2: 1000 });
+    expect(bookTextProgress(ids, offsets({ c0: 1000, c1: 99999 }), partial, "c1")).toBe(0.5);
+  });
+
+  it("no measurable text → 0, never NaN", () => {
+    expect(bookTextProgress([], offsets({}), lengths, null)).toBe(0);
+    expect(bookTextProgress(["x"], offsets({ x: 5 }), lengthsOf({}), "x")).toBe(0);
+  });
+
+  it("never exceeds 1", () => {
+    expect(bookTextProgress(ids, offsets({ c0: 1000, c1: 3000, c2: 99999 }), lengths, "c2")).toBe(
+      1,
+    );
+  });
+
+  it("does not depend on pages: the same offsets give the same figure", () => {
+    const a = bookTextProgress(ids, offsets({ c0: 1000, c1: 1234 }), lengths, "c1");
+    const b = bookTextProgress(ids, offsets({ c0: 1000, c1: 1234 }), lengths, "c1");
+    expect(a).toBe(b);
+    expect(a).toBeCloseTo(0.2234, 10);
+  });
+});
+
+describe("deriveBookProgress (issue #206 — book progress over the saved locations)", () => {
+  it("a chapter finished at EXACTLY the FINISHED_THRESHOLD boundary counts whole (>=)", () => {
     // 0.98 x 100 = 98 — offset 98 is AT the boundary and counts.
     const book = makeBook(["epub-book000111-c00"]);
     const progress = deriveBookProgress(
@@ -75,40 +149,42 @@ describe("deriveBookProgress (D12-03 — chapters-finished ratio)", () => {
     expect(progress).toBe(1);
   });
 
-  it("one below the boundary is unfinished", () => {
-    const book = makeBook(["epub-book000111-c00"]);
-    const progress = deriveBookProgress(
-      book,
-      latestOf([loc("epub-book000111-c00", 97, "2026-01-02T00:00:00.000Z")]),
-      lengthsOf({ "epub-book000111-c00": 100 }),
-    );
-    expect(progress).toBe(0);
-  });
-
-  it("a mid-chapter location is unfinished", () => {
+  it("the resume chapter counts its saved position", () => {
     const book = makeBook(["epub-book000111-c00"]);
     const progress = deriveBookProgress(
       book,
       latestOf([loc("epub-book000111-c00", 50, "2026-01-02T00:00:00.000Z")]),
       lengthsOf({ "epub-book000111-c00": 100 }),
     );
-    expect(progress).toBe(0);
+    expect(progress).toBe(0.5);
   });
 
-  it("returns the finished-count ratio over 3 chapters", () => {
+  it("finished chapters + the last-read chapter's position, over the book's text", () => {
     const ids = ["epub-book000111-c00", "epub-book000111-c01", "epub-book000111-c02"];
     const book = makeBook(ids);
     const locations = [
       loc(ids[0]!, 1000, "2026-01-02T00:00:00.000Z"), // finished (>= 0.98*1000)
-      loc(ids[1]!, 500, "2026-01-03T00:00:00.000Z"), // mid-chapter
+      loc(ids[1]!, 500, "2026-01-03T00:00:00.000Z"), // mid-chapter, last read
       // ids[2] never opened
     ];
     const lengths = lengthsOf({
       [ids[0]!]: 1000,
       [ids[1]!]: 1000,
-      [ids[2]!]: 1000,
+      [ids[2]!]: 2000,
     });
-    expect(deriveBookProgress(book, latestOf(locations), lengths)).toBeCloseTo(1 / 3, 10);
+    // (1000 + 500) / 4000
+    expect(deriveBookProgress(book, latestOf(locations), lengths)).toBe(0.375);
+  });
+
+  it("an earlier, unfinished chapter re-read more recently is the current one", () => {
+    const ids = ["epub-book000111-c00", "epub-book000111-c01"];
+    const book = makeBook(ids);
+    const locations = [
+      loc(ids[1]!, 400, "2026-01-02T00:00:00.000Z"),
+      loc(ids[0]!, 200, "2026-01-03T00:00:00.000Z"), // last read
+    ];
+    const lengths = lengthsOf({ [ids[0]!]: 1000, [ids[1]!]: 1000 });
+    expect(deriveBookProgress(book, latestOf(locations), lengths)).toBe(0.1);
   });
 
   it("empty locations → 0", () => {
@@ -116,10 +192,8 @@ describe("deriveBookProgress (D12-03 — chapters-finished ratio)", () => {
     expect(deriveBookProgress(book, latestOf([]), lengthsOf({}))).toBe(0);
   });
 
-  it("missing text length (partial import) → the chapter is unfinished", () => {
+  it("missing text length (partial import) → the chapter adds nothing", () => {
     const book = makeBook(["epub-book000111-c00"]);
-    // A location exists with a huge offset, but the chapter row is absent —
-    // the ratio cannot be known, so the chapter never counts as finished.
     const progress = deriveBookProgress(
       book,
       latestOf([loc("epub-book000111-c00", 1_000_000, "2026-01-02T00:00:00.000Z")]),
@@ -144,23 +218,13 @@ describe("deriveBookProgress (D12-03 — chapters-finished ratio)", () => {
     const book = makeBook(["epub-book000111-c00"]);
     const locations = [
       // Revision 1 reached the end (finished), but revision 2 — saved
-      // LATER — sits mid-chapter: the live truth is unfinished.
+      // LATER — sits near the start: the live truth is that position.
       loc("epub-book000111-c00", 1000, "2026-01-02T00:00:00.000Z", 1),
       loc("epub-book000111-c00", 10, "2026-01-03T00:00:00.000Z", 2),
     ];
     expect(
       deriveBookProgress(book, latestOf(locations), lengthsOf({ "epub-book000111-c00": 1000 })),
-    ).toBe(0);
-  });
-
-  // Spec #66 (review S1) — the length is the chapter's MAIN text; a
-  // position past it lies in the chapter's notes and never finishes it.
-  it("a chapter position inside its notes does not count as finished", () => {
-    const book = makeBook(["epub-book000111-c00"]);
-    const locations = [loc("epub-book000111-c00", 1200, "2026-01-02T00:00:00.000Z")];
-    expect(
-      deriveBookProgress(book, latestOf(locations), lengthsOf({ "epub-book000111-c00": 1000 })),
-    ).toBe(0);
+    ).toBe(0.01);
   });
 });
 

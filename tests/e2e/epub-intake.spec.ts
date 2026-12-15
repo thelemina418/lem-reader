@@ -559,8 +559,9 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
       { chapterId, total },
     );
 
-    // Remount — D12-03: the book hairline = chapters-finished ratio, 1 of 4
-    // → scaleX(0.25) on the card's ProgressHairline fill.
+    // Remount — issue #206: the book hairline = book progress (text read);
+    // the synthetic book's four chapters are equal in length, so finishing
+    // one of them → scaleX(0.25) on the card's ProgressHairline fill.
     await reloadLibrary(page);
     const fill = bookRow(page).locator(".book-card .progress-hairline-fill");
     await expect(fill).toBeVisible();
@@ -1165,7 +1166,8 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     expect(chapterIds).toHaveLength(4);
     await seedFinishedLocation(page, chapterIds[0]!);
 
-    // D12-03 — 1 of 4 finished → the book hairline reads scaleX(0.25).
+    // Issue #206 — one of four equal-length chapters finished → a quarter
+    // of the book's text → the book hairline reads scaleX(0.25).
     await reloadLibrary(page);
     const fill = bookRow(page).locator(".book-card .progress-hairline-fill");
     await expect(fill).toBeVisible();

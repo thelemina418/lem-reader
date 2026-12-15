@@ -106,7 +106,7 @@ export function deriveResumeTargets(snapshot: LibrarySnapshot): ResumeTargetEntr
   });
 
   // ONE book-level entry per in-progress book (D12-02): any chapter
-  // location + chapters-finished progress < 1. The D12-06 "Chapter N of
+  // location, not finished; progress is book progress (issue #206). The D12-06 "Chapter N of
   // M" numbering rides the entry for the rail's label; the link resumes
   // the D12-07 last-read chapter.
   const bookEntries: ResumeTargetEntry[] = snapshot.books.flatMap((book) => {

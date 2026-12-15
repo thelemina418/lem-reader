@@ -14,13 +14,13 @@
 //     means started (in-progress unless finished) — "recently-read =
 //     opened" (D8-10) and the strip's existing membership agree by
 //     construction.
-//   - D14-19: book finished ⇔ deriveBookProgress === 1 (ALL admitted
-//     chapters individually at/above the threshold — D12-03). A book with
-//     39 of 40 chapters done is honestly in-progress; there is no second
-//     book-level threshold to round up with.
+//   - D14-19: book finished ⇔ ALL admitted chapters individually at/above
+//     the threshold (D12-03; issue #206 made deriveBookProgress a text
+//     ratio, so finishedness no longer reads it). A book with 39 of 40
+//     chapters done is honestly in-progress; there is no second book-level
+//     threshold to round up with.
 //   - D14-21: a book whose chapter row is missing (unknown text length)
-//     can never read finished — deriveBookProgress's own denominator
-//     discipline keeps it honestly in-progress.
+//     can never read finished — it stays honestly in-progress.
 //
 // Issue #246 — finished now delegates to content/completion's shared
 // target algebra, including correction arbitration. Without corrections
