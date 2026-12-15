@@ -806,6 +806,102 @@ describe("loadLibrarySnapshot — reading sessions (issue #38)", () => {
   });
 });
 
+describe("withSavedLocation — a position save patches the snapshot in place (issue #204)", () => {
+  beforeEach(async () => {
+    await wipeDatabase();
+  });
+
+  /** Save through the real store, then compare the in-place patch of the
+   * BEFORE snapshot with a fresh whole-library load AFTER the write. */
+  async function patchAgreesWithReload(
+    loc: LocationRecord,
+    options?: { mainTextEnd?: number; textEnd?: number },
+  ) {
+    const { saveLocation } = await loadLocationStore();
+    const { loadLibrarySnapshot, withSavedLocation } = await loadSnapshot();
+    const before = await loadLibrarySnapshot();
+    const outcome = await saveLocation(loc, options);
+    const reloaded = await loadLibrarySnapshot();
+    const patched = withSavedLocation(before, outcome.saved);
+    expect(patched.locations).toEqual(reloaded.locations);
+    expect(patched.latestLocationByArticleId).toEqual(reloaded.latestLocationByArticleId);
+    // Everything else keeps its identity — no article is re-read.
+    expect(patched.articles).toBe(before.articles);
+    expect(patched.totalsByArticleId).toBe(before.totalsByArticleId);
+    expect(patched.completionByTargetKey).toBe(before.completionByTargetKey);
+    return { outcome, patched, before };
+  }
+
+  it("inserts a first save, replaces a later one, and keeps other articles' rows in key order", async () => {
+    const { dexieLibrarySource } = await loadLibrarySource();
+    const { saveLocation } = await loadLocationStore();
+    const a = sampleArticle({ id: "patch-a" });
+    const m = sampleArticle({ id: "patch-m" });
+    const z = sampleArticle({ id: "patch-z" });
+    for (const article of [a, m, z]) await dexieLibrarySource.save(article);
+    await saveLocation(sampleLocation(a.id, 1, 2, "2026-09-10T00:00:00.000Z"));
+    await saveLocation(sampleLocation(z.id, 1, 3, "2026-09-10T00:00:00.000Z"));
+
+    const first = await patchAgreesWithReload(
+      sampleLocation(m.id, 1, 4, "2026-09-11T00:00:00.000Z"),
+    );
+    expect(first.outcome.completionMayHaveChanged).toBe(false);
+    expect(first.patched.locations.map((l) => l.articleId)).toEqual([a.id, m.id, z.id]);
+
+    const second = await patchAgreesWithReload(
+      sampleLocation(m.id, 1, 7, "2026-09-12T00:00:00.000Z"),
+    );
+    expect(second.patched.latestLocationByArticleId.get(m.id)?.graphemeOffset).toBe(7);
+    expect(second.patched.locations).toHaveLength(3);
+  });
+
+  it("keeps the savedAt-tie discipline across revisions", async () => {
+    const { dexieLibrarySource } = await loadLibrarySource();
+    const { saveLocation } = await loadLocationStore();
+    const article = sampleArticle({ id: "patch-tied", revision: 2 });
+    await dexieLibrarySource.save(article);
+    await saveLocation(sampleLocation(article.id, 2, 9, "2026-09-10T00:00:00.000Z"));
+    // Revision 1 sorts first, so on the tie it is the latest — patch and
+    // reload must agree.
+    const { patched } = await patchAgreesWithReload(
+      sampleLocation(article.id, 1, 5, "2026-09-10T00:00:00.000Z"),
+    );
+    expect(patched.latestLocationByArticleId.get(article.id)?.revision).toBe(1);
+  });
+
+  it("applies the legacy end-pin fold to the patched article", async () => {
+    const { dexieLibrarySource } = await loadLibrarySource();
+    const { graphemeLength } = await loadNormalizeText();
+    const article = sampleArticle({
+      id: "patch-legacy",
+      blocks: [{ kind: "paragraph", content: [{ text: "Main text.", marks: [] }] }],
+      footnotes: [{ id: "fn-1", content: [{ text: "A much longer note body.", marks: [] }] }],
+    });
+    await dexieLibrarySource.save(article);
+    const { patched } = await patchAgreesWithReload(
+      sampleLocation(article.id, 1, graphemeLength(article), "2026-09-10T00:00:00.000Z"),
+    );
+    expect(patched.latestLocationByArticleId.get(article.id)?.graphemeOffset).toBe(10);
+  });
+
+  it("reports a notes-position save as possibly changing completion (the reload path)", async () => {
+    const { dexieLibrarySource } = await loadLibrarySource();
+    const { saveLocation } = await loadLocationStore();
+    const { graphemeLength } = await loadNormalizeText();
+    const article = sampleArticle({
+      id: "patch-notes",
+      blocks: [{ kind: "paragraph", content: [{ text: "Main text.", marks: [] }] }],
+      footnotes: [{ id: "fn-1", content: [{ text: "A much longer note body.", marks: [] }] }],
+    });
+    await dexieLibrarySource.save(article);
+    const outcome = await saveLocation(
+      sampleLocation(article.id, 1, graphemeLength(article) - 1, "2026-09-10T00:00:00.000Z"),
+      { mainTextEnd: 10, textEnd: graphemeLength(article) },
+    );
+    expect(outcome.completionMayHaveChanged).toBe(true);
+  });
+});
+
 describe("invalidateLibrarySnapshot — the one write-followup call (Issue #3)", () => {
   it("notifies subscribers exactly once until unsubscribed", async () => {
     const { invalidateLibrarySnapshot, onLibrarySnapshotInvalidated } = await loadSnapshot();

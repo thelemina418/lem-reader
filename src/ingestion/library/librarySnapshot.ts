@@ -368,16 +368,9 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
   const latestLocationByArticleId = latestLocationByArticle(locations);
   for (const article of articles) {
     const loc = latestLocationByArticleId.get(article.id);
-    const reading = readingOf(article);
-    if (loc === undefined || !isSameText(loc, reading)) continue;
-    const offset = fromLegacyEndPin(
-      loc.graphemeOffset,
-      totalsByArticleId.get(article.id)!,
-      textLengthsOf(reading).total,
-    );
-    if (offset !== loc.graphemeOffset) {
-      latestLocationByArticleId.set(article.id, { ...loc, graphemeOffset: offset });
-    }
+    if (loc === undefined) continue;
+    const folded = foldLegacyEndPin(loc, readingOf(article), totalsByArticleId.get(article.id)!);
+    if (folded !== loc) latestLocationByArticleId.set(article.id, folded);
   }
 
   // Issue #76 — THE per-article highlight-count fold (one pass per load;
@@ -431,6 +424,64 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
   };
 }
 
+/** Spec #66 — the latest-location fold's legacy end-pin step for ONE
+ * article: a row at the legacy end pin (the end of the notes) reads as
+ * today's end pin. Returns `loc` itself when nothing changes. Shared by the
+ * load and the in-place position patch so the two cannot drift. */
+function foldLegacyEndPin(
+  loc: LocationRecord,
+  reading: CanonicalArticle,
+  mainTotal: number,
+): LocationRecord {
+  if (!isSameText(loc, reading)) return loc;
+  const offset = fromLegacyEndPin(loc.graphemeOffset, mainTotal, textLengthsOf(reading).total);
+  return offset === loc.graphemeOffset ? loc : { ...loc, graphemeOffset: offset };
+}
+
+/** IndexedDB key order for the location store's [articleId+revision] key —
+ * the order loadAllLocations returns rows in (string ids compare by code
+ * unit, as IndexedDB compares strings). */
+function compareLocationKey(a: LocationRecord, b: LocationRecord): number {
+  if (a.articleId !== b.articleId) return a.articleId < b.articleId ? -1 : 1;
+  return a.revision - b.revision;
+}
+
+/**
+ * Issue #204 — the snapshot after ONE landed position save, patched in place
+ * instead of re-reading every store (a reload re-reads and re-validates
+ * every article with its full content). Equal to what loadLibrarySnapshot
+ * would return after the same write for every field it changes: the raw
+ * `locations` rows (the stored row replaced or inserted at its key
+ * position) and that article's `latestLocationByArticleId` entry (the same
+ * max-savedAt fold and legacy end-pin step). Every other field keeps its
+ * identity. Only valid for a save that wrote nothing but the location row
+ * (saveLocation's `completionMayHaveChanged: false`); otherwise reload.
+ */
+export function withSavedLocation(
+  snapshot: LibrarySnapshot,
+  saved: LocationRecord,
+): LibrarySnapshot {
+  const locations = snapshot.locations.slice();
+  const at = locations.findIndex((row) => compareLocationKey(row, saved) >= 0);
+  if (at === -1) locations.push(saved);
+  else if (compareLocationKey(locations[at]!, saved) === 0) locations[at] = saved;
+  else locations.splice(at, 0, saved);
+
+  const latestLocationByArticleId = new Map(snapshot.latestLocationByArticleId);
+  const latest = latestLocationByArticle(
+    locations.filter((row) => row.articleId === saved.articleId),
+  ).get(saved.articleId)!;
+  const article = snapshot.articles.find((a) => a.id === saved.articleId);
+  const total = snapshot.totalsByArticleId.get(saved.articleId);
+  latestLocationByArticleId.set(
+    saved.articleId,
+    article !== undefined && total !== undefined
+      ? foldLegacyEndPin(latest, readingArticleOf(snapshot, article), total)
+      : latest,
+  );
+  return { ...snapshot, locations, latestLocationByArticleId };
+}
+
 /** Spec #68 / #71 — the article as the reader reads it (corrections
  * applied); the original when it has none. */
 export function readingArticleOf(
@@ -447,4 +498,9 @@ export function readingArticleOf(
 // reach the ONE call without importing THIS module's graph (the stores, the
 // folds, the grapheme pass). Re-exported here unchanged — every existing
 // import site keeps working.
-export { invalidateLibrarySnapshot, onLibrarySnapshotInvalidated } from "./librarySnapshotBus";
+export {
+  invalidateLibrarySnapshot,
+  onLibrarySnapshotInvalidated,
+  onLibraryLocationSaved,
+  publishLocationSaved,
+} from "./librarySnapshotBus";
