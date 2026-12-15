@@ -138,12 +138,14 @@ test.describe("PORT-03 — highlights Markdown export content", () => {
     // Honest per-article footer (the ghost highlight keys to ANOTHER article
     // id, so the per-article file carries exactly this article's two).
     expect(md).toContain("_2 highlights · 0 ambiguous · 0 orphan_");
-    // The calm announcement names the count. ArticleView mounts TWO
-    // visually-hidden role=status regions (annotation announce, then the
-    // 09-05 export announce) — the export region is the second.
-    await expect(page.locator("main [role='status'].visually-hidden").nth(1)).toContainText(
-      "Exported 2 highlights for this article.",
-    );
+    // The calm announcement names the count. ArticleView mounts several
+    // visually-hidden role=status regions (annotation, export, and #205's
+    // loading announce), so find the export one by what it says.
+    await expect(
+      page
+        .locator("main [role='status'].visually-hidden")
+        .filter({ hasText: "Exported 2 highlights for this article." }),
+    ).toHaveCount(1);
   });
 
   test("library-wide export: combined file with per-article sections, never-dropped orphans, and totals", async ({

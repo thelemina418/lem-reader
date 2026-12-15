@@ -187,7 +187,9 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     });
     await openEssay(page);
     // The first pagination commit must settle before the pages can be read.
-    await expect(page.getByText(/1 of \d+/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".page-indicator", { hasText: /^1 of \d+$/ })).toBeVisible({
+      timeout: 20_000,
+    });
     const pages = (await page.evaluate(
       () =>
         (window as unknown as { __lemPagination: { pages: PageFragment[] } }).__lemPagination.pages,
@@ -209,7 +211,9 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     // opted-in fade, under no-preference motion).
     const page2Start = pageStartGlobalOffset(ESSAY, pages[1]!);
     await fireBoundaryAt(page, page2Start);
-    await expect(page.getByText(/2 of \d+/).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".page-indicator", { hasText: /^2 of \d+$/ })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect.poll(fades, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
     const fadesAfterPage2 = await fades();
 
@@ -219,7 +223,9 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const page3Start = pageStartGlobalOffset(ESSAY, pages[2]!);
     await fireBoundaryAt(page, page3Start);
-    await expect(page.getByText(/3 of \d+/).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".page-indicator", { hasText: /^3 of \d+$/ })).toBeVisible({
+      timeout: 15_000,
+    });
     expect(await fades()).toBe(fadesAfterPage2);
     expect(
       await page.evaluate(() => {

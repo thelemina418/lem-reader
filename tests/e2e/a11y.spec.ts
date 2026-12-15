@@ -60,6 +60,7 @@ import type { CanonicalArticle } from "../../src/content/types";
 import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { BASE } from "./_base";
+import { showBooksAsRows } from "./library/booksAsRows";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] as const;
 // Pure-string SVG stub (see open-every-fixture.spec.ts for rationale).
@@ -368,12 +369,28 @@ test("a11y #163: the book quiet landing (skip sentence live) is axe-clean", asyn
 // corpus (addressable by id even though only the starter is on the shelf).
 // Iterating the starter-only list silently narrowed this gate to one
 // article from 2026-09-07 until #34.
+// #205: an open is covered (".reader-cover", with the loading card fading in
+// after a short delay) until the surface has prepared the chapter; the page
+// fragments already exist underneath it. Scan the reader at rest, not mid-fade.
+async function readerAtRest(page: Page) {
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector(
+        ".page-fragment [data-block-index], .article-body:not(.article-body-measurement) [data-block-index]",
+      ),
+    undefined,
+    { timeout: 10_000 },
+  );
+  await expect(page.locator(".reader-cover, .reader-loading-card")).toHaveCount(0);
+}
+
 for (const article of bundledFixtures) {
   test.describe(`a11y ${article.id}`, () => {
     test("zero serious/critical violations; no heading-order or list violations (Pitfall 10)", async ({
       page,
     }) => {
       await page.goto(`${BASE}/#/article/${article.id}`);
+      await readerAtRest(page);
       const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
       const serious = seriousViolations(results);
       const ids = serious.map((v) => v.id);
@@ -404,6 +421,7 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
     undefined,
     { timeout: 10_000 },
   );
+  await readerAtRest(page);
   const bar = page.locator(".readaloud-bar");
   await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
@@ -444,6 +462,7 @@ test("a11y 02-01 single-content-tree: article is rendered exactly once while pan
   page,
 }) => {
   await page.goto(`${BASE}/#/article/essay-long-form`);
+  await readerAtRest(page);
 
   // Open the settings panel via the gear.
   await page.getByRole("button", { name: "Reading settings" }).click();
@@ -753,7 +772,8 @@ async function uploadEbook(page: Page): Promise<void> {
 /** Wipe + upload + remount the library with the book row visible. */
 async function seedBookLibrary(page: Page): Promise<void> {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
+  // Issue #207 — these scans cover the book ROW; books default to covers.
+  await showBooksAsRows(page);
   await uploadEbook(page);
   // Issue #163 — the book success CLOSES onto the library (the quiet
   // landing): the library interactions below are not blocked by the

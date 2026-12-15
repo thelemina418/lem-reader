@@ -36,6 +36,7 @@ import { filterBooks, filterLibrary } from "../../../src/ingestion/library/libra
 import { articleReadingState, bookReadingState } from "../../../src/ingestion/library/readingState";
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 import { BASE } from "../_base";
+import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
 
@@ -257,6 +258,11 @@ const TAG = "essay";
 const taggedEssays = filterLibrary(ALL_STANDALONE, { query: "", activeTag: TAG });
 
 async function seedCorpus(page: Page): Promise<void> {
+  // Issue #207 — this spec orders books as library ROWS among the articles;
+  // the shelf keeps the same order (library/shelf.spec.ts).
+  await seedStoreRows(page, "settings", [
+    { key: "reader-prefs", value: { ...DEFAULT_SETTINGS, booksShownAs: "rows" } },
+  ]);
   await seedStoreRows(page, "books", CORPUS_BOOKS);
   // Chapter rows carry the denormalized bookId used by the articles index.
   await seedStoreRows(

@@ -571,14 +571,15 @@ test("whole-article corrections agree across collections, library rows, filters,
   expect(await readLocationOffset(page, ESSAY.id)).toBe(position);
 });
 
-test("book corrections are reflected by the library row and finished filter", async ({ page }) => {
+test("book corrections are reflected by the shelf tile and finished filter", async ({ page }) => {
   await seedCollection(page, "Shared book", "shared-book", [{ kind: "book", bookId: BOOK.id }]);
   await openCollection(page, "shared-book", "Shared book");
   await completionButton(page, "Mark finished", BOOK.title).click();
   await expect(page.locator(".collection-progress")).toHaveText("1 of 1 finished");
   await page.goto(`${BASE}/#/finished`);
+  // Issue #207 — the finished book sits on the shelf.
   const row = page
-    .locator(".book-row")
+    .locator(".shelf-tile")
     .filter({ has: page.getByRole("heading", { name: BOOK.title, exact: true }) });
   await expect(row.locator(".finished-mark")).toBeVisible();
   await expect(page.getByRole("link", { name: "Finished (1)" })).toBeVisible();

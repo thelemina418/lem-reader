@@ -63,6 +63,15 @@ import type { BlockWindow } from "../pagination/blockWindow";
 import { paginateDocument } from "../pagination/fragment";
 import { refragmentOverflowingPage } from "../pagination/overflowGuard";
 import {
+  allPagesVerified,
+  pageKey,
+  pageKeys,
+  preflightBatch,
+  runPreflightChecks,
+  type PreflightLayout,
+} from "./pagePreflightModel";
+import { PagePreflight } from "./PagePreflight";
+import {
   fragmentContainingOffset,
   pageAnchorOffset,
   pageStartGlobalOffset,
@@ -73,6 +82,8 @@ import { PageFragmentView } from "../pagination/fragmentRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
 import { ProgressHairline } from "./ProgressHairline";
 import { PageIndicator } from "./PageIndicator";
+import { effectiveMeasure, type ProgressMeasureContext } from "./progressMeasure";
+import type { ProgressMeasure } from "../content/schema";
 import { articleGraphemeIndex } from "../content/normalizeText";
 // Plan 21-07 (D4-07 WebKit amendment): the chevron path reuses PageTurnControls'
 // ONE focusNewPageTop implementation (the Plan 04-09 isFormField export
@@ -119,6 +130,23 @@ export type AnchorChangeCause = "navigation" | "layout";
 // tests/e2e/pagination/_harness.ts waitForTurnAcknowledged). DEV-only by
 // construction: publishDev never runs in a production build.
 let devPublicationSeq = 0;
+
+/**
+ * Issue #206 — what the host tells the page indicator about its progress
+ * measures: the stored choice, where a press writes the next one, the open
+ * chapter's place in its book, and the book progress at a passage.
+ */
+export interface PageIndicatorMeasure {
+  /** The stored choice (undefined reads as page in chapter). */
+  measure: ProgressMeasure | undefined;
+  /** A press on the indicator chose this measure. */
+  onMeasureChange: (measure: ProgressMeasure) => void;
+  /** The open chapter's place in its book; absent for a plain article. */
+  chapter?: { ordinal: number; total: number };
+  /** The book progress, [0, 1], at an article-global anchor offset; absent
+   * for a plain article (its own progress stands in). */
+  bookProgressAt?: (anchorOffset: number) => number;
+}
 
 export interface PaginatedSurfaceProps {
   /** Opt-in presentation only; never participates in page measurement. */
@@ -187,6 +215,12 @@ export interface PaginatedSurfaceProps {
    */
   orientationLabel?: string;
   /**
+   * Issue #206 — the page indicator's progress measure (CONTEXT.md
+   * "Progress measure"). Absent: the indicator stays the decorative page
+   * count it always was.
+   */
+  progressMeasure?: PageIndicatorMeasure;
+  /**
    * Issue #42 — the article-global D-05 grapheme range the read-aloud voice
    * is currently inside, threaded to the mounted PageFragmentView so the
    * synthetic aria-hidden spoken-word marker renders on the visible page.
@@ -230,6 +264,42 @@ export interface PaginatedSurfaceProps {
    * (absent) for every other caller — byte-equivalent behavior.
    */
   paginationRetryEpoch?: number;
+  /**
+   * Issue #205 — when (performance.now() clock) preparation gives up waiting
+   * for the up-front overflow check and shows the page anyway, checking the
+   * remaining pages in the background. Defaults to PREPARATION_CEILING_MS
+   * after this surface mounts; a windowed host passes its own mount-relative
+   * deadline so the ceiling covers the chapter's measurement too.
+   */
+  preparationDeadline?: number;
+  /**
+   * Issue #205 — the chapter's first scope, measured ahead of time while the
+   * reader finished the previous chapter. Read by the windowed adapter only
+   * (it seeds its measurement when the text, scope and constraints match);
+   * the single-scope surface ignores it.
+   */
+  preparedView?: MeasurementResult | null;
+  /**
+   * Issue #205 — false on mount; true once the chapter is prepared: pages
+   * committed, the page on screen checked, and every other page checked off
+   * screen (or the deadline passed). The host keeps the page covered by its
+   * loading state until then. Reported once per mount; later re-layouts
+   * (settings, resize, scope changes) re-check in the background.
+   */
+  onPreparedChange?: (prepared: boolean) => void;
+}
+
+/** Issue #205 — the preparation ceiling: past it the reader sees page 1 and
+ * the remaining pages are checked in the background. */
+export const PREPARATION_CEILING_MS = 2_000;
+
+const NO_KEYS: ReadonlySet<string> = new Set();
+
+function withKeys(set: ReadonlySet<string>, keys: readonly string[]): ReadonlySet<string> {
+  if (keys.every((key) => set.has(key))) return set;
+  const next = new Set(set);
+  for (const key of keys) next.add(key);
+  return next;
 }
 
 /**
@@ -253,6 +323,9 @@ export interface PageState {
   atEnd?: boolean;
   scopeLabel?: string;
   windowStart?: number;
+  /** Issue #205 — a surface that splits the work into scopes says whether
+   * the current page is in its last one (undefined: a single scope). */
+  inLastScope?: boolean;
   /**
    * Issue #236 — the committed page's canonical D-05 start offset (the page
    * fragment's first block). Orientation currency: the host resolves this
@@ -317,6 +390,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       onGeometryReady,
       articleStartChrome,
       orientationLabel,
+      progressMeasure,
       animatePageTurns = false,
       spokenRange,
       spokenSentenceRange,
@@ -327,11 +401,35 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       onPageSettled,
       onCapacity,
       paginationRetryEpoch = 0,
+      preparationDeadline,
+      onPreparedChange,
     },
     ref,
   ): React.ReactElement | null {
     const [pages, setPages] = useState<PageFragment[] | null>(null);
     const [currentPageIdx, setCurrentPageIdx] = useState(0);
+    // ── Issue #205 — up-front preparation ─────────────────────────────────
+    // `verified` holds the content keys (pagePreflight.pageKey) of pages
+    // known to fit the current geometry: the page on screen after the live
+    // guard passes it, every other page after its hidden copy passes. A
+    // pagination pass (new measurement, geometry, scope) clears it; an
+    // overflow correction keeps it (untouched pages keep their keys).
+    const [verified, setVerified] = useState<ReadonlySet<string>>(NO_KEYS);
+    const verifiedRef = useRef(verified);
+    verifiedRef.current = verified;
+    const [revealed, setRevealed] = useState(false);
+    const revealedRef = useRef(revealed);
+    revealedRef.current = revealed;
+    const [deadlineReached, setDeadlineReached] = useState(false);
+    // A hidden page that cannot be laid out at all ends the up-front check
+    // (the guard already emitted dom-fallback; the host flips to scrolling).
+    const [preflightHalted, setPreflightHalted] = useState(false);
+    const firstPageHasChrome = articleStartChrome !== undefined && isWorkStart(trustedView.scope);
+    const firstPageHasChromeRef = useRef(firstPageHasChrome);
+    firstPageHasChromeRef.current = firstPageHasChrome;
+    const deadlineRef = useRef(preparationDeadline);
+    const onPreparedChangeRef = useRef(onPreparedChange);
+    onPreparedChangeRef.current = onPreparedChange;
     // Issue #233: the key carries the scope's intra-block slice bounds (the
     // ONE windowScopeKey definition in blockWindow.ts) so two continuation
     // windows of the SAME block are distinct scopes — a stale same-key match
@@ -720,6 +818,9 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
         if (result.status === "ok" && result.pages.length > 0) {
           const nextIdx = fragmentContainingOffset(result.pages, anchorOffset, currentArticle);
           pagesScopeRef.current = scopeKey;
+          // Issue #205 — a fresh layout: nothing is known to fit yet.
+          setVerified(NO_KEYS);
+          setPreflightHalted(false);
           commitPages(
             result.pages,
             nextIdx,
@@ -845,6 +946,49 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
         // Another pagination rAF can commit before this passive effect's
         // cleanup runs. Never pair that newer fragment's DOM with older
         // source slices (a valid reflow otherwise looks like zero progress).
+        // Issue #205 — the page was already checked (off screen during the
+        // chapter's preparation, or on screen earlier): a turn to it reads
+        // no layout at all.
+        const layout: PreflightLayout = {
+          currentIdx,
+          firstPageHasChrome: firstPageHasChromeRef.current,
+        };
+        const currentKey = pageKey(currentPage, currentIdx === 0 && layout.firstPageHasChrome);
+        const settle = (note: string) => {
+          setVerified((known) => withKeys(known, [currentKey]));
+          // DEV readiness records the completed geometry check, including
+          // every correction pass; tests need not guess a settle duration.
+          // Issue #205 — while the chapter is still being prepared (covered),
+          // "settled" also waits for the up-front check of every other page,
+          // so the first settled read is final. After that the check of a
+          // re-layout runs behind the page and readiness is the page's own.
+          if (
+            dev &&
+            (revealedRef.current ||
+              allPagesVerified(currentPages, withKeys(verifiedRef.current, [currentKey]), layout))
+          )
+            dev.overflowSettled = true;
+          // Issue #255 — the guard RAN and found no overflow: without this
+          // record, an empty trail cannot distinguish "guard never ran"
+          // from "guard ran and passed".
+          recordTrailEvent({
+            kind: "overflow-check",
+            articleId: currentArticle.id,
+            publicationSeq: dev?.publicationSeq,
+            pageIndex: currentIdx,
+            pagesLength: currentPages.length,
+            note,
+          });
+          if (pendingManualTurn.current) {
+            acknowledgePaginationTurn(currentArticle, pendingManualTurn.current);
+            pendingManualTurn.current = null;
+          }
+          onPageSettledRef.current?.();
+        };
+        if (verifiedRef.current.has(currentKey)) {
+          settle("page verified up front — no layout read");
+          return;
+        }
         const fragmentEl = articleEl.querySelector(".page-fragment") as HTMLElement | null;
         if (!fragmentEl) return;
 
@@ -877,25 +1021,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
 
         if (cancelled || controller.signal.aborted) return;
         if (result === null) {
-          // DEV readiness records the completed geometry check, including
-          // every correction pass; tests need not guess a settle duration.
-          if (dev) dev.overflowSettled = true;
-          // Issue #255 — the guard RAN and found no overflow: without this
-          // record, an empty trail cannot distinguish "guard never ran"
-          // from "guard ran and passed".
-          recordTrailEvent({
-            kind: "overflow-check",
-            articleId: currentArticle.id,
-            publicationSeq: dev?.publicationSeq,
-            pageIndex: currentIdx,
-            pagesLength: currentPages.length,
-            note: "guard pass complete — no overflow",
-          });
-          if (pendingManualTurn.current) {
-            acknowledgePaginationTurn(currentArticle, pendingManualTurn.current);
-            pendingManualTurn.current = null;
-          }
-          onPageSettledRef.current?.();
+          settle("guard pass complete — no overflow");
           return;
         }
         if (result.length === 0) {
@@ -953,6 +1079,138 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       trustedView,
       commitPages,
     ]);
+
+    // ── Issue #205 — the up-front overflow check ──────────────────────────
+    // Every page that is not on screen is laid out as a hidden copy
+    // (PagePreflight) and checked with the SAME guard, a batch per frame,
+    // while the chapter is still behind its loading state; a correction
+    // commits exactly as a live one would (same anchor discipline). Once
+    // every page is verified, a turn within the chapter reads no layout.
+    const preflightLayout = useMemo<PreflightLayout>(
+      () => ({ currentIdx: currentPageIdx, firstPageHasChrome }),
+      [currentPageIdx, firstPageHasChrome],
+    );
+    const preflightIndices = useMemo(
+      () =>
+        pages && pages.length > 0 && !preflightHalted && pageContentBoxHeightPx > 0
+          ? preflightBatch(pages, verified, preflightLayout)
+          : [],
+      [pages, verified, preflightLayout, preflightHalted, pageContentBoxHeightPx],
+    );
+    const allVerified = useMemo(
+      () =>
+        pages && pages.length > 0 ? allPagesVerified(pages, verified, preflightLayout) : false,
+      [pages, verified, preflightLayout],
+    );
+
+    const handlePreflightLaidOut = useCallback(
+      (forPages: readonly PageFragment[], elementFor: (index: number) => HTMLElement | null) => {
+        if (pagesRef.current !== forPages) return; // a newer layout replaced these pages
+        const layout: PreflightLayout = {
+          currentIdx: currentPageIdxRef.current,
+          firstPageHasChrome: firstPageHasChromeRef.current,
+        };
+        const keys = pageKeys(forPages, layout);
+        const indices = preflightBatch(forPages, verifiedRef.current, layout);
+        const currentArticle = articleRef.current;
+        const signal = new AbortController().signal;
+        const outcome = runPreflightChecks(indices, elementFor, (index, fragmentEl) =>
+          refragmentOverflowingPage({
+            article: currentArticle,
+            pages: forPages as PageFragment[],
+            overflowingPageIndex: index,
+            fragmentEl,
+            pageContentBoxHeightPx:
+              fragmentEl.parentElement?.clientHeight ?? pageContentBoxHeightPx,
+            tolerance: TOLERANCE_PX,
+            diagnostics,
+            signal,
+            onCapacity:
+              trustedView.scope && onCapacityRef.current
+                ? (cursor) => onCapacityRef.current?.(trustedView.scope!, cursor)
+                : undefined,
+          }),
+        );
+        if (outcome.verified.length > 0) {
+          setVerified((known) =>
+            withKeys(
+              known,
+              outcome.verified.map((index) => keys[index]!),
+            ),
+          );
+        }
+        const dev = import.meta.env.DEV
+          ? (window as unknown as { __lemPagination?: { publicationSeq?: number } }).__lemPagination
+          : undefined;
+        recordTrailEvent({
+          kind: "overflow-check",
+          articleId: currentArticle.id,
+          publicationSeq: dev?.publicationSeq,
+          pageIndex: layout.currentIdx,
+          pagesLength: forPages.length,
+          note: `preflight verified pages ${outcome.verified.join(",") || "none"} off screen`,
+        });
+        if (outcome.kind === "fallback") {
+          recordTrailEvent({
+            kind: "fallback",
+            articleId: currentArticle.id,
+            cause: "fallback",
+            reason: "preflight",
+            publicationSeq: dev?.publicationSeq,
+            pageIndex: outcome.failedIndex,
+            pagesLength: forPages.length,
+          });
+          setPreflightHalted(true);
+          return;
+        }
+        if (outcome.kind === "corrected") {
+          const anchorOffset = lastAnchorOffsetRef.current;
+          const nextIdx = fragmentContainingOffset(outcome.pages, anchorOffset, currentArticle);
+          recordTrailEvent({
+            kind: "overflow-correction",
+            articleId: currentArticle.id,
+            cause: "overflow-correction",
+            publicationSeq: dev?.publicationSeq,
+            pageIndex: outcome.correctedIndex,
+            pagesLength: forPages.length,
+            anchorOffset,
+            note: `preflight re-split page ${outcome.correctedIndex}; committing ${outcome.pages.length} pages`,
+          });
+          commitPages(outcome.pages, nextIdx, "overflow-correction");
+        }
+      },
+      [commitPages, diagnostics, pageContentBoxHeightPx, trustedView],
+    );
+
+    // The DEV readiness flag also waits for the up-front check: a test that
+    // waits for "settled" must not then see a late preflight correction.
+    useEffect(() => {
+      if (!import.meta.env.DEV || !allVerified || pagesRef.current !== pages) return;
+      const dev = (window as unknown as { __lemPagination?: { overflowSettled: boolean } })
+        .__lemPagination;
+      if (dev) dev.overflowSettled = true;
+    }, [allVerified, pages]);
+
+    // The ceiling: past it, the page shows and the check carries on behind it.
+    useEffect(() => {
+      const deadline = deadlineRef.current ?? performance.now() + PREPARATION_CEILING_MS;
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) {
+        setDeadlineReached(true);
+        return;
+      }
+      const timer = window.setTimeout(() => setDeadlineReached(true), remaining);
+      return () => window.clearTimeout(timer);
+    }, []);
+
+    const hasPages = pages !== null && pages.length > 0;
+    useEffect(() => {
+      if (revealed || !hasPages) return;
+      if (allVerified || deadlineReached || preflightHalted) setRevealed(true);
+    }, [revealed, hasPages, allVerified, deadlineReached, preflightHalted]);
+    useLayoutEffect(() => {
+      onPreparedChangeRef.current?.(revealed);
+    }, [revealed]);
 
     // Report the current anchor offset whenever the page changes so the
     // parent can capture it synchronously before a future mode swap.
@@ -1156,6 +1414,29 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
     const isFirst = currentPageIdx === 0 && isWorkStart(trustedView.scope);
     const isLast = currentPageIdx === pages.length - 1;
     const exactWholeCount = hasWholeArticlePagination(article, trustedView.scope, pages);
+    // Issue #206 — what the indicator can show. Book progress reads the
+    // committed page's canonical anchor (the offset the location save
+    // writes), so the reader and the library run the same numbers.
+    const bookProgressAt = progressMeasure?.bookProgressAt;
+    const measureContext: ProgressMeasureContext = {
+      page: currentPageIdx + 1,
+      pageTotal: pages.length,
+      exactPages: exactWholeCount,
+      chapterProgress: progressRatio,
+      bookProgress:
+        bookProgressAt !== undefined
+          ? bookProgressAt(pageAnchorOffset(article, pages, currentPageIdx))
+          : progressRatio,
+      ...(progressMeasure?.chapter !== undefined ? { chapter: progressMeasure.chapter } : {}),
+    };
+    // The indicator showing "Chapter 3 of 12" already says what a book
+    // chapter's orientation label would — show it once.
+    const showOrientationLabel =
+      Boolean(orientationLabel) &&
+      !(
+        progressMeasure?.chapter !== undefined &&
+        effectiveMeasure(progressMeasure.measure, measureContext) === "chapter-in-book"
+      );
 
     return (
       <>
@@ -1175,26 +1456,25 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
         {isFirst && articleStartChrome !== undefined ? articleStartChrome : null}
         {/*
           ProgressHairline receives the offset-anchored progress ratio
-          (POLISH-02); PageIndicator is the sibling decorative N-of-M span.
-          The SectionAnnouncer live region in ArticleView conveys structural
-          progress to AT; both elements here are aria-hidden.
+          (POLISH-02); PageIndicator is the sibling progress measure — a
+          button that steps through the measures (issue #206), or the
+          decorative count when nothing else applies. The turn announce
+          conveys structural progress to AT; the hairline and the
+          orientation label are aria-hidden.
         */}
         <ProgressHairline progress={progressRatio} placement="viewport" stepped />
-        <p className="page-orientation-row" aria-hidden="true">
-          {exactWholeCount ? (
-            <PageIndicator current={currentPageIdx + 1} total={pages.length} />
-          ) : (
-            <span className="page-indicator">
-              {new Intl.NumberFormat(navigator.language, {
-                style: "percent",
-                maximumFractionDigits: 0,
-              }).format(progressRatio)}
+        <div className="page-orientation-row">
+          <PageIndicator
+            context={measureContext}
+            measure={progressMeasure?.measure}
+            onMeasureChange={progressMeasure?.onMeasureChange}
+          />
+          {showOrientationLabel ? (
+            <span className="reading-orientation" aria-hidden="true">
+              {orientationLabel}
             </span>
-          )}
-          {orientationLabel ? (
-            <span className="reading-orientation">{orientationLabel}</span>
           ) : null}
-        </p>
+        </div>
 
         <h2
           key={`page-start-${scopeKey}-${currentPageIdx}`}
@@ -1238,6 +1518,12 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
         >
           <ChevronRightIcon />
         </button>
+        <PagePreflight
+          article={article}
+          pages={pages}
+          indices={preflightIndices}
+          onLaidOut={handlePreflightLaidOut}
+        />
       </>
     );
   },

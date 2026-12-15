@@ -106,6 +106,7 @@ import {
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
 import { textIdOf } from "../../../src/content/sameText";
+import { showBooksAsRows } from "../library/booksAsRows";
 
 /** The seeded finished article's discriminating tag (search + chip filter). */
 const SEED_TAG = "harbor-voyage";
@@ -269,6 +270,9 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
       ],
       locations: [FINISHED_LOCATION as unknown as Record<string, unknown>],
     });
+    // Issue #207 — this journey walks the book ROW's chapter disclosure;
+    // the choice rides the preferences to machine B as well.
+    await showBooksAsRows(pageA);
 
     // ── Seed: REAL ingestion #1 — the EPUB with images (the images arm) ──
     // renderFigureBook: one readerable chapter with exactly ONE admissible

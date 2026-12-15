@@ -207,6 +207,9 @@ export function PageTurnControls({
       // (T-04-10 / A11Y-01 — never hijack Space inside an input).
       if (isFormField(event.target)) return;
       const key = event.key;
+      // Issue #206 — Space on the focused page indicator presses it (the
+      // browser's own button activation), never turns the page.
+      if (key === " " && isPageIndicator(event.target)) return;
       if (key === "PageDown" || key === "ArrowRight" || (key === " " && !event.shiftKey)) {
         // preventDefault ONLY on handled keys so the key does not also scroll.
         event.preventDefault();
@@ -318,6 +321,11 @@ export function isFormField(target: EventTarget | null): boolean {
   return dialogAncestor !== null;
 }
 
+/** Issue #206 — is the target the page indicator button? */
+function isPageIndicator(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("button.page-indicator") !== null;
+}
+
 /**
  * Was focus inside the article CONTENT (not on a control) right before the turn?
  * D4-07 context detection — if so, focus moves to the new page's top; if focus
@@ -334,9 +342,10 @@ function isFocusInContent(active: Element | null, articleEl: HTMLElement | null)
   if (active === document.body || active === document.documentElement) return true;
   if (!articleEl.contains(active)) return false;
   // Controls that live inside the article element: the page-turn chevrons
-  // (.page-turn) and the mode toggle (.mode-toggle). If focus was on one of
+  // (.page-turn), the page indicator (.page-indicator, issue #206) and the
+  // mode toggle (.mode-toggle). If focus was on one of
   // those, this is a control-triggered turn → focus stays.
-  if (active.closest(".page-turn,.mode-toggle,.gear-button")) return false;
+  if (active.closest(".page-turn,.page-indicator,.mode-toggle,.gear-button")) return false;
   return true;
 }
 

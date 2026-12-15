@@ -46,6 +46,9 @@ import { computeTopVisibleOffset, notesRegionTop, queryBlocks } from "../reader/
 // register; moving it under the primitive would perturb the measured
 // surface the repagination budget protects.
 import { StatusRegion } from "../ui/StatusRegion";
+import { loadingLabel, type LoadingLabel } from "../reader/loading/loadingLabel";
+import { useLoadingCard } from "../reader/loading/useLoadingCard";
+import { ReaderLoadingCard } from "../reader/loading/ReaderLoadingCard";
 // Issue #5 — the ONE mode-aware passage-jump tail (deep-link, restore,
 // back-nav, TOC — its Top entry included (#181) — and the D4-10 mode-swap
 // re-anchor all call it).
@@ -69,9 +72,11 @@ import { PaginatedSurface } from "../reader/PaginatedSurface";
 import type {
   AnchorChangeCause,
   PaginatedSurfaceHandle,
+  PageIndicatorMeasure,
   PageState,
 } from "../reader/PaginatedSurface";
 import { WindowedPaginatedSurface } from "../reader/WindowedPaginatedSurface";
+import { useProgressMeasureChoice } from "../reader/useProgressMeasureChoice";
 import { useWorkStructure, orientationLabelFor } from "../reader/useWorkStructure";
 import { canUseBlockWindows } from "../pagination/blockWindow";
 // Issue #244 — the chapter assignment: the route scope → reading bounds
@@ -155,6 +160,8 @@ import { flippedAppearance } from "../settings/themeResolution";
 // pages will (decode is paint, never layout — D20-13).
 import { AssetProvider } from "../content/assets/AssetProvider";
 import { applyCorrections } from "../content/corrections/engine";
+import { useChapterPrefetch } from "../reader/prefetch/useChapterPrefetch";
+import { nearChapterEnd } from "../reader/prefetch/preparedChapters";
 import { storedOffsetInShown } from "../content/corrections/positions";
 import type { Correction } from "../content/schema";
 import { loadCorrections } from "../persistence/correctionsStore";
@@ -201,8 +208,9 @@ import { loadAllNotes } from "../persistence/notesStore";
 // line nor the nav (calm no-chrome read, never an error state). The
 // "Chapter N" ordinal derives from the book's own TOC via chapterOrdinal
 // (D12-06 — publisher intent is the unit of truth). Ordinary articles never
-// reach the derivation (it gates on source "epub-chapter").
-import { chapterOrdinal } from "../ingestion/library/bookProgress";
+// reach the derivation (it gates on a book id: EPUB and, since #208, PDF
+// book chapters).
+import { bookTextProgress, chapterOrdinal } from "../ingestion/library/bookProgress";
 // Issue #8 — the ONE library read model (book/neighbor context) + its ONE
 // loading/status machine.
 import { useLibrarySnapshot } from "../ingestion/library/useLibrarySnapshot";
@@ -612,7 +620,7 @@ export function ArticleView({
   } | null>(() => {
     if (libraryStatus !== "ready") return null;
     const meta = article?.ingestionMeta;
-    if (!article || meta?.source !== "epub-chapter" || !meta.bookId) return null;
+    if (!article || !meta?.bookId) return null;
     // Tolerant book lookup over the snapshot's fail-quiet books list: a
     // missing/corrupt row is simply absent → no line, no nav.
     const book = snapshot.books.find((b) => b.id === meta.bookId);
@@ -2422,9 +2430,88 @@ export function ArticleView({
   const paginatedActive =
     isPaginated && (windowedPagination || trustedView !== null) && articleEl !== null;
   const PaginationSurface = windowedPagination ? WindowedPaginatedSurface : PaginatedSurface;
+  // Issue #206 — the page indicator's progress measure: the per-device
+  // choice, the open chapter's place in its book, and the book progress at
+  // the committed page's anchor — the same algebra (bookTextProgress) the
+  // library's book progress runs over the saved locations, with the open
+  // chapter's live position standing in for its saved one.
+  const { measure: storedProgressMeasure, onMeasureChange: chooseProgressMeasure } =
+    useProgressMeasureChoice();
+  const indicatorBook = chapterContext?.book ?? null;
+  const indicatorArticleId = article?.id ?? null;
+  const latestLocations = snapshot.latestLocationByArticleId;
+  const chapterTotals = snapshot.totalsByArticleId;
+  const progressMeasure = useMemo<PageIndicatorMeasure>(() => {
+    if (indicatorBook === null || indicatorArticleId === null) {
+      return { measure: storedProgressMeasure, onMeasureChange: chooseProgressMeasure };
+    }
+    const chapterIds = indicatorBook.chapterArticleIds;
+    return {
+      measure: storedProgressMeasure,
+      onMeasureChange: chooseProgressMeasure,
+      chapter: {
+        ordinal: chapterOrdinal(indicatorBook, indicatorArticleId),
+        total: chapterIds.length,
+      },
+      bookProgressAt: (anchorOffset: number) =>
+        bookTextProgress(
+          chapterIds,
+          (id) =>
+            id === indicatorArticleId ? anchorOffset : latestLocations.get(id)?.graphemeOffset,
+          (id) => chapterTotals.get(id),
+          indicatorArticleId,
+        ),
+    };
+  }, [
+    indicatorBook,
+    indicatorArticleId,
+    storedProgressMeasure,
+    chooseProgressMeasure,
+    latestLocations,
+    chapterTotals,
+  ]);
+  // Issue #205 — the mounted surface reports when its chapter is prepared
+  // (pages laid out and checked up front, or the ceiling passed); until
+  // then the page stays covered by the loading state.
+  const [surfacePrepared, setSurfacePrepared] = useState(false);
   useEffect(() => {
-    if (!paginatedActive) setPageState(null);
+    if (!paginatedActive) {
+      setPageState(null);
+      setSurfacePrepared(false);
+    }
   }, [paginatedActive]);
+  // Issue #205 — the next chapter is prepared ahead from the last pages of
+  // this one (read in idle time, its first pages measured offscreen), so the
+  // turn past the chapter's end usually shows no loading state.
+  const chapterPrefetch = useChapterPrefetch({
+    original: originalArticle,
+    corrections,
+    prevId: chapterContext?.prevId,
+    nextId: assignment === null ? chapterContext?.nextId : undefined,
+    nearEnd: nearChapterEnd(pageState),
+    enabled: paginatedActive && windowedPagination && assignment === null,
+    settings,
+  });
+  const takePreparedChapter = chapterPrefetch.take;
+  // Issue #205 — the loading card. The open is busy while the article loads
+  // and, in paginated mode, until the surface has prepared the chapter. The
+  // card appears only after a short delay and, once up, stays a minimum
+  // time (useLoadingCard); its wording and the place it was first drawn
+  // ("route" = the loading screen, "surface" = over the page) are captured
+  // when it appears, so the one polite announcement is never repeated when
+  // the loading screen hands over to the reading surface.
+  const loadingBusy =
+    status === "loading" ||
+    (status === "ready" && isPaginated && correctionEntry === null && !surfacePrepared);
+  const loadingContext = useMemo<{ label: LoadingLabel; where: "route" | "surface" }>(
+    () => ({
+      label: loadingLabel(articleId, libraryStatus === "ready" ? snapshot : null),
+      where: status === "loading" ? "route" : "surface",
+    }),
+    [articleId, libraryStatus, snapshot, status],
+  );
+  const loadingCard = useLoadingCard(loadingBusy, articleId, loadingContext);
+  const loadingCardView = loadingCard ? <ReaderLoadingCard text={loadingCard.label.text} /> : null;
 
   // Phase 4 Plan 04-05 (PAGE-04 + PAGE-09 — DiagnosticBus subscription) +
   // issue #240: subscribe to the SAME DiagnosticBus instance threaded from
@@ -2509,6 +2596,7 @@ export function ArticleView({
     // chapter-context state resets are structurally impossible (a swap
     // recomputes from the new article; no stale book line / nav can flash).
     setPageState(null);
+    setSurfacePrepared(false);
     // Issue #10: the metadata-spot reserve is owned by PaginatedSurface now
     // (measured once per surface mount) — no parent-side reserve state to
     // reset on article swap.
@@ -2525,6 +2613,16 @@ export function ArticleView({
     // article it was issued in: an article swap abandons it.
     pendingContinueOffsetRef.current = null;
     setStarterRemoved(false);
+    // Issue #205 — a chapter kept or prepared ahead opens without a read.
+    const prepared = articleId === STARTER_ARTICLE_ID ? undefined : takePreparedChapter(articleId);
+    if (prepared) {
+      setCorrections(prepared.corrections);
+      setArticle(prepared.original);
+      setStatus("ready");
+      return () => {
+        cancelled = true;
+      };
+    }
     Promise.all([
       openArticle(articleId),
       articleId === STARTER_ARTICLE_ID ? isStarterRemoved() : Promise.resolve(false),
@@ -2551,7 +2649,8 @@ export function ArticleView({
     return () => {
       cancelled = true;
     };
-  }, [articleId, articleReload, handoff]);
+    // takePreparedChapter is stable (one cache per reader).
+  }, [articleId, articleReload, handoff, takePreparedChapter]);
 
   // Plan 14-03 Task 2 (D14-02/D14-06/D14-07 — Pitfall 8) — the
   // per-destination title effect, keyed on ALL THREE truth inputs so
@@ -3661,9 +3760,14 @@ export function ArticleView({
             the couldn't-open error pair, pinned by component + e2e specs).
             Issue #96 deliberately leaves the ARTICLE route's copy
             unchanged — the library view's rename does not extend here. */}
-        <StatusRegion>
+        {/* Issue #205 — while loading, the region is the open's one polite
+            announcement (visually hidden; the card below is the visible,
+            delayed, minimum-duration loading state). */}
+        <StatusRegion className={status === "loading" ? "visually-hidden" : undefined}>
           {status === "loading" ? (
-            <p>Opening article…</p>
+            loadingCard?.where === "route" ? (
+              loadingCard.label.announcement
+            ) : null
           ) : (
             <>
               {/* Plan 14-03 Task 3 (D14-06): gains ONLY tabIndex={-1} + the
@@ -3679,6 +3783,7 @@ export function ArticleView({
             </>
           )}
         </StatusRegion>
+        {status === "loading" && loadingCardView}
         {readAloudContinuationPending && readAloudBar}
         {starterRemoved && (
           <RestoreStarterButton
@@ -3983,6 +4088,15 @@ export function ArticleView({
             pattern). Both this and the two regions below are the ONE
             StatusRegion primitive (issue #98) in its visually-hidden variant. */}
         <StatusRegion className="visually-hidden">{annotationAnnouncement}</StatusRegion>
+        {/* Issue #205 — the open's announcement when the loading card first
+            appeared over the page (an announcement already made on the
+            loading screen is not repeated here). */}
+        <StatusRegion className="visually-hidden">
+          {loadingCard?.where === "surface" ? loadingCard.label.announcement : null}
+        </StatusRegion>
+        {loadingCard !== null && !isPaginated && correctionEntry === null && (
+          <div className="reader-cover reader-cover-fixed">{loadingCardView}</div>
+        )}
         {/* Plan 09-05 (D9-06, PORT-03): a SECOND visually-hidden polite
             region for the per-article highlights-export result ("Exported N
             highlights for this article." / "Export didn't complete."). Kept
@@ -4266,6 +4380,7 @@ export function ArticleView({
                             paginationRetryEpoch={paginationRetryEpoch}
                             articleStartChrome={articleTopMeta}
                             orientationLabel={orientationLabel}
+                            progressMeasure={progressMeasure}
                             initialAnchorOffset={currentAnchorOffsetRef.current}
                             onAnchorChange={handleAnchorChange}
                             routeFootnoteLink={routePagedFootnoteLink}
@@ -4295,6 +4410,11 @@ export function ArticleView({
                             onBoundaryTurn={
                               chapterContext !== null ? handleBookBoundaryTurn : undefined
                             }
+                            onPreparedChange={setSurfacePrepared}
+                            preparedView={chapterPrefetch.preparedView(
+                              article,
+                              correctionsResult?.fingerprint,
+                            )}
                           />
                           {/*
                   PageTurnControls registers the keyboard bundle + swipe + the
@@ -4314,6 +4434,10 @@ export function ArticleView({
                               chapterContext !== null ? "this chapter" : undefined
                             }
                           />
+                          {(!surfacePrepared || loadingCard !== null) && (
+                            <div className="reader-cover">{loadingCardView}</div>
+                          )}
+                          {chapterPrefetch.preparation}
                         </div>
                         {/* Plan 12-06 (D12-05): paginated chapter nav — ArticleView-
                   owned chrome rendered AFTER the surface element (never
@@ -4486,18 +4610,16 @@ export function ArticleView({
                         {/*
                 Plan 13-09 (G4): a calm placeholder inside the REAL page
                 viewport — the frame rides the pinned .paginated-surface
-                geometry already applied to the <article>, and this paragraph
-                rides the existing .meta typography (zero new CSS). Polite
-                role=status announcement; no motion, no spinner. Placeholder
-                cannot wedge: a measurement failure/oversize emits
-                dom-fallback → the session override flips to scrolling →
-                this branch unmounts and the banner discloses the mode
-                change.
+                geometry already applied to the <article>. Issue #205: the
+                placeholder is the page's own paper (.reader-cover), carrying
+                the delayed loading card; the open is announced once by the
+                route's loading region. Placeholder cannot wedge: a
+                measurement failure/oversize emits dom-fallback → the session
+                override flips to scrolling → this branch unmounts and the
+                banner discloses the mode change.
               */}
                         <div className="page-viewport">
-                          <p className="meta" role="status" aria-live="polite">
-                            Preparing pages…
-                          </p>
+                          <div className="reader-cover">{loadingCardView}</div>
                         </div>
                       </>
                     ) : (
@@ -4707,7 +4829,7 @@ export function ArticleView({
             articleEl={articleEl}
             open={tocOpen}
             mode={isPaginated ? "paginated" : "scrolling"}
-            isChapter={assignment !== null || article.ingestionMeta?.source === "epub-chapter"}
+            isChapter={assignment !== null || article.ingestionMeta?.bookId !== undefined}
             book={tocBook}
             onActivate={handleTocJump}
           />

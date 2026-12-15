@@ -1,0 +1,227 @@
+/* Issue #208 — Contents review, inside the Add dialog. The document's own
+   words (headings, chapter names, lines) are prose, so they read in the
+   body face; everything Keepbook says about them is the quiet UI voice.
+   Flat: hairline rules and indentation carry the tree, no cards. */
+.contents-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+.contents-review h3 {
+  margin: 0;
+  font: 700 13px/1.45 var(--font-ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.contents-review h3:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.contents-review-about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.contents-review-reason {
+  margin: 0;
+  padding-inline-start: var(--space-md);
+  border-inline-start: 2px solid var(--brass);
+  font: 14px/1.5 var(--font-ui);
+  color: var(--ink);
+}
+
+/* "Chapters from" — the dialog's segmented control, sized to its levels. */
+.contents-review-levels {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.contents-review-levels legend {
+  padding: 0;
+  margin-bottom: var(--space-sm);
+  font: 600 14px/1.45 var(--font-ui);
+  color: var(--ink);
+}
+.contents-review-segments {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(6.5rem, 1fr);
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.contents-review-segment {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font: 14px/1.45 var(--font-ui);
+  color: var(--ink);
+  cursor: pointer;
+}
+.contents-review-segment:has(:checked) {
+  background: var(--surface-raised);
+  border-color: var(--hairline);
+  color: var(--accent);
+}
+.contents-review-segment:hover {
+  color: var(--accent);
+}
+.contents-review-segment:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.contents-review-segment input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* The tree: nested lists, indentation and a hairline per level. */
+.contents-review-tree,
+.contents-review-tree ul,
+.contents-review-candidates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.contents-review-tree {
+  border-top: 1px solid var(--hairline);
+}
+.contents-review-tree ul {
+  margin-inline-start: var(--space-md);
+  padding-inline-start: var(--space-md);
+  border-inline-start: 1px solid var(--hairline);
+}
+.contents-review-tree li {
+  min-width: 0;
+}
+.contents-review-tree > li {
+  border-bottom: 1px solid var(--hairline);
+}
+.contents-review-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--touch);
+  padding-block: var(--space-xs);
+}
+.contents-review-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.contents-review-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 16px/1.4 var(--font-body);
+  color: var(--ink);
+}
+.contents-review-chapter .contents-review-title {
+  font-weight: 600;
+}
+.contents-review-meta {
+  font: 13px/1.45 var(--font-ui);
+  color: var(--ink-soft);
+}
+.contents-review .is-removed > .contents-review-row .contents-review-title {
+  color: var(--ink-soft);
+}
+.contents-review-edit {
+  flex: none;
+}
+
+/* The open editor: a quiet inset under its row. */
+.contents-review-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-block: 0 var(--space-sm);
+  padding: var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.contents-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.contents-review-note {
+  margin: 0;
+  font: 13px/1.45 var(--font-ui);
+  color: var(--ink-soft);
+}
+
+.contents-review-lines[open] {
+  padding-bottom: var(--space-xs);
+}
+.contents-review-lines > label,
+.contents-review-lines > input {
+  display: block;
+  margin-top: var(--space-sm);
+}
+.contents-review-lines > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  font: 600 14px/1.45 var(--font-ui);
+  color: var(--accent);
+  cursor: pointer;
+}
+.contents-review-lines > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.contents-review-lines > p,
+.contents-review-lines > ul {
+  margin-top: var(--space-sm);
+}
+.contents-review-lines .meta + .meta {
+  margin-top: var(--space-sm);
+}
+.contents-review-candidates > li {
+  border-bottom: 1px solid var(--hairline);
+}
+/* The announcement reads as a quiet caption under the tree, not a card. */
+.contents-review .contents-review-status {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font: 14px/1.45 var(--font-ui);
+  color: var(--ink-soft);
+}
+.contents-review .contents-review-status:empty {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .contents-review-tree ul {
+    margin-inline-start: var(--space-xs);
+    padding-inline-start: var(--space-sm);
+  }
+  .contents-review-row {
+    gap: var(--space-sm);
+  }
+  .contents-review-segments {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}

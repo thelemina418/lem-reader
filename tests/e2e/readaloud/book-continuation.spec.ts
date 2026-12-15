@@ -478,7 +478,11 @@ test.describe("whole-book read-aloud continuation (issue #239)", () => {
         await page.evaluate(() => (window as unknown as SpeechWindow).__speechAdvance());
         if (phase === "while loading") {
           await page.waitForURL(new RegExp(`#/article/${C1.id}$`));
-          await expect(page.getByText("Opening article…")).toBeVisible();
+          // Issue #205 — a chapter's loading card names it ("Opening Chapter
+          // 3: …"; plain articles keep "Opening article…").
+          await expect(page.locator(".reader-loading-label")).toHaveText(
+            "Opening Chapter 3: The Bell Founders",
+          );
         }
         const bar = page.locator(".readaloud-bar");
         await expect(bar.getByRole("button", { name: "Pause", exact: true })).toBeVisible();

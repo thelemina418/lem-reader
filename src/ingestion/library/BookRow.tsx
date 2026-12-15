@@ -196,7 +196,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
           {/* D12-04 — book tags display on the row (editing stays in the
               expanded region's TagEntry) — the shared RowAnatomy piece. */}
           <RowTags tags={book.tags ?? []} />
-          {/* D12-03 book progress block (chapters-finished ratio) — the
+          {/* D12-03 book progress block (issue #206: text read) — the
               shared RowAnatomy piece: hairline + % while in progress, the
               quiet Finished chip at 1, nothing while unread. */}
           <RowProgress finished={isFinished} progress={progress} />

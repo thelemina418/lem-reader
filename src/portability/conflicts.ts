@@ -1326,6 +1326,15 @@ export async function resolveImportPlan(
       } else {
         plan.skipped.books++; // skip | keep-both (behaves as skip — no minted book ids)
       }
+    } else if (
+      b.coverAssetId !== undefined &&
+      local.coverAssetId === undefined &&
+      importAssets.some((a) => a.articleId === b.id && a.assetId === b.coverAssetId)
+    ) {
+      // Issue #207 — the same book, reprocessed on another device to gain
+      // its cover: adopt the cover (and only the cover); every local field
+      // stays as this device has it.
+      plan.booksToWrite.push({ ...local, coverAssetId: b.coverAssetId });
     } else {
       plan.skipped.books++; // identical-hash duplicate — calm no-op
     }
@@ -1514,8 +1523,18 @@ export async function resolveImportPlan(
   // assetsToWrite with per-article range-delete + puts inside the SAME
   // puts-only transaction (the 20-03 upsert-replacement discipline).
   const ridingArticleIds = new Set(plan.articlesToWrite.map((a) => a.id));
+  // Issue #207 — a written book's cover rides with it (the asset row is
+  // owned by the book id). Only the cover the written row names attaches.
+  const ridingCoverKeys = new Set(
+    plan.booksToWrite.flatMap((b) =>
+      b.coverAssetId !== undefined ? [`${b.id}\u0000${b.coverAssetId}`] : [],
+    ),
+  );
   for (const asset of importAssets) {
-    if (ridingArticleIds.has(asset.articleId)) {
+    if (
+      ridingArticleIds.has(asset.articleId) ||
+      ridingCoverKeys.has(`${asset.articleId}\u0000${asset.assetId}`)
+    ) {
       plan.assetsToWrite.push(asset);
     }
   }

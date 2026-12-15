@@ -378,7 +378,8 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     await setOpenAfterAdding(pageA, false);
     await pageA.getByRole("button", { name: /add file/i }).click();
     await awaitQuietClosed(pageA);
-    await expect(pageA.locator("li.book-row")).toBeVisible({ timeout: 15_000 });
+    // Issue #207 — books sit on the shelf as covers by default.
+    await expect(pageA.locator(".shelf-tile")).toBeVisible({ timeout: 15_000 });
 
     // ── Machine A: read the saved chapters, highlight chapter 2 ───────────
     // The chapter rows are raw Dexie rows; parse the chapter-2 row through
@@ -505,14 +506,23 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
       timeout: 10_000,
     });
-    const bookRow = pageB.locator("li.book-row");
-    await expect(bookRow).toHaveCount(1);
+    // Issue #207 — the book's shelf tile, then its book page lists every
+    // chapter.
+    const bookTile = pageB.locator(".shelf-tile");
+    await expect(bookTile).toHaveCount(1);
     await expect(
-      bookRow.getByRole("heading", { level: 2, name: "The Synthetic Book" }),
+      bookTile.getByRole("heading", { level: 3, name: "The Synthetic Book" }),
     ).toBeVisible();
-    await bookRow.locator(".book-toggle").click();
-    await expect(bookRow.locator(".book-toggle")).toHaveAttribute("aria-expanded", "true");
-    await expect(bookRow.locator(".book-chapter-list > li")).toHaveCount(4);
+    await bookTile.getByRole("button", { name: "Book actions for The Synthetic Book" }).click();
+    await bookTile.getByRole("link", { name: "Chapters of The Synthetic Book" }).click();
+    await expect(pageB.getByRole("heading", { level: 1, name: "The Synthetic Book" })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(pageB.locator(".book-chapter-list > li")).toHaveCount(4);
+    await pageB.goBack();
+    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+      timeout: 10_000,
+    });
 
     // The traveled location surfaces as the ONE book-level strip entry —
     // "BookTitle — Chapter N of M" resuming the last-read chapter (D12-02).

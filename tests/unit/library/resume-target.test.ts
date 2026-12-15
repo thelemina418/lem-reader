@@ -214,7 +214,9 @@ describe("deriveResumeTargets (#82 — the ONE derivation behind the rail and th
       }),
     );
     expect(result.map((e) => e.articleId)).toEqual(["uch-2"]);
-    expect(result[0]).toMatchObject({ kind: "book", progress: 0.5 });
+    // Issue #206 — book progress is text read: uch-1 finished (100) + the
+    // resume chapter uch-2 at 25 → 125 of 200.
+    expect(result[0]).toMatchObject({ kind: "book", progress: 0.625 });
   });
 
   it("mark-unread reintroduction: no permanent exclusion memory — unread drops out, the next in-progress save re-enters", () => {

@@ -28,17 +28,20 @@ import { z } from "zod";
 import { ArticleSchema, type CanonicalArticle } from "../content/schema";
 import type { Book } from "../content/schema";
 import { sha256Hex } from "../portability/manifest";
+import { downscaleCover } from "./coverImage";
 import {
   AssetEnvelopeSchema,
   FeedPreviewSchema,
   IngestionResponseSchema,
   MAX_PREFERRED_LANGUAGES,
+  PdfEvidenceSchema,
 } from "./types";
 import type {
   AssetEnvelope,
   FeedPreview,
   IngestionFailureReason,
   IngestionResponse,
+  PdfEvidence,
 } from "./types";
 import { base64ToBytes } from "./ingestCopy";
 
@@ -73,6 +76,28 @@ export interface IngestionSuccess {
   article: CanonicalArticle;
   confidence: { state: "confident" | "low" };
   assets: ValidatedAsset[];
+  /** Issue #208 — a PDF's book evidence (outline landings at every depth,
+   * the page of each block), re-validated against the article it came
+   * with. Absent for every other source. Never saved on the article. */
+  pdf?: PdfEvidence;
+}
+
+/**
+ * pdfEvidenceFor — Zod-parse the response's PDF evidence and check it
+ * against the article it rides with: every landing must name one of the
+ * article's blocks and there must be one page per block. Evidence that does
+ * not fit is dropped whole (the PDF can still be added; as a book it is then
+ * divided by its headings, as a PDF with no outline would be), never
+ * trusted in part.
+ */
+export function pdfEvidenceFor(raw: unknown, article: CanonicalArticle): PdfEvidence | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = PdfEvidenceSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const blockCount = article.blocks.length;
+  if (parsed.data.blockPages.length !== blockCount) return undefined;
+  if (parsed.data.outline.some((entry) => entry.blockIndex >= blockCount)) return undefined;
+  return parsed.data;
 }
 
 /** ValidatedAsset — one envelope asset that crossed the network boundary and
@@ -225,6 +250,10 @@ export interface EpubIngestionSuccess {
   articles: CanonicalArticle[];
   skippedCount: number;
   assets: ValidatedAsset[];
+  /** Issue #207 — the book's declared cover, re-validated like every asset
+   * and scaled to the stored cover height (coverImage.ts). When present,
+   * `book.coverAssetId` names it; it is stored as an asset of the BOOK. */
+  cover?: ValidatedAsset;
 }
 
 /**
@@ -308,11 +337,21 @@ export async function ingestEpub(
   // container extraction emits chapter assets.
   const assets = await validateEnvelopeAssets(parsed.assets);
 
+  // Issue #207 — the cover rides the SAME transport gate (decode + length
+  // re-check + id re-hash; a tampered cover fails the whole ingest like any
+  // asset), then the ingest-time size cap. The server's book row never
+  // names a cover itself: the id is the STORED bytes' id, known only here.
+  const { coverAssetId: _untrusted, ...book } = parsed.book;
+  const validatedCover =
+    parsed.cover !== undefined ? (await validateEnvelopeAssets([parsed.cover]))[0] : undefined;
+  const cover = validatedCover !== undefined ? await downscaleCover(validatedCover) : undefined;
+
   return {
-    book: parsed.book,
+    book: cover !== undefined ? { ...book, coverAssetId: cover.assetId } : book,
     articles,
     skippedCount: parsed.skippedCount,
     assets,
+    ...(cover !== undefined ? { cover } : {}),
   };
 }
 
@@ -483,6 +522,7 @@ async function ingest(
   // (decode + byteLength + assetId re-hash — Pitfall 10) before exposure.
   const envelopeAssets = z.array(AssetEnvelopeSchema).parse(json.assets ?? []);
   const assets = await validateEnvelopeAssets(envelopeAssets);
+  const pdf = pdfEvidenceFor((json as { pdf?: unknown }).pdf, article);
 
-  return { article, confidence: json.confidence, assets };
+  return { article, confidence: json.confidence, assets, ...(pdf !== undefined ? { pdf } : {}) };
 }

@@ -399,9 +399,11 @@ test.describe("Deleting referenced works (issue #245)", () => {
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
 
-    const bookRow = page.locator(".library-list > li").filter({ hasText: "The Tide Book" }).first();
-    await expect(bookRow).toBeVisible();
-    await bookRow.getByRole("button", { name: "Remove The Tide Book from library" }).click();
+    // Issue #207 — the book's tile on the shelf; Remove is a book action.
+    const bookTile = page.locator(".shelf-tile").filter({ hasText: "The Tide Book" });
+    await expect(bookTile).toBeVisible();
+    await bookTile.getByRole("button", { name: "Book actions for The Tide Book" }).click();
+    await bookTile.getByRole("button", { name: "Remove The Tide Book from library" }).click();
 
     // The disclosure names Harbor plans — the chapter references count.
     const dialog = page.locator("dialog.book-remove-confirm");
@@ -415,9 +417,7 @@ test.describe("Deleting referenced works (issue #245)", () => {
     await expect(dialog).not.toBeVisible();
 
     // The book and its chapters left the library.
-    await expect(
-      page.locator(".library-list > li").filter({ hasText: "The Tide Book" }),
-    ).toHaveCount(0);
+    await expect(page.locator(".shelf-tile").filter({ hasText: "The Tide Book" })).toHaveCount(0);
 
     // Harbor plans keeps exactly the unrelated essay entry, in place; the
     // corpus's Untouched collection stays byte-identical.

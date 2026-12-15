@@ -739,3 +739,59 @@ describe("SettingsPanel — highlight-slot focus targets (issue #198)", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Slot 2 name"));
   });
 });
+
+// Issue #207 — "Books shown as: Covers | Rows", per device, Covers by default.
+describe("SettingsPanel — books shown as (issue #207)", () => {
+  it("offers Covers and Rows, Covers chosen by default", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Books shown as" });
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Covers", "Rows"]);
+    expect(within(group).getByRole("radio", { name: "Covers" })).toBeChecked();
+    expect(group).toHaveAccessibleDescription(
+      "Covers puts your books on a shelf above your articles. Rows lists them with your articles.",
+    );
+  });
+
+  it("choosing Rows is kept with this device's settings", async () => {
+    window.localStorage.removeItem("lem-settings-mirror-v1");
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Books shown as" });
+    fireEvent.click(within(group).getByRole("radio", { name: "Rows" }));
+    expect(within(group).getByRole("radio", { name: "Rows" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "Covers" })).not.toBeChecked();
+    await waitFor(() => {
+      const mirror = JSON.parse(window.localStorage.getItem("lem-settings-mirror-v1") ?? "{}");
+      expect(mirror.booksShownAs).toBe("rows");
+    });
+  });
+});
+
+// Issue #208 — "Review contents before adding: Always | When uncertain |
+// Never", per device, When uncertain by default.
+describe("SettingsPanel — review contents before adding (issue #208)", () => {
+  it("offers three choices, When uncertain chosen by default", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Review contents before adding" });
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Always", "When uncertain", "Never"]);
+    expect(within(group).getByRole("radio", { name: "When uncertain" })).toBeChecked();
+  });
+
+  it("choosing Always is kept with this device's settings", async () => {
+    window.localStorage.removeItem("lem-settings-mirror-v1");
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Review contents before adding" });
+    fireEvent.click(within(group).getByRole("radio", { name: "Always" }));
+    await waitFor(() => {
+      const mirror = JSON.parse(window.localStorage.getItem("lem-settings-mirror-v1") ?? "{}");
+      expect(mirror.reviewContents).toBe("always");
+    });
+  });
+});

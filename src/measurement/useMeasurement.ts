@@ -36,23 +36,30 @@ import type { RefObject } from "react";
 import type { CanonicalArticle } from "../content/types";
 import { useSettings } from "../settings/SettingsContext";
 import { DiagnosticBus } from "./diagnostics";
-import { MeasurementEngine } from "./engine";
-import { TriggerCoalescer } from "./triggers";
-import { deriveEligibilityFromFingerprint } from "./fingerprint";
-import { RuntimeDriftGuard } from "./driftGuard";
+import { TriggerCoalescer, readConstraints } from "./triggers";
+import { createMeasurementEngine } from "./createEngine";
+import { measurementInputsSettled, whenMeasurementInputsReady } from "./measurementInputs";
 import type { MeasurementResult } from "./types";
 import type { BlockWindow } from "../pagination/blockWindow";
+import { sameWindow } from "../pagination/blockWindow";
+import { isSameText } from "../content/sameText";
 
 /**
- * The runtime drift tolerance bound (D3-08 discretion). Mirrors the
- * committed fingerprint's toleranceBound.heightDriftPx when present, else
- * the conservative 1.0px starting heuristic from RESEARCH §Open Question 2.
- * A defensible bound: a 1px font-size perturbation must cross it; the
- * corpus's clean cells must sit well inside it.
+ * Issue #205 — a view measured ahead of time (the next chapter, prepared
+ * offscreen while the reader finished this one) seeds the hook when it
+ * measured exactly this article's text and this scope. It is still checked
+ * against the live constraints on mount; a mismatch measures as usual.
  */
-const RUNTIME_DRIFT_TOLERANCE_PX = 1.0;
-/** Sample size for the runtime drift guard (RESEARCH Assumption A3). */
-const RUNTIME_DRIFT_SAMPLE_SIZE = 5;
+function usableSeed(
+  seed: MeasurementResult | null | undefined,
+  article: CanonicalArticle | null,
+  blockWindow: BlockWindow | undefined,
+): MeasurementResult | null {
+  if (!seed || !article || !seed.scope) return null;
+  if (seed.scope.articleId !== article.id || !isSameText(seed.scope, article)) return null;
+  if (blockWindow !== undefined && !sameWindow(seed.scope, blockWindow)) return null;
+  return seed;
+}
 
 /**
  * useMeasurement(article, articleElRef) — mount the trust pipeline.
@@ -75,9 +82,16 @@ export function useMeasurement(
   blockWindow?: BlockWindow,
   diagnosticBus?: DiagnosticBus,
   retryEpoch = 0,
+  preparedView?: MeasurementResult | null,
 ): { trustedView: MeasurementResult | null; diagnostics: DiagnosticBus } {
   const { settings } = useSettings();
-  const [trustedView, setTrustedView] = useState<MeasurementResult | null>(null);
+  const [trustedView, setTrustedView] = useState<MeasurementResult | null>(() =>
+    usableSeed(preparedView, article, blockWindow),
+  );
+  const trustedViewRef = useRef(trustedView);
+  trustedViewRef.current = trustedView;
+  // The seed actually adopted (null once the hook has measured on its own).
+  const seededRef = useRef(trustedView);
 
   // Cross-article trust boundary: a committed measurement is valid only for
   // the article it measured. ArticleView persists across in-app navigation,
@@ -95,18 +109,31 @@ export function useMeasurement(
   const measuredArticleRef = useRef<CanonicalArticle | null>(article);
   if (measuredArticleRef.current !== article) {
     measuredArticleRef.current = article;
-    setTrustedView(null);
+    const seed = usableSeed(preparedView, article, blockWindow);
+    seededRef.current = seed;
+    setTrustedView(seed);
   }
 
   // Refs so effect closures stay stable without re-running on every settings
   // change (mirrors useScrollSave L77–80 + SettingsContext pendingRef pattern).
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const retryEpochRef = useRef(retryEpoch);
+  retryEpochRef.current = retryEpoch;
 
   // The coalescer lives in a ref so the settings-change effect can signal
   // it without recreating it (the article-mount effect owns construction
   // + teardown; the settings effect only calls notifySettingsChange).
   const coalescerRef = useRef<TriggerCoalescer | null>(null);
+
+  // Issue #204 — the inputs the mount effect's immediate scope measurement
+  // already used. The settings effect below also runs on that first commit;
+  // without this record it queued a second, identical pass 400 ms later
+  // whose new trusted view re-ran pagination and dropped the overflow
+  // guard's corrections just as the reader started turning. Consumed (and
+  // cleared) by the settings effect's next run, so it only ever suppresses
+  // the redundant first-commit notification.
+  const measuredWithRef = useRef<{ settings: typeof settings; retryEpoch: number } | null>(null);
 
   // One diagnostic bus per mount — Phase 4 will surface recent(); Phase 3
   // only emits into it. Created once (lazy init via useRef).
@@ -121,43 +148,20 @@ export function useMeasurement(
     const articleEl = articleElRef.current;
     if (!articleEl) return; // article element not mounted yet
     const diagnostics = diagnosticsRef.current!;
-    // Seed eligibility from the committed calibration fingerprint
-    // (D3-08). When the fingerprint is empty/malformed (initial placeholder
-    // before the calibration harness runs), this returns all-false → DOM-
-    // only measurement, the safe D3-03 fallback. The runtime drift guard
-    // below further corrects at runtime.
-    const eligibility = deriveEligibilityFromFingerprint();
-    // The drift guard is constructed once per mount and shared with the
-    // engine. The guard samples Pretext predictions vs DOM references each
-    // pass; on drift it mutates the eligibility object in place (flips
-    // pretextEligible → false) and emits a runtime-guard-downgrade
-    // diagnostic (D3-05). Only construct when at least one kind is seeded
-    // eligible — otherwise no Pretext work happens and the guard is dead
-    // weight (saves the per-block text walk on every measurement pass).
-    const anyEligible =
-      eligibility.paragraph.pretextEligible || eligibility.heading.pretextEligible;
-    const driftGuard = anyEligible
-      ? new RuntimeDriftGuard({
-          tolerancePx: RUNTIME_DRIFT_TOLERANCE_PX,
-          diagnostics,
-          sampleSize: RUNTIME_DRIFT_SAMPLE_SIZE,
-        })
-      : undefined;
-    const engine = new MeasurementEngine({
+    const engine = createMeasurementEngine({
       article,
       blockWindow,
       articleEl,
       diagnostics,
-      eligibility,
-      driftGuard,
       getReaderSettings: () => settingsRef.current,
-      // The dispatch's per-block agreement gate shares the guard's bound so
-      // "committed the fast result" and "guard tolerates the drift" cannot
-      // disagree at the boundary.
-      driftTolerancePx: RUNTIME_DRIFT_TOLERANCE_PX,
     });
     const unsubTrusted = engine.onTrusted((result) => {
-      setTrustedView(result);
+      // Issue #204 — a pass that measured exactly what the committed view
+      // already holds (a font `loadingdone` or image `load` that moved
+      // nothing) keeps the committed object: a new identity would re-run
+      // pagination and discard the overflow guard's live corrections.
+      seededRef.current = null;
+      setTrustedView((current) => (sameMeasurement(current, result) ? current : result));
       // DEV-only debug hook for the PAGE-07 e2e (stale-drop.spec.ts).
       if (import.meta.env.DEV) {
         (window as unknown as Record<string, unknown>).__lemLastTrustedConstraints =
@@ -177,7 +181,40 @@ export function useMeasurement(
     // mounted now; do not make Next/Previous wait for the resize/settings
     // debounce merely because the scope owns a fresh coalescer. Whole-
     // document resize and typography invalidations keep their burst policy.
-    if (blockWindow !== undefined) coalescer.measureScopeNow();
+    let inputsWait = false;
+    if (blockWindow !== undefined) {
+      // Issue #205 — prepare the scope before its first pass: fonts ready and
+      // every image in the projection decoded, so no late `loadingdone` or
+      // image `load` re-measures (and re-paginates) after page 1 shows.
+      // Already-settled inputs (the common case, and jsdom) measure now,
+      // synchronously; otherwise the bounded wait runs first.
+      const seed = seededRef.current;
+      if (
+        seed !== null &&
+        trustedViewRef.current === seed &&
+        sameWindow(seed.scope!, blockWindow) &&
+        sameConstraints(seed.constraints, readConstraints(articleEl, settingsRef.current))
+      ) {
+        // Issue #205 — prepared ahead with these very inputs: nothing to
+        // measure. The coalescer adopts the width so its first resize
+        // delivery is not mistaken for a change.
+        coalescer.adoptMeasuredWidth();
+      } else if (measurementInputsSettled(articleEl)) {
+        coalescer.measureScopeNow();
+      } else {
+        inputsWait = true;
+        coalescer.holdForScope();
+        void whenMeasurementInputsReady(articleEl).then(() => {
+          if (inputsWait) coalescer.measureScopeNow();
+        });
+      }
+      measuredWithRef.current = {
+        settings: settingsRef.current,
+        retryEpoch: retryEpochRef.current,
+      };
+    } else {
+      measuredWithRef.current = null;
+    }
     // DEV-only hook for PAGE-09 banner tests (T-04-17): expose the
     // DiagnosticBus on window so tests can inject dom-fallback /
     // measurement-error events directly. This decouples the banner surface
@@ -190,6 +227,7 @@ export function useMeasurement(
       (window as unknown as Record<string, unknown>).__lemDiagnosticBus = diagnostics;
     }
     return () => {
+      inputsWait = false;
       coalescerRef.current = null;
       unsubTrusted();
       coalescer.disconnect();
@@ -204,8 +242,52 @@ export function useMeasurement(
   // constraints snapshot. Retry must run even before a trusted view exists;
   // retain the last valid view/window and let the engine drop stale work.
   useEffect(() => {
+    const measuredWith = measuredWithRef.current;
+    measuredWithRef.current = null;
+    if (measuredWith?.settings === settings && measuredWith.retryEpoch === retryEpoch) return;
     coalescerRef.current?.notifySettingsChange();
   }, [settings, retryEpoch]);
 
   return { trustedView, diagnostics: diagnosticsRef.current! };
+}
+
+/**
+ * Issue #204 — two results describe the same trusted view when everything
+ * but their `computedAt` stamp is equal (constraints, scope, every block's
+ * measurement and line boxes). Plain-data structural comparison: results are
+ * Zod-shaped JSON values (no functions, dates, or cycles).
+ */
+export function sameMeasurement(a: MeasurementResult | null, b: MeasurementResult): boolean {
+  if (a === null) return false;
+  if (a === b) return true;
+  return (
+    a.schemaVersion === b.schemaVersion &&
+    deepEqual(a.constraints, b.constraints) &&
+    deepEqual(a.scope, b.scope) &&
+    deepEqual(a.blocks, b.blocks)
+  );
+}
+
+function sameConstraints(a: MeasurementResult["constraints"], b: MeasurementResult["constraints"]) {
+  return deepEqual(a, b);
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    if (!deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+      return false;
+  }
+  return true;
 }

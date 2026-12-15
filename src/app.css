@@ -2349,6 +2349,27 @@ dialog.add-dialog {
    hit-target restyle, the label IS the target — with the dialog's quiet
    label voice and a comfortable row gap. Disabled rides the shared
    button:disabled opacity above. */
+/* Issue #208 — "Add as: Article | Book" under a picked PDF: the source
+   picker's segmented control with two segments; and the Contents review
+   swapped into the content slot (its own styles live beside it). */
+.add-as-segments {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.add-as-picker .meta {
+  margin-top: var(--space-sm);
+}
+/* Three actions (Cancel, Review contents or Add now, Add): the status
+   caption takes its own line above them instead of squeezing the row. */
+.add-dialog-actions.has-three .add-dialog-status {
+  flex-basis: 100%;
+  min-height: 0;
+}
+.add-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+}
 .add-open-after {
   display: flex;
   flex-wrap: wrap;
@@ -2382,6 +2403,10 @@ dialog.add-dialog {
   }
   .add-source-segments {
     grid-template-columns: 1fr;
+  }
+  /* Two choices stay side by side even on a phone. */
+  .add-source-segments.add-as-segments {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .add-dialog-actions > button {
     flex: 1;
@@ -2749,6 +2774,190 @@ dialog.add-dialog {
   height: 100%;
 }
 
+/* ── Issue #205 — preparing a chapter up front ─────────────────────────────
+   .page-preflight holds hidden copies of the pages that are not on screen,
+   each in a box with the page viewport's exact geometry (inset 0 inside the
+   position:relative .page-viewport), so the overflow guard can check them
+   before the reader turns to them. Invisible and inert like the
+   measurement body; never measured (MEASURED_ELEMENTS_SELECTOR). */
+.page-preflight,
+.page-preflight-page {
+  position: absolute;
+  inset: 0;
+}
+.page-preflight {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.page-fragment-preflight {
+  height: 100%;
+}
+
+/* The cover keeps a chapter's page out of sight until it is prepared (the
+   page underneath is laid out, focusable and readable by assistive tech —
+   only the sighted paint waits). It takes the page's own paper, so a quick
+   open reads as a blank page for a moment, never as a flash of an
+   unprepared one. The page furniture waits with it. */
+.reader-cover {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-content);
+  display: grid;
+  place-items: center;
+  padding: var(--space-lg);
+  background: var(--surface);
+}
+/* Scrolling mode has no page viewport: a card that is still keeping its
+   minimum time when the article arrives covers the reading area below the
+   band for those few hundred milliseconds. */
+.reader-cover-fixed {
+  position: fixed;
+  inset: calc(var(--header-h) + var(--ribbon-height)) 0 0 0;
+  z-index: var(--z-chrome);
+}
+
+/* ── Issue #205 — the loading card ──────────────────────────────────────────
+   A small open book in the theme's ink: three page edges lift off the right
+   page, leaf over the spine and settle on the left, one after another, above
+   one quiet line in the chrome voice. Decorative to assistive tech (the open
+   is announced once by a hidden status region). Flat, no card chrome: it
+   sits on the page's own paper. */
+.reader-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  padding-block: var(--space-2xl);
+  text-align: center;
+}
+.reader-loading-label {
+  margin: 0;
+  max-width: 34ch;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  text-wrap: balance;
+}
+.reader-loading-book {
+  position: relative;
+  width: 60px;
+  height: 40px;
+  color: var(--ink);
+  perspective: 200px;
+}
+.reader-loading-book::before,
+.reader-loading-book::after,
+.reader-loading-leaf {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+}
+/* The open book: two pages meeting at the spine. */
+.reader-loading-book::before,
+.reader-loading-book::after {
+  inset-block: 0;
+  width: 50%;
+}
+.reader-loading-book::before {
+  left: 0;
+  border-right-width: 0.75px;
+  border-radius: 3px 0 0 3px;
+}
+.reader-loading-book::after {
+  right: 0;
+  border-left-width: 0.75px;
+  border-radius: 0 3px 3px 0;
+}
+/* The leaves: hinged at the spine, each a little shorter and narrower than
+   the last so their edges read as a stack. */
+.reader-loading-leaf {
+  left: 50%;
+  inset-block: 3px;
+  width: calc(50% - 4px);
+  border-left-width: 0;
+  border-radius: 0 2px 2px 0;
+  background: var(--surface);
+  transform-origin: left center;
+}
+.reader-loading-leaf:nth-child(2) {
+  inset-block: 5px;
+  width: calc(50% - 7px);
+}
+.reader-loading-leaf:nth-child(3) {
+  inset-block: 7px;
+  width: calc(50% - 10px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reader-loading-card {
+    animation: reader-loading-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .reader-loading-leaf {
+    animation: reader-leaf-turn 2400ms cubic-bezier(0.45, 0, 0.25, 1) infinite both;
+  }
+  .reader-loading-leaf:nth-child(2) {
+    animation-delay: 400ms;
+  }
+  .reader-loading-leaf:nth-child(3) {
+    animation-delay: 800ms;
+  }
+}
+/* Reduced motion: the pages stay still; only a gentle fade remains. Opacity
+   is not movement, so this one rule deliberately outranks the global motion
+   gate (its `* { animation: none !important }` has lower specificity). */
+@media (prefers-reduced-motion: reduce) {
+  /* Still leaves would only read as nested boxes on the right page: at rest
+     the book is just its two pages. */
+  .reader-loading-leaf {
+    display: none;
+  }
+  .reader-loading-card .reader-loading-book {
+    animation: reader-loading-breathe 2400ms ease-in-out infinite alternate !important;
+  }
+}
+@keyframes reader-loading-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes reader-leaf-turn {
+  0% {
+    opacity: 0;
+    transform: rotateY(0deg);
+  }
+  12% {
+    opacity: 1;
+    transform: rotateY(0deg);
+  }
+  58% {
+    opacity: 1;
+    transform: rotateY(-180deg);
+  }
+  74%,
+  100% {
+    opacity: 0;
+    transform: rotateY(-180deg);
+  }
+}
+@keyframes reader-loading-breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+.page-viewport:has(> .reader-cover)
+  :is(.page-turn, .page-indicator, .reading-orientation, .progress-hairline) {
+  visibility: hidden;
+}
+
 /* ── Page indicator (D4-08 — decorative "N of M") ────────────────────────── */
 /* Fixed to the top-end corner, just under the 48px header. aria-hidden in
    the markup (PageIndicator.tsx) — the SectionAnnouncer live region
@@ -2758,13 +2967,51 @@ dialog.add-dialog {
   position: fixed;
   top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm));
   right: var(--space-sm);
-  font:
-    400 14px/1.45 system-ui,
-    -apple-system,
-    sans-serif;
+  /* The chrome voice (PT Sans), the running head's and the orientation
+     label's face: "Chapter 3 of 12" (issue #206) reads in the same type
+     whether the indicator or the label says it. */
+  font: 400 14px/1.45 var(--font-ui);
   color: var(--ink-soft);
   z-index: var(--z-chrome); /* same layer as the hairline; below the header (10) */
   pointer-events: none;
+}
+
+/* Issue #206 — the indicator is a button that steps through the progress
+   measures (CONTEXT.md "Progress measure"). It keeps the quiet 14px
+   register and its exact box (so every seat above holds); the 44px target
+   comes from an invisible hit area around the text, not a bigger chip.
+   Hover and keyboard focus take the accent, like the chevrons; focus draws
+   the global brass ring around the text. */
+.page-indicator-button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+.page-indicator-button::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--touch) - 1.45em) / -2) calc(-1 * var(--space-sm));
+}
+.page-indicator-button:hover,
+.page-indicator-button:focus-visible {
+  color: var(--accent);
+}
+/* Measures wider than "3 of 10" need more of the running-head row than the
+   76px kept for the count: "12 pages left" about 108px, "Chapter 12 of 34"
+   about 128px (book progress, "27%", fits the 76px). :where() keeps these
+   below the ≥640px orientation-label reserve, which is wider still. */
+.article-body.paginated-surface:where(:has(.page-indicator[data-measure="pages-left"])) > header {
+  padding-inline-end: max(0px, calc(108px - (100vw - 100%) / 2));
+}
+.article-body.paginated-surface:where(:has(.page-indicator[data-measure="chapter-in-book"]))
+  > header {
+  padding-inline-end: max(0px, calc(128px - (100vw - 100%) / 2));
 }
 
 /* ── Reading orientation (issue #236) ──────────────────────────────────── */
@@ -5511,6 +5758,317 @@ dialog.book-remove-confirm {
   .book-chapters:not([hidden]) {
     animation: book-disclose 160ms ease;
   }
+}
+
+/* ── Issue #207 — covers, the shelf, and the book page ────────────────────
+ * CONTEXT.md "Cover", "Shelf", "Book page". Tokens only, so every theme
+ * (presets, custom rooms, High Contrast) re-themes the shelf automatically;
+ * flat by conviction (no shadows — the One Elevation Rule).
+ *
+ * The cover box holds a 2:3 shape; a stored cover stands on its bottom edge
+ * at its own proportions (books of different shapes share one baseline), a
+ * typeset cover fills the box. Covers are decorative beside the title text.
+ * ════════════════════════════════════════════════════════════════════════ */
+.book-cover-box {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+}
+.book-cover {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.book-cover-image {
+  align-items: flex-end;
+  justify-content: center;
+}
+.book-cover-image img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+}
+.book-cover-pending {
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+}
+/* The typeset cover: the title and author set in the reading face on the
+   raised surface, inside a thin brass rule — the gilt line of a cloth
+   binding, the one metal on the cover. Type scales with the cover (cqi),
+   so the large book-page cover and the shelf tile share one composition. */
+.book-cover-typeset {
+  box-sizing: border-box;
+  container-type: inline-size;
+  padding: 7%;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  color: var(--ink);
+  overflow: hidden;
+}
+.book-cover-typeset-frame {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8cqi;
+  min-width: 0;
+  padding: 14cqi 9cqi 11cqi;
+  border: 1px solid var(--brass);
+  text-align: center;
+}
+.book-cover-typeset-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: clamp(12px, 11.5cqi, 30px);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  text-wrap: balance;
+}
+.book-cover-typeset-author {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: clamp(10px, 7.5cqi, 18px);
+  font-style: italic;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* The shelf — wrapping rows of covers on the paper, above the article rows,
+   on the library's 1100px measure. A container, so its columns answer to
+   its own width (narrow windows AND high zoom), never the window's. */
+.shelf-region {
+  max-width: 1100px;
+  margin-inline: auto;
+}
+.shelf {
+  container: shelf / inline-size;
+  margin-block-start: var(--space-xl);
+  padding-block-end: var(--space-xl);
+  border-block-end: 1px solid var(--hairline);
+}
+.shelf-heading {
+  margin: 0 0 var(--space-md);
+}
+/* Covers keep a 136–168px width band; the column count follows the room.
+   Below two full covers' width the shelf holds two shrinking columns, then
+   one — it never scrolls sideways. */
+.shelf-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 10.5rem));
+  justify-content: start;
+  align-items: start;
+  gap: var(--space-xl) var(--space-lg);
+}
+@container shelf (max-width: 22.5rem) {
+  .shelf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-lg) var(--space-md);
+  }
+}
+@container shelf (max-width: 13rem) {
+  .shelf-grid {
+    grid-template-columns: minmax(0, 10.5rem);
+  }
+}
+.shelf-book {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+/* ONE link: the cover and the title. Hover underlines the title (state
+   beyond colour); focus draws the global brass ring around both. */
+.shelf-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  border-radius: var(--radius-xs);
+  color: var(--ink);
+  text-decoration: none;
+  scroll-margin-top: 64px;
+}
+.shelf-link:focus-visible {
+  outline-offset: 4px;
+}
+a.shelf-link:hover .shelf-title {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.shelf-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+/* Author and progress beside the book-actions button; the disclosed
+   actions drop in flow below, full tile width. */
+.shelf-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-xs);
+  align-items: start;
+}
+.shelf-meta-text {
+  min-width: 0;
+  padding-block-start: var(--space-xs);
+}
+.shelf-author {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.shelf-meta .library-row-progress {
+  max-width: none;
+}
+.shelf-meta .finished-mark {
+  margin-block-start: var(--space-xs);
+}
+
+/* Book actions — the in-flow disclosure. */
+.book-actions {
+  display: contents;
+}
+.book-actions-toggle {
+  grid-column: 2;
+  grid-row: 1;
+  background: transparent;
+  border-color: transparent;
+}
+.book-actions-toggle:hover:not(:disabled),
+.book-actions-toggle[aria-expanded="true"] {
+  border-color: var(--brass);
+}
+.book-actions-list {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: var(--space-xs) 0 0;
+  padding: var(--space-xs);
+  display: grid;
+  gap: 2px;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+.book-actions-list[hidden] {
+  display: none;
+}
+.btn.book-actions-item {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: var(--space-sm);
+  background: transparent;
+  color: var(--ink);
+  text-decoration: none;
+}
+.btn.book-actions-item:hover {
+  border-color: var(--brass);
+  color: var(--accent);
+}
+.btn.book-actions-remove,
+.btn.book-actions-remove:hover {
+  color: var(--destructive);
+}
+.btn.book-actions-remove:hover {
+  border-color: var(--destructive);
+}
+
+/* The book page (#/book/<id>) — the large cover beside the book's details
+   on the library's measure; below the room for both, they stack and the
+   cover narrows (a container query, so high zoom stacks too). */
+main#main.book-main {
+  container: book-page / inline-size;
+  max-width: 1100px;
+  margin-inline: auto;
+  padding-block-start: var(--space-xl);
+}
+.book-back {
+  margin-block-end: var(--space-lg);
+}
+.book-page {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: var(--space-xl) var(--space-2xl);
+  align-items: start;
+}
+@container book-page (max-width: 40rem) {
+  .book-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-lg);
+  }
+  .book-page-cover {
+    width: min(100%, 11rem);
+  }
+}
+.book-page-details {
+  min-width: 0;
+}
+.book-page-details h1,
+.book-missing h1,
+.book-placeholder-title {
+  margin: 0 0 var(--space-xs);
+  overflow-wrap: anywhere;
+}
+.book-page-author {
+  margin: 0 0 var(--space-md);
+  font-size: 20px;
+  font-style: italic;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.book-page-facts {
+  margin-block-end: var(--space-xs);
+}
+.book-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-block: var(--space-lg) 0;
+}
+.book-page-hint {
+  margin: var(--space-sm) 0 0;
+}
+.book-page-details .tag-entry {
+  margin-block-start: var(--space-lg);
+}
+.book-page-chapters {
+  margin-block-start: var(--space-2xl);
+  padding-block-start: var(--space-xl);
+  border-block-start: 1px solid var(--hairline);
+}
+.book-page-chapters h2 {
+  margin: 0;
+}
+.book-missing p {
+  max-width: 60ch;
 }
 
 /* ── Plan 12-06 (D12-08 + D12-05): epub-chapter reader chrome ────────────
@@ -9434,21 +9992,49 @@ dialog.reprocess-book {
 :root[data-full-page][data-full-page-revealed] .page-turn,
 :root[data-full-page][data-full-page-revealed] .page-indicator,
 :root[data-full-page][data-full-page-revealed] .reading-orientation,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-indicator,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .reading-orientation {
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-indicator,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .reading-orientation {
   opacity: 1;
 }
 :root[data-full-page][data-full-page-revealed] .full-page-exit,
 :root[data-full-page][data-full-page-revealed] .page-turn,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn {
+:root[data-full-page][data-full-page-revealed] .page-indicator-button,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-indicator-button {
   pointer-events: auto;
+}
+/* Issue #206 — the indicator is a control now, so it must never sit under
+   the ✕: in full-page reading the indicator and its label move to the ✕'s
+   inline-start side, the indicator centred on the ✕ (one row: "3 of 10 ✕").
+   (Before #206 the decorative count sat under the ✕.) */
+:root[data-full-page] .page-indicator,
+:root[data-full-page] .reading-orientation {
+  right: calc(var(--space-xs) + var(--touch) + var(--space-sm));
+  /* They float over the page here (no running-head row to sit in): the
+     page's own ground behind the text keeps them legible over prose. */
+  padding-inline: var(--space-xs);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+:root[data-full-page] .page-indicator {
+  top: calc(var(--ribbon-top) + var(--space-xs) + (var(--touch) - 1.45em) / 2);
+}
+:root[data-full-page] .reading-orientation {
+  top: calc(var(--ribbon-top) + var(--space-xs) + (var(--touch) - 1.45em) / 2 + 1.6em);
 }
 /* A boundary chevron keeps its muted register when shown. */
 :root[data-full-page][data-full-page-revealed] .page-turn[aria-disabled="true"],
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus)
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
   .page-turn[aria-disabled="true"] {
   opacity: 0.4;
 }

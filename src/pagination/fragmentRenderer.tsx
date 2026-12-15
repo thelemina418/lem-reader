@@ -122,6 +122,7 @@ function PageFragmentViewImpl({
   spokenRange,
   spokenSentenceRange,
   style,
+  preflight = false,
 }: {
   fragment: PageFragment;
   pageIndex: number;
@@ -150,6 +151,13 @@ function PageFragmentViewImpl({
    * full .page-fragment height from app.css.
    */
   style?: React.CSSProperties;
+  /**
+   * Issue #205 — a hidden copy laid out only for the up-front overflow check
+   * (PagePreflight). Same block anatomy and geometry; no page landmark, no
+   * data-block-index, no footnote ids or tab stops — nothing a selection,
+   * restore, focus or test query could mistake for the page on screen.
+   */
+  preflight?: boolean;
 }): React.ReactElement {
   // Plan 19-04 (Pitfall 2 / T-19-10 — per-page first-occurrence id pass):
   // ONE PageFragmentView is mounted at a time (PaginatedSurface), so a
@@ -185,7 +193,11 @@ function PageFragmentViewImpl({
       : (highlights ?? []);
   return (
     <LegacyReferenceAnchorsContext.Provider value={legacyReferenceAnchorIds(article)}>
-      <section className="page-fragment" aria-label={`Page ${pageIndex + 1}`} style={style}>
+      <section
+        className={preflight ? "page-fragment-preflight" : "page-fragment"}
+        aria-label={preflight ? undefined : `Page ${pageIndex + 1}`}
+        style={style}
+      >
         {bodyEntries.map((entry, i) => {
           const sourceBlock = article.blocks[entry.blockIndex]!;
           const resolved = resolveBlockSlice(
@@ -283,8 +295,9 @@ function PageFragmentViewImpl({
               // block start offset so capture can offset the intra-block range
               // (the slice's textContent is a substring of the full block;
               // without this offset the raw→norm map would misalign).
-              data-block-index={entry.blockIndex}
-              data-block-grapheme-start={entry.startGrapheme}
+              data-block-index={preflight ? undefined : entry.blockIndex}
+              data-block-grapheme-start={preflight ? undefined : entry.startGrapheme}
+              measurementProjection={preflight || undefined}
               highlightSlices={highlightSlices}
               childHighlightSlices={childHighlightSlices}
               itemHighlightSlices={itemHighlightSlices}
@@ -304,6 +317,7 @@ function PageFragmentViewImpl({
                   lang={lang}
                   highlights={pageHighlights}
                   seenHighlightIds={seenHighlightIds}
+                  preflight={preflight}
                 />
               ))}
             </ol>
@@ -332,7 +346,8 @@ export const PageFragmentView = memo(
     prev.highlights === next.highlights &&
     prev.spokenRange === next.spokenRange &&
     prev.spokenSentenceRange === next.spokenSentenceRange &&
-    prev.style?.height === next.style?.height,
+    prev.style?.height === next.style?.height &&
+    prev.preflight === next.preflight,
 );
 
 /**
@@ -352,12 +367,14 @@ function FootnoteEntryView({
   lang,
   highlights,
   seenHighlightIds,
+  preflight,
 }: {
   entry: PageFragment["blocks"][number];
   article: CanonicalArticle;
   lang: string;
   highlights: readonly ArticleBodyHighlight[];
   seenHighlightIds: Set<string>;
+  preflight: boolean;
 }): React.ReactElement {
   const footnoteIndex = entry.footnoteIndex!;
   const fn = article.footnotes[footnoteIndex]!;
@@ -406,8 +423,8 @@ function FootnoteEntryView({
   }
   return (
     <li
-      id={fn.id}
-      tabIndex={-1}
+      id={preflight ? undefined : fn.id}
+      tabIndex={preflight ? undefined : -1}
       data-footnote-index={footnoteIndex}
       data-footnote-grapheme-start={entry.startGrapheme}
     >

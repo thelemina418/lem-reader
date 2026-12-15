@@ -147,6 +147,7 @@ test("a reader reprocesses an EPUB as a whole book, accepting its chapter conseq
   });
   await page.goto(`${BASE}/#/`);
   await page.reload();
+  await page.getByRole("button", { name: `Book actions for ${book.title}`, exact: true }).click();
   await page.getByRole("button", { name: `Reprocess ${book.title}`, exact: true }).click();
   const dialog = page.locator("dialog.reprocess-book");
   await dialog.getByLabel("Original EPUB", { exact: true }).setInputFiles({
@@ -165,6 +166,7 @@ test("a reader reprocesses an EPUB as a whole book, accepting its chapter conseq
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(BookSchema.parse(await readRow(page, "books", BOOK))).toEqual(book);
 
+  await page.getByRole("button", { name: `Book actions for ${book.title}`, exact: true }).click();
   await page.getByRole("button", { name: `Reprocess ${book.title}`, exact: true }).click();
   await dialog.getByLabel("Original EPUB", { exact: true }).setInputFiles({
     name: "book.epub",

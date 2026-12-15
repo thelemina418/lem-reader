@@ -105,7 +105,7 @@ beforeEach(() => {
   vi.mocked(dexieLibrarySource.open).mockResolvedValue(null);
   saveMock.mockResolvedValue(undefined);
   vi.mocked(dexieLibrarySource.saveIfAbsent).mockImplementation(async (...args) => {
-    await saveMock(...args);
+    await saveMock(args[0], args[1]);
     return true;
   });
   hasBookMock.mockResolvedValue(false);
@@ -536,7 +536,7 @@ describe("addToLibrary — book path (epub)", () => {
       saveBookMock.mock.invocationCallOrder[0]!,
     );
     expect(saveBookMock).toHaveBeenCalledTimes(1);
-    expect(saveBookMock).toHaveBeenCalledWith(result.book, result.articles, []);
+    expect(saveBookMock).toHaveBeenCalledWith(result.book, result.articles, [], undefined);
     expect(outcome).toEqual({
       outcome: "saved-book",
       bookId: "book-id",

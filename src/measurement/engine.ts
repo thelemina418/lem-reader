@@ -61,7 +61,12 @@ import type { BlockMeasurement } from "./types";
 import { Epoch } from "./epoch";
 import { AbortError, awaitFontsReady } from "./fontGate";
 import type { DiagnosticBus } from "./diagnostics";
-import { measureAllBlocks, MEASURED_ELEMENTS_SELECTOR } from "./domMeasurer";
+import {
+  measureAllBlocks,
+  MEASURED_BODY_SELECTOR,
+  MEASURED_ELEMENTS_SELECTOR,
+  MEASURED_FOOTNOTE_SELECTOR,
+} from "./domMeasurer";
 import { footnoteRows } from "../content/normalizeText";
 import type { RuntimeDriftGuard } from "./driftGuard";
 import { fontStringFor, measureParagraphHeight } from "./textMeasurer";
@@ -227,11 +232,10 @@ export class MeasurementEngine {
       const expectedRows = footnoteScope
         ? scopeFootnoteRows.length
         : endBlock - startBlock + wholeNotes.length;
-      const bodyElements = this.opts.articleEl.querySelectorAll<HTMLElement>(
-        "[data-block-index]:not(.page-fragment [data-block-index])",
-      );
+      const bodyElements =
+        this.opts.articleEl.querySelectorAll<HTMLElement>(MEASURED_BODY_SELECTOR);
       const footnoteElements = this.opts.articleEl.querySelectorAll<HTMLElement>(
-        "[data-footnote-index]:not(.page-fragment [data-footnote-index])",
+        MEASURED_FOOTNOTE_SELECTOR,
       );
       if (
         domBlocks.length !== expectedRows ||

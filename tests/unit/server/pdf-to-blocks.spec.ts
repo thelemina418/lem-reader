@@ -252,19 +252,24 @@ function tinyPdf(lines: TextLine[]): Uint8Array {
 
 // ── Task 2 — adapter contract (six-field result, locked invariant) ───────────
 describe("pdfToBlocks — six-field adapter contract (single-column fixture)", () => {
-  it("resolves with the MarkdownToBlocksResult-shaped fields plus readingOrderUncertainPages and outlineChapters", async () => {
+  it("resolves with the MarkdownToBlocksResult-shaped fields plus the PDF evidence fields", async () => {
     const result = await pdfToBlocks(fixtureBytes("synthetic-single-column.pdf"));
     expect(Object.keys(result).sort()).toEqual([
+      "blockPages",
       "blocks",
       "footnotes",
       "isReaderable",
       "lang",
       "outlineChapters",
+      "outlineEntries",
       "provenancePartial",
       "readingOrderUncertainPages",
     ]);
     expect(result.readingOrderUncertainPages).toEqual([]);
     expect(result.outlineChapters).toEqual([]); // no outline
+    // Issue #208 — the book evidence: no outline, one page per block.
+    expect(result.outlineEntries).toEqual([]);
+    expect(result.blockPages).toHaveLength(result.blocks.length);
   });
 
   it("footnotes is empty, lang is 'en', isReaderable is true, blocks ≥ 3", async () => {

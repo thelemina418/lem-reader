@@ -451,6 +451,9 @@ export interface EpubArchive {
   navItem: EpubManifestItem | undefined;
   /** The spine@toc NCX manifest item (EPUB 2), if declared and present. */
   ncxItem: EpubManifestItem | undefined;
+  /** Issue #207 — the manifest item the book declares as its cover image
+   * (findDeclaredCover), if any. */
+  coverItem: EpubManifestItem | undefined;
   /** Decoded UTF-8 text of a zip entry by root-relative path. */
   entryText(href: string): string | undefined;
   /** Raw bytes of a zip entry by root-relative path — the 20-06 container
@@ -568,6 +571,11 @@ export function parseEpubArchive(bytes: Uint8Array): EpubArchive {
     manifestItems.find((it) => (it.properties ?? "").split(/\s+/).includes("nav")) ?? undefined;
   const tocIdref = xmlAttr(spineObj, "toc");
   const ncxItem = tocIdref !== undefined ? manifestById.get(tocIdref) : undefined;
+  const coverMetaContent = xmlArr(metadataObj.meta)
+    .filter((m) => xmlAttr(m, "name") === "cover")
+    .map((m) => xmlAttr(m, "content"))
+    .find((c): c is string => c !== undefined);
+  const coverItem = findDeclaredCover(manifestItems, coverMetaContent, opfDir);
 
   const entryText = (href: string): string | undefined => {
     const entry = entries[href];
@@ -575,7 +583,61 @@ export function parseEpubArchive(bytes: Uint8Array): EpubArchive {
   };
   const entryBytes = (href: string): Uint8Array | undefined => entries[href];
 
-  return { bookMeta, opfDir, manifestItems, spine, navItem, ncxItem, entryText, entryBytes };
+  return {
+    bookMeta,
+    opfDir,
+    manifestItems,
+    spine,
+    navItem,
+    ncxItem,
+    coverItem,
+    entryText,
+    entryBytes,
+  };
+}
+
+// ── Cover discovery (issue #207 — CONTEXT.md "Cover") ───────────────────────
+
+/**
+ * findDeclaredCover — the cover image the book itself declares, never a
+ * guess: the EPUB 3 manifest item whose properties include "cover-image"
+ * (EPUB 3.3 §5.6.5) first, then the EPUB 2 `<meta name="cover"
+ * content="<manifest id>">` (some producers write the href there instead,
+ * so an unmatched id falls back to a manifest href match). Only image media
+ * types count; with neither declaration the book has no cover and the
+ * library shows a typeset one. Pure (exported for unit tests).
+ */
+export function findDeclaredCover(
+  manifestItems: readonly EpubManifestItem[],
+  coverMetaContent: string | undefined,
+  opfDir: string,
+): EpubManifestItem | undefined {
+  const isImage = (it: EpubManifestItem) => it.mediaType.toLowerCase().startsWith("image/");
+  const declared = manifestItems.find(
+    (it) => isImage(it) && (it.properties ?? "").split(/\s+/).includes("cover-image"),
+  );
+  if (declared !== undefined) return declared;
+  if (coverMetaContent === undefined) return undefined;
+  const byId = manifestItems.find((it) => it.id === coverMetaContent && isImage(it));
+  if (byId !== undefined) return byId;
+  const href = normalizeEpubHref(coverMetaContent, opfDir);
+  return manifestItems.find((it) => it.href === href && isImage(it));
+}
+
+/**
+ * extractCover — read the declared cover from the already-open archive
+ * (zero network) through the SAME sniff seam and caps as every chapter
+ * figure (type/SVG, bytes, pixels, animated — D20-08/09/10/11). A refused
+ * or missing cover is simply no cover: the book still adds, and the library
+ * shows a typeset cover (CONTEXT.md "Cover" — never a broken image).
+ */
+function extractCover(archive: EpubArchive): ImageAsset | undefined {
+  const item = archive.coverItem;
+  if (item === undefined || !isSafeEntryName(item.href)) return undefined;
+  const bytes = archive.entryBytes(item.href);
+  if (bytes === undefined) return undefined;
+  const res = sniffImageAsset(bytes);
+  return typeof res === "string" ? undefined : res;
 }
 
 // ── Navigation resolution — nav (EPUB 3) preferred, NCX (EPUB 2) fallback ────
@@ -1076,6 +1138,10 @@ export interface EpubToBooksResult {
   skippedCount: number;
   /** sha256 of the EPUB bytes (book-id derivation + dedupe-refuse input). */
   originalFileHash: string;
+  /** Issue #207 — the book's declared cover image, sniffed and capped like
+   * every chapter figure; undefined when the book declares none or the
+   * declared image is refused. */
+  cover?: ImageAsset;
   /** Whether the one-chapter-per-spine-item fallback partition fired (the
    * calibration warning sign — Pitfall 1: true on a book with a good TOC
    * means href normalization regressed). */
@@ -1306,12 +1372,14 @@ export async function epubToBooks(bytes: Uint8Array): Promise<EpubToBooksResult>
     if (chapters.length === 0) {
       throw new IngestionError("epub-empty", "This book has no chapters with readable text.");
     }
+    const cover = extractCover(archive);
     return {
       bookMeta: archive.bookMeta,
       chapters,
       skippedCount,
       originalFileHash: createHash("sha256").update(bytes).digest("hex"),
       fallbackUsed,
+      ...(cover !== undefined ? { cover } : {}),
     };
   });
 }

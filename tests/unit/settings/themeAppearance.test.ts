@@ -385,7 +385,7 @@ describe("theme + appearance round-trip through export/import (issue #169)", () 
     );
     expect(validation.ok).toBe(true);
     if (!validation.ok) return;
-    expect(validation.bundle.schemaVersion).toBe(16);
+    expect(validation.bundle.schemaVersion).toBe(17);
     expect(validation.bundle.preferences.schemaVersion).toBe(11);
     const preview = await detectImportPreview(validation.bundle);
     const plan = await resolveImportPlan(

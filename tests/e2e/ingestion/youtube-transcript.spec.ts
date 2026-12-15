@@ -298,7 +298,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     // any text article (flow N1 tail).
     await expect(page.locator(".page-fragment").first()).toBeVisible();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByLabel("Page 2")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel("Page 2", { exact: true })).toBeVisible({ timeout: 10_000 });
     // The per-turn location save is debounced (SAVE_DEBOUNCE_MS 1200) — let
     // it fire before leaving, exactly as a human-paced page turn would.
     await page.waitForTimeout(1_400);

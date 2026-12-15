@@ -42,6 +42,12 @@ import { RestoreStarterButton } from "./RestoreStarterButton";
 import { HighlightSlotSettings } from "./HighlightSlotSettings";
 import { ProgressRibbonSettings } from "./ProgressRibbonSettings";
 import { SpokenMarkerSettings } from "./SpokenMarkerSettings";
+import { DEFAULT_PROGRESS_MEASURE, PROGRESS_MEASURE_OPTIONS } from "./progressMeasure";
+import { BOOKS_SHOWN_AS_OPTIONS, booksShownAs } from "../ingestion/library/booksShownAs";
+import {
+  REVIEW_CONTENTS_OPTIONS,
+  reviewContentsChoice,
+} from "../ingestion/contents/reviewContentsChoice";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { useSettings } from "../settings/SettingsContext";
@@ -765,6 +771,33 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 <span>Spacious</span>
               </label>
             </fieldset>
+            {/* Issue #206 — the page indicator's progress measure (CONTEXT.md
+                "Progress measure"), the same per-device choice a press on the
+                indicator steps through. Each option shows what the
+                indicator would read. */}
+            <fieldset className="settings-section" aria-describedby="progress-measure-help">
+              <legend>Page indicator shows</legend>
+              {PROGRESS_MEASURE_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="progress-measure"
+                    value={option.id}
+                    checked={(settings.progressMeasure ?? DEFAULT_PROGRESS_MEASURE) === option.id}
+                    onChange={() => update({ progressMeasure: option.id })}
+                  />
+                  <span>
+                    {option.label}
+                    <span className="settings-value">{option.example}</span>
+                  </span>
+                </label>
+              ))}
+              <p id="progress-measure-help" className="settings-help">
+                Press the page indicator while reading to switch. Where a choice doesn't apply, such
+                as chapters in an article that isn't part of a book, it shows the page number. For
+                an article, book progress is how far through the article you are.
+              </p>
+            </fieldset>
             {/* The reader-menu consolidation: the Correction view's header
                 button is opt-in. The C shortcut works with or without it,
                 and the help line says so — the setting is where a reader
@@ -895,6 +928,50 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               </label>
               <p id="page-turn-motion-help" className="settings-help">
                 A gentle fade between pages. Follows your device's reduced-motion setting.
+              </p>
+            </fieldset>
+            {/* Issue #207 — how the library shows books (CONTEXT.md "Shelf"),
+                a device setting stored with the other reader preferences:
+                covers on the shelf above the articles, or rows among them. */}
+            <fieldset className="settings-section" aria-describedby="books-shown-as-help">
+              <legend>Books shown as</legend>
+              {BOOKS_SHOWN_AS_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="books-shown-as"
+                    value={option.id}
+                    checked={booksShownAs(settings.booksShownAs) === option.id}
+                    onChange={() => update({ booksShownAs: option.id })}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+              <p id="books-shown-as-help" className="settings-help">
+                Covers puts your books on a shelf above your articles. Rows lists them with your
+                articles.
+              </p>
+            </fieldset>
+            {/* Issue #208 (CONTEXT.md "Contents review") — when adding a PDF
+                or EPUB opens Contents review first, on this device. */}
+            <fieldset className="settings-section" aria-describedby="review-contents-help">
+              <legend>Review contents before adding</legend>
+              {REVIEW_CONTENTS_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="review-contents"
+                    value={option.id}
+                    checked={reviewContentsChoice(settings.reviewContents) === option.id}
+                    onChange={() => update({ reviewContents: option.id })}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+              <p id="review-contents-help" className="settings-help">
+                Before a PDF or EPUB is saved, check its contents: headings, levels and chapters.
+                When uncertain opens the review for a PDF with no outline or an unsure reading
+                order. You can always review from the Add dialog.
               </p>
             </fieldset>
           </details>

@@ -38,8 +38,8 @@
 //     test (tests/unit/persistence/books-store.test.ts).
 import { db } from "./db";
 import type { AssetRecordRow } from "./db";
-import { BookSchema } from "../content/schema";
-import type { Book } from "../content/schema";
+import { BookSchema, CORRECTIONS_SCHEMA_VERSION } from "../content/schema";
+import type { Book, Correction, CorrectionsRecord } from "../content/schema";
 import type { CanonicalArticle } from "../content/schema";
 import type { ValidatedAsset } from "../ingestion/IngestionClient";
 import { classifyStorageError } from "./errors";
@@ -166,6 +166,8 @@ export async function saveBook(
   book: BookInput,
   articles: CanonicalArticle[],
   assets: BookAsset[] = [],
+  cover?: ValidatedAsset,
+  corrections: ReadonlyMap<string, readonly Correction[]> = new Map(),
 ): Promise<void> {
   const stamped: Book = book.addedAt
     ? (book as Book)
@@ -202,8 +204,40 @@ export async function saveBook(
     });
     rowsByArticle.set(asset.articleId, list);
   }
-  await db.transaction("rw", [db.books, db.articles, db.assets], async () => {
+  // Issue #207 — the cover is an asset of the BOOK (articleId = book id),
+  // saved in the same transaction, replacing any earlier cover row.
+  const coverRow: AssetRecordRow | undefined =
+    cover !== undefined && stamped.coverAssetId === cover.assetId
+      ? {
+          articleId: stamped.id,
+          assetId: cover.assetId,
+          contentType: cover.contentType,
+          byteLength: cover.byteLength,
+          data: new Blob([new Uint8Array(cover.bytes)], { type: cover.contentType }),
+          createdAt,
+        }
+      : undefined;
+  // Issue #208 — the corrections Contents review made on chapters (ADR
+  // 0014), one record per chapter, in the same transaction.
+  const correctionRows: CorrectionsRecord[] = stampedArticles
+    .filter((article) => (corrections.get(article.id) ?? []).length > 0)
+    .map((article) => ({
+      schemaVersion: CORRECTIONS_SCHEMA_VERSION,
+      articleId: article.id,
+      corrections: [...corrections.get(article.id)!],
+      updatedAt: createdAt,
+    }));
+  const tables = [
+    db.books,
+    db.articles,
+    db.assets,
+    ...(correctionRows.length > 0 ? [db.corrections] : []),
+  ];
+  await db.transaction("rw", tables, async () => {
     await db.books.put(stamped);
+    for (const row of correctionRows) await db.corrections.put(row);
+    await db.assets.where("articleId").equals(stamped.id).delete();
+    if (coverRow !== undefined) await db.assets.put(coverRow);
     for (const article of stampedArticles) {
       // Denormalize the top-level `bookId` onto the stored row so the v5
       // Dexie index ("...,*tags, bookId") can serve grouping reads
@@ -358,6 +392,9 @@ export async function removeBook(id: string): Promise<void> {
         // highlightId — no orphaned drafts outlive the book's highlights).
         await db.noteDrafts.bulkDelete(highlightIds);
       }
+
+      // Issue #207 — the book's own assets (its cover) go with it.
+      await db.assets.where("articleId").equals(id).delete();
 
       // Chapter articles, then the book row itself.
       await db.articles.bulkDelete([...chapterIds]);

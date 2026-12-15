@@ -180,6 +180,9 @@ export async function buildBundle(): Promise<ExportBuild> {
   // outside any transaction (there is none on the export path; the note
   // keeps the 09-04 no-crypto-in-closures rule explicit for future edits).
   const articleIds = new Set(articles.map((a) => a.id));
+  // Issue #207 — a book's cover is an asset owned by the BOOK id; it rides
+  // with its book exactly as figures ride with their article.
+  for (const book of books) articleIds.add(book.id);
   const exportAssetRows = assetRows.filter((row) => articleIds.has(row.articleId));
   const assetEntries: Record<string, Uint8Array> = {};
   const assets: AssetExportMeta[] = [];
@@ -398,7 +401,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (16 — named custom themes, #171); v17+ refuses.
+  //    BUNDLE_WRITER_VERSION (17 — PDF books, chapter choices and heading
+  //    renames, #208); v18+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -698,6 +702,15 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       spokenSentenceStyle: p.spokenSentenceStyle,
       spokenSentenceColor: p.spokenSentenceColor,
       spokenSentenceCustomColor: p.spokenSentenceCustomColor,
+      // Issue #206 — the progress measure: an additive optional, present
+      // only when the export carried it.
+      progressMeasure: p.progressMeasure,
+      // Issue #207 — how the library shows books: an additive optional,
+      // present only when the export carried it.
+      booksShownAs: p.booksShownAs,
+      // Issue #208 — when Contents review opens before adding: an additive
+      // optional, present only when the export carried it.
+      reviewContents: p.reviewContents,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {
@@ -836,7 +849,14 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
   // upsert-replacement discipline (a winning article's superseded rows
   // never linger, and an incoming asset-free winner clears stale local
   // rows exactly like re-ingest does).
-  const assetArticleIds = [...new Set(plan.articlesToWrite.map((a) => a.id))];
+  const assetArticleIds = [
+    ...new Set([
+      ...plan.articlesToWrite.map((a) => a.id),
+      // Issue #207 — a written book's own asset rows (its cover) are
+      // replaced too.
+      ...plan.booksToWrite.map((b) => b.id),
+    ]),
+  ];
 
   // The puts-only closure, defined once. It is passed to whichever explicit
   // db.transaction overload matches the plan's touched-store set: db.settings

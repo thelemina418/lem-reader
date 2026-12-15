@@ -86,6 +86,7 @@ import { EPUB_MAX_BYTES } from "../../src/ingestion/types";
 // reach the 98% offset, so the finished state is seeded, not scrolled).
 import { normalizeText, graphemeClusters } from "../../src/content/normalizeText";
 import type { CanonicalArticle } from "../../src/content/types";
+import { showBooksAsRows } from "./library/booksAsRows";
 
 /** Baseline top-level rows after the wipe: the fresh-library starter
  * corpus (src/fixtures `fixtures` = libraryFixtures). The 7-article
@@ -277,6 +278,8 @@ async function readArticleRow(page: Page, articleId: string): Promise<CanonicalA
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // Issue #207 — this spec proves the book ROW; books default to covers.
+  await showBooksAsRows(page);
 });
 
 test.describe("ING-05 — EPUB book intake (SC#1)", () => {
@@ -559,8 +562,9 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
       { chapterId, total },
     );
 
-    // Remount — D12-03: the book hairline = chapters-finished ratio, 1 of 4
-    // → scaleX(0.25) on the card's ProgressHairline fill.
+    // Remount — issue #206: the book hairline = book progress (text read);
+    // the synthetic book's four chapters are equal in length, so finishing
+    // one of them → scaleX(0.25) on the card's ProgressHairline fill.
     await reloadLibrary(page);
     const fill = bookRow(page).locator(".book-card .progress-hairline-fill");
     await expect(fill).toBeVisible();
@@ -1165,7 +1169,8 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     expect(chapterIds).toHaveLength(4);
     await seedFinishedLocation(page, chapterIds[0]!);
 
-    // D12-03 — 1 of 4 finished → the book hairline reads scaleX(0.25).
+    // Issue #206 — one of four equal-length chapters finished → a quarter
+    // of the book's text → the book hairline reads scaleX(0.25).
     await reloadLibrary(page);
     const fill = bookRow(page).locator(".book-card .progress-hairline-fill");
     await expect(fill).toBeVisible();

@@ -58,6 +58,7 @@ import {
   seedRows,
 } from "../portability/_portability";
 import { BASE } from "../_base";
+import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
 
@@ -420,6 +421,11 @@ function expectedRowsFor(view: ViewName): number {
 }
 
 async function seedCorpus(page: Page): Promise<void> {
+  // Issue #207 — this spec counts books as library ROWS (one li per book);
+  // the shelf's own membership is proven in library/shelf.spec.ts.
+  await seedStoreRows(page, "settings", [
+    { key: "reader-prefs", value: { ...DEFAULT_SETTINGS, booksShownAs: "rows" } },
+  ]);
   await seedStoreRows(page, "books", CORPUS_BOOKS);
   // Chapter rows carry the denormalized bookId used by the articles index.
   await seedStoreRows(

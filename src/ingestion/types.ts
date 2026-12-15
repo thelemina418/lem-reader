@@ -299,6 +299,31 @@ export const FeedPreviewSchema = z.object({
 });
 export type FeedPreview = z.infer<typeof FeedPreviewSchema>;
 
+/** Issue #208 — one PDF outline entry that landed on a block: its block
+ * index (into the article's blocks), the outline's own title text, and its
+ * depth in the outline tree (top level = 0). */
+export const PdfOutlineEntrySchema = z.object({
+  blockIndex: z.number().int().min(0),
+  title: z.string().max(1000),
+  depth: z.number().int().min(0).max(64),
+});
+export type PdfOutlineEntry = z.infer<typeof PdfOutlineEntrySchema>;
+
+/** The most outline entries a PDF response carries (a bomb-stopper far
+ * above any real book's bookmarks; the server never sends more). */
+export const MAX_PDF_OUTLINE_ENTRIES = 5000;
+
+/** Issue #208 — what the PDF ingest knows about the source that a PDF
+ * added as a BOOK needs: every outline entry that landed (any depth) and
+ * the page each block came from. Rides the single-article response for
+ * PDFs only and is never stored on the article — adding as an article
+ * saves exactly what it saved before. */
+export const PdfEvidenceSchema = z.object({
+  outline: z.array(PdfOutlineEntrySchema).max(MAX_PDF_OUTLINE_ENTRIES),
+  blockPages: z.array(z.number().int().min(1)),
+});
+export type PdfEvidence = z.infer<typeof PdfEvidenceSchema>;
+
 /** IngestionResponse — discriminated envelope. Single-article success carries
  * the validated `CanonicalArticle` plus the two-state `confidence` derived
  * signal (confident | low); book success (Phase 12) carries the validated
@@ -320,6 +345,9 @@ export const IngestionResponseSchema = z.union([
     // (default [] keeps pre-update server responses + every refusal
     // back-compat; the client re-validates each entry before exposure).
     assets: z.array(AssetEnvelopeSchema).default([]),
+    // Issue #208 — PDF-only source evidence for adding the PDF as a book
+    // (absent for every other source and on older servers).
+    pdf: PdfEvidenceSchema.optional(),
   }),
   // Phase 12 ING-05 — the multi-article book ok-variant. Planner resolution
   // of 12-RESEARCH Pitfall 3: NO top-level confidence field — each article
@@ -338,6 +366,9 @@ export const IngestionResponseSchema = z.union([
     // way (the 20-06 EPUB container path emits chapter assets on this
     // envelope; default [] until then).
     assets: z.array(AssetEnvelopeSchema).default([]),
+    // Issue #207 — the book's declared cover image, when it has one (absent
+    // on older servers and on books that declare none).
+    cover: AssetEnvelopeSchema.optional(),
   }),
   // Issue #121 — the feed ok-variant. No assets, no confidence: a feed
   // candidate is a preview payload, not saved content — the SUBSCRIPTION

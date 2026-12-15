@@ -30,7 +30,8 @@ import type { BlockWindow } from "../pagination/blockWindow";
 import type { PageFragment, SourceCursor } from "../pagination/types";
 import { fragmentContainingOffset, pageStartGlobalOffset } from "../pagination/anchor";
 import { focusNewPageTop } from "./PageTurnControls";
-import { PaginatedSurface } from "./PaginatedSurface";
+import { PaginatedSurface, PREPARATION_CEILING_MS } from "./PaginatedSurface";
+import { useAssetsResolved } from "../content/assets/AssetProvider";
 import { acknowledgePaginationTurn } from "./paginationTurnReceipt";
 import type {
   AnchorChangeCause,
@@ -142,12 +143,23 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
     // projection (its alignment guard silently skips — and nothing re-fires
     // the scope measure when the last chunk lands).
     const projectionMounted = coldChunks === null || coldMount.mounted >= coldChunks.length;
+    // Issue #205 — the chapter is prepared before its first pass: the figure
+    // URLs must exist (so the projection's images can decode) and the
+    // preparation ceiling counts from this mount, measurement included.
+    const assetsResolved = useAssetsResolved();
+    const [preparationDeadline] = useState(() => performance.now() + PREPARATION_CEILING_MS);
     const { trustedView } = useMeasurement(
       article,
       measurementRef,
-      projectionMounted ? range : undefined,
+      projectionMounted && assetsResolved ? range : undefined,
       props.diagnostics,
       props.paginationRetryEpoch,
+      // Issue #205 — the first scope measured ahead (next-chapter prepare),
+      // offered only when it is the scope this surface opens on;
+      // useMeasurement adopts it only for this exact text and inputs.
+      props.preparedView?.scope && sameWindow(props.preparedView.scope, range)
+        ? props.preparedView
+        : null,
     );
 
     function windowFor(offset: number): BlockWindow {
@@ -177,6 +189,7 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
         ...state,
         atStart: sameWindow(current, windowsRef.current[0]!) && state.page === 1,
         atEnd: sameWindow(current, windowsRef.current.at(-1)!) && state.page === state.total,
+        inLastScope: sameWindow(current, windowsRef.current.at(-1)!),
         scopeLabel: hasWholeArticlePagination(article, current, pages ?? [])
           ? undefined
           : "overall-progress",
@@ -580,12 +593,16 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
           )}
         </div>
         {trustedView &&
+        // A view prepared ahead can arrive before this chapter's figure URLs
+        // exist; the pages wait for them (their images must have a source).
+        assetsResolved &&
         trustedView.scope?.articleId === article.id &&
         isSameText(trustedView.scope, article) ? (
           <PaginatedSurface
             {...props}
             ref={child}
             trustedView={trustedView}
+            preparationDeadline={props.preparationDeadline ?? preparationDeadline}
             initialAnchorOffset={anchor.current}
             hasPreviousWindow={previous}
             hasNextWindow={next}
@@ -594,11 +611,9 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
             onCapacity={onCapacity}
             onBoundaryTurn={onBoundaryTurn}
           />
-        ) : (
-          <p className="meta" role="status">
-            Preparing pages…
-          </p>
-        )}
+        ) : // Issue #205 — measuring: the host's cover (page paper + the
+        // delayed loading card) stands in for the page; nothing to draw here.
+        null}
       </>
     );
   },
