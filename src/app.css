@@ -2884,6 +2884,11 @@ dialog.add-dialog {
    is not movement, so this one rule deliberately outranks the global motion
    gate (its `* { animation: none !important }` has lower specificity). */
 @media (prefers-reduced-motion: reduce) {
+  /* Still leaves would only read as nested boxes on the right page: at rest
+     the book is just its two pages. */
+  .reader-loading-leaf {
+    display: none;
+  }
   .reader-loading-card .reader-loading-book {
     animation: reader-loading-breathe 2400ms ease-in-out infinite alternate !important;
   }
