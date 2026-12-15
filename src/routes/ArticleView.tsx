@@ -208,7 +208,8 @@ import { loadAllNotes } from "../persistence/notesStore";
 // line nor the nav (calm no-chrome read, never an error state). The
 // "Chapter N" ordinal derives from the book's own TOC via chapterOrdinal
 // (D12-06 — publisher intent is the unit of truth). Ordinary articles never
-// reach the derivation (it gates on source "epub-chapter").
+// reach the derivation (it gates on a book id: EPUB and, since #208, PDF
+// book chapters).
 import { bookTextProgress, chapterOrdinal } from "../ingestion/library/bookProgress";
 // Issue #8 — the ONE library read model (book/neighbor context) + its ONE
 // loading/status machine.
@@ -619,7 +620,7 @@ export function ArticleView({
   } | null>(() => {
     if (libraryStatus !== "ready") return null;
     const meta = article?.ingestionMeta;
-    if (!article || meta?.source !== "epub-chapter" || !meta.bookId) return null;
+    if (!article || !meta?.bookId) return null;
     // Tolerant book lookup over the snapshot's fail-quiet books list: a
     // missing/corrupt row is simply absent → no line, no nav.
     const book = snapshot.books.find((b) => b.id === meta.bookId);
@@ -4828,7 +4829,7 @@ export function ArticleView({
             articleEl={articleEl}
             open={tocOpen}
             mode={isPaginated ? "paginated" : "scrolling"}
-            isChapter={assignment !== null || article.ingestionMeta?.source === "epub-chapter"}
+            isChapter={assignment !== null || article.ingestionMeta?.bookId !== undefined}
             book={tocBook}
             onActivate={handleTocJump}
           />

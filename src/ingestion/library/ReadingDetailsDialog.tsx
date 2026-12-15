@@ -388,9 +388,19 @@ export function ReadingDetailsDialog({
     <dialog ref={ref} className="edit-metadata" aria-labelledby="edit-metadata-heading">
       <div className="edit-metadata-inner">
         <h2 id="edit-metadata-heading">Reading details</h2>
-        {sourceTools && open && article?.ingestionMeta?.source === "pdf" && (
-          <PdfRepairPanel key={article.id} article={article} onSaved={onSaved} onBusy={setSaving} />
-        )}
+        {/* Issue #208 — a PDF book's chapter is repaired with its book
+            (Reprocess book), never as a whole PDF of its own. */}
+        {sourceTools &&
+          open &&
+          article?.ingestionMeta?.source === "pdf" &&
+          article.ingestionMeta.bookId === undefined && (
+            <PdfRepairPanel
+              key={article.id}
+              article={article}
+              onSaved={onSaved}
+              onBusy={setSaving}
+            />
+          )}
         {sourceTools &&
           open &&
           article &&

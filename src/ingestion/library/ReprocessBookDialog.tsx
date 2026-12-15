@@ -51,6 +51,9 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
   const [preview, setPreview] = useState<BookReprocessPreview | null>(null);
   const [accepted, setAccepted] = useState<Set<number>>(new Set());
   const { busy, error, setError, run } = useReprocessRun("book");
+  // Issue #208 — a PDF book is reprocessed from its original PDF, divided
+  // again where the reader chose its chapters.
+  const fileKind = book?.source === "pdf-upload" ? "PDF" : "EPUB";
 
   useEffect(() => {
     const dlg = ref.current;
@@ -91,14 +94,14 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
           <>
             <p>
               Process {book.title} again with current ingestion, as a whole book. Keepbook does not
-              keep original files, so choose the EPUB you added; it is checked against the
+              keep original files, so choose the {fileKind} you added; it is checked against the
               fingerprint saved then. Previewing does not change this book.
             </p>
-            <label htmlFor={inputId}>Original EPUB</label>
+            <label htmlFor={inputId}>Original {fileKind}</label>
             <input
               id={inputId}
               type="file"
-              accept=".epub,application/epub+zip"
+              accept={fileKind === "PDF" ? ".pdf,application/pdf" : ".epub,application/epub+zip"}
               disabled={busy}
               onChange={(event) => {
                 setFile(event.target.files?.[0] ?? null);
@@ -125,7 +128,10 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
             {preview && (
               <section aria-label="Reprocess preview">
                 <h3>What will change</h3>
-                <p>This is the EPUB you added. Only how it was processed changes.</p>
+                <p>
+                  This is the {fileKind} you added. Only how it was processed changes.
+                  {fileKind === "PDF" && " Its chapters begin where you chose when you added it."}
+                </p>
                 <ChapterList label="Chapters before" titles={preview.chaptersBefore} />
                 <ChapterList label="Chapters after" titles={preview.chaptersAfter} />
                 {preview.added.length > 0 && (
