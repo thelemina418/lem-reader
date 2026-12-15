@@ -175,3 +175,35 @@ _Avoid_: embed (for what the reader sees), widget, player, preview
 **Contents entry**:
 One row in the reader's Contents: a heading within the article that is open, the single top row that returns to its start (labeled "Top of chapter" when the article is a chapter of a larger work, since it never leaves that chapter for the work's beginning), or — when the open article is a chapter of a book — one of that book's chapters. A book's Contents lists its chapters in book order with the open chapter's headings nested beneath it; other chapters show only their title, and a chapter that did not import is left out. The open chapter's own row is its top row. Choosing a chapter opens it at its start, never at the reader's saved place in it — Contents shows where things are, while the Library's chapter rows are where reading resumes. The reader's current place is marked on one row only: the heading they are in, or the open chapter before its first heading. Every entry stays in the list at once, fully expanded, however many there are.
 _Avoid_: section (when meaning the row rather than the text it leads to), chapter handoff (choosing a chapter is a jump, not the turn at a chapter's edge)
+
+**Book**:
+A work read as ordered chapters, held together in the library as one item with one cover and one book progress. A book is made from an EPUB, or from a PDF the reader chose to add as a book. Whether something is a book is decided when it is added, never guessed from its length or genre.
+_Avoid_: collection (for the book itself), volume
+
+**Chapter**:
+One part of a book, with a fixed place in the book's order. A chapter is an article in its own right: it is read, highlighted and annotated like any article.
+_Avoid_: section (for the part of a book)
+
+**Cover**:
+The picture that stands for a book on the shelf: the cover the EPUB declares, or the first page of a PDF book. When there is neither, it is a typeset cover showing the title and author. A cover is never fetched from the web.
+_Avoid_: thumbnail, artwork
+
+**Shelf**:
+The library's wrapping rows of book covers, above the article rows. In Unfinished it holds the unfinished books; in All, every book. Books can be shown as rows instead, a choice made per device.
+_Avoid_: gallery, carousel
+
+**Book progress**:
+How much of a book's text has been read: the finished chapters plus the place in the current chapter, as a share of the whole book's text. It does not change with type size, and it is the same figure in the library and in the reader.
+_Avoid_: chapters finished (the earlier measure), page of book
+
+**Progress measure**:
+What the reader's page indicator shows: page in chapter, chapter in book, book progress, or pages left in the chapter. An article that is not part of a book has no chapter measures. The reader steps through the measures by pressing the indicator or chooses one in Settings, and the choice is kept per device. Never a time remaining: reading time describes the text, not the reader.
+_Avoid_: progress mode, progress format
+
+**Contents review**:
+An optional step before a PDF or EPUB is saved. It shows the Contents the document will have, and lets the reader rename headings, change their levels, take them out of the Contents or turn a line into one. For a book, the reader can also choose where chapters begin, merge a chapter into the one before it, or leave a chapter out. It is suggested when headings are uncertain and never required. Heading changes are saved as corrections (ADR 0023), so they can be revisited later in the correction view.
+_Avoid_: import review, finalize, chapter review (as a separate step)
+
+**Book page**:
+The page for one book, opened from its cover on the shelf. It shows the book's cover, its book progress, its chapters (each with its own progress) and the book's actions. Reading resumes from the cover itself; the book page is where the reader looks after the book as a whole.
+_Avoid_: book details (that is Reading details for a book), book view
