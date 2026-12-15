@@ -42,6 +42,7 @@ import { RestoreStarterButton } from "./RestoreStarterButton";
 import { HighlightSlotSettings } from "./HighlightSlotSettings";
 import { ProgressRibbonSettings } from "./ProgressRibbonSettings";
 import { SpokenMarkerSettings } from "./SpokenMarkerSettings";
+import { DEFAULT_PROGRESS_MEASURE, PROGRESS_MEASURE_OPTIONS } from "./progressMeasure";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { useSettings } from "../settings/SettingsContext";
@@ -764,6 +765,33 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 />
                 <span>Spacious</span>
               </label>
+            </fieldset>
+            {/* Issue #206 — the page indicator's progress measure (CONTEXT.md
+                "Progress measure"), the same per-device choice a press on the
+                indicator steps through. Each option shows what the
+                indicator would read. */}
+            <fieldset className="settings-section" aria-describedby="progress-measure-help">
+              <legend>Page indicator shows</legend>
+              {PROGRESS_MEASURE_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="progress-measure"
+                    value={option.id}
+                    checked={(settings.progressMeasure ?? DEFAULT_PROGRESS_MEASURE) === option.id}
+                    onChange={() => update({ progressMeasure: option.id })}
+                  />
+                  <span>
+                    {option.label}
+                    <span className="settings-value">{option.example}</span>
+                  </span>
+                </label>
+              ))}
+              <p id="progress-measure-help" className="settings-help">
+                Press the page indicator while reading to switch. Where a choice doesn't apply, such
+                as chapters in an article that isn't part of a book, it shows the page number. For
+                an article, book progress is how far through the article you are.
+              </p>
             </fieldset>
             {/* The reader-menu consolidation: the Correction view's header
                 button is opt-in. The C shortcut works with or without it,

@@ -698,6 +698,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       spokenSentenceStyle: p.spokenSentenceStyle,
       spokenSentenceColor: p.spokenSentenceColor,
       spokenSentenceCustomColor: p.spokenSentenceCustomColor,
+      // Issue #206 — the progress measure: an additive optional, present
+      // only when the export carried it.
+      progressMeasure: p.progressMeasure,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

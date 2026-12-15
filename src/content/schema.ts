@@ -989,6 +989,15 @@ export function defaultHighlightSlots(): HighlightSlot[] {
 export const PROGRESS_RIBBON_THICKNESSES = ["thin", "medium", "bold"] as const;
 /** Issue #196 — the progress ribbon's edge of the reading view. */
 export const PROGRESS_RIBBON_PLACEMENTS = ["top", "bottom"] as const;
+/** Issue #206 — what the reader's page indicator shows (CONTEXT.md
+ * "Progress measure"): the page in the chapter, the chapter in the book,
+ * book progress, or the pages left in the chapter. */
+export const PROGRESS_MEASURES = [
+  "page-in-chapter",
+  "chapter-in-book",
+  "book-progress",
+  "pages-left",
+] as const;
 /** Issue #197 — how a read-aloud marker (Spoken word / Spoken sentence) is
  * drawn: a fill, an underline, or both. The spoken word ALWAYS keeps an
  * underline (WCAG 1.4.1) — its "fill" is a fill plus a thin underline. */
@@ -1284,6 +1293,15 @@ const ReaderSettingsObjectSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
+  // Issue #206 — the progress measure the page indicator shows (CONTEXT.md
+  // "Progress measure"), chosen by pressing the indicator or in Settings and
+  // remembered across books. A device setting in the ribbon mould: an
+  // ADDITIVE OPTIONAL with no hydration default and no schemaVersion bump,
+  // so older rows and export blocks stay byte-unchanged. Absence READS as
+  // "page-in-chapter" (the indicator's shipped "3 of 10") —
+  // src/reader/progressMeasure.ts is the one place absence is interpreted.
+  // Kept LAST so every older block's key order stays a prefix of this one.
+  progressMeasure: z.enum(PROGRESS_MEASURES).optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1291,6 +1309,8 @@ const ReaderSettingsObjectSchema = z.object({
 export type ProgressRibbonThickness = (typeof PROGRESS_RIBBON_THICKNESSES)[number];
 /** Issue #196 — the ribbon's edge ("top" or "bottom"). */
 export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number];
+/** Issue #206 — the page indicator's progress measure. */
+export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
 /** Issue #168 — the ribbon's color source ("theme", a highlight color, or
  * "custom"). */
 export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;
