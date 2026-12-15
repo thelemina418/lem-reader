@@ -40,6 +40,7 @@ import { MeasurementEngine } from "./engine";
 import { TriggerCoalescer } from "./triggers";
 import { deriveEligibilityFromFingerprint } from "./fingerprint";
 import { RuntimeDriftGuard } from "./driftGuard";
+import { measurementInputsSettled, whenMeasurementInputsReady } from "./measurementInputs";
 import type { MeasurementResult } from "./types";
 import type { BlockWindow } from "../pagination/blockWindow";
 
@@ -192,8 +193,22 @@ export function useMeasurement(
     // mounted now; do not make Next/Previous wait for the resize/settings
     // debounce merely because the scope owns a fresh coalescer. Whole-
     // document resize and typography invalidations keep their burst policy.
+    let inputsWait = false;
     if (blockWindow !== undefined) {
-      coalescer.measureScopeNow();
+      // Issue #205 — prepare the scope before its first pass: fonts ready and
+      // every image in the projection decoded, so no late `loadingdone` or
+      // image `load` re-measures (and re-paginates) after page 1 shows.
+      // Already-settled inputs (the common case, and jsdom) measure now,
+      // synchronously; otherwise the bounded wait runs first.
+      if (measurementInputsSettled(articleEl)) {
+        coalescer.measureScopeNow();
+      } else {
+        inputsWait = true;
+        coalescer.holdForScope();
+        void whenMeasurementInputsReady(articleEl).then(() => {
+          if (inputsWait) coalescer.measureScopeNow();
+        });
+      }
       measuredWithRef.current = {
         settings: settingsRef.current,
         retryEpoch: retryEpochRef.current,
@@ -213,6 +228,7 @@ export function useMeasurement(
       (window as unknown as Record<string, unknown>).__lemDiagnosticBus = diagnostics;
     }
     return () => {
+      inputsWait = false;
       coalescerRef.current = null;
       unsubTrusted();
       coalescer.disconnect();

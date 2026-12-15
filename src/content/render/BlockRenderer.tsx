@@ -629,10 +629,21 @@ function EmbedCardView({
  * that won't decode leaves the empty box (same geometry), never a remote
  * retry. A card with no stored thumbnail renders nothing here.
  */
+/**
+ * Issue #205 — a hidden measurement projection loads its images eagerly: a
+ * lazy image in a visibility:hidden box far below the fold may never start
+ * loading, so the chapter could not decode its images before its first
+ * measurement pass. Visible reading surfaces stay lazy.
+ */
+function useImageLoading(): "eager" | "lazy" {
+  return useContext(MeasurementProjectionContext) ? "eager" : "lazy";
+}
+
 function EmbedCardThumbnail({ card }: { card: EmbedCard }) {
   const thumbnail = card.thumbnail;
   const objectUrl = useAssetUrl(thumbnail?.src);
   const [broken, setBroken] = useState(false);
+  const loading = useImageLoading();
   if (thumbnail?.src === undefined) return null;
   const { width, height } = thumbnail;
   const hasDims = width !== undefined && height !== undefined;
@@ -650,7 +661,7 @@ function EmbedCardThumbnail({ card }: { card: EmbedCard }) {
           alt={thumbnail.alt}
           width={width}
           height={height}
-          loading="lazy"
+          loading={loading}
           decoding="async"
           onError={() => setBroken(true)}
         />
@@ -768,6 +779,7 @@ export function FootnoteBodyContent({
 function FigureMedia({ block }: { block: Extract<Block, { kind: "figure" }> }) {
   const objectUrl = useAssetUrl(block.src);
   const [broken, setBroken] = useState(false);
+  const loading = useImageLoading();
   const hasDims = block.width !== undefined && block.height !== undefined;
   const aspectRatio = hasDims
     ? `${block.width} / ${block.height}`
@@ -780,7 +792,7 @@ function FigureMedia({ block }: { block: Extract<Block, { kind: "figure" }> }) {
         alt={block.alt}
         width={block.width}
         height={block.height}
-        loading="lazy"
+        loading={loading}
         decoding="async"
         style={{ aspectRatio }}
         onError={() => setBroken(true)}

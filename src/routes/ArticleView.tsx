@@ -2422,8 +2422,15 @@ export function ArticleView({
   const paginatedActive =
     isPaginated && (windowedPagination || trustedView !== null) && articleEl !== null;
   const PaginationSurface = windowedPagination ? WindowedPaginatedSurface : PaginatedSurface;
+  // Issue #205 — the mounted surface reports when its chapter is prepared
+  // (pages laid out and checked up front, or the ceiling passed); until
+  // then the page stays covered by the loading state.
+  const [surfacePrepared, setSurfacePrepared] = useState(false);
   useEffect(() => {
-    if (!paginatedActive) setPageState(null);
+    if (!paginatedActive) {
+      setPageState(null);
+      setSurfacePrepared(false);
+    }
   }, [paginatedActive]);
 
   // Phase 4 Plan 04-05 (PAGE-04 + PAGE-09 — DiagnosticBus subscription) +
@@ -2509,6 +2516,7 @@ export function ArticleView({
     // chapter-context state resets are structurally impossible (a swap
     // recomputes from the new article; no stale book line / nav can flash).
     setPageState(null);
+    setSurfacePrepared(false);
     // Issue #10: the metadata-spot reserve is owned by PaginatedSurface now
     // (measured once per surface mount) — no parent-side reserve state to
     // reset on article swap.
@@ -4295,6 +4303,7 @@ export function ArticleView({
                             onBoundaryTurn={
                               chapterContext !== null ? handleBookBoundaryTurn : undefined
                             }
+                            onPreparedChange={setSurfacePrepared}
                           />
                           {/*
                   PageTurnControls registers the keyboard bundle + swipe + the
@@ -4314,6 +4323,7 @@ export function ArticleView({
                               chapterContext !== null ? "this chapter" : undefined
                             }
                           />
+                          {!surfacePrepared && <div className="reader-cover" aria-hidden="true" />}
                         </div>
                         {/* Plan 12-06 (D12-05): paginated chapter nav — ArticleView-
                   owned chrome rendered AFTER the surface element (never

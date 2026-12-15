@@ -103,9 +103,13 @@ export const DEFAULT_SLICE_BUDGET_MS = 10;
  * engine's alignment checks consume the SAME string — selector drift between
  * measurement and validation would silently misalign rows.
  */
-export const MEASURED_ELEMENTS_SELECTOR =
-  "[data-block-index]:not(.page-fragment [data-block-index]), " +
-  "[data-footnote-index]:not(.page-fragment [data-footnote-index])";
+export const MEASURED_BODY_SELECTOR =
+  "[data-block-index]:not(.page-fragment [data-block-index]):not(.page-preflight [data-block-index])";
+/** Issue #205 — the up-front overflow check's hidden page copies
+ * (.page-preflight) are never measured either. */
+export const MEASURED_FOOTNOTE_SELECTOR =
+  "[data-footnote-index]:not(.page-fragment [data-footnote-index]):not(.page-preflight [data-footnote-index])";
+export const MEASURED_ELEMENTS_SELECTOR = `${MEASURED_BODY_SELECTOR}, ${MEASURED_FOOTNOTE_SELECTOR}`;
 
 /**
  * Yield control to the main thread so paint/input can interleave with a

@@ -58,6 +58,7 @@ export class TriggerCoalescer {
   private timer: number | null = null;
   private readonly resizeObserver: ResizeObserver;
   private disconnected = false;
+  private held = false;
   private measuredWidth: number | null = null;
 
   constructor(opts: TriggerCoalescerOptions) {
@@ -83,7 +84,10 @@ export class TriggerCoalescer {
     this.resizeObserver.observe(opts.articleEl);
 
     // (4) Figure <img> load (capture so it catches the bubbling img load).
-    opts.articleEl.addEventListener("load", this.boundSchedule, true);
+    // Issue #205 — only loads in the MEASURED tree count: a visible page
+    // fragment is never measured (MEASURED_ELEMENTS_SELECTOR excludes it),
+    // so its image loading on a page turn must not queue a full pass.
+    opts.articleEl.addEventListener("load", this.boundLoad, true);
 
     // (3) document.fonts — observe a font-set change via the `loadingdone`
     // event (Baseline per MDN; the `onloadingdone` PROPERTY form has
@@ -111,11 +115,21 @@ export class TriggerCoalescer {
     this.scheduleTrigger();
   }
 
+  /** Issue #205 — the scope's inputs (fonts, images) are still settling
+   * before its first pass: triggers that arrive meanwhile (the
+   * ResizeObserver's initial delivery, image loads) are dropped, because
+   * the pending measureScopeNow() measures the settled state with fresh
+   * constraints anyway. */
+  holdForScope(): void {
+    this.held = true;
+  }
+
   /** A newly mounted navigation scope is ready to measure, not a burst of
    * geometry changes. Cancel any queued snapshot and use fresh constraints
    * now; the engine still owns font readiness and stale-result rejection. */
   measureScopeNow(): void {
     if (this.disconnected) return;
+    this.held = false;
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
       this.timer = null;
@@ -125,7 +139,7 @@ export class TriggerCoalescer {
 
   /** Schedule a debounced fire (coalesces a burst into one trigger). */
   private scheduleTrigger(): void {
-    if (this.disconnected) return;
+    if (this.disconnected || this.held) return;
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
     }
@@ -171,6 +185,12 @@ export class TriggerCoalescer {
 
   private readonly boundSchedule = (): void => this.scheduleTrigger();
 
+  private readonly boundLoad = (event: Event): void => {
+    const target = event.target;
+    if (target instanceof Element && target.closest(".page-fragment, .page-preflight")) return;
+    this.scheduleTrigger();
+  };
+
   /**
    * Tear down all four subscriptions + the debounce timer. Idempotent —
    * safe to call from a React cleanup effect that may run twice under
@@ -180,7 +200,7 @@ export class TriggerCoalescer {
     if (this.disconnected) return;
     this.disconnected = true;
     this.resizeObserver.disconnect();
-    this.opts.articleEl.removeEventListener("load", this.boundSchedule, true);
+    this.opts.articleEl.removeEventListener("load", this.boundLoad, true);
     if (this.fontsListenerAttached && typeof document.fonts?.removeEventListener === "function") {
       document.fonts.removeEventListener("loadingdone", this.boundSchedule);
     }

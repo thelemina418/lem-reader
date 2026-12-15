@@ -2749,6 +2749,43 @@ dialog.add-dialog {
   height: 100%;
 }
 
+/* ── Issue #205 — preparing a chapter up front ─────────────────────────────
+   .page-preflight holds hidden copies of the pages that are not on screen,
+   each in a box with the page viewport's exact geometry (inset 0 inside the
+   position:relative .page-viewport), so the overflow guard can check them
+   before the reader turns to them. Invisible and inert like the
+   measurement body; never measured (MEASURED_ELEMENTS_SELECTOR). */
+.page-preflight,
+.page-preflight-page {
+  position: absolute;
+  inset: 0;
+}
+.page-preflight {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.page-fragment-preflight {
+  height: 100%;
+}
+
+/* The cover keeps a chapter's page out of sight until it is prepared (the
+   page underneath is laid out, focusable and readable by assistive tech —
+   only the sighted paint waits). It takes the page's own paper, so a quick
+   open reads as a blank page for a moment, never as a flash of an
+   unprepared one. The page furniture waits with it. */
+.reader-cover {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-content);
+  background: var(--surface);
+}
+.page-viewport:has(> .reader-cover)
+  :is(.page-turn, .page-indicator, .reading-orientation, .progress-hairline) {
+  visibility: hidden;
+}
+
 /* ── Page indicator (D4-08 — decorative "N of M") ────────────────────────── */
 /* Fixed to the top-end corner, just under the 48px header. aria-hidden in
    the markup (PageIndicator.tsx) — the SectionAnnouncer live region

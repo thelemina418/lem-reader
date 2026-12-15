@@ -30,7 +30,8 @@ import type { BlockWindow } from "../pagination/blockWindow";
 import type { PageFragment, SourceCursor } from "../pagination/types";
 import { fragmentContainingOffset, pageStartGlobalOffset } from "../pagination/anchor";
 import { focusNewPageTop } from "./PageTurnControls";
-import { PaginatedSurface } from "./PaginatedSurface";
+import { PaginatedSurface, PREPARATION_CEILING_MS } from "./PaginatedSurface";
+import { useAssetsResolved } from "../content/assets/AssetProvider";
 import { acknowledgePaginationTurn } from "./paginationTurnReceipt";
 import type {
   AnchorChangeCause,
@@ -142,10 +143,15 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
     // projection (its alignment guard silently skips — and nothing re-fires
     // the scope measure when the last chunk lands).
     const projectionMounted = coldChunks === null || coldMount.mounted >= coldChunks.length;
+    // Issue #205 — the chapter is prepared before its first pass: the figure
+    // URLs must exist (so the projection's images can decode) and the
+    // preparation ceiling counts from this mount, measurement included.
+    const assetsResolved = useAssetsResolved();
+    const [preparationDeadline] = useState(() => performance.now() + PREPARATION_CEILING_MS);
     const { trustedView } = useMeasurement(
       article,
       measurementRef,
-      projectionMounted ? range : undefined,
+      projectionMounted && assetsResolved ? range : undefined,
       props.diagnostics,
       props.paginationRetryEpoch,
     );
@@ -586,6 +592,7 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
             {...props}
             ref={child}
             trustedView={trustedView}
+            preparationDeadline={props.preparationDeadline ?? preparationDeadline}
             initialAnchorOffset={anchor.current}
             hasPreviousWindow={previous}
             hasNextWindow={next}
