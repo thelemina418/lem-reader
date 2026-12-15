@@ -1007,6 +1007,9 @@ export const PROGRESS_MEASURES = [
   "book-progress",
   "pages-left",
 ] as const;
+/** Issue #207 — how the library shows books (CONTEXT.md "Shelf"): as
+ * covers on the shelf, or as rows among the articles. */
+export const BOOKS_SHOWN_AS = ["covers", "rows"] as const;
 /** Issue #197 — how a read-aloud marker (Spoken word / Spoken sentence) is
  * drawn: a fill, an underline, or both. The spoken word ALWAYS keeps an
  * underline (WCAG 1.4.1) — its "fill" is a fill plus a thin underline. */
@@ -1311,6 +1314,13 @@ const ReaderSettingsObjectSchema = z.object({
   // src/reader/progressMeasure.ts is the one place absence is interpreted.
   // Kept LAST so every older block's key order stays a prefix of this one.
   progressMeasure: z.enum(PROGRESS_MEASURES).optional(),
+  // Issue #207 — how the library shows books (CONTEXT.md "Shelf"): covers
+  // on the shelf or rows among the articles. A device setting in the
+  // progressMeasure mould: an ADDITIVE OPTIONAL with no hydration default
+  // and no schemaVersion bump. Absence READS as "covers"
+  // (src/ingestion/library/booksShownAs.ts is the one place absence is
+  // interpreted). Kept LAST so every older block's key order stays a prefix.
+  booksShownAs: z.enum(BOOKS_SHOWN_AS).optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1320,6 +1330,8 @@ export type ProgressRibbonThickness = (typeof PROGRESS_RIBBON_THICKNESSES)[numbe
 export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number];
 /** Issue #206 — the page indicator's progress measure. */
 export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
+/** Issue #207 — the library's book display ("covers" or "rows"). */
+export type BooksShownAs = (typeof BOOKS_SHOWN_AS)[number];
 /** Issue #168 — the ribbon's color source ("theme", a highlight color, or
  * "custom"). */
 export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;

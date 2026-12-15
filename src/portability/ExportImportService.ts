@@ -704,6 +704,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // Issue #206 — the progress measure: an additive optional, present
       // only when the export carried it.
       progressMeasure: p.progressMeasure,
+      // Issue #207 — how the library shows books: an additive optional,
+      // present only when the export carried it.
+      booksShownAs: p.booksShownAs,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

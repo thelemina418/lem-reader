@@ -43,6 +43,7 @@ import { HighlightSlotSettings } from "./HighlightSlotSettings";
 import { ProgressRibbonSettings } from "./ProgressRibbonSettings";
 import { SpokenMarkerSettings } from "./SpokenMarkerSettings";
 import { DEFAULT_PROGRESS_MEASURE, PROGRESS_MEASURE_OPTIONS } from "./progressMeasure";
+import { BOOKS_SHOWN_AS_OPTIONS, booksShownAs } from "../ingestion/library/booksShownAs";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { useSettings } from "../settings/SettingsContext";
@@ -923,6 +924,28 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               </label>
               <p id="page-turn-motion-help" className="settings-help">
                 A gentle fade between pages. Follows your device's reduced-motion setting.
+              </p>
+            </fieldset>
+            {/* Issue #207 — how the library shows books (CONTEXT.md "Shelf"),
+                a device setting stored with the other reader preferences:
+                covers on the shelf above the articles, or rows among them. */}
+            <fieldset className="settings-section" aria-describedby="books-shown-as-help">
+              <legend>Books shown as</legend>
+              {BOOKS_SHOWN_AS_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="books-shown-as"
+                    value={option.id}
+                    checked={booksShownAs(settings.booksShownAs) === option.id}
+                    onChange={() => update({ booksShownAs: option.id })}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+              <p id="books-shown-as-help" className="settings-help">
+                Covers puts your books on a shelf above your articles. Rows lists them with your
+                articles.
               </p>
             </fieldset>
           </details>
