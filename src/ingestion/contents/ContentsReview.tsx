@@ -17,7 +17,7 @@ import {
   type HeadingRow,
   type ReviewDocument,
   type ReviewEdits,
-} from "./contentsReview";
+} from "./contentsReviewModel";
 import type { ChapterLevel } from "./chapterLevels";
 import "./contentsReview.css";
 

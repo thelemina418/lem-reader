@@ -13,7 +13,7 @@
 //     a chapter as ingested.
 import type { Book, CanonicalArticle, ChapterChoice } from "../../content/schema";
 import type { PdfEvidence } from "../types";
-import { NO_EDITS, pdfBookPlan } from "./contentsReview";
+import { NO_EDITS, pdfBookPlan } from "./contentsReviewModel";
 import { planFromChoice, splitPdfBook, type PdfBookSplit } from "./pdfBook";
 
 /** The re-read PDF divided into the saved book's chapters. */

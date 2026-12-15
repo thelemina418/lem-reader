@@ -69,7 +69,7 @@ import {
   preflightBatch,
   runPreflightChecks,
   type PreflightLayout,
-} from "./pagePreflight";
+} from "./pagePreflightModel";
 import { PagePreflight } from "./PagePreflight";
 import {
   fragmentContainingOffset,

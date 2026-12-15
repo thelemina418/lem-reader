@@ -28,7 +28,7 @@ import { dexieLibrarySource } from "../../../src/ingestion/LibrarySource";
 import { hasBook, saveBook } from "../../../src/persistence/booksStore";
 import { renderPdfCover } from "../../../src/ingestion/pdfClient";
 import { addToLibrary, prepareFile } from "../../../src/ingestion/addToLibrary";
-import { NO_EDITS, blockKey } from "../../../src/ingestion/contents/contentsReview";
+import { NO_EDITS, blockKey } from "../../../src/ingestion/contents/contentsReviewModel";
 import { evidence, pdfArticle } from "./pdfBookFixture";
 
 const article = pdfArticle();

@@ -49,7 +49,7 @@ import {
   NO_EDITS,
   type ReviewDocument,
   type ReviewEdits,
-} from "../../src/ingestion/contents/contentsReview";
+} from "../../src/ingestion/contents/contentsReviewModel";
 import { evidence, pdfArticle } from "../unit/ingestion/pdfBookFixture";
 
 const events: string[] = [];

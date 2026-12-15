@@ -117,7 +117,7 @@ import {
   headingsUncertain,
   type ReviewDocument,
   type ReviewEdits,
-} from "./contents/contentsReview";
+} from "./contents/contentsReviewModel";
 import { defaultChapterLevel, suggestsBook } from "./contents/chapterLevels";
 import { opensReview, reviewContentsChoice } from "./contents/reviewContentsChoice";
 import { peekPdfOutline } from "./pdfClient";

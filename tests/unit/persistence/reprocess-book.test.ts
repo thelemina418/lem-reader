@@ -342,7 +342,7 @@ describe("reprocessing a PDF book (issue #208)", () => {
     const { db } = await import("../../../src/persistence/db");
     const { saveBook } = await import("../../../src/persistence/booksStore");
     const { buildReviewSave, NO_EDITS } =
-      await import("../../../src/ingestion/contents/contentsReview");
+      await import("../../../src/ingestion/contents/contentsReviewModel");
     const { carryPdfChoice } = await import("../../../src/ingestion/contents/chapterChoiceCarry");
     const { evidence, p, pdfArticle } = await import("../ingestion/pdfBookFixture");
     const { previewBookReprocess, applyBookReprocess } =

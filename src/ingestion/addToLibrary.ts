@@ -49,7 +49,7 @@ import {
   buildReviewSave,
   type ReviewDocument,
   type ReviewEdits,
-} from "./contents/contentsReview";
+} from "./contents/contentsReviewModel";
 import { pdfBookId } from "./contents/pdfBook";
 import { renderPdfCover } from "./pdfClient";
 import { dexieLibrarySource } from "./LibrarySource";

@@ -18,7 +18,7 @@ import {
   type HeadingEdit,
   type ReviewDocument,
   type ReviewEdits,
-} from "../../../src/ingestion/contents/contentsReview";
+} from "../../../src/ingestion/contents/contentsReviewModel";
 import { OPENING_PAGES_TITLE, splitPdfBook } from "../../../src/ingestion/contents/pdfBook";
 import { evidence, h, p, pdfArticle } from "./pdfBookFixture";
 

@@ -10,7 +10,7 @@ import {
   pageKeys,
   preflightBatch,
   runPreflightChecks,
-} from "../../../src/reader/pagePreflight";
+} from "../../../src/reader/pagePreflightModel";
 
 function page(pageIndex: number, blockIndex: number, start = 0, end = 100): PageFragment {
   return {

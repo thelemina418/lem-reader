@@ -41,7 +41,7 @@
     "perf:toc-panel": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts toc-panel.harness --project=chromium # issue #182: Contents panel open / jump / scroll on a 1,000-entry work (report-only)",
     "perf:chapter-open-turns": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts chapter-open-turns.harness --project=chromium # issue #204: open a book chapter, then time the first three turns with no settle wait (report-only)",
     "perf:rebaseline": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts perf.harness && node tests/e2e/perf/budget.compare.ts --write-baseline",
-    "lint": "eslint . && node scripts/check-no-danger.js && node scripts/check-pagination-no-default.mjs # eslint + the ING-07 no-dangerouslySetInnerHTML gate + the #255 pagination no-default gate",
+    "lint": "eslint . && node scripts/check-no-danger.js && node scripts/check-pagination-no-default.mjs && node scripts/check-case-collisions.mjs # eslint + the ING-07 no-dangerouslySetInnerHTML gate + the #255 pagination no-default gate + the case-insensitive path gate (macOS runners)",
     "lint:no-danger": "node scripts/check-no-danger.js # rejects dangerouslySetInnerHTML in src/server/functions (ING-07)",
     "typecheck": "tsc",
     "format": "prettier --write .",
