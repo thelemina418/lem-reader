@@ -13,7 +13,11 @@ import {
 } from "../../../src/reader/pagePreflight";
 
 function page(pageIndex: number, blockIndex: number, start = 0, end = 100): PageFragment {
-  return { schemaVersion: 1, pageIndex, blocks: [{ blockIndex, startGrapheme: start, endGrapheme: end }] };
+  return {
+    schemaVersion: 1,
+    pageIndex,
+    blocks: [{ blockIndex, startGrapheme: start, endGrapheme: end }],
+  };
 }
 
 const pages = [page(0, 0), page(1, 1), page(2, 2), page(3, 3), page(4, 4)];
@@ -98,7 +102,11 @@ describe("runPreflightChecks", () => {
   });
 
   it("skips a page without a laid-out copy", () => {
-    const outcome = runPreflightChecks([1, 2], (i) => (i === 1 ? null : el(i)), () => null);
+    const outcome = runPreflightChecks(
+      [1, 2],
+      (i) => (i === 1 ? null : el(i)),
+      () => null,
+    );
     expect(outcome).toEqual({ kind: "verified", verified: [2] });
   });
 });

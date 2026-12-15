@@ -272,10 +272,9 @@ test("paginated cold load: no scroll-then-swap — placeholder frame is the firs
     "no [data-block-index] may be inserted outside the measurement clone before the first page fragment",
   ).toBe(0);
   // The calm placeholder was observed inside the page viewport.
-  expect(
-    state.sawPlaceholder,
-    "the pending page cover must appear before the first fragment",
-  ).toBe(true);
+  expect(state.sawPlaceholder, "the pending page cover must appear before the first fragment").toBe(
+    true,
+  );
   // The pinned class was never stripped off the article.
   expect(state.sawClassDrop, "the article must never drop the pinned surface class").toBe(false);
 

@@ -33,7 +33,10 @@ describe("loadingLabel", () => {
   const library = {
     books: [book],
     chaptersByBook: new Map([
-      ["b", [chapter("c1", "Prologue"), chapter("c4", "The Long Field"), chapter("c3", "Chapter 3")]],
+      [
+        "b",
+        [chapter("c1", "Prologue"), chapter("c4", "The Long Field"), chapter("c3", "Chapter 3")],
+      ],
     ]),
   };
 

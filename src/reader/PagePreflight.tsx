@@ -20,7 +20,10 @@ export interface PagePreflightProps {
   indices: readonly number[];
   /** Called once per pass, after layout, with each laid-out page's fragment
    * element (keyed by page index) and the pages it was laid out from. */
-  onLaidOut: (pages: readonly PageFragment[], elementFor: (index: number) => HTMLElement | null) => void;
+  onLaidOut: (
+    pages: readonly PageFragment[],
+    elementFor: (index: number) => HTMLElement | null,
+  ) => void;
 }
 
 export function PagePreflight({ article, pages, indices, onLaidOut }: PagePreflightProps) {

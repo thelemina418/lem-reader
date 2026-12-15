@@ -28,7 +28,9 @@ function pendingImages(root: HTMLElement): HTMLImageElement[] {
 
 function fontsSettled(): boolean {
   const fonts = typeof document !== "undefined" ? document.fonts : undefined;
-  return fonts === undefined || typeof fonts.ready?.then !== "function" || fonts.status === "loaded";
+  return (
+    fonts === undefined || typeof fonts.ready?.then !== "function" || fonts.status === "loaded"
+  );
 }
 
 /**
@@ -56,7 +58,9 @@ export function whenMeasurementInputsReady(
   const fonts = typeof document !== "undefined" ? document.fonts : undefined;
   if (fonts !== undefined && typeof fonts.ready?.then === "function") waits.push(fonts.ready);
   for (const img of pendingImages(root)) {
-    waits.push(typeof img.decode === "function" ? img.decode().catch(() => undefined) : Promise.resolve());
+    waits.push(
+      typeof img.decode === "function" ? img.decode().catch(() => undefined) : Promise.resolve(),
+    );
   }
   if (waits.length === 0) return Promise.resolve();
   return new Promise<void>((resolve) => {

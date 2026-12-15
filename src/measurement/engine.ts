@@ -234,8 +234,9 @@ export class MeasurementEngine {
         : endBlock - startBlock + wholeNotes.length;
       const bodyElements =
         this.opts.articleEl.querySelectorAll<HTMLElement>(MEASURED_BODY_SELECTOR);
-      const footnoteElements =
-        this.opts.articleEl.querySelectorAll<HTMLElement>(MEASURED_FOOTNOTE_SELECTOR);
+      const footnoteElements = this.opts.articleEl.querySelectorAll<HTMLElement>(
+        MEASURED_FOOTNOTE_SELECTOR,
+      );
       if (
         domBlocks.length !== expectedRows ||
         (this.opts.blockWindow &&
