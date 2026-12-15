@@ -401,7 +401,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (16 — named custom themes, #171); v17+ refuses.
+  //    BUNDLE_WRITER_VERSION (17 — PDF books, chapter choices and heading
+  //    renames, #208); v18+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));

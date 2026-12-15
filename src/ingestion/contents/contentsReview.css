@@ -168,13 +168,13 @@
   color: var(--ink-soft);
 }
 
-.contents-review-lines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
 .contents-review-lines[open] {
   padding-bottom: var(--space-xs);
+}
+.contents-review-lines > label,
+.contents-review-lines > input {
+  display: block;
+  margin-top: var(--space-sm);
 }
 .contents-review-lines > summary {
   display: flex;
@@ -188,18 +188,28 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-.contents-review-lines > :not(summary) + * {
+.contents-review-lines > p,
+.contents-review-lines > ul {
+  margin-top: var(--space-sm);
+}
+.contents-review-lines .meta + .meta {
   margin-top: var(--space-sm);
 }
 .contents-review-candidates > li {
   border-bottom: 1px solid var(--hairline);
 }
-.contents-review-status:empty {
-  display: none;
-}
-.contents-review-status {
+/* The announcement reads as a quiet caption under the tree, not a card. */
+.contents-review .contents-review-status {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   font: 14px/1.45 var(--font-ui);
   color: var(--ink-soft);
+}
+.contents-review .contents-review-status:empty {
+  display: none;
 }
 
 @media (max-width: 480px) {
@@ -212,6 +222,6 @@
   }
   .contents-review-segments {
     display: grid;
-    grid-auto-flow: row;
+    grid-auto-columns: minmax(0, 1fr);
   }
 }

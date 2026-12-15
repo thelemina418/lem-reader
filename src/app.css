@@ -2358,6 +2358,12 @@ dialog.add-dialog {
 .add-as-picker .meta {
   margin-top: var(--space-sm);
 }
+/* Three actions (Cancel, Review contents or Add now, Add): the status
+   caption takes its own line above them instead of squeezing the row. */
+.add-dialog-actions.has-three .add-dialog-status {
+  flex-basis: 100%;
+  min-height: 0;
+}
 .add-review {
   display: flex;
   flex-direction: column;
@@ -2397,6 +2403,10 @@ dialog.add-dialog {
   }
   .add-source-segments {
     grid-template-columns: 1fr;
+  }
+  /* Two choices stay side by side even on a phone. */
+  .add-source-segments.add-as-segments {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .add-dialog-actions > button {
     flex: 1;

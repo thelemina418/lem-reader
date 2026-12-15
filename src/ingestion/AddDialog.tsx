@@ -380,6 +380,13 @@ export function AddDialog({
   }
 
   const submitting = status === "submitting";
+  // Issue #208 — "Review contents" is offered beside Add for a picked PDF
+  // or EPUB.
+  const offersReview =
+    !transcriptMode &&
+    !reviewMode &&
+    source === "file" &&
+    (pickedKind === "pdf" || pickedKind === "epub");
   // Per-source enabled gate of the shared bottom submit — the SAME rule
   // each source's own form enforces, as one map lookup (issue #84 review:
   // the per-source ternary cascade collapses here).
@@ -1069,6 +1076,16 @@ export function AddDialog({
               disabled={submitting}
               onChange={(e) => handleFilePicked(e.target.files?.[0])}
             />
+            {hasFile && (
+              <button
+                type="button"
+                className="btn btn-quiet add-remove-file"
+                disabled={submitting}
+                onClick={resetFilePick}
+              >
+                Remove file
+              </button>
+            )}
             {/* Issue #208 — a PDF can be added as one article (the default,
                 exactly as before) or as a book divided into chapters. */}
             {pickedKind === "pdf" && (
@@ -1103,16 +1120,6 @@ export function AddDialog({
               </fieldset>
             )}
             {pickedKind === "epub" && <p className="meta">An EPUB is added as a book.</p>}
-            {hasFile && (
-              <button
-                type="button"
-                className="btn btn-quiet add-remove-file"
-                disabled={submitting}
-                onClick={resetFilePick}
-              >
-                Remove file
-              </button>
-            )}
           </form>
         </div>
         {/* Issue #84 (decision #70) — the paste-transcript fallback is an
@@ -1288,7 +1295,11 @@ export function AddDialog({
           )}
         </div>
 
-        <div className="dialog-actions add-dialog-actions">
+        <div
+          className={`dialog-actions add-dialog-actions${
+            reviewMode || offersReview ? " has-three" : ""
+          }`}
+        >
           {/* The ONE status region lives IN the actions row, beside the
               button that started the work: submitting progress and every
               refusal copy (incl. the bot-check context that explains the
@@ -1328,19 +1339,16 @@ export function AddDialog({
           {/* Issue #208 — "Review contents" beside Add for a picked PDF or
               EPUB; inside the review, "Add now" saves the defaults and
               "Add" saves the reader's edits. */}
-          {!transcriptMode &&
-            !reviewMode &&
-            source === "file" &&
-            (pickedKind === "pdf" || pickedKind === "epub") && (
-              <button
-                type="button"
-                className="btn btn-quiet add-dialog-review"
-                disabled={submitting}
-                onClick={() => void runFile(true)}
-              >
-                Review contents
-              </button>
-            )}
+          {offersReview && (
+            <button
+              type="button"
+              className="btn btn-quiet add-dialog-review"
+              disabled={submitting}
+              onClick={() => void runFile(true)}
+            >
+              Review contents
+            </button>
+          )}
           {reviewMode && (
             <button
               type="button"
