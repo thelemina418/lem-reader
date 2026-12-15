@@ -48,6 +48,7 @@
 // client bundle does not grow.
 import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } from "unpdf";
 import type { Block, InlineRun, OutlineChapter } from "../src/content/schema";
+import type { PdfOutlineEntry } from "../src/ingestion/types";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
@@ -579,6 +580,9 @@ export interface OutlineTarget {
    * treated as "top of page". */
   destY: number | null;
   level: 2 | 3 | 4 | 5 | 6;
+  /** Issue #208 — the entry's depth in the outline tree (top level = 0),
+   * unclamped: the Contents review's "Chapters from: level 1 / 2 / 3". */
+  depth: number;
   /** Issue #121 — a chapter entry: top level, or a child of the one
    * top-level entry when that single entry wraps the whole document (the
    * EPUB table-of-contents rule). Deeper entries are sections, never
@@ -645,6 +649,7 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
         pageIndex,
         destY: destTopY(dest),
         level,
+        depth,
         chapter: depth === chapterDepth,
       });
     } catch {
@@ -1384,6 +1389,15 @@ export interface PdfToBlocksResult {
    * outline order: the block index (into `blocks`) and the outline's title.
    * [] when the PDF has no outline or no chapter entry landed. */
   outlineChapters: OutlineChapter[];
+  /** Issue #208 — every outline entry that landed on a block, at every
+   * depth, in outline order: the evidence a PDF added as a book is divided
+   * by (Contents review). [] without an outline. Never stored on the
+   * article: it rides the ingest response only. */
+  outlineEntries: PdfOutlineEntry[];
+  /** Issue #208 — the 1-based page each block came from (one per block),
+   * so a chapter of a PDF book keeps the reading-order flags of its own
+   * pages. Rides the ingest response only. */
+  blockPages: number[];
 }
 
 /**
@@ -1492,6 +1506,8 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     // evidence: the chapter starts there whether or not the block is
     // corroborated as a heading below.
     const chapterLandings: { draft: DraftBlock; title: string }[] = [];
+    // Issue #208 — where EVERY entry landed, with its outline depth.
+    const entryLandings: { draft: DraftBlock; title: string; depth: number }[] = [];
     for (const target of outlineTargets) {
       const candidates = drafts.filter(
         (d) => (d.kind === "paragraph" || d.kind === "heading") && d.pageIndex === target.pageIndex,
@@ -1521,6 +1537,13 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       if (target.chapter && chosen !== null) {
         // The cap is the schema's; a real outline title is far shorter.
         chapterLandings.push({ draft: chosen, title: target.title.trim().slice(0, 1000) });
+      }
+      if (chosen !== null) {
+        entryLandings.push({
+          draft: chosen,
+          title: target.title.trim().slice(0, 1000),
+          depth: target.depth,
+        });
       }
       // Resolve geometry against the original candidates, including already
       // matched blocks. Duplicate bookmarks must not drift into later prose.
@@ -1650,10 +1673,22 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       blockIndex: drafts.indexOf(followMerges(draft, mergedInto)),
       title,
     }));
+    // A landing whose line no block holds any more is dropped on purpose:
+    // the entry then simply offers no chapter start in Contents review.
+    const outlineEntries = entryLandings
+      .map(({ draft, title, depth }) => ({
+        blockIndex: drafts.indexOf(followMerges(draft, mergedInto)),
+        title,
+        depth,
+      }))
+      .filter((entry) => entry.blockIndex >= 0);
+    const blockPages = drafts.map((draft) => draft.pageIndex + 1);
 
     return {
       blocks,
       outlineChapters,
+      outlineEntries,
+      blockPages,
       footnotes: [], // PDF footnotes are body text in Phase 11 (Pattern 1)
       lang: "en", // English-only corpus per Pitfall 5 scope note
       provenancePartial:

@@ -72,67 +72,23 @@ import {
   type OutlineChapter,
   type TranscriptMeta,
 } from "../src/content/schema";
-import {
-  normalizeText,
-  graphemeClusters,
-  deriveQuoteSelector,
-  resolveQuoteSelector,
-} from "../src/content/normalizeText";
+import { probeRoundTripAnchor } from "../src/content/anchorProbe";
 import type {
   IngestionFailureReason,
   IngestionRequest,
   IngestionResponse,
   FeedPreview,
+  PdfEvidence,
+  PdfOutlineEntry,
 } from "../src/ingestion/types";
 import { FeedPreviewSchema } from "../src/ingestion/types";
 import { normalizeForTitleMatch } from "./titleMatch";
 
-/**
- * probeRoundTripAnchor — the SC#1 anchor probe (ADR-0003: a detector, not a
- * gate). Samples 5 grapheme offsets (0, 25%, 50%, 75%, near-end) on the
- * article's normalized text, derives a TextQuoteSelector at each, and resolves
- * it via the SHIPPED resolveQuoteSelector (Pitfall 2 — no fork). Runs AFTER
- * ArticleSchema.parse so the probe receives a validated article.
- *
- * Outcomes:
- *   - "pass"      every sample resolved confidently.
- *   - "ambiguous" some sample's quote text occurs more than once (e.g. a
- *                 repeated epigraph or opening) — the TEXT is fully readable;
- *                 the article is admitted with annotationsDegraded so the
- *                 reader sees "Highlights may be unreliable on this article."
- *   - "orphan"    a selector derived from the article itself resolved to
- *                 nothing — a derive/resolve asymmetry bug, not a content
- *                 property. Still refused (round-trip-anchor-failed) as a bug
- *                 canary; this should never fire for real input.
- */
-export type AnchorProbeResult = "pass" | "ambiguous" | "orphan";
-
-export function probeRoundTripAnchor(article: CanonicalArticle): AnchorProbeResult {
-  const total = graphemeClusters(normalizeText(article), article.lang).length;
-
-  // 5 deterministic sample offsets (start, 25%, 50%, 75%, near-end).
-  const samples = [
-    0,
-    Math.floor(total * 0.25),
-    Math.floor(total * 0.5),
-    Math.floor(total * 0.75),
-    Math.max(0, total - 32),
-  ];
-
-  for (const start of samples) {
-    const end = Math.min(total, start + 20);
-    if (end <= start) continue; // skip degenerate ranges (e.g. total < 20)
-    const selector = deriveQuoteSelector(article, { start, end });
-    const resolved = resolveQuoteSelector(article, selector, { start, end });
-    // resolveQuoteSelector returns TextPositionSelector | "ambiguous" | "orphan".
-    // Any non-confident resolution is reported; the CALLER decides policy
-    // (ambiguous → admitted flagged, orphan → refused — ADR-0003).
-    if (resolved === "ambiguous" || resolved === "orphan") {
-      return resolved;
-    }
-  }
-  return "pass";
-}
+// probeRoundTripAnchor (the SC#1 anchor probe, ADR-0003) lives in
+// src/content/anchorProbe.ts since issue #208: a PDF added as a book is
+// divided into chapters in the browser, and each chapter runs the same
+// probe. Re-exported here for the existing callers and tests.
+export { probeRoundTripAnchor, type AnchorProbeResult } from "../src/content/anchorProbe";
 
 /**
  * unsupportedPartsWarning — the count-first extractionWarnings line for
@@ -355,11 +311,11 @@ export function consumeDuplicatedTitle(blocks: Block[], title: string): Block[] 
  * blocks (0 or 1). A landing on the dropped title block moves to the block
  * that now opens the work (the chapter starts where the title stood).
  */
-export function shiftOutlineChapters(
-  entries: readonly OutlineChapter[],
+export function shiftOutlineChapters<T extends OutlineChapter>(
+  entries: readonly T[],
   consumed: number,
   blockCount: number,
-): OutlineChapter[] {
+): T[] {
   // A landing on the dropped title gives way to one on the block after it:
   // that entry names the chapter actually there.
   const opened = entries.some((entry) => entry.blockIndex === consumed);
@@ -834,6 +790,10 @@ export async function ingest(
     // Issue #121 — the pdf branch's outline chapter landings (block index +
     // outline title). [] for every other path and for outline-less PDFs.
     let pdfOutlineChapters: OutlineChapter[] = [];
+    // Issue #208 — the pdf branch's full outline landings and per-block
+    // pages: response-only evidence for adding the PDF as a book.
+    let pdfOutlineEntries: PdfOutlineEntry[] = [];
+    let pdfBlockPages: number[] = [];
     // transcriptMeta + transcriptWarnings — the #39 youtube branch's block-
     // keyed timing metadata (ingestionMeta.transcript) and its chapter
     // edge-rule disclosures (merged into extractionWarnings). Undefined/[]
@@ -1016,6 +976,8 @@ export async function ingest(
       // PDF outline evidence is positional (issue #121), not title-matched.
       outlineEvidence = [];
       pdfOutlineChapters = extracted.outlineChapters;
+      pdfOutlineEntries = extracted.outlineEntries;
+      pdfBlockPages = extracted.blockPages;
       // D7-07 immutability mirror — id = pdf-<shortHash(base64 channel)>.
       id = `pdf-${shortHash(b64)}`;
       source = "pdf";
@@ -1173,6 +1135,18 @@ export async function ingest(
       blocks.length - effectiveBlocks.length,
       effectiveBlocks.length,
     );
+    // Issue #208 — the same shift for the book evidence (the shift rule only
+    // reads blockIndex, so the depth rides along untouched).
+    const pdfEvidence: PdfEvidence | undefined = hasPdf
+      ? {
+          outline: shiftOutlineChapters(
+            pdfOutlineEntries,
+            blocks.length - effectiveBlocks.length,
+            effectiveBlocks.length,
+          ),
+          blockPages: pdfBlockPages.slice(blocks.length - effectiveBlocks.length),
+        }
+      : undefined;
 
     // ADR-0003 — count-first disclosure whenever unsupported blocks are
     // present: the article-level note ("Some content could not be processed.
@@ -1287,6 +1261,7 @@ export async function ingest(
         state: confidence.state === "confident" ? "confident" : "low",
       },
       assets: assetEnvelopes,
+      ...(pdfEvidence !== undefined ? { pdf: pdfEvidence } : {}),
     };
   } catch (e) {
     // T-7-23 (Repudiation): every refusal path produces a typed

@@ -34,12 +34,14 @@ import {
   FeedPreviewSchema,
   IngestionResponseSchema,
   MAX_PREFERRED_LANGUAGES,
+  PdfEvidenceSchema,
 } from "./types";
 import type {
   AssetEnvelope,
   FeedPreview,
   IngestionFailureReason,
   IngestionResponse,
+  PdfEvidence,
 } from "./types";
 import { base64ToBytes } from "./ingestCopy";
 
@@ -74,6 +76,28 @@ export interface IngestionSuccess {
   article: CanonicalArticle;
   confidence: { state: "confident" | "low" };
   assets: ValidatedAsset[];
+  /** Issue #208 — a PDF's book evidence (outline landings at every depth,
+   * the page of each block), re-validated against the article it came
+   * with. Absent for every other source. Never saved on the article. */
+  pdf?: PdfEvidence;
+}
+
+/**
+ * pdfEvidenceFor — Zod-parse the response's PDF evidence and check it
+ * against the article it rides with: every landing must name one of the
+ * article's blocks and there must be one page per block. Evidence that does
+ * not fit is dropped whole (the PDF can still be added; as a book it is then
+ * divided by its headings, as a PDF with no outline would be), never
+ * trusted in part.
+ */
+export function pdfEvidenceFor(raw: unknown, article: CanonicalArticle): PdfEvidence | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = PdfEvidenceSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const blockCount = article.blocks.length;
+  if (parsed.data.blockPages.length !== blockCount) return undefined;
+  if (parsed.data.outline.some((entry) => entry.blockIndex >= blockCount)) return undefined;
+  return parsed.data;
 }
 
 /** ValidatedAsset — one envelope asset that crossed the network boundary and
@@ -498,6 +522,7 @@ async function ingest(
   // (decode + byteLength + assetId re-hash — Pitfall 10) before exposure.
   const envelopeAssets = z.array(AssetEnvelopeSchema).parse(json.assets ?? []);
   const assets = await validateEnvelopeAssets(envelopeAssets);
+  const pdf = pdfEvidenceFor((json as { pdf?: unknown }).pdf, article);
 
-  return { article, confidence: json.confidence, assets };
+  return { article, confidence: json.confidence, assets, ...(pdf !== undefined ? { pdf } : {}) };
 }

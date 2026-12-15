@@ -197,3 +197,47 @@ describe("shiftOutlineChapters — landings after the doubled title is consumed"
     expect(shiftOutlineChapters(entries, 0, 3)).toEqual(entries);
   });
 });
+
+describe("ingest — PDF book evidence on the response (issue #208)", () => {
+  async function respond(outlines?: OutlineEntry[]) {
+    const bytes = serializePdf({ pages: PAGES, ...(outlines ? { outlines } : {}) });
+    const response = await ingest({ pdf: bytes.toString("base64"), filename: "quarterly.pdf" });
+    if (!response.ok || !("article" in response)) throw new Error("expected an article");
+    return response;
+  }
+
+  it("carries every landed outline entry with its depth, and a page per block", async () => {
+    const response = await respond([
+      {
+        ...TOP_LEVEL[0]!,
+        children: [{ title: "The pull quote", pageIndex: 1, top: 638 }],
+      },
+      TOP_LEVEL[1]!,
+      TOP_LEVEL[2]!,
+    ]);
+    const evidence = response.pdf!;
+    expect(evidence.outline.map((e) => [e.title, e.depth])).toEqual([
+      ["River keepers", 0],
+      ["The pull quote", 1],
+      ["Night trains", 0],
+      ["The salt marsh", 0],
+    ]);
+    expect(evidence.blockPages).toHaveLength(response.article.blocks.length);
+    // Each landing names the block its destination landed on.
+    const landing = response.article.blocks[evidence.outline[2]!.blockIndex]!;
+    expect("content" in landing && landing.content[0]!.text).toBe("Night Trains of the North");
+    expect(evidence.blockPages[evidence.outline[2]!.blockIndex]).toBe(3);
+  });
+
+  it("never stores the evidence on the article itself", async () => {
+    const response = await respond(TOP_LEVEL);
+    expect(Object.keys(response.article.ingestionMeta!)).not.toContain("pdf");
+    expect(Object.keys(response.article)).not.toContain("pdf");
+  });
+
+  it("sends an empty outline for a PDF with no outline", async () => {
+    const response = await respond();
+    expect(response.pdf!.outline).toEqual([]);
+    expect(response.pdf!.blockPages).toHaveLength(response.article.blocks.length);
+  });
+});
