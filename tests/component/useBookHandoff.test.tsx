@@ -257,6 +257,25 @@ describe("useBookHandoff — the chapter-crossing lifecycle", () => {
     expect(handoff.standDownRestoreFor(laterArrival)).toBe(false);
   });
 
+  it("a later visit that returns the SAME object (a kept chapter, issue #205) restores normally", async () => {
+    const { handoff } = mountHook();
+    const kept = chapterOf("bc-c1");
+    act(() => {
+      handoff.beginBoundaryTurn({ targetId: "bc-c1", direction: "next", flushDeparting: () => {} });
+    });
+    await act(settleFrame);
+    act(() => {
+      handoff.supersede("bc-c1"); // the crossing's own arrival keeps it
+      handoff.consumeArrival(kept);
+    });
+    expect(handoff.standDownRestoreFor(kept)).toBe(true);
+    // Out through a chapter link and back again — no crossing intent; the
+    // chapter cache hands back the very same object.
+    act(() => handoff.supersede("bc-c0"));
+    act(() => handoff.supersede("bc-c1"));
+    expect(handoff.standDownRestoreFor(kept)).toBe(false);
+  });
+
   it("unmount cancels a pending navigation (leaving the book aborts the handoff)", async () => {
     const { handoff, unmount } = mountHook();
     act(() => {

@@ -248,6 +248,13 @@ export interface PaginatedSurfaceProps {
    */
   preparationDeadline?: number;
   /**
+   * Issue #205 — the chapter's first scope, measured ahead of time while the
+   * reader finished the previous chapter. Read by the windowed adapter only
+   * (it seeds its measurement when the text, scope and constraints match);
+   * the single-scope surface ignores it.
+   */
+  preparedView?: MeasurementResult | null;
+  /**
    * Issue #205 — false on mount; true once the chapter is prepared: pages
    * committed, the page on screen checked, and every other page checked off
    * screen (or the deadline passed). The host keeps the page covered by its
@@ -291,6 +298,9 @@ export interface PageState {
   atEnd?: boolean;
   scopeLabel?: string;
   windowStart?: number;
+  /** Issue #205 — a surface that splits the work into scopes says whether
+   * the current page is in its last one (undefined: a single scope). */
+  inLastScope?: boolean;
   /**
    * Issue #236 — the committed page's canonical D-05 start offset (the page
    * fragment's first block). Orientation currency: the host resolves this
@@ -1062,7 +1072,8 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       [pages, verified, preflightLayout, preflightHalted, pageContentBoxHeightPx],
     );
     const allVerified = useMemo(
-      () => (pages && pages.length > 0 ? allPagesVerified(pages, verified, preflightLayout) : false),
+      () =>
+        pages && pages.length > 0 ? allPagesVerified(pages, verified, preflightLayout) : false,
       [pages, verified, preflightLayout],
     );
 
@@ -1083,7 +1094,8 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
             pages: forPages as PageFragment[],
             overflowingPageIndex: index,
             fragmentEl,
-            pageContentBoxHeightPx: fragmentEl.parentElement?.clientHeight ?? pageContentBoxHeightPx,
+            pageContentBoxHeightPx:
+              fragmentEl.parentElement?.clientHeight ?? pageContentBoxHeightPx,
             tolerance: TOLERANCE_PX,
             diagnostics,
             signal,

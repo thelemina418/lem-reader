@@ -158,6 +158,8 @@ import { flippedAppearance } from "../settings/themeResolution";
 // pages will (decode is paint, never layout — D20-13).
 import { AssetProvider } from "../content/assets/AssetProvider";
 import { applyCorrections } from "../content/corrections/engine";
+import { useChapterPrefetch } from "../reader/prefetch/useChapterPrefetch";
+import { nearChapterEnd } from "../reader/prefetch/preparedChapters";
 import { storedOffsetInShown } from "../content/corrections/positions";
 import type { Correction } from "../content/schema";
 import { loadCorrections } from "../persistence/correctionsStore";
@@ -2435,6 +2437,19 @@ export function ArticleView({
       setSurfacePrepared(false);
     }
   }, [paginatedActive]);
+  // Issue #205 — the next chapter is prepared ahead from the last pages of
+  // this one (read in idle time, its first pages measured offscreen), so the
+  // turn past the chapter's end usually shows no loading state.
+  const chapterPrefetch = useChapterPrefetch({
+    original: originalArticle,
+    corrections,
+    prevId: chapterContext?.prevId,
+    nextId: assignment === null ? chapterContext?.nextId : undefined,
+    nearEnd: nearChapterEnd(pageState),
+    enabled: paginatedActive && windowedPagination && assignment === null,
+    settings,
+  });
+  const takePreparedChapter = chapterPrefetch.take;
   // Issue #205 — the loading card. The open is busy while the article loads
   // and, in paginated mode, until the surface has prepared the chapter. The
   // card appears only after a short delay and, once up, stays a minimum
@@ -2555,6 +2570,16 @@ export function ArticleView({
     // article it was issued in: an article swap abandons it.
     pendingContinueOffsetRef.current = null;
     setStarterRemoved(false);
+    // Issue #205 — a chapter kept or prepared ahead opens without a read.
+    const prepared = articleId === STARTER_ARTICLE_ID ? undefined : takePreparedChapter(articleId);
+    if (prepared) {
+      setCorrections(prepared.corrections);
+      setArticle(prepared.original);
+      setStatus("ready");
+      return () => {
+        cancelled = true;
+      };
+    }
     Promise.all([
       openArticle(articleId),
       articleId === STARTER_ARTICLE_ID ? isStarterRemoved() : Promise.resolve(false),
@@ -2581,7 +2606,8 @@ export function ArticleView({
     return () => {
       cancelled = true;
     };
-  }, [articleId, articleReload, handoff]);
+    // takePreparedChapter is stable (one cache per reader).
+  }, [articleId, articleReload, handoff, takePreparedChapter]);
 
   // Plan 14-03 Task 2 (D14-02/D14-06/D14-07 — Pitfall 8) — the
   // per-destination title effect, keyed on ALL THREE truth inputs so
@@ -4341,6 +4367,10 @@ export function ArticleView({
                               chapterContext !== null ? handleBookBoundaryTurn : undefined
                             }
                             onPreparedChange={setSurfacePrepared}
+                            preparedView={chapterPrefetch.preparedView(
+                              article,
+                              correctionsResult?.fingerprint,
+                            )}
                           />
                           {/*
                   PageTurnControls registers the keyboard bundle + swipe + the
@@ -4363,6 +4393,7 @@ export function ArticleView({
                           {(!surfacePrepared || loadingCard !== null) && (
                             <div className="reader-cover">{loadingCardView}</div>
                           )}
+                          {chapterPrefetch.preparation}
                         </div>
                         {/* Plan 12-06 (D12-05): paginated chapter nav — ArticleView-
                   owned chrome rendered AFTER the surface element (never

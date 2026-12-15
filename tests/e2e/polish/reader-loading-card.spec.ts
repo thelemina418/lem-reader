@@ -43,7 +43,9 @@ async function holdArticleLoad(page: Page, targetId: string): Promise<void> {
 
 async function releaseArticleLoad(page: Page): Promise<void> {
   await page.waitForFunction(
-    () => typeof (window as unknown as { releaseArticleLoad?: unknown }).releaseArticleLoad === "function",
+    () =>
+      typeof (window as unknown as { releaseArticleLoad?: unknown }).releaseArticleLoad ===
+      "function",
   );
   await page.evaluate(() =>
     (window as unknown as { releaseArticleLoad: () => void }).releaseArticleLoad(),
@@ -70,7 +72,10 @@ function announced(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __announced: string[] }).__announced);
 }
 
-async function openThenHoldNext(page: Page, fromId: string, toId: string): Promise<void> {
+/** Open `fromId`, then navigate to `toId` with its read held. `toId` is never
+ * `fromId`'s next chapter: that one is prepared ahead (and kept) from the
+ * last pages, and would open without a read — or a loading card. */
+async function openThenHold(page: Page, fromId: string, toId: string): Promise<void> {
   await page.goto(`${BASE}/#/article/${fromId}`);
   await waitForPaginationSettled(page);
   await holdArticleLoad(page, toId);
@@ -89,8 +94,8 @@ test.beforeEach(async ({ page }) => {
 test("a book chapter's card names the chapter, and the open is announced once", async ({
   page,
 }) => {
-  const [first, second] = CHAPTER_BOOK_CHAPTERS;
-  await openThenHoldNext(page, first!.id, second!.id);
+  const [, second, third] = CHAPTER_BOOK_CHAPTERS;
+  await openThenHold(page, third!.id, second!.id);
 
   const card = page.locator(".reader-loading-card");
   await expect(card).toBeVisible();
@@ -101,7 +106,9 @@ test("a book chapter's card names the chapter, and the open is announced once", 
   await expect(card).toHaveAttribute("aria-hidden", "true");
 
   await releaseArticleLoad(page);
-  await expect(page.getByRole("heading", { level: 1, name: second!.provenance.title })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: second!.provenance.title }),
+  ).toBeVisible();
   await waitForPaginationSettled(page);
   await expect(card).toHaveCount(0);
   await expect(page.locator(".reader-cover")).toHaveCount(0);
@@ -111,7 +118,7 @@ test("a book chapter's card names the chapter, and the open is announced once", 
 test("a plain article keeps 'Opening article…'", async ({ page }) => {
   const article = longProseArticle();
   await seedRows(page, { articles: [article] });
-  await openThenHoldNext(page, CHAPTER_BOOK_CHAPTERS[0]!.id, article.id);
+  await openThenHold(page, CHAPTER_BOOK_CHAPTERS[0]!.id, article.id);
 
   await expect(page.locator(".reader-loading-label")).toHaveText("Opening article…");
   await releaseArticleLoad(page);
@@ -121,8 +128,8 @@ test("a plain article keeps 'Opening article…'", async ({ page }) => {
 });
 
 test("the leaves turn in the theme's ink", async ({ page }) => {
-  const [first, second] = CHAPTER_BOOK_CHAPTERS;
-  await openThenHoldNext(page, first!.id, second!.id);
+  const [, second, third] = CHAPTER_BOOK_CHAPTERS;
+  await openThenHold(page, third!.id, second!.id);
   const leaf = page.locator(".reader-loading-leaf").first();
   await expect(leaf).toBeVisible();
   const style = await leaf.evaluate((el) => {
@@ -141,8 +148,8 @@ test("under reduced motion the pages stay still and only a gentle fade remains",
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const [first, second] = CHAPTER_BOOK_CHAPTERS;
-  await openThenHoldNext(page, first!.id, second!.id);
+  const [, second, third] = CHAPTER_BOOK_CHAPTERS;
+  await openThenHold(page, third!.id, second!.id);
   await expect(page.locator(".reader-loading-card")).toBeVisible();
   const motion = await page.evaluate(() => {
     const book = document.querySelector(".reader-loading-book")!;
@@ -158,7 +165,11 @@ test("under reduced motion the pages stay still and only a gentle fade remains",
         .flatMap((a) =>
           (a.effect as KeyframeEffect)
             .getKeyframes()
-            .flatMap((k) => Object.keys(k).filter((p) => !["offset", "easing", "composite", "computedOffset"].includes(p))),
+            .flatMap((k) =>
+              Object.keys(k).filter(
+                (p) => !["offset", "easing", "composite", "computedOffset"].includes(p),
+              ),
+            ),
         ),
     };
   });

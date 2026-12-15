@@ -154,6 +154,12 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
       projectionMounted && assetsResolved ? range : undefined,
       props.diagnostics,
       props.paginationRetryEpoch,
+      // Issue #205 — the first scope measured ahead (next-chapter prepare),
+      // offered only when it is the scope this surface opens on;
+      // useMeasurement adopts it only for this exact text and inputs.
+      props.preparedView?.scope && sameWindow(props.preparedView.scope, range)
+        ? props.preparedView
+        : null,
     );
 
     function windowFor(offset: number): BlockWindow {
@@ -183,6 +189,7 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
         ...state,
         atStart: sameWindow(current, windowsRef.current[0]!) && state.page === 1,
         atEnd: sameWindow(current, windowsRef.current.at(-1)!) && state.page === state.total,
+        inLastScope: sameWindow(current, windowsRef.current.at(-1)!),
         scopeLabel: hasWholeArticlePagination(article, current, pages ?? [])
           ? undefined
           : "overall-progress",
@@ -586,6 +593,9 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
           )}
         </div>
         {trustedView &&
+        // A view prepared ahead can arrive before this chapter's figure URLs
+        // exist; the pages wait for them (their images must have a source).
+        assetsResolved &&
         trustedView.scope?.articleId === article.id &&
         isSameText(trustedView.scope, article) ? (
           <PaginatedSurface

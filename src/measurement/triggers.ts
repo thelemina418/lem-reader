@@ -137,6 +137,14 @@ export class TriggerCoalescer {
     this.fire();
   }
 
+  /** Issue #205 — the scope arrived already measured (prepared ahead with
+   * the same constraints): record its width as the measured one, so the
+   * ResizeObserver's initial delivery is not read as a width change. */
+  adoptMeasuredWidth(): void {
+    this.held = false;
+    this.measuredWidth = this.measureViewportWidth();
+  }
+
   /** Schedule a debounced fire (coalesces a burst into one trigger). */
   private scheduleTrigger(): void {
     if (this.disconnected || this.held) return;
@@ -152,17 +160,9 @@ export class TriggerCoalescer {
   /** Build a fresh Constraints snapshot and bump the epoch for the engine. */
   private fire(): void {
     if (this.disconnected) return;
-    const settings = this.opts.getSettings();
     const { epoch: epochNum, signal } = this.epoch.bump();
-    this.measuredWidth = this.measureViewportWidth();
-    const constraints: Constraints = {
-      font: settings.font,
-      size: settings.size,
-      measure: settings.measure,
-      spacing: settings.spacing,
-      viewportWidthPx: this.measuredWidth,
-      lang: this.opts.articleEl.lang || "en",
-    };
+    const constraints = readConstraints(this.opts.articleEl, this.opts.getSettings());
+    this.measuredWidth = constraints.viewportWidthPx;
     this.opts.onTrigger(constraints, epochNum, signal);
   }
 
@@ -171,10 +171,7 @@ export class TriggerCoalescer {
    * measures against). Reads layout but does not WRITE it — Pitfall 1 holds.
    */
   private measureViewportWidth(): number {
-    // getBoundingClientRect on the article itself (the content-box the
-    // reader sees); fractional but Constraints.viewportWidthPx only needs
-    // to be positive per the schema.
-    return this.opts.articleEl.getBoundingClientRect().width;
+    return measuredWidthOf(this.opts.articleEl);
   }
 
   /**
@@ -187,7 +184,11 @@ export class TriggerCoalescer {
 
   private readonly boundLoad = (event: Event): void => {
     const target = event.target;
-    if (target instanceof Element && target.closest(".page-fragment, .page-preflight")) return;
+    if (
+      target instanceof Element &&
+      target.closest(".page-fragment, .page-preflight, .chapter-prefetch")
+    )
+      return;
     this.scheduleTrigger();
   };
 
@@ -211,4 +212,25 @@ export class TriggerCoalescer {
     // Cancel any in-flight epoch so the engine's awaitFontsReady rejects.
     this.epoch.bump();
   }
+}
+
+/** The measured element's width — getBoundingClientRect on the measured
+ * element itself (the content box the reader sees); fractional, but
+ * Constraints.viewportWidthPx only needs to be positive per the schema. */
+function measuredWidthOf(el: HTMLElement): number {
+  return el.getBoundingClientRect().width;
+}
+
+/** The Constraints a pass over `el` measures against right now: the reader's
+ * typography plus the element's width and language. Shared by the coalescer
+ * and (issue #205) the check of a view prepared ahead. */
+export function readConstraints(el: HTMLElement, settings: ReaderSettings): Constraints {
+  return {
+    font: settings.font,
+    size: settings.size,
+    measure: settings.measure,
+    spacing: settings.spacing,
+    viewportWidthPx: measuredWidthOf(el),
+    lang: el.lang || "en",
+  };
 }

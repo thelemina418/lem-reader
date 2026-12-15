@@ -79,6 +79,12 @@ test.describe("Reduced motion (A11Y-06)", () => {
 
   test("opening the panel does not animate (the gate wins)", async ({ page }) => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
+    // Issue #205 — the reader's loading card is the one sanctioned exception
+    // (a gentle opacity breath, no movement: reader-loading-card.spec.ts).
+    // Sample the reading view itself, once the open has finished.
+    await expect(page.locator(".page-fragment")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".reader-cover")).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator(".reader-loading-card")).toHaveCount(0);
     // The animation-name on every element is "none" under the gate.
     const before = await page.evaluate(() => {
       const all = Array.from(document.querySelectorAll("*"));
