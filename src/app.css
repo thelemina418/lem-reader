@@ -2349,6 +2349,21 @@ dialog.add-dialog {
    hit-target restyle, the label IS the target — with the dialog's quiet
    label voice and a comfortable row gap. Disabled rides the shared
    button:disabled opacity above. */
+/* Issue #208 — "Add as: Article | Book" under a picked PDF: the source
+   picker's segmented control with two segments; and the Contents review
+   swapped into the content slot (its own styles live beside it). */
+.add-as-segments {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.add-as-picker .meta {
+  margin-top: var(--space-sm);
+}
+.add-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+}
 .add-open-after {
   display: flex;
   flex-wrap: wrap;

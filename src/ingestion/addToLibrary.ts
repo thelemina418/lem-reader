@@ -440,6 +440,8 @@ export interface PreparedFile {
   readonly cover?: ValidatedAsset;
   /** PDF: the file's bytes, kept to draw a book's cover from its first page. */
   readonly bytes?: Uint8Array;
+  /** EPUB: the chapters it could not read (the D12-11 disclosure count). */
+  readonly skippedCount?: number;
 }
 
 export type PrepareOutcome =
@@ -466,6 +468,7 @@ export async function prepareFile(file: File, asBook: boolean): Promise<PrepareO
           doc: { kind: "epub", book: result.book, articles: result.articles },
           assets: result.assets,
           ...(result.cover !== undefined ? { cover: result.cover } : {}),
+          skippedCount: result.skippedCount,
         },
       };
     }
@@ -526,7 +529,11 @@ async function savePrepared(
   if (await hasBook(save.book.id)) {
     return { outcome: "refused", reason: "already-in-library", existingBookId: save.book.id };
   }
-  if (save.articles.length === 0) return { outcome: "refused", reason: "server-error" };
+  // A PDF book always has a chapter (Contents review keeps one); an EPUB's
+  // chapters are what its envelope admitted, saved as before.
+  if (doc.kind === "pdf" && save.articles.length === 0) {
+    return { outcome: "refused", reason: "server-error" };
+  }
   let cover = prepared.cover;
   let book = save.book;
   if (doc.kind === "pdf" && prepared.bytes !== undefined) {
@@ -545,7 +552,7 @@ async function savePrepared(
     outcome: "saved-book",
     bookId: book.id,
     title: book.title,
-    skippedChapterCount: save.skippedCount,
+    skippedChapterCount: prepared.skippedCount ?? save.skippedCount,
     firstChapterArticleId:
       book.chapterArticleIds.find((id) => liveIds.has(id)) ?? save.articles[0]?.id,
   };

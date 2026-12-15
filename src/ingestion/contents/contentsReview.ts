@@ -568,9 +568,14 @@ export function buildReviewSave(
     if (made.corrections.length > 0) corrections.set(chapter.id, made.corrections);
   });
   if (failed > 0) throw new ReviewSaveError(failed);
+  // The declared order stays as the EPUB gave it, minus the chapters left
+  // out (with no edits, exactly the book as ingested).
+  const leftOutIds = new Set(
+    doc.articles.filter((_, d) => edits.leftOut.has(`a${d}`)).map((a) => a.id),
+  );
   const book: Book = {
     ...doc.book,
-    chapterArticleIds: kept.map((a) => a.id),
+    chapterArticleIds: doc.book.chapterArticleIds.filter((id) => !leftOutIds.has(id)),
     ...(choice.length > 0 ? { chapterChoice: { kind: "epub", chapters: choice } } : {}),
   };
   return {

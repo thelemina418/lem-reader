@@ -44,6 +44,10 @@ import { ProgressRibbonSettings } from "./ProgressRibbonSettings";
 import { SpokenMarkerSettings } from "./SpokenMarkerSettings";
 import { DEFAULT_PROGRESS_MEASURE, PROGRESS_MEASURE_OPTIONS } from "./progressMeasure";
 import { BOOKS_SHOWN_AS_OPTIONS, booksShownAs } from "../ingestion/library/booksShownAs";
+import {
+  REVIEW_CONTENTS_OPTIONS,
+  reviewContentsChoice,
+} from "../ingestion/contents/reviewContentsChoice";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { useSettings } from "../settings/SettingsContext";
@@ -946,6 +950,28 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               <p id="books-shown-as-help" className="settings-help">
                 Covers puts your books on a shelf above your articles. Rows lists them with your
                 articles.
+              </p>
+            </fieldset>
+            {/* Issue #208 (CONTEXT.md "Contents review") — when adding a PDF
+                or EPUB opens Contents review first, on this device. */}
+            <fieldset className="settings-section" aria-describedby="review-contents-help">
+              <legend>Review contents before adding</legend>
+              {REVIEW_CONTENTS_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="review-contents"
+                    value={option.id}
+                    checked={reviewContentsChoice(settings.reviewContents) === option.id}
+                    onChange={() => update({ reviewContents: option.id })}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+              <p id="review-contents-help" className="settings-help">
+                Before a PDF or EPUB is saved, check its contents: headings, levels and chapters.
+                When uncertain opens the review for a PDF with no outline or an unsure reading
+                order. You can always review from the Add dialog.
               </p>
             </fieldset>
           </details>

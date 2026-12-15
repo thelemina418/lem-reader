@@ -769,3 +769,29 @@ describe("SettingsPanel — books shown as (issue #207)", () => {
     });
   });
 });
+
+// Issue #208 — "Review contents before adding: Always | When uncertain |
+// Never", per device, When uncertain by default.
+describe("SettingsPanel — review contents before adding (issue #208)", () => {
+  it("offers three choices, When uncertain chosen by default", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Review contents before adding" });
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Always", "When uncertain", "Never"]);
+    expect(within(group).getByRole("radio", { name: "When uncertain" })).toBeChecked();
+  });
+
+  it("choosing Always is kept with this device's settings", async () => {
+    window.localStorage.removeItem("lem-settings-mirror-v1");
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Review contents before adding" });
+    fireEvent.click(within(group).getByRole("radio", { name: "Always" }));
+    await waitFor(() => {
+      const mirror = JSON.parse(window.localStorage.getItem("lem-settings-mirror-v1") ?? "{}");
+      expect(mirror.reviewContents).toBe("always");
+    });
+  });
+});
