@@ -2942,13 +2942,51 @@ dialog.add-dialog {
   position: fixed;
   top: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm));
   right: var(--space-sm);
-  font:
-    400 14px/1.45 system-ui,
-    -apple-system,
-    sans-serif;
+  /* The chrome voice (PT Sans), the running head's and the orientation
+     label's face: "Chapter 3 of 12" (issue #206) reads in the same type
+     whether the indicator or the label says it. */
+  font: 400 14px/1.45 var(--font-ui);
   color: var(--ink-soft);
   z-index: var(--z-chrome); /* same layer as the hairline; below the header (10) */
   pointer-events: none;
+}
+
+/* Issue #206 — the indicator is a button that steps through the progress
+   measures (CONTEXT.md "Progress measure"). It keeps the quiet 14px
+   register and its exact box (so every seat above holds); the 44px target
+   comes from an invisible hit area around the text, not a bigger chip.
+   Hover and keyboard focus take the accent, like the chevrons; focus draws
+   the global brass ring around the text. */
+.page-indicator-button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+.page-indicator-button::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--touch) - 1.45em) / -2) calc(-1 * var(--space-sm));
+}
+.page-indicator-button:hover,
+.page-indicator-button:focus-visible {
+  color: var(--accent);
+}
+/* Measures wider than "3 of 10" need more of the running-head row than the
+   76px kept for the count: "12 pages left" about 108px, "Chapter 12 of 34"
+   about 128px (book progress, "27%", fits the 76px). :where() keeps these
+   below the ≥640px orientation-label reserve, which is wider still. */
+.article-body.paginated-surface:where(:has(.page-indicator[data-measure="pages-left"])) > header {
+  padding-inline-end: max(0px, calc(108px - (100vw - 100%) / 2));
+}
+.article-body.paginated-surface:where(:has(.page-indicator[data-measure="chapter-in-book"]))
+  > header {
+  padding-inline-end: max(0px, calc(128px - (100vw - 100%) / 2));
 }
 
 /* ── Reading orientation (issue #236) ──────────────────────────────────── */
@@ -9618,21 +9656,49 @@ dialog.reprocess-book {
 :root[data-full-page][data-full-page-revealed] .page-turn,
 :root[data-full-page][data-full-page-revealed] .page-indicator,
 :root[data-full-page][data-full-page-revealed] .reading-orientation,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-indicator,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .reading-orientation {
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-indicator,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .reading-orientation {
   opacity: 1;
 }
 :root[data-full-page][data-full-page-revealed] .full-page-exit,
 :root[data-full-page][data-full-page-revealed] .page-turn,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .full-page-exit,
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus) .page-turn {
+:root[data-full-page][data-full-page-revealed] .page-indicator-button,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .full-page-exit,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-turn,
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
+  .page-indicator-button {
   pointer-events: auto;
+}
+/* Issue #206 — the indicator is a control now, so it must never sit under
+   the ✕: in full-page reading the indicator and its label move to the ✕'s
+   inline-start side, the indicator centred on the ✕ (one row: "3 of 10 ✕").
+   (Before #206 the decorative count sat under the ✕.) */
+:root[data-full-page] .page-indicator,
+:root[data-full-page] .reading-orientation {
+  right: calc(var(--space-xs) + var(--touch) + var(--space-sm));
+  /* They float over the page here (no running-head row to sit in): the
+     page's own ground behind the text keeps them legible over prose. */
+  padding-inline: var(--space-xs);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+:root[data-full-page] .page-indicator {
+  top: calc(var(--ribbon-top) + var(--space-xs) + (var(--touch) - 1.45em) / 2);
+}
+:root[data-full-page] .reading-orientation {
+  top: calc(var(--ribbon-top) + var(--space-xs) + (var(--touch) - 1.45em) / 2 + 1.6em);
 }
 /* A boundary chevron keeps its muted register when shown. */
 :root[data-full-page][data-full-page-revealed] .page-turn[aria-disabled="true"],
-:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus)
+:root[data-full-page]:has(.full-page-exit:focus, .page-turn:focus, .page-indicator:focus)
   .page-turn[aria-disabled="true"] {
   opacity: 0.4;
 }

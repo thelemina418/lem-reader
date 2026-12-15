@@ -72,9 +72,11 @@ import { PaginatedSurface } from "../reader/PaginatedSurface";
 import type {
   AnchorChangeCause,
   PaginatedSurfaceHandle,
+  PageIndicatorMeasure,
   PageState,
 } from "../reader/PaginatedSurface";
 import { WindowedPaginatedSurface } from "../reader/WindowedPaginatedSurface";
+import { useProgressMeasureChoice } from "../reader/useProgressMeasureChoice";
 import { useWorkStructure, orientationLabelFor } from "../reader/useWorkStructure";
 import { canUseBlockWindows } from "../pagination/blockWindow";
 // Issue #244 — the chapter assignment: the route scope → reading bounds
@@ -207,7 +209,7 @@ import { loadAllNotes } from "../persistence/notesStore";
 // "Chapter N" ordinal derives from the book's own TOC via chapterOrdinal
 // (D12-06 — publisher intent is the unit of truth). Ordinary articles never
 // reach the derivation (it gates on source "epub-chapter").
-import { chapterOrdinal } from "../ingestion/library/bookProgress";
+import { bookTextProgress, chapterOrdinal } from "../ingestion/library/bookProgress";
 // Issue #8 — the ONE library read model (book/neighbor context) + its ONE
 // loading/status machine.
 import { useLibrarySnapshot } from "../ingestion/library/useLibrarySnapshot";
@@ -2427,6 +2429,46 @@ export function ArticleView({
   const paginatedActive =
     isPaginated && (windowedPagination || trustedView !== null) && articleEl !== null;
   const PaginationSurface = windowedPagination ? WindowedPaginatedSurface : PaginatedSurface;
+  // Issue #206 — the page indicator's progress measure: the per-device
+  // choice, the open chapter's place in its book, and the book progress at
+  // the committed page's anchor — the same algebra (bookTextProgress) the
+  // library's book progress runs over the saved locations, with the open
+  // chapter's live position standing in for its saved one.
+  const { measure: storedProgressMeasure, onMeasureChange: chooseProgressMeasure } =
+    useProgressMeasureChoice();
+  const indicatorBook = chapterContext?.book ?? null;
+  const indicatorArticleId = article?.id ?? null;
+  const latestLocations = snapshot.latestLocationByArticleId;
+  const chapterTotals = snapshot.totalsByArticleId;
+  const progressMeasure = useMemo<PageIndicatorMeasure>(() => {
+    if (indicatorBook === null || indicatorArticleId === null) {
+      return { measure: storedProgressMeasure, onMeasureChange: chooseProgressMeasure };
+    }
+    const chapterIds = indicatorBook.chapterArticleIds;
+    return {
+      measure: storedProgressMeasure,
+      onMeasureChange: chooseProgressMeasure,
+      chapter: {
+        ordinal: chapterOrdinal(indicatorBook, indicatorArticleId),
+        total: chapterIds.length,
+      },
+      bookProgressAt: (anchorOffset: number) =>
+        bookTextProgress(
+          chapterIds,
+          (id) =>
+            id === indicatorArticleId ? anchorOffset : latestLocations.get(id)?.graphemeOffset,
+          (id) => chapterTotals.get(id),
+          indicatorArticleId,
+        ),
+    };
+  }, [
+    indicatorBook,
+    indicatorArticleId,
+    storedProgressMeasure,
+    chooseProgressMeasure,
+    latestLocations,
+    chapterTotals,
+  ]);
   // Issue #205 — the mounted surface reports when its chapter is prepared
   // (pages laid out and checked up front, or the ceiling passed); until
   // then the page stays covered by the loading state.
@@ -4337,6 +4379,7 @@ export function ArticleView({
                             paginationRetryEpoch={paginationRetryEpoch}
                             articleStartChrome={articleTopMeta}
                             orientationLabel={orientationLabel}
+                            progressMeasure={progressMeasure}
                             initialAnchorOffset={currentAnchorOffsetRef.current}
                             onAnchorChange={handleAnchorChange}
                             routeFootnoteLink={routePagedFootnoteLink}

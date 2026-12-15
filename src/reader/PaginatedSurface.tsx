@@ -82,6 +82,8 @@ import { PageFragmentView } from "../pagination/fragmentRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
 import { ProgressHairline } from "./ProgressHairline";
 import { PageIndicator } from "./PageIndicator";
+import { effectiveMeasure, type ProgressMeasureContext } from "./progressMeasure";
+import type { ProgressMeasure } from "../content/schema";
 import { articleGraphemeIndex } from "../content/normalizeText";
 // Plan 21-07 (D4-07 WebKit amendment): the chevron path reuses PageTurnControls'
 // ONE focusNewPageTop implementation (the Plan 04-09 isFormField export
@@ -128,6 +130,23 @@ export type AnchorChangeCause = "navigation" | "layout";
 // tests/e2e/pagination/_harness.ts waitForTurnAcknowledged). DEV-only by
 // construction: publishDev never runs in a production build.
 let devPublicationSeq = 0;
+
+/**
+ * Issue #206 — what the host tells the page indicator about its progress
+ * measures: the stored choice, where a press writes the next one, the open
+ * chapter's place in its book, and the book progress at a passage.
+ */
+export interface PageIndicatorMeasure {
+  /** The stored choice (undefined reads as page in chapter). */
+  measure: ProgressMeasure | undefined;
+  /** A press on the indicator chose this measure. */
+  onMeasureChange: (measure: ProgressMeasure) => void;
+  /** The open chapter's place in its book; absent for a plain article. */
+  chapter?: { ordinal: number; total: number };
+  /** The book progress, [0, 1], at an article-global anchor offset; absent
+   * for a plain article (its own progress stands in). */
+  bookProgressAt?: (anchorOffset: number) => number;
+}
 
 export interface PaginatedSurfaceProps {
   /** Opt-in presentation only; never participates in page measurement. */
@@ -195,6 +214,12 @@ export interface PaginatedSurfaceProps {
    * single-part work orients by nothing).
    */
   orientationLabel?: string;
+  /**
+   * Issue #206 — the page indicator's progress measure (CONTEXT.md
+   * "Progress measure"). Absent: the indicator stays the decorative page
+   * count it always was.
+   */
+  progressMeasure?: PageIndicatorMeasure;
   /**
    * Issue #42 — the article-global D-05 grapheme range the read-aloud voice
    * is currently inside, threaded to the mounted PageFragmentView so the
@@ -365,6 +390,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       onGeometryReady,
       articleStartChrome,
       orientationLabel,
+      progressMeasure,
       animatePageTurns = false,
       spokenRange,
       spokenSentenceRange,
@@ -1388,6 +1414,29 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
     const isFirst = currentPageIdx === 0 && isWorkStart(trustedView.scope);
     const isLast = currentPageIdx === pages.length - 1;
     const exactWholeCount = hasWholeArticlePagination(article, trustedView.scope, pages);
+    // Issue #206 — what the indicator can show. Book progress reads the
+    // committed page's canonical anchor (the offset the location save
+    // writes), so the reader and the library run the same numbers.
+    const bookProgressAt = progressMeasure?.bookProgressAt;
+    const measureContext: ProgressMeasureContext = {
+      page: currentPageIdx + 1,
+      pageTotal: pages.length,
+      exactPages: exactWholeCount,
+      chapterProgress: progressRatio,
+      bookProgress:
+        bookProgressAt !== undefined
+          ? bookProgressAt(pageAnchorOffset(article, pages, currentPageIdx))
+          : progressRatio,
+      ...(progressMeasure?.chapter !== undefined ? { chapter: progressMeasure.chapter } : {}),
+    };
+    // The indicator showing "Chapter 3 of 12" already says what a book
+    // chapter's orientation label would — show it once.
+    const showOrientationLabel =
+      Boolean(orientationLabel) &&
+      !(
+        progressMeasure?.chapter !== undefined &&
+        effectiveMeasure(progressMeasure.measure, measureContext) === "chapter-in-book"
+      );
 
     return (
       <>
@@ -1407,26 +1456,25 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
         {isFirst && articleStartChrome !== undefined ? articleStartChrome : null}
         {/*
           ProgressHairline receives the offset-anchored progress ratio
-          (POLISH-02); PageIndicator is the sibling decorative N-of-M span.
-          The SectionAnnouncer live region in ArticleView conveys structural
-          progress to AT; both elements here are aria-hidden.
+          (POLISH-02); PageIndicator is the sibling progress measure — a
+          button that steps through the measures (issue #206), or the
+          decorative count when nothing else applies. The turn announce
+          conveys structural progress to AT; the hairline and the
+          orientation label are aria-hidden.
         */}
         <ProgressHairline progress={progressRatio} placement="viewport" stepped />
-        <p className="page-orientation-row" aria-hidden="true">
-          {exactWholeCount ? (
-            <PageIndicator current={currentPageIdx + 1} total={pages.length} />
-          ) : (
-            <span className="page-indicator">
-              {new Intl.NumberFormat(navigator.language, {
-                style: "percent",
-                maximumFractionDigits: 0,
-              }).format(progressRatio)}
+        <div className="page-orientation-row">
+          <PageIndicator
+            context={measureContext}
+            measure={progressMeasure?.measure}
+            onMeasureChange={progressMeasure?.onMeasureChange}
+          />
+          {showOrientationLabel ? (
+            <span className="reading-orientation" aria-hidden="true">
+              {orientationLabel}
             </span>
-          )}
-          {orientationLabel ? (
-            <span className="reading-orientation">{orientationLabel}</span>
           ) : null}
-        </p>
+        </div>
 
         <h2
           key={`page-start-${scopeKey}-${currentPageIdx}`}

@@ -1,38 +1,62 @@
 // src/reader/PageIndicator.tsx
-// D4-08 + READ-05: a decorative "N of M" indicator shown alongside the
-// progress hairline in paginated mode. aria-hidden because page number is
-// informational (D-05 — page numbers are never persistent identity); the
-// SectionAnnouncer live region conveys structural progress to AT, not this
-// span. Plan 04-04's PageTurnControls adds a polite announce for
-// screen-reader users; this span is visual-only.
+// D4-08 + READ-05: the page indicator shown alongside the progress hairline
+// in paginated mode. Issue #206 — it shows one progress measure (CONTEXT.md
+// "Progress measure"; src/reader/progressMeasure.ts owns which apply, the
+// text, and the names) and is a real <button> that steps to the next
+// applicable measure on press. The choice is the per-device
+// `progressMeasure` setting, so the host passes the stored choice in and
+// writes the new one through onMeasureChange.
 //
-// Mirrors ProgressHairline.tsx presentational discipline: header comment
-// citing locked decisions, single responsibility, verbatim UI-SPEC class
-// hook. Rendered as a sibling of ProgressHairline when paginated.
+// The button's accessible name says what it shows and what the next press
+// does ("Chapter 3 of 12. Show book progress."). It is not a live region:
+// the polite "Page N of M." turn announcement stays PageTurnControls' job
+// (A11Y-08), unchanged. When only one measure applies there is nothing to
+// press, and the indicator stays the decorative aria-hidden span it always
+// was.
+//
+// Mirrors ProgressHairline.tsx presentational discipline: no state of its
+// own, the verbatim .page-indicator class hook (e2e specs read its text).
+import type { ProgressMeasure } from "../content/schema";
+import {
+  applicableMeasures,
+  effectiveMeasure,
+  indicatorAccessibleName,
+  measureText,
+  nextMeasure,
+  type ProgressMeasureContext,
+} from "./progressMeasure";
 
 interface PageIndicatorProps {
-  /** 1-based current page number. */
-  current: number;
-  /** Total page count. */
-  total: number;
-  scopeLabel?: string;
+  /** What the open text offers (pages, chapter place, progress). */
+  context: ProgressMeasureContext;
+  /** The stored choice (undefined reads as page in chapter). */
+  measure?: ProgressMeasure;
+  /** Called with the next measure on press. Absent: never a button. */
+  onMeasureChange?: (measure: ProgressMeasure) => void;
 }
 
-export function PageIndicator({ current, total, scopeLabel }: PageIndicatorProps) {
+export function PageIndicator({ context, measure, onMeasureChange }: PageIndicatorProps) {
   // Defensive: never render "0 of 0" or "N of 0" — the parent (PaginatedSurface)
   // already short-circuits when pages is null, but be total-tolerant here too.
-  if (total <= 0) return null;
-  let fmt: Intl.NumberFormat;
-  try {
-    fmt = new Intl.NumberFormat(navigator.language);
-  } catch {
-    // Fall back to the default locale if navigator.language is unavailable.
-    fmt = new Intl.NumberFormat();
+  if (context.pageTotal <= 0) return null;
+  const shown = effectiveMeasure(measure, context);
+  const text = measureText(shown, context);
+  if (onMeasureChange === undefined || applicableMeasures(context).length < 2) {
+    return (
+      <span className="page-indicator" aria-hidden="true" data-measure={shown}>
+        {text}
+      </span>
+    );
   }
   return (
-    <span className="page-indicator" aria-hidden="true">
-      {fmt.format(current)} of {fmt.format(total)}
-      {scopeLabel ? ` ${scopeLabel}` : ""}
-    </span>
+    <button
+      type="button"
+      className="page-indicator page-indicator-button"
+      data-measure={shown}
+      aria-label={indicatorAccessibleName(shown, context)}
+      onClick={() => onMeasureChange(nextMeasure(shown, context))}
+    >
+      {text}
+    </button>
   );
 }
