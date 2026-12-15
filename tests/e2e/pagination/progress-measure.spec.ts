@@ -262,11 +262,9 @@ test.describe("progress measures (issue #206)", () => {
 
     // The library shows the same book progress for the same book.
     await page.goto(`${BASE}/#/`);
-    const row = page.locator(".book-row").filter({ hasText: BOOK.title });
-    // The book's own progress line (its chapter rows carry their own).
-    await expect(
-      row.locator(".book-card > .library-row-main > .library-row-progress .library-progress-label"),
-    ).toHaveText(`${expected} read`);
+    // Issue #207 — the book's tile on the shelf carries its progress line.
+    const tile = page.locator(".shelf-tile").filter({ hasText: BOOK.title });
+    await expect(tile.locator(".library-progress-label")).toHaveText(`${expected} read`);
   });
 
   test("full-page reading: the indicator rests hidden, reveals with the ✕ beside it, and presses", async ({

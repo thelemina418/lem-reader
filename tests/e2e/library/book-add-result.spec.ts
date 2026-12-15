@@ -50,6 +50,7 @@ import {
   awaitQuietClosed,
 } from "./add-dialog";
 import { bookEnvelope, mockEpubIngest } from "./book-envelope";
+import { showBooksAsRows } from "./booksAsRows";
 
 /** The header-row trigger (the single way into the dialog). */
 function addButton(page: Page) {
@@ -80,6 +81,8 @@ async function uploadEpub(page: Page, name: string, quiet: boolean): Promise<voi
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // Issue #207 — these landings are asserted on the book ROW.
+  await showBooksAsRows(page);
 });
 
 test.describe("Book add landings (issue #163)", () => {

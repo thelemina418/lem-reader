@@ -10,7 +10,8 @@ export async function seedStoreRows<T>(
     | "completions"
     | "highlights"
     | "collections"
-    | "corrections",
+    | "corrections"
+    | "settings",
   rows: readonly T[],
 ): Promise<void> {
   await page.evaluate(

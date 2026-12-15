@@ -86,6 +86,7 @@ import { EPUB_MAX_BYTES } from "../../src/ingestion/types";
 // reach the 98% offset, so the finished state is seeded, not scrolled).
 import { normalizeText, graphemeClusters } from "../../src/content/normalizeText";
 import type { CanonicalArticle } from "../../src/content/types";
+import { showBooksAsRows } from "./library/booksAsRows";
 
 /** Baseline top-level rows after the wipe: the fresh-library starter
  * corpus (src/fixtures `fixtures` = libraryFixtures). The 7-article
@@ -277,6 +278,8 @@ async function readArticleRow(page: Page, articleId: string): Promise<CanonicalA
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // Issue #207 — this spec proves the book ROW; books default to covers.
+  await showBooksAsRows(page);
 });
 
 test.describe("ING-05 — EPUB book intake (SC#1)", () => {

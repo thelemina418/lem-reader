@@ -60,6 +60,7 @@ import type { CanonicalArticle } from "../../src/content/types";
 import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { BASE } from "./_base";
+import { showBooksAsRows } from "./library/booksAsRows";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] as const;
 // Pure-string SVG stub (see open-every-fixture.spec.ts for rationale).
@@ -756,7 +757,8 @@ async function uploadEbook(page: Page): Promise<void> {
 /** Wipe + upload + remount the library with the book row visible. */
 async function seedBookLibrary(page: Page): Promise<void> {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
+  // Issue #207 — these scans cover the book ROW; books default to covers.
+  await showBooksAsRows(page);
   await uploadEbook(page);
   // Issue #163 — the book success CLOSES onto the library (the quiet
   // landing): the library interactions below are not blocked by the

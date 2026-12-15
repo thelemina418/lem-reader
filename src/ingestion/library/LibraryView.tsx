@@ -53,11 +53,15 @@
 // edit, add, read-state) follows up with the ONE invalidateLibrarySnapshot()
 // call instead of bumping a local refreshKey.
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import type { CanonicalArticle } from "../../content/types";
 import { LibrarySearch } from "./LibrarySearch";
 import { TagFilter } from "./TagFilter";
 import { LibraryRow } from "./LibraryRow";
 import { BookRow } from "./BookRow";
+// Issue #207 — the shelf of book covers (Covers mode) and its setting.
+import { Shelf } from "./Shelf";
+import { booksShownAs, splitForShelf } from "./booksShownAs";
 import { ContinueReadingStrip } from "./ContinueReadingStrip";
 // Issue #38 — the ambient reading-stats strip + its pure derivations.
 import { ReadingStatsStrip } from "./ReadingStatsStrip";
@@ -262,6 +266,9 @@ export function LibraryView({
   // row-lookup container (constant-template selector, ready-gated below)
   // and the delegated launch-capture surface (onClick below).
   const listRef = useRef<HTMLUListElement>(null);
+  // Issue #207 — the shelf section (Covers mode): a second launch surface
+  // the restore lookup and the launch capture search alongside the list.
+  const shelfRef = useRef<HTMLDivElement>(null);
   // Plan 15-03 (Pitfall 8) — live-values refs so the unmount capture is
   // byte-identical under a StrictMode twin pass. liveContextRef is
   // rewritten EVERY render with the current { view, query, activeTag };
@@ -492,7 +499,13 @@ export function LibraryView({
       const target = event.target instanceof Element ? event.target.closest("a[href]") : null;
       const href = target?.getAttribute("href") ?? null;
       if (href === null) return;
-      if (href !== "#/notebook" && href !== "#/feed" && !href.startsWith("#/article/")) {
+      if (
+        href !== "#/notebook" &&
+        href !== "#/feed" &&
+        !href.startsWith("#/article/") &&
+        // Issue #207 — the book page leaves the library too.
+        !href.startsWith("#/book/")
+      ) {
         return;
       }
       navLockRef.current = true;
@@ -580,9 +593,10 @@ export function LibraryView({
       h1Ref.current?.focus({ preventScroll: true });
       return;
     }
-    const rowLink = listRef.current?.querySelector<HTMLAnchorElement>(
-      `a[href="#/article/${session.lastArticleId}"]`,
-    );
+    const rowSelector = `a[href="#/article/${session.lastArticleId}"]`;
+    const rowLink =
+      listRef.current?.querySelector<HTMLAnchorElement>(rowSelector) ??
+      shelfRef.current?.querySelector<HTMLAnchorElement>(rowSelector);
     if (rowLink) {
       const rect = rowLink.getBoundingClientRect();
       const intersectsViewport = rect.bottom > 0 && rect.top < window.innerHeight;
@@ -754,8 +768,14 @@ export function LibraryView({
   const orderedEntries = orderLibraryEntries(visibleItems, visibleBooks, librarySort, {
     latestLocationByArticleId: locationsByArticle,
   });
+  // Issue #207 — Covers mode (the per-device default) moves the books out of
+  // the rows onto the shelf above them, in the SAME order (the shelf never
+  // sorts on its own); Rows mode keeps today's merged list unchanged.
+  const shownAs = booksShownAs(settings.booksShownAs);
+  const showCovers = shownAs === "covers";
+  const { shelfBooks, listEntries } = splitForShelf(orderedEntries, shownAs);
   // The batched list: draw `batch.limit` rows, then "Show more".
-  const shownEntries = orderedEntries.slice(0, batch.limit);
+  const shownEntries = listEntries.slice(0, batch.limit);
   useRevealFocus(
     batch.revealFrom,
     batch.revealHandled,
@@ -764,6 +784,14 @@ export function LibraryView({
         ".library-card-link",
       ) ?? null,
   );
+
+  // Plan 15-03 (D15-11) — the delegated launch capture (see the list ul).
+  const recordLaunch = (event: ReactMouseEvent<HTMLElement>) => {
+    const anchor = (event.target as HTMLElement).closest('a[href^="#/article/"]');
+    if (!anchor) return;
+    const m = /^#\/article\/([a-z0-9-]+)$/.exec(anchor.getAttribute("href") ?? "");
+    if (m) lastLaunchedRef.current = m[1]!;
+  };
 
   return (
     <main id="main" className="library-main">
@@ -970,16 +998,26 @@ export function LibraryView({
               and are used only as the restore lookup key. BookRow chapter
               links match the same template (a chapter open is a launch too;
               on return an unexpanded book row degrades to h1 — D15-14). */}
-            <ul
-              className="library-list"
-              ref={listRef}
-              onClick={(event) => {
-                const anchor = (event.target as HTMLElement).closest('a[href^="#/article/"]');
-                if (!anchor) return;
-                const m = /^#\/article\/([a-z0-9-]+)$/.exec(anchor.getAttribute("href") ?? "");
-                if (m) lastLaunchedRef.current = m[1]!;
-              }}
-            >
+            {/* Issue #207 — the shelf (Covers mode): wrapping rows of covers
+                above the article rows. Its resume links are launches too, so
+                the same delegated capture records them. */}
+            {showCovers && (
+              <div className="shelf-region" ref={shelfRef} onClick={recordLaunch}>
+                <Shelf
+                  books={shelfBooks}
+                  snapshot={snapshot}
+                  onReprocess={(book) => setReprocessBook(book)}
+                  onRemove={(book) => {
+                    void openBookRemoveConfirm({
+                      id: book.id,
+                      title: book.title,
+                      chapterArticleIds: book.chapterArticleIds,
+                    });
+                  }}
+                />
+              </div>
+            )}
+            <ul className="library-list" ref={listRef} onClick={recordLaunch}>
               {/* Issue #114 — ONE merged list: the ordered entries render in
                 descending addedAt order, a LibraryRow for standalone articles
                 and a BookRow for books (chapters nested INSIDE the li, never
@@ -1057,7 +1095,7 @@ export function LibraryView({
             </ul>
             <ShowMoreButton
               className="library-show-more"
-              remaining={orderedEntries.length - shownEntries.length}
+              remaining={listEntries.length - shownEntries.length}
               onShowMore={batch.showMore}
             />
             {/* Plan 16-01 (D16-13) — the filtered-to-zero feedback branch.

@@ -44,6 +44,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { validBookEpub3, corruptNotEpub } from "../../unit/server/epub-fixtures";
 import { openAddDialog, pickSource, setOpenAfterAdding, awaitQuietClosed } from "./add-dialog";
+import { showBooksAsRows } from "./booksAsRows";
 
 /** A small .md pick for the remove-before-upload case. Never submitted —
  * the content only needs to be a valid picker selection. */
@@ -85,6 +86,8 @@ async function openLibrary(page: Page): Promise<void> {
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // Issue #207 — these landings are asserted on the book ROW.
+  await showBooksAsRows(page);
 });
 
 test("Remove file clears a queued pick before upload", async ({ page }) => {
