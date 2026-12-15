@@ -110,7 +110,9 @@ export async function renderPdfCover(bytes: Uint8Array): Promise<ValidatedAsset 
         context.fillStyle = "#ffffff";
         context.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvas, canvasContext: context, viewport }).promise;
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/png"),
+        );
         if (!blob || blob.size === 0) return null;
         const png = new Uint8Array(await blob.arrayBuffer());
         const asset: ValidatedAsset = {
