@@ -602,6 +602,61 @@ export type InlineRun = z.infer<typeof InlineRun>;
 
 // ── Book (Phase 12 — ING-05, Option A: one article per chapter + thin record) ─
 
+/** Issue #208 — one chapter start of a PDF book: the block it starts at,
+ * found by its text (the quote of the whole block, the highlight shape —
+ * never a block index, so the choice survives Reprocessing), the chapter's
+ * name, and whether the reader left the chapter out. */
+export const PdfChapterStartSchema = z.object({
+  quote: z.object({
+    prefix: z.string(),
+    exact: z.string().min(1),
+    suffix: z.string(),
+  }),
+  title: z.string().min(1).max(1000),
+  leftOut: z.boolean().optional(),
+});
+export type PdfChapterStart = z.infer<typeof PdfChapterStartSchema>;
+
+/** Issue #208 — the most chapter starts a choice holds (a bomb-stopper:
+ * far above any real book's chapter count). */
+export const MAX_CHAPTER_CHOICES = 2000;
+
+/** Issue #208 (ADR 0023) — the reader's chapter choice for a book.
+ *   - "pdf": the "Chapters from" level chosen in review, every chapter
+ *     start in book order, and the pages before the first start (the
+ *     opening chapter, present only when the first start is not the
+ *     document's first block).
+ *   - "epub": per chapter, found by its source document's fingerprint
+ *     (the chapter article's provenance.originalHtmlHash), a name the
+ *     reader gave it and whether they left it out. An EPUB's chapters are
+ *     its own documents, so where they begin is not a choice. */
+export const ChapterChoiceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("pdf"),
+    level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    opening: z
+      .object({
+        title: z.string().min(1).max(1000),
+        leftOut: z.boolean().optional(),
+      })
+      .optional(),
+    starts: z.array(PdfChapterStartSchema).max(MAX_CHAPTER_CHOICES),
+  }),
+  z.object({
+    kind: z.literal("epub"),
+    chapters: z
+      .array(
+        z.object({
+          source: z.string().min(1),
+          title: z.string().min(1).max(1000).optional(),
+          leftOut: z.boolean().optional(),
+        }),
+      )
+      .max(MAX_CHAPTER_CHOICES),
+  }),
+]);
+export type ChapterChoice = z.infer<typeof ChapterChoiceSchema>;
+
 /** BookSchema — the thin book record grouping epub-chapter articles
  * (ARCHITECTURE Pattern 4; shape per 12-RESEARCH.md L565-577 lifted verbatim
  * PLUS two planner additions the sketch omitted: `tags` (D12-04 — tags live
@@ -621,7 +676,9 @@ export const BookSchema = z.object({
   publishedDate: z.string().optional(), // dc:date (raw OPF string; publisher formats vary — not datetime-refined)
   identifier: z.string().optional(), // dc:identifier (ISBN/UUID — traceability only)
   skippedChapterCount: z.number().int().min(0).default(0), // D12-11 disclosure derives from this
-  source: z.literal("epub-upload"),
+  // Issue #208 — "pdf-upload": a PDF the reader chose to add as a book
+  // (CONTEXT.md "Book"). Additive enum widening; EPUB books are unchanged.
+  source: z.enum(["epub-upload", "pdf-upload"]),
   originalFileHash: z.string(), // sha256 of the EPUB bytes
   tags: z.array(z.string().min(1)).default([]).optional(), // D12-04 — tags live on the Book record
   addedAt: z.string().datetime(), // library default-sort + continue-strip ordering stamp
@@ -634,6 +691,13 @@ export const BookSchema = z.object({
     .string()
     .regex(/^img-[a-z0-9]{12}$/)
     .optional(),
+  // Issue #208 (ADR 0023) — the reader's chapter choice made in Contents
+  // review: where a PDF book's chapters begin, which chapters were left
+  // out, and the names given to them. A reader choice, not ingest evidence:
+  // Reprocessing carries it over, like the display title. Additive-optional
+  // (Pitfall 9): books added before #208, and books added without review
+  // changes, may omit it.
+  chapterChoice: ChapterChoiceSchema.optional(),
 });
 export type Book = z.infer<typeof BookSchema>;
 
@@ -1010,6 +1074,10 @@ export const PROGRESS_MEASURES = [
 /** Issue #207 — how the library shows books (CONTEXT.md "Shelf"): as
  * covers on the shelf, or as rows among the articles. */
 export const BOOKS_SHOWN_AS = ["covers", "rows"] as const;
+/** Issue #208 — when the Add dialog opens Contents review for a PDF or
+ * EPUB before saving it: every time, when its headings are uncertain, or
+ * never (it stays offered). */
+export const REVIEW_CONTENTS_CHOICES = ["always", "when-uncertain", "never"] as const;
 /** Issue #197 — how a read-aloud marker (Spoken word / Spoken sentence) is
  * drawn: a fill, an underline, or both. The spoken word ALWAYS keeps an
  * underline (WCAG 1.4.1) — its "fill" is a fill plus a thin underline. */
@@ -1321,6 +1389,12 @@ const ReaderSettingsObjectSchema = z.object({
   // (src/ingestion/library/booksShownAs.ts is the one place absence is
   // interpreted). Kept LAST so every older block's key order stays a prefix.
   booksShownAs: z.enum(BOOKS_SHOWN_AS).optional(),
+  // Issue #208 — "Review contents before adding" (CONTEXT.md "Contents
+  // review"): a device setting in the booksShownAs mould — an ADDITIVE
+  // OPTIONAL with no hydration default and no schemaVersion bump. Absence
+  // READS as "when-uncertain" (src/ingestion/contents/reviewContentsChoice.ts
+  // is the one place absence is interpreted). Kept LAST.
+  reviewContents: z.enum(REVIEW_CONTENTS_CHOICES).optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1332,6 +1406,8 @@ export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number
 export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
 /** Issue #207 — the library's book display ("covers" or "rows"). */
 export type BooksShownAs = (typeof BOOKS_SHOWN_AS)[number];
+/** Issue #208 — when Contents review opens before adding. */
+export type ReviewContentsChoice = (typeof REVIEW_CONTENTS_CHOICES)[number];
 /** Issue #168 — the ribbon's color source ("theme", a highlight color, or
  * "custom"). */
 export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;
@@ -1649,6 +1725,18 @@ export const MoveWordsCorrectionSchema = z.object({
   direction: z.enum(["next", "previous"]),
 });
 
+/** Issue #208 (ADR 0023) — give a heading new words: the Contents review's
+ * "Rename". The one correction that changes text, and only a heading's
+ * text: the heading is found by its old words, and its marks give way to
+ * the plain new words. A heading holding a footnote reference can't be
+ * renamed (its note needs somewhere to return to). */
+export const RenameHeadingCorrectionSchema = z.object({
+  kind: z.literal("rename-heading"),
+  ...correctionBase,
+  target: BlockTargetSchema,
+  text: z.string().trim().min(1).max(1000),
+});
+
 /** Issue #73 — make the selected words their own paragraph (the words
  * before and after keep the block's type). */
 export const OwnParagraphCorrectionSchema = z.object({
@@ -1666,6 +1754,7 @@ export const CorrectionSchema = z.discriminatedUnion("kind", [
   SetTypeCorrectionSchema,
   MoveWordsCorrectionSchema,
   OwnParagraphCorrectionSchema,
+  RenameHeadingCorrectionSchema,
 ]);
 export type Correction = z.infer<typeof CorrectionSchema>;
 

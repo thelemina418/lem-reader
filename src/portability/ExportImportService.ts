@@ -707,6 +707,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // Issue #207 — how the library shows books: an additive optional,
       // present only when the export carried it.
       booksShownAs: p.booksShownAs,
+      // Issue #208 — when Contents review opens before adding: an additive
+      // optional, present only when the export carried it.
+      reviewContents: p.reviewContents,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

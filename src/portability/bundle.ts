@@ -191,6 +191,15 @@
 //     named "Custom" (src/settings/settingsMigration.ts); a v17+ bundle
 //     forward-rejects, and writers emit schemaVersion 16.
 //
+//   - Issue #208 (ADR 0023 — Contents review, PDF books) — the SEVENTEENTH
+//     application: schemaVersion is the 1|..|17 UNION. No new block: books
+//     may be PDF books (source "pdf-upload") carrying the reader's chapter
+//     choice, and corrections may rename a heading. The bump exists because
+//     an older build would reject both at parse time; with it, the older
+//     build refuses calmly as "made by a newer version". v1..v16 bundles
+//     parse exactly as before (they hold neither); a v18+ bundle
+//     forward-rejects, and writers emit schemaVersion 17.
+//
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
 // boundary shared with every Dexie read/write path).
@@ -268,6 +277,7 @@ export const ExportBundleSchema = z
       z.literal(14),
       z.literal(15),
       z.literal(16),
+      z.literal(17),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -342,7 +352,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 16 as const;
+export const BUNDLE_WRITER_VERSION = 17 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";
