@@ -205,12 +205,12 @@ test.describe("Reading details from the reader", () => {
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toContain("highlights-");
 
-    // The visually-hidden announcement region (main's SECOND role=status
-    // region — the 09-05 export announce lives in ArticleView) carries the
-    // "Exported" phrase.
-    await expect(page.locator("main [role='status'].visually-hidden").nth(1)).toContainText(
-      /Exported/,
-    );
+    // A visually-hidden announcement region (the 09-05 export announce in
+    // ArticleView, found by its text: #205 added another hidden status
+    // region) carries the "Exported" phrase.
+    await expect(
+      page.locator("main [role='status'].visually-hidden").filter({ hasText: /Exported/ }),
+    ).toHaveCount(1);
   });
 
   test("a11y: the open Reading details dialog has zero serious/critical WCAG violations", async ({
