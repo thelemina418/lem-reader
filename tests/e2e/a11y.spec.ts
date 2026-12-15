@@ -404,6 +404,9 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
     undefined,
     { timeout: 10_000 },
   );
+  // #205: the loading card holds for a minimum display time; scanning while
+  // it fades out would measure contrast mid-opacity, not the reader at rest.
+  await expect(page.locator(".reader-loading-card")).toHaveCount(0);
   const bar = page.locator(".readaloud-bar");
   await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
