@@ -73,6 +73,7 @@ import {
   type TranscriptMeta,
 } from "../src/content/schema";
 import { probeRoundTripAnchor } from "../src/content/anchorProbe";
+import { unsupportedPartsWarning } from "../src/content/ingestWarnings";
 import type {
   IngestionFailureReason,
   IngestionRequest,
@@ -89,18 +90,6 @@ import { normalizeForTitleMatch } from "./titleMatch";
 // divided into chapters in the browser, and each chapter runs the same
 // probe. Re-exported here for the existing callers and tests.
 export { probeRoundTripAnchor, type AnchorProbeResult } from "../src/content/anchorProbe";
-
-/**
- * unsupportedPartsWarning — the count-first extractionWarnings line for
- * unsupported blocks (ADR-0003), ONE copy source shared verbatim by the EPUB
- * per-chapter stage and the single-article tail (T-20-10 — never silent, and
- * never drifting between the two disclosure surfaces).
- */
-function unsupportedPartsWarning(count: number): string[] {
-  return count > 0
-    ? [`${count} part${count === 1 ? "" : "s"} of the original could not be displayed`]
-    : [];
-}
 
 /**
  * footnotesOmittedWarning — the count-first extractionWarnings line for notes

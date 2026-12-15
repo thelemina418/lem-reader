@@ -11,17 +11,7 @@
 //
 // Pure string algebra — no DOM, no I/O.
 
-/**
- * normalizeForTitleMatch — lowercase + separator-collapse (the D11-09 fuzzy
- * matching basis: case/whitespace-insensitive equality and containment).
- * Hyphens and underscores count as whitespace because the filename channel
- * slugifies spaces ("calm-report.pdf" ↔ page-1 heading "Calm Report") and
- * the transcript's chapter titles slugify the same way — comparisons only
- * match when word separators are normalized uniformly on both sides.
- */
-export function normalizeForTitleMatch(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[-_\s]+/g, " ")
-    .trim();
-}
+// Issue #208 — the algebra lives in src/content/titleMatch.ts so the
+// browser-side PDF book split (a chapter's own title heading) compares titles
+// by the same key. Re-exported for the server consumers above.
+export { normalizeForTitleMatch } from "../src/content/titleMatch";

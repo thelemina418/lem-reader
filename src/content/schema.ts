@@ -605,7 +605,9 @@ export type InlineRun = z.infer<typeof InlineRun>;
 /** Issue #208 — one chapter start of a PDF book: the block it starts at,
  * found by its text (the quote of the whole block, the highlight shape —
  * never a block index, so the choice survives Reprocessing), the chapter's
- * name, and whether the reader left the chapter out. */
+ * name, whether the reader left the chapter out, and whether the start
+ * block is the chapter's own title heading (shown as the chapter's title,
+ * not repeated in its text — the D11-09 doubled-title rule). */
 export const PdfChapterStartSchema = z.object({
   quote: z.object({
     prefix: z.string(),
@@ -614,6 +616,7 @@ export const PdfChapterStartSchema = z.object({
   }),
   title: z.string().min(1).max(1000),
   leftOut: z.boolean().optional(),
+  titleBlock: z.boolean().optional(),
 });
 export type PdfChapterStart = z.infer<typeof PdfChapterStartSchema>;
 
