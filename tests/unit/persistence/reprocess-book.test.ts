@@ -237,6 +237,31 @@ describe("reprocessing an EPUB book", () => {
     expect((await db.collections.get("plan"))!.entries.map((e) => e.id)).toEqual(["e-book"]);
   });
 
+  // Issue #207 — a book added before covers existed gains its cover by
+  // being reprocessed with its original file; the cover is an asset of the
+  // BOOK, written in the same transaction as the book row.
+  it("gives an older book the cover its original file declares", async () => {
+    const db = await seed();
+    const { previewBookReprocess, applyBookReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+    const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
+    const cover = {
+      assetId: "img-c0c0c0c0c0c0",
+      contentType: "image/png" as const,
+      byteLength: bytes.byteLength,
+      bytes,
+    };
+    const preview = await previewBookReprocess(BOOK, epub(), async () => {
+      const base = reingested();
+      return { ...base, book: { ...base.book, coverAssetId: cover.assetId }, cover };
+    });
+    expect(preview.proposedBook.coverAssetId).toBe(cover.assetId);
+    await applyBookReprocess(preview, { acceptConsequences: true });
+    expect(BookSchema.parse(await db.books.get(BOOK)).coverAssetId).toBe(cover.assetId);
+    const row = await db.assets.get([BOOK, cover.assetId]);
+    expect(row?.byteLength).toBe(bytes.byteLength);
+  });
+
   it("refuses a preview made against an older state", async () => {
     const db = await seed();
     const { previewBookReprocess, applyBookReprocess } =

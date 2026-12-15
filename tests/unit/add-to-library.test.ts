@@ -536,7 +536,7 @@ describe("addToLibrary — book path (epub)", () => {
       saveBookMock.mock.invocationCallOrder[0]!,
     );
     expect(saveBookMock).toHaveBeenCalledTimes(1);
-    expect(saveBookMock).toHaveBeenCalledWith(result.book, result.articles, []);
+    expect(saveBookMock).toHaveBeenCalledWith(result.book, result.articles, [], undefined);
     expect(outcome).toEqual({
       outcome: "saved-book",
       bookId: "book-id",

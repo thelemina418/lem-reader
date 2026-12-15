@@ -166,6 +166,7 @@ export async function saveBook(
   book: BookInput,
   articles: CanonicalArticle[],
   assets: BookAsset[] = [],
+  cover?: ValidatedAsset,
 ): Promise<void> {
   const stamped: Book = book.addedAt
     ? (book as Book)
@@ -202,8 +203,23 @@ export async function saveBook(
     });
     rowsByArticle.set(asset.articleId, list);
   }
+  // Issue #207 — the cover is an asset of the BOOK (articleId = book id),
+  // saved in the same transaction, replacing any earlier cover row.
+  const coverRow: AssetRecordRow | undefined =
+    cover !== undefined && stamped.coverAssetId === cover.assetId
+      ? {
+          articleId: stamped.id,
+          assetId: cover.assetId,
+          contentType: cover.contentType,
+          byteLength: cover.byteLength,
+          data: new Blob([new Uint8Array(cover.bytes)], { type: cover.contentType }),
+          createdAt,
+        }
+      : undefined;
   await db.transaction("rw", [db.books, db.articles, db.assets], async () => {
     await db.books.put(stamped);
+    await db.assets.where("articleId").equals(stamped.id).delete();
+    if (coverRow !== undefined) await db.assets.put(coverRow);
     for (const article of stampedArticles) {
       // Denormalize the top-level `bookId` onto the stored row so the v5
       // Dexie index ("...,*tags, bookId") can serve grouping reads
@@ -358,6 +374,9 @@ export async function removeBook(id: string): Promise<void> {
         // highlightId — no orphaned drafts outlive the book's highlights).
         await db.noteDrafts.bulkDelete(highlightIds);
       }
+
+      // Issue #207 — the book's own assets (its cover) go with it.
+      await db.assets.where("articleId").equals(id).delete();
 
       // Chapter articles, then the book row itself.
       await db.articles.bulkDelete([...chapterIds]);

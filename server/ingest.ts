@@ -426,6 +426,7 @@ async function ingestEpubBook(input: {
     chapters,
     skippedCount: adapterSkipped,
     originalFileHash,
+    cover,
   } = await epubToBooks(new Uint8Array(bytes));
 
   const bookBase = `epub-${shortHash(b64)}`;
@@ -579,6 +580,11 @@ async function ingestEpubBook(input: {
     articles: admitted,
     skippedCount: book.skippedChapterCount,
     assets: admittedAssets.map(toAssetEnvelope),
+    // Issue #207 — the book's declared cover (sniffed + capped in the
+    // adapter) rides beside the chapter assets; the client re-validates it
+    // through the same transport chain, downscales it, and stores it as an
+    // asset of the BOOK (never of a chapter).
+    ...(cover !== undefined ? { cover: toAssetEnvelope(cover) } : {}),
   };
 }
 

@@ -708,6 +708,80 @@ describe("ingestEpub (12-03 Task 2)", () => {
       reason: "epub-protected",
     });
   });
+  // Issue #207 — the declared cover rides the same transport gate; the
+  // server's book row never names a cover itself (the id is the STORED
+  // bytes' id). jsdom has no createImageBitmap, so the size cap keeps the
+  // original bytes here — the downscale is proven in the browser (e2e).
+  it("re-validates the cover envelope and names it on the book", async () => {
+    const bytes = new Uint8Array(32).map((_, i) => i * 3);
+    const assetId = "img-" + createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+    const cover = {
+      assetId,
+      contentType: "image/png",
+      byteLength: bytes.byteLength,
+      dataBase64: Buffer.from(bytes).toString("base64"),
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          book: { ...sampleBook(), coverAssetId: "img-000000000000" },
+          articles: [sampleChapter()],
+          skippedCount: 0,
+          cover,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const { ingestEpub } = await loadClient();
+    const result = await ingestEpub("UEsDBA==", "covered.epub");
+    expect(result.book.coverAssetId).toBe(assetId);
+    expect(result.cover?.assetId).toBe(assetId);
+    expect(Array.from(result.cover?.bytes ?? [])).toEqual(Array.from(bytes));
+  });
+
+  it("refuses a tampered cover like any tampered asset", async () => {
+    const bytes = new Uint8Array(16).fill(7);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          book: sampleBook(),
+          articles: [sampleChapter()],
+          skippedCount: 0,
+          cover: {
+            assetId: "img-aaaaaaaaaaaa",
+            contentType: "image/png",
+            byteLength: bytes.byteLength,
+            dataBase64: Buffer.from(bytes).toString("base64"),
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const { ingestEpub } = await loadClient();
+    await expect(ingestEpub("UEsDBA==", "tampered.epub")).rejects.toMatchObject({
+      reason: "server-error",
+    });
+  });
+
+  it("a book without a cover never gains a coverAssetId", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          book: { ...sampleBook(), coverAssetId: "img-000000000000" },
+          articles: [sampleChapter()],
+          skippedCount: 0,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const { ingestEpub } = await loadClient();
+    const result = await ingestEpub("UEsDBA==", "plain.epub");
+    expect(result.book.coverAssetId).toBeUndefined();
+    expect(result.cover).toBeUndefined();
+  });
 });
 
 // ── AddDialog .epub picker arm (Phase 12 Plan 03 Task 2; Plan 16-03 mount) ──

@@ -390,6 +390,7 @@ async function addEpubBook(file: File, tags: readonly string[]): Promise<AddToLi
     withTags(result.book, tags),
     result.articles,
     bookAssetsForChapters(result.articles, result.assets),
+    result.cover,
   );
   const liveIds = new Set(result.articles.map((article) => article.id));
   return {

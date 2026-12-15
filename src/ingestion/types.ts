@@ -338,6 +338,9 @@ export const IngestionResponseSchema = z.union([
     // way (the 20-06 EPUB container path emits chapter assets on this
     // envelope; default [] until then).
     assets: z.array(AssetEnvelopeSchema).default([]),
+    // Issue #207 — the book's declared cover image, when it has one (absent
+    // on older servers and on books that declare none).
+    cover: AssetEnvelopeSchema.optional(),
   }),
   // Issue #121 — the feed ok-variant. No assets, no confidence: a feed
   // candidate is a preview payload, not saved content — the SUBSCRIPTION

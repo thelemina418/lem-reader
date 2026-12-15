@@ -180,6 +180,9 @@ export async function buildBundle(): Promise<ExportBuild> {
   // outside any transaction (there is none on the export path; the note
   // keeps the 09-04 no-crypto-in-closures rule explicit for future edits).
   const articleIds = new Set(articles.map((a) => a.id));
+  // Issue #207 — a book's cover is an asset owned by the BOOK id; it rides
+  // with its book exactly as figures ride with their article.
+  for (const book of books) articleIds.add(book.id);
   const exportAssetRows = assetRows.filter((row) => articleIds.has(row.articleId));
   const assetEntries: Record<string, Uint8Array> = {};
   const assets: AssetExportMeta[] = [];
@@ -839,7 +842,14 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
   // upsert-replacement discipline (a winning article's superseded rows
   // never linger, and an incoming asset-free winner clears stale local
   // rows exactly like re-ingest does).
-  const assetArticleIds = [...new Set(plan.articlesToWrite.map((a) => a.id))];
+  const assetArticleIds = [
+    ...new Set([
+      ...plan.articlesToWrite.map((a) => a.id),
+      // Issue #207 — a written book's own asset rows (its cover) are
+      // replaced too.
+      ...plan.booksToWrite.map((b) => b.id),
+    ]),
+  ];
 
   // The puts-only closure, defined once. It is passed to whichever explicit
   // db.transaction overload matches the plan's touched-store set: db.settings

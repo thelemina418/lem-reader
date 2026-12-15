@@ -625,6 +625,15 @@ export const BookSchema = z.object({
   originalFileHash: z.string(), // sha256 of the EPUB bytes
   tags: z.array(z.string().min(1)).default([]).optional(), // D12-04 — tags live on the Book record
   addedAt: z.string().datetime(), // library default-sort + continue-strip ordering stamp
+  // Issue #207 (CONTEXT.md "Cover") — the book's cover image: the assetRef
+  // BODY (img-<12hex>) of an asset row owned by the BOOK (articleId = the
+  // book id), captured at ingest from the cover the EPUB declares.
+  // Additive-optional (Pitfall 9): books added before #207, and books that
+  // declare no cover, omit it and show a typeset cover instead.
+  coverAssetId: z
+    .string()
+    .regex(/^img-[a-z0-9]{12}$/)
+    .optional(),
 });
 export type Book = z.infer<typeof BookSchema>;
 

@@ -587,6 +587,10 @@ export interface BookReprocessPreview {
   positionsUnmatched: string[];
   consequences: BookConsequence[];
   assets: BookAsset[];
+  /** Issue #207 — the reprocessed book's declared cover (an asset of the
+   * book), when the original file declares one: reprocessing an older book
+   * with its original EPUB is how it gains its cover. */
+  cover?: ValidatedAsset;
   /** Kept chapters' corrections re-applied (#78): how many still fit, and
    * the ones that no longer do, by chapter. */
   correctionsReapplied: number;
@@ -766,6 +770,7 @@ export async function previewBookReprocess(
       .map((plan) => titleOf(plan.articleId)),
     consequences,
     assets: bookAssetsForChapters(finalChapters, candidate.assets),
+    ...(candidate.cover !== undefined ? { cover: candidate.cover } : {}),
     correctionsReapplied: kept.reduce((n, plan) => n + plan.corrections.reapplied.length, 0),
     correctionsNotApplied: kept.flatMap((plan) =>
       plan.corrections.notApplied.map((n) => ({ ...n, chapter: titleOf(plan.articleId) })),
@@ -782,6 +787,10 @@ export async function applyBookReprocess(
   const createdAt = new Date().toISOString();
   const assetRows = assetRowsOf(preview.assets, "", createdAt);
   const rowsFor = (id: string) => assetRows.filter((row) => row.articleId === id);
+  const coverRows =
+    preview.cover !== undefined && preview.proposedBook.coverAssetId === preview.cover.assetId
+      ? assetRowsOf([preview.cover], preview.bookId, createdAt)
+      : [];
   await db.transaction(
     "rw",
     [
@@ -845,6 +854,10 @@ export async function applyBookReprocess(
           bookRow,
         );
       await db.books.put(preview.proposedBook);
+      // Issue #207 — the book's own asset rows (its cover) are replaced
+      // with the reprocessed book's.
+      await db.assets.where("articleId").equals(preview.bookId).delete();
+      for (const row of coverRows) await db.assets.put(row);
     },
   );
 }
