@@ -73,7 +73,12 @@ import {
 import { locationSaveMarker, waitForLocationSaved, restoredScrollY } from "./location-readiness";
 // Plan 16-03 — the shared dialog-opening helper (the forms live behind the
 // header Add button's modal since the add-section dissolution).
-import { openAddDialog, pickSource, awaitAutoOpened } from "./library/add-dialog";
+import {
+  openAddDialog,
+  pickSource,
+  awaitAutoOpened,
+  skipContentsReview,
+} from "./library/add-dialog";
 
 /** Load a committed synthetic PDF fixture's bytes (11-01 corpus). */
 function pdfFixture(name: string): Buffer {
@@ -109,7 +114,12 @@ function ingestStatus(page: Page, text: string): import("@playwright/test").Loca
 /** Open the Add dialog on the file source, attach a PDF to the picker, and
  * submit via the Add file button (every drive goes through the real header
  * button — ADD-01). */
-async function uploadPdf(page: Page, name: string, bytes: Buffer): Promise<void> {
+async function uploadPdf(
+  page: Page,
+  name: string,
+  bytes: Buffer,
+  { skipReview = true }: { skipReview?: boolean } = {},
+): Promise<void> {
   await openAddDialog(page);
   await pickSource(page, "file");
   await page.locator("input#ingest-file").setInputFiles({
@@ -118,6 +128,9 @@ async function uploadPdf(page: Page, name: string, bytes: Buffer): Promise<void>
     buffer: bytes,
   });
   await page.getByRole("button", { name: /add file/i }).click();
+  // Issue #208 — a PDF with uncertain headings opens Contents review first;
+  // these flows are about the article itself, so they add it as read.
+  if (skipReview) await skipContentsReview(page);
 }
 
 /** Upload the single-column fixture and wait for the article to settle. */
@@ -172,13 +185,16 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.goto(`${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
 
-    await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF);
+    await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF, { skipReview: false });
 
     // The submitting state announces "Reading file…" while the binary read +
     // base64 + POST + server-side parse run (markdown-upload L168-171 shape).
     await expect(
       page.locator("dialog.add-dialog .status").filter({ hasText: "Reading file…" }),
     ).toBeVisible();
+    // Issue #208 — this PDF has no outline, so Contents review opens; "Add
+    // now" saves the article exactly as read.
+    await skipContentsReview(page);
 
     // Issue #112 — "Open article" on the result screen navigates (the
     // pdf- prefix asserts the content-hash id shape).

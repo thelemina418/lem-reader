@@ -336,6 +336,11 @@ export function AddDialog({
   const [review, setReview] = useState<ReviewState | null>(null);
   const reviewMode = review !== null;
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Opening the review moves focus to its heading (after the commit that
+  // mounts it — the control that started the read is gone by then).
+  useEffect(() => {
+    if (reviewMode) reviewHeadingRef.current?.focus();
+  }, [reviewMode]);
 
   // Issue #84 (decision #70) — the transcript fallback is an IN-PLACE
   // SWAP of the content slot: while a bot-check offer is live the source
@@ -857,7 +862,6 @@ export function AddDialog({
         });
         setStatus("idle");
         setMessage(null);
-        requestAnimationFrame(() => reviewHeadingRef.current?.focus());
         return;
       }
       const outcome = await submit(

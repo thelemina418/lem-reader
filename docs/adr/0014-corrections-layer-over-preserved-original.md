@@ -9,6 +9,8 @@ We chose this because corrections have to survive **reprocessing**. Reprocessing
 - **Overwrite the article as a new revision** (rejected): simplest to store, but it loses the as-ingested original, makes "restore original" impossible, and leaves reprocessing to choose between the reader's fixes and the improved ingest.
 - **Free-form editing of the article from the start** (deferred, not rejected): the first phase is structure only — changing a block's type (paragraph, heading, quotation, caption, code block), moving words across a block boundary, splitting, merging, and hiding a block. Under these the article's words barely change, so highlights almost always still match. Text fixes come in a later phase, and highlights they leave unmatched are shown as orphaned. Converting text to or from lists is also left for later.
 
+  **Amendment (issue #208, ADR 0023):** renaming a heading is the first correction that changes words. It replaces one heading's text and nothing else, is made in Contents review before a PDF or EPUB is saved, and is re-applied on reprocessing by finding the heading's original text, like every other correction.
+
 ## Consequences
 
 - A **hidden block** stays in the original. It is gone from reading, read-aloud, and reading time, and shown dimmed in the correction view.

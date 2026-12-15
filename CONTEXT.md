@@ -145,7 +145,7 @@ A trip from a footnote reference to its footnote and back. Not reading progress:
 _Avoid_: jump (as a noun), navigation (too general)
 
 **Correction**:
-One change the reader makes to how an article was processed — giving a block a different type, moving words across a block boundary, splitting, merging, or hiding a block. Corrections sit on top of the article as it was ingested, which is never overwritten: each can be undone on its own, and the original can always be restored.
+One change the reader makes to how an article was processed — giving a block a different type, moving words across a block boundary, splitting, merging, hiding a block, or renaming a heading (made in Contents review). Corrections sit on top of the article as it was ingested, which is never overwritten: each can be undone on its own, and the original can always be restored.
 _Avoid_: edit (that is changing a note or highlight), repair (that is the app reprocessing a PDF), fix. Distinct from marking an article finished or unfinished by hand, which older code also calls a correction.
 
 **Correction view**:
