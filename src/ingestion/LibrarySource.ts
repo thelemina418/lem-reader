@@ -40,7 +40,13 @@ import { removeReferencesToDeletedWork } from "../persistence/collectionReferenc
 // Issue #246 — the shared-completion cleanup rides the same deletion
 // transactions as the #245 reference strip.
 import { removeCompletionsForDeletedWork } from "../persistence/completionsStore";
-import { ArticleSchema, type CanonicalArticle } from "../content/schema";
+import {
+  ArticleSchema,
+  CORRECTIONS_SCHEMA_VERSION,
+  type CanonicalArticle,
+  type Correction,
+  type CorrectionsRecord,
+} from "../content/schema";
 import { bundledFixtures, libraryFixtures } from "../fixtures";
 import type { ArticleRepository } from "../content/repository";
 import type { ValidatedAsset } from "./IngestionClient";
@@ -151,12 +157,30 @@ export class DexieLibrarySource implements ArticleRepository {
   }
 
   /** Insert once under the same write lock as the existence check.
-   * Concurrent ingests cannot replace the winner's content or assets. */
-  async saveIfAbsent(article: CanonicalArticle, assets: ValidatedAsset[] = []): Promise<boolean> {
+   * Concurrent ingests cannot replace the winner's content or assets.
+   *
+   * Issue #208 — the corrections Contents review made (heading edits, ADR
+   * 0014) land in the SAME transaction: the article is never saved without
+   * the changes the reader asked for, nor they without it. */
+  async saveIfAbsent(
+    article: CanonicalArticle,
+    assets: ValidatedAsset[] = [],
+    corrections: readonly Correction[] = [],
+  ): Promise<boolean> {
     const { stamped, rows } = articleRowsForSave(article, assets);
-    return db.transaction("rw", db.articles, db.assets, async () => {
+    const record: CorrectionsRecord | null =
+      corrections.length > 0
+        ? {
+            schemaVersion: CORRECTIONS_SCHEMA_VERSION,
+            articleId: article.id,
+            corrections: [...corrections],
+            updatedAt: new Date().toISOString(),
+          }
+        : null;
+    return db.transaction("rw", [db.articles, db.assets, db.corrections], async () => {
       if (await db.articles.get(article.id)) return false;
       await writeArticleRows(stamped, rows);
+      if (record !== null) await db.corrections.put(record);
       return true;
     });
   }

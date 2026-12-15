@@ -347,6 +347,32 @@ describe("booksStore — save/list round-trip (12-03 Task 1)", () => {
 
 // ── saveBook atomicity ───────────────────────────────────────────────────────
 
+describe("booksStore — corrections made in Contents review (issue #208)", () => {
+  beforeEach(async () => {
+    await wipeDatabase();
+  });
+
+  it("saves each chapter's corrections in the book's transaction", async () => {
+    const { saveBook } = await loadBooksStore();
+    const { loadCorrections } = await import("../../../src/persistence/correctionsStore");
+    const chapter = sampleChapter();
+    const correction = {
+      kind: "rename-heading" as const,
+      id: "c1",
+      createdAt: "2026-12-03T00:00:00.000Z",
+      target: {
+        quote: { prefix: "", exact: "Chapter body text.", suffix: "" },
+        kind: "paragraph" as const,
+        depth: 0,
+      },
+      text: "Body",
+    };
+    await saveBook(sampleBook(), [chapter], [], undefined, new Map([[chapter.id, [correction]]]));
+    expect(await loadCorrections(chapter.id)).toEqual([correction]);
+    expect(await loadCorrections("epub-abc123def456-c01")).toEqual([]);
+  });
+});
+
 describe("booksStore — saveBook atomicity (12-03 Task 1)", () => {
   beforeEach(async () => {
     await wipeDatabase();

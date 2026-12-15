@@ -44,6 +44,14 @@ import {
   type ValidatedAsset,
 } from "./IngestionClient";
 import { extractYouTubeVideoId } from "./youtube";
+import {
+  NO_EDITS,
+  buildReviewSave,
+  type ReviewDocument,
+  type ReviewEdits,
+} from "./contents/contentsReview";
+import { pdfBookId } from "./contents/pdfBook";
+import { renderPdfCover } from "./pdfClient";
 import { dexieLibrarySource } from "./LibrarySource";
 import { hasBook, saveBook } from "../persistence/booksStore";
 import type { BookAsset } from "../persistence/booksStore";
@@ -51,6 +59,7 @@ import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
 import type { IngestionFailureReason } from "./types";
 import type { Block, CanonicalArticle } from "../content/types";
+import type { Correction } from "../content/schema";
 import { referencedAssetIds } from "../content/assets/referencedAssets";
 import { isAddressOf, preQueryHashId } from "../content/articleIdentity";
 // Issue #112 — the saved-result screen's "ingestion limits" copy is the ONE
@@ -75,7 +84,12 @@ import {
 export type AddToLibraryInput =
   | { kind: "url"; url: string }
   | { kind: "paste"; html: string }
-  | { kind: "file"; file: File }
+  // Issue #208 — `asBook`: a PDF the reader chose to add as a book (ADR
+  // 0023). Absent or false, a PDF is one article, exactly as before.
+  | { kind: "file"; file: File; asBook?: boolean }
+  // Issue #208 — a file already read for Contents review (prepareFile),
+  // saved with the reader's edits (NO_EDITS = "Add now", the default save).
+  | { kind: "prepared"; prepared: PreparedFile; edits: ReviewEdits }
   // The youtube-bot-check fallback — the reader pasted the transcript text
   // from YouTube's transcript panel; `title` is the reader-provided name
   // (required — the dialog refuses an empty one, so ingest never fabricates
@@ -233,8 +247,14 @@ export async function addToLibrary(
   tags: readonly string[] = [],
 ): Promise<AddToLibraryOutcome> {
   try {
+    if (input.kind === "prepared") return await savePrepared(input.prepared, input.edits, tags);
     if (input.kind === "file" && /\.epub$/i.test(input.file.name)) {
       return await addEpubBook(input.file, tags);
+    }
+    if (input.kind === "file" && input.asBook === true && /\.pdf$/i.test(input.file.name)) {
+      const prepared = await prepareFile(input.file, true);
+      if (prepared.outcome !== "prepared") return prepared;
+      return await savePrepared(prepared.prepared, NO_EDITS, tags);
     }
     return await saveArticle(await ingestArticleInput(input), tags);
   } catch (e) {
@@ -251,7 +271,9 @@ export async function addToLibrary(
  * D8-17 title hint; `.pdf` → chunked base64 → ingestPdf; else →
  * ingestHtml, title derived from content metadata).
  */
-async function ingestArticleInput(input: AddToLibraryInput): Promise<IngestionSuccess> {
+async function ingestArticleInput(
+  input: Exclude<AddToLibraryInput, { kind: "prepared" }>,
+): Promise<IngestionSuccess> {
   if (input.kind === "url") {
     // Issue #59 (decisions #56/#57) — the reader's ordered browser languages
     // ride ONLY the YouTube-URL branch (the server's caption track
@@ -321,8 +343,9 @@ async function savedPreQueryHashId(article: CanonicalArticle): Promise<string | 
  * warnings [] — the dialog renders silence.
  */
 async function saveArticle(
-  result: IngestionSuccess,
+  result: Pick<IngestionSuccess, "article" | "assets">,
   tags: readonly string[],
+  corrections: readonly Correction[] = [],
 ): Promise<AddToLibraryOutcome> {
   const preQueryId = await savedPreQueryHashId(result.article);
   if (preQueryId !== null) {
@@ -342,6 +365,7 @@ async function saveArticle(
   const inserted = await dexieLibrarySource.saveIfAbsent(
     withTags(result.article, tags),
     result.assets,
+    corrections,
   );
   if (!inserted) {
     return {
@@ -400,5 +424,129 @@ async function addEpubBook(file: File, tags: readonly string[]): Promise<AddToLi
     skippedChapterCount: result.skippedCount,
     firstChapterArticleId:
       result.book.chapterArticleIds.find((id) => liveIds.has(id)) ?? result.articles[0]?.id,
+  };
+}
+
+// ── Contents review (issue #208) ───────────────────────────────────────────
+
+/**
+ * PreparedFile — a PDF or EPUB read and checked against the library, ready
+ * for Contents review. Nothing is saved yet.
+ */
+export interface PreparedFile {
+  readonly doc: ReviewDocument;
+  readonly assets: ValidatedAsset[];
+  /** EPUB: the cover it declares. */
+  readonly cover?: ValidatedAsset;
+  /** PDF: the file's bytes, kept to draw a book's cover from its first page. */
+  readonly bytes?: Uint8Array;
+}
+
+export type PrepareOutcome =
+  | { outcome: "prepared"; prepared: PreparedFile }
+  | Extract<AddToLibraryOutcome, { outcome: "refused" }>;
+
+/**
+ * prepareFile — read a PDF (as an article or a book) or an EPUB for
+ * Contents review, refusing a duplicate before the reader spends any time
+ * on it (D7-07: the same content-derived ids the save checks again).
+ * Never throws for policy reasons.
+ */
+export async function prepareFile(file: File, asBook: boolean): Promise<PrepareOutcome> {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (/\.epub$/i.test(file.name)) {
+      const result = await ingestEpub(bytesToBase64(bytes), file.name);
+      if (await hasBook(result.book.id)) {
+        return { outcome: "refused", reason: "already-in-library", existingBookId: result.book.id };
+      }
+      return {
+        outcome: "prepared",
+        prepared: {
+          doc: { kind: "epub", book: result.book, articles: result.articles },
+          assets: result.assets,
+          ...(result.cover !== undefined ? { cover: result.cover } : {}),
+        },
+      };
+    }
+    const result = await ingestPdf(bytesToBase64(bytes), file.name);
+    if (asBook) {
+      const bookId = pdfBookId(result.article.id);
+      if (await hasBook(bookId)) {
+        return { outcome: "refused", reason: "already-in-library", existingBookId: bookId };
+      }
+    } else if (await dexieLibrarySource.has(result.article.id)) {
+      return {
+        outcome: "refused",
+        reason: "already-in-library",
+        existingArticleId: result.article.id,
+      };
+    }
+    return {
+      outcome: "prepared",
+      prepared: {
+        doc: {
+          kind: "pdf",
+          article: result.article,
+          ...(result.pdf !== undefined ? { evidence: result.pdf } : {}),
+          asBook,
+        },
+        assets: result.assets,
+        bytes,
+      },
+    };
+  } catch (e) {
+    return {
+      outcome: "refused",
+      reason: e instanceof IngestionError ? e.reason : "server-error",
+    };
+  }
+}
+
+/**
+ * savePrepared — save a prepared file with the reader's Contents edits:
+ * the article or book buildReviewSave describes, the corrections its
+ * heading edits became in the same transaction, and (a PDF book) the
+ * first page drawn as its cover — or no cover, so the shelf shows a
+ * typeset one, when the page can't be drawn here.
+ */
+async function savePrepared(
+  prepared: PreparedFile,
+  edits: ReviewEdits,
+  tags: readonly string[],
+): Promise<AddToLibraryOutcome> {
+  const { doc } = prepared;
+  const save = buildReviewSave(doc, edits, {
+    createdAt: new Date().toISOString(),
+    newId: () => globalThis.crypto.randomUUID(),
+  });
+  if (save.kind === "article") {
+    return saveArticle({ article: save.article, assets: prepared.assets }, tags, save.corrections);
+  }
+  if (await hasBook(save.book.id)) {
+    return { outcome: "refused", reason: "already-in-library", existingBookId: save.book.id };
+  }
+  if (save.articles.length === 0) return { outcome: "refused", reason: "server-error" };
+  let cover = prepared.cover;
+  let book = save.book;
+  if (doc.kind === "pdf" && prepared.bytes !== undefined) {
+    cover = (await renderPdfCover(prepared.bytes)) ?? undefined;
+    if (cover !== undefined) book = { ...book, coverAssetId: cover.assetId };
+  }
+  await saveBook(
+    withTags(book, tags),
+    save.articles,
+    bookAssetsForChapters(save.articles, prepared.assets),
+    cover,
+    save.corrections,
+  );
+  const liveIds = new Set(save.articles.map((article) => article.id));
+  return {
+    outcome: "saved-book",
+    bookId: book.id,
+    title: book.title,
+    skippedChapterCount: save.skippedCount,
+    firstChapterArticleId:
+      book.chapterArticleIds.find((id) => liveIds.has(id)) ?? save.articles[0]?.id,
   };
 }

@@ -38,8 +38,8 @@
 //     test (tests/unit/persistence/books-store.test.ts).
 import { db } from "./db";
 import type { AssetRecordRow } from "./db";
-import { BookSchema } from "../content/schema";
-import type { Book } from "../content/schema";
+import { BookSchema, CORRECTIONS_SCHEMA_VERSION } from "../content/schema";
+import type { Book, Correction, CorrectionsRecord } from "../content/schema";
 import type { CanonicalArticle } from "../content/schema";
 import type { ValidatedAsset } from "../ingestion/IngestionClient";
 import { classifyStorageError } from "./errors";
@@ -167,6 +167,7 @@ export async function saveBook(
   articles: CanonicalArticle[],
   assets: BookAsset[] = [],
   cover?: ValidatedAsset,
+  corrections: ReadonlyMap<string, readonly Correction[]> = new Map(),
 ): Promise<void> {
   const stamped: Book = book.addedAt
     ? (book as Book)
@@ -216,8 +217,25 @@ export async function saveBook(
           createdAt,
         }
       : undefined;
-  await db.transaction("rw", [db.books, db.articles, db.assets], async () => {
+  // Issue #208 — the corrections Contents review made on chapters (ADR
+  // 0014), one record per chapter, in the same transaction.
+  const correctionRows: CorrectionsRecord[] = stampedArticles
+    .filter((article) => (corrections.get(article.id) ?? []).length > 0)
+    .map((article) => ({
+      schemaVersion: CORRECTIONS_SCHEMA_VERSION,
+      articleId: article.id,
+      corrections: [...corrections.get(article.id)!],
+      updatedAt: createdAt,
+    }));
+  const tables = [
+    db.books,
+    db.articles,
+    db.assets,
+    ...(correctionRows.length > 0 ? [db.corrections] : []),
+  ];
+  await db.transaction("rw", tables, async () => {
     await db.books.put(stamped);
+    for (const row of correctionRows) await db.corrections.put(row);
     await db.assets.where("articleId").equals(stamped.id).delete();
     if (coverRow !== undefined) await db.assets.put(coverRow);
     for (const article of stampedArticles) {

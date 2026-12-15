@@ -72,6 +72,7 @@ import {
   ingestEpub,
   ingestHtml,
   ingestMarkdown,
+  ingestPdf,
   ingestUrl,
   IngestionError,
   type EpubIngestionSuccess,
@@ -79,7 +80,9 @@ import {
   type ValidatedAsset,
 } from "../ingestion/IngestionClient";
 import { bytesToBase64 } from "../ingestion/ingestCopy";
-import { EPUB_MAX_BYTES } from "../ingestion/types";
+import { EPUB_MAX_BYTES, PDF_MAX_BYTES } from "../ingestion/types";
+import { carryEpubChoice, carryPdfChoice } from "../ingestion/contents/chapterChoiceCarry";
+import { renderPdfCover } from "../ingestion/pdfClient";
 import { bookAssetsForChapters } from "../ingestion/addToLibrary";
 import type { BookAsset } from "./booksStore";
 import { db, type AssetRecordRow } from "./db";
@@ -641,11 +644,44 @@ async function bookSnapshotOf(bookId: string): Promise<string> {
   });
 }
 
+/** A book read again from its original file: the shape both the EPUB
+ * channel and a PDF book's division produce. */
+export type BookCandidate = Pick<EpubIngestionSuccess, "book" | "articles" | "assets" | "cover">;
+
 /** Process a re-chosen original EPUB through the same book channel the add
  * dialog uses. */
 export async function ingestOriginalBook(file: File): Promise<EpubIngestionSuccess> {
   if (file.size > EPUB_MAX_BYTES) throw new IngestionError("epub-too-large");
   return ingestEpub(bytesToBase64(new Uint8Array(await file.arrayBuffer())), file.name);
+}
+
+/**
+ * Issue #208 (ADR 0023) — read a book's original file again the way it was
+ * added, carrying the reader's chapter choice over: a PDF book is the PDF
+ * re-read and divided where the saved choice says (its first page drawn
+ * again as the cover); an EPUB keeps its left-out and renamed chapters.
+ */
+export async function ingestOriginalBookFor(file: File, saved: Book): Promise<BookCandidate> {
+  if (saved.source === "pdf-upload") {
+    if (file.size > PDF_MAX_BYTES) throw new IngestionError("pdf-too-large");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const result = await ingestPdf(bytesToBase64(bytes), file.name);
+    const split = carryPdfChoice({
+      article: result.article,
+      ...(result.pdf !== undefined ? { evidence: result.pdf } : {}),
+      ...(saved.chapterChoice !== undefined ? { choice: saved.chapterChoice } : {}),
+    });
+    const cover = (await renderPdfCover(bytes)) ?? undefined;
+    return {
+      book: cover !== undefined ? { ...split.book, coverAssetId: cover.assetId } : split.book,
+      articles: split.articles,
+      assets: result.assets,
+      cover,
+    };
+  }
+  const result = await ingestOriginalBook(file);
+  const carried = carryEpubChoice(result.book, result.articles, saved.chapterChoice);
+  return { ...result, book: carried.book, articles: carried.articles };
 }
 
 /**
@@ -657,9 +693,9 @@ export async function ingestOriginalBook(file: File): Promise<EpubIngestionSucce
 export async function previewBookReprocess(
   bookId: string,
   file: File,
-  ingestBook: (file: File) => Promise<EpubIngestionSuccess> = ingestOriginalBook,
+  ingestBook: (file: File, saved: Book) => Promise<BookCandidate> = ingestOriginalBookFor,
 ): Promise<BookReprocessPreview> {
-  const candidate = await ingestBook(file);
+  const candidate = await ingestBook(file, await loadBook(bookId));
   const snapshot = await bookSnapshotOf(bookId);
   const savedBook = await loadBook(bookId);
   if (candidate.book.originalFileHash !== savedBook.originalFileHash)

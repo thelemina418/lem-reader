@@ -336,3 +336,49 @@ describe("reprocessing brings embed cards to an EPUB book", () => {
     ).toEqual([[one.id, THUMB, 2]]);
   });
 });
+
+describe("reprocessing a PDF book (issue #208)", () => {
+  it("divides the re-read PDF where the reader chose, keeping chapter identity", async () => {
+    const { db } = await import("../../../src/persistence/db");
+    const { saveBook } = await import("../../../src/persistence/booksStore");
+    const { buildReviewSave, NO_EDITS } =
+      await import("../../../src/ingestion/contents/contentsReview");
+    const { carryPdfChoice } = await import("../../../src/ingestion/contents/chapterChoiceCarry");
+    const { evidence, p, pdfArticle } = await import("../ingestion/pdfBookFixture");
+    const { previewBookReprocess, applyBookReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+
+    // Added with "The Sea" merged into "The River" and the river renamed.
+    const original = pdfArticle();
+    const saved = buildReviewSave(
+      { kind: "pdf", article: original, evidence: evidence(), asBook: true },
+      { ...NO_EDITS, startsRemoved: new Set([6]), chapterTitles: new Map([["s1", "Rivers"]]) },
+      { createdAt: stamp, newId: () => "c1" },
+    );
+    if (saved.kind !== "book") throw new Error("expected a book");
+    await saveBook(saved.book, saved.articles);
+
+    // A better ingest finds a new first line; the outline is gone.
+    const reread = pdfArticle([
+      p("A title page line the better ingest found."),
+      ...original.blocks,
+    ]);
+    const preview = await previewBookReprocess(
+      saved.book.id,
+      new File(["%PDF"], "calm.pdf"),
+      async (_f, book) => {
+        const split = carryPdfChoice({ article: reread, choice: book.chapterChoice });
+        return { book: split.book, articles: split.articles, assets: [] };
+      },
+    );
+
+    expect(preview.chaptersBefore).toEqual(["Opening pages", "Rivers", "Notes on Sources"]);
+    expect(preview.chaptersAfter).toEqual(["Opening pages", "Rivers", "Notes on Sources"]);
+    expect(preview.added).toEqual([]);
+    expect(preview.removed).toEqual([]);
+    expect(preview.proposedBook.chapterChoice).toEqual(saved.book.chapterChoice);
+    await applyBookReprocess(preview);
+    const after = BookSchema.parse(await db.books.get(saved.book.id));
+    expect(after.chapterArticleIds).toEqual(saved.book.chapterArticleIds);
+  });
+});
