@@ -13,13 +13,14 @@
 //      first insertion, and ZERO visible (non-measurement) article blocks
 //      are inserted before the first page fragment (the G4 must-not — the
 //      old code mounted the full scrolling ArticleBody, then swapped).
-//      A calm status paragraph sits inside the page viewport during the
+//      The calm page cover (issue #205 — the page's own paper, carrying
+//      the delayed loading card) sits inside the page viewport during the
 //      pending window, the pinned class is never dropped off the article,
 //      and the frame is stable across the placeholder→page-1 transition:
 //      the header box does not move (≤1px) and the placeholder's viewport
 //      height equals the settled fragment's viewport height (≤2px).
 //
-//   2. Scrolling mode is unregressed: no placeholder paragraph ever
+//   2. Scrolling mode is unregressed: no page cover ever
 //      appears, the first article insertion carries NO paginated class,
 //      and the visible scrolling body paints (blocks outside the
 //      measurement clone).
@@ -31,9 +32,9 @@
 // PLAIN JS — a serialized function must not carry TS-only syntax (the
 // 13-01 Deviation-2 lesson: casts would SyntaxError at browser evaluation
 // and silently kill the whole recorder). The loading state's own status
-// region (a DIV, "Opening article…") is distinguished from the pending
-// placeholder by tag: the placeholder is a P[role=status] inside the page
-// viewport; the loading region is never an article-surface paint.
+// region and card are distinguished from the pending placeholder by place:
+// the placeholder is the .reader-cover inside the page viewport; the
+// loading screen is never an article-surface paint.
 //
 // Harness reuse (REUSE-DO-NOT-FORK): prepareFreshPage/seedRows from
 // tests/e2e/portability/_portability.ts; the mirror-key localStorage
@@ -78,7 +79,9 @@ test.beforeEach(async ({ page }) => {
  *                                  OUTSIDE the measurement clone that land
  *                                  BEFORE the first page fragment (the G4
  *                                  must-not counter).
- *   __sawPlaceholder             — a P[role=status] mounted inside the page
+ *   __sawPlaceholder             — the page-paper cover (.reader-cover,
+ *                                  issue #205 — it carries the delayed
+ *                                  loading card) mounted inside the page
  *                                  viewport while no fragment exists yet.
  *   __placeholderViewportHeight  — that placeholder viewport's box height,
  *                                  captured at insertion (sync layout).
@@ -146,11 +149,12 @@ function installRecorder(page: Page, seedMirror: boolean): void {
         W.__mainLockedFirst = mn !== null ? mn.classList.contains("paginated-main") : null;
       }
     }
-    // The pending placeholder: a status PARAGRAPH inside the page viewport,
-    // before any fragment exists. The loading state's status region is a
-    // DIV on a different surface and never matches.
+    // The pending placeholder: the page-paper cover inside the page
+    // viewport, before any fragment exists (issue #205 — it replaced the
+    // "Preparing pages…" status paragraph). The loading screen's card is
+    // on a different surface (no page viewport) and never matches.
     if (!sawFragment && !W.__sawPlaceholder) {
-      var ph = n.matches("p[role=status]") ? n : n.querySelector("p[role=status]");
+      var ph = n.matches(".reader-cover") ? n : n.querySelector(".reader-cover");
       if (ph && ph.closest(".page-viewport") !== null) {
         W.__sawPlaceholder = true;
         W.__placeholderViewportHeight = ph.closest(".page-viewport").getBoundingClientRect().height;
@@ -270,7 +274,7 @@ test("paginated cold load: no scroll-then-swap — placeholder frame is the firs
   // The calm placeholder was observed inside the page viewport.
   expect(
     state.sawPlaceholder,
-    "the pending status paragraph must appear before the first fragment",
+    "the pending page cover must appear before the first fragment",
   ).toBe(true);
   // The pinned class was never stripped off the article.
   expect(state.sawClassDrop, "the article must never drop the pinned surface class").toBe(false);
@@ -330,7 +334,7 @@ test("scrolling mode: no placeholder, scrolling body paints first", async ({ pag
 
   const state = await readRecorder(page);
 
-  // No pending placeholder paragraph ever appeared.
+  // No pending page cover ever appeared.
   expect(
     state.sawPlaceholder,
     "the paginated pending placeholder must never appear in scrolling mode",

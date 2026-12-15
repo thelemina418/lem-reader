@@ -2779,7 +2779,149 @@ dialog.add-dialog {
   position: absolute;
   inset: 0;
   z-index: var(--z-content);
+  display: grid;
+  place-items: center;
+  padding: var(--space-lg);
   background: var(--surface);
+}
+/* Scrolling mode has no page viewport: a card that is still keeping its
+   minimum time when the article arrives covers the reading area below the
+   band for those few hundred milliseconds. */
+.reader-cover-fixed {
+  position: fixed;
+  inset: calc(var(--header-h) + var(--ribbon-height)) 0 0 0;
+  z-index: var(--z-chrome);
+}
+
+/* ── Issue #205 — the loading card ──────────────────────────────────────────
+   A small open book in the theme's ink: three page edges lift off the right
+   page, leaf over the spine and settle on the left, one after another, above
+   one quiet line in the chrome voice. Decorative to assistive tech (the open
+   is announced once by a hidden status region). Flat, no card chrome: it
+   sits on the page's own paper. */
+.reader-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  padding-block: var(--space-2xl);
+  text-align: center;
+}
+.reader-loading-label {
+  margin: 0;
+  max-width: 34ch;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  text-wrap: balance;
+}
+.reader-loading-book {
+  position: relative;
+  width: 60px;
+  height: 40px;
+  color: var(--ink);
+  perspective: 200px;
+}
+.reader-loading-book::before,
+.reader-loading-book::after,
+.reader-loading-leaf {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+}
+/* The open book: two pages meeting at the spine. */
+.reader-loading-book::before,
+.reader-loading-book::after {
+  inset-block: 0;
+  width: 50%;
+}
+.reader-loading-book::before {
+  left: 0;
+  border-right-width: 0.75px;
+  border-radius: 3px 0 0 3px;
+}
+.reader-loading-book::after {
+  right: 0;
+  border-left-width: 0.75px;
+  border-radius: 0 3px 3px 0;
+}
+/* The leaves: hinged at the spine, each a little shorter and narrower than
+   the last so their edges read as a stack. */
+.reader-loading-leaf {
+  left: 50%;
+  inset-block: 3px;
+  width: calc(50% - 4px);
+  border-left-width: 0;
+  border-radius: 0 2px 2px 0;
+  background: var(--surface);
+  transform-origin: left center;
+}
+.reader-loading-leaf:nth-child(2) {
+  inset-block: 5px;
+  width: calc(50% - 7px);
+}
+.reader-loading-leaf:nth-child(3) {
+  inset-block: 7px;
+  width: calc(50% - 10px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reader-loading-card {
+    animation: reader-loading-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .reader-loading-leaf {
+    animation: reader-leaf-turn 2400ms cubic-bezier(0.45, 0, 0.25, 1) infinite both;
+  }
+  .reader-loading-leaf:nth-child(2) {
+    animation-delay: 400ms;
+  }
+  .reader-loading-leaf:nth-child(3) {
+    animation-delay: 800ms;
+  }
+}
+/* Reduced motion: the pages stay still; only a gentle fade remains. Opacity
+   is not movement, so this one rule deliberately outranks the global motion
+   gate (its `* { animation: none !important }` has lower specificity). */
+@media (prefers-reduced-motion: reduce) {
+  .reader-loading-card .reader-loading-book {
+    animation: reader-loading-breathe 2400ms ease-in-out infinite alternate !important;
+  }
+}
+@keyframes reader-loading-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes reader-leaf-turn {
+  0% {
+    opacity: 0;
+    transform: rotateY(0deg);
+  }
+  12% {
+    opacity: 1;
+    transform: rotateY(0deg);
+  }
+  58% {
+    opacity: 1;
+    transform: rotateY(-180deg);
+  }
+  74%,
+  100% {
+    opacity: 0;
+    transform: rotateY(-180deg);
+  }
+}
+@keyframes reader-loading-breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
 }
 .page-viewport:has(> .reader-cover)
   :is(.page-turn, .page-indicator, .reading-orientation, .progress-hairline) {

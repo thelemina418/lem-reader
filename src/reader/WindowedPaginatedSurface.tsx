@@ -601,11 +601,9 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
             onCapacity={onCapacity}
             onBoundaryTurn={onBoundaryTurn}
           />
-        ) : (
-          <p className="meta" role="status">
-            Preparing pages…
-          </p>
-        )}
+        ) : // Issue #205 — measuring: the host's cover (page paper + the
+        // delayed loading card) stands in for the page; nothing to draw here.
+        null}
       </>
     );
   },

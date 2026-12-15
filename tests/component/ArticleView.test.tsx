@@ -159,10 +159,17 @@ describe("ArticleView (DOC-03)", () => {
     expect(screen.queryByRole("region", { name: "Footnotes" })).toBeNull();
   });
 
-  it("shows 'Opening article…' while loading", () => {
+  // Issue #205 — the loading card appears only after ~300 ms (a quick open
+  // never flashes it); a plain article keeps "Opening article…" exactly, on
+  // the card and in the one polite announcement.
+  it("shows 'Opening article…' after a short delay while loading", async () => {
     openArticleMock.mockReturnValue(new Promise<CanonicalArticle | null>(() => {}));
     renderWithProvider(<ArticleView {...withProps("stub-article")} />);
-    expect(screen.getByText("Opening article…")).not.toBeNull();
+    expect(screen.queryByText("Opening article…")).toBeNull();
+    expect(
+      await screen.findByText("Opening article…", { selector: ".reader-loading-label" }),
+    ).not.toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Opening article…");
   });
 
   it("shows the error copy when openArticle rejects", async () => {
@@ -225,7 +232,9 @@ describe("ArticleView document.title (Plan 14-03 Task 2)", () => {
     openArticleMock.mockReturnValue(new Promise<CanonicalArticle | null>(() => {}));
     document.title = "Unchanged sentinel";
     renderWithProvider(<ArticleView {...withProps("stub-article")} />);
-    expect(screen.getByText("Opening article…")).not.toBeNull();
+    expect(
+      await screen.findByText("Opening article…", { selector: ".reader-loading-label" }),
+    ).not.toBeNull();
     // Flush microtasks — a transient-state write would surface here; the
     // previous/static title must stand until real truth arrives.
     await act(async () => {});

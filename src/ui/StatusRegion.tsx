@@ -28,12 +28,10 @@
 //
 // Rules the primitive makes structural:
 //   - No raw aria-live trio anywhere else in src/ — every polite region is
-//     a StatusRegion. Screen readers hear ONE register app-wide. (Issue #98
-//     review precision: the one disclosed exception is ArticleView's
-//     first-paint paginated placeholder <p role="status" aria-live="polite">
-//     — a single-line, non-atomic notice riding the PINNED pagination
-//     geometry; moving it under this primitive would perturb the measured
-//     surface the repagination budget protects.)
+//     a StatusRegion. Screen readers hear ONE register app-wide. (Issue #205
+//     retired the one disclosed exception, ArticleView's first-paint
+//     paginated placeholder paragraph: the reader's loading card is
+//     announced through a visually-hidden StatusRegion instead.)
 //   - The region NEVER unmounts conditionally: a live region must exist
 //     before its content changes to announce reliably. Idle collapse is
 //     CSS (the per-surface :empty variants — .add-dialog-inner .status:empty,

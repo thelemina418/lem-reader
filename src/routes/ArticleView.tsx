@@ -46,6 +46,9 @@ import { computeTopVisibleOffset, notesRegionTop, queryBlocks } from "../reader/
 // register; moving it under the primitive would perturb the measured
 // surface the repagination budget protects.
 import { StatusRegion } from "../ui/StatusRegion";
+import { loadingLabel, type LoadingLabel } from "../reader/loading/loadingLabel";
+import { useLoadingCard } from "../reader/loading/useLoadingCard";
+import { ReaderLoadingCard } from "../reader/loading/ReaderLoadingCard";
 // Issue #5 — the ONE mode-aware passage-jump tail (deep-link, restore,
 // back-nav, TOC — its Top entry included (#181) — and the D4-10 mode-swap
 // re-anchor all call it).
@@ -2432,6 +2435,25 @@ export function ArticleView({
       setSurfacePrepared(false);
     }
   }, [paginatedActive]);
+  // Issue #205 — the loading card. The open is busy while the article loads
+  // and, in paginated mode, until the surface has prepared the chapter. The
+  // card appears only after a short delay and, once up, stays a minimum
+  // time (useLoadingCard); its wording and the place it was first drawn
+  // ("route" = the loading screen, "surface" = over the page) are captured
+  // when it appears, so the one polite announcement is never repeated when
+  // the loading screen hands over to the reading surface.
+  const loadingBusy =
+    status === "loading" ||
+    (status === "ready" && isPaginated && correctionEntry === null && !surfacePrepared);
+  const loadingContext = useMemo<{ label: LoadingLabel; where: "route" | "surface" }>(
+    () => ({
+      label: loadingLabel(articleId, libraryStatus === "ready" ? snapshot : null),
+      where: status === "loading" ? "route" : "surface",
+    }),
+    [articleId, libraryStatus, snapshot, status],
+  );
+  const loadingCard = useLoadingCard(loadingBusy, articleId, loadingContext);
+  const loadingCardView = loadingCard ? <ReaderLoadingCard text={loadingCard.label.text} /> : null;
 
   // Phase 4 Plan 04-05 (PAGE-04 + PAGE-09 — DiagnosticBus subscription) +
   // issue #240: subscribe to the SAME DiagnosticBus instance threaded from
@@ -3669,9 +3691,14 @@ export function ArticleView({
             the couldn't-open error pair, pinned by component + e2e specs).
             Issue #96 deliberately leaves the ARTICLE route's copy
             unchanged — the library view's rename does not extend here. */}
-        <StatusRegion>
+        {/* Issue #205 — while loading, the region is the open's one polite
+            announcement (visually hidden; the card below is the visible,
+            delayed, minimum-duration loading state). */}
+        <StatusRegion className={status === "loading" ? "visually-hidden" : undefined}>
           {status === "loading" ? (
-            <p>Opening article…</p>
+            loadingCard?.where === "route" ? (
+              loadingCard.label.announcement
+            ) : null
           ) : (
             <>
               {/* Plan 14-03 Task 3 (D14-06): gains ONLY tabIndex={-1} + the
@@ -3687,6 +3714,7 @@ export function ArticleView({
             </>
           )}
         </StatusRegion>
+        {status === "loading" && loadingCardView}
         {readAloudContinuationPending && readAloudBar}
         {starterRemoved && (
           <RestoreStarterButton
@@ -3991,6 +4019,15 @@ export function ArticleView({
             pattern). Both this and the two regions below are the ONE
             StatusRegion primitive (issue #98) in its visually-hidden variant. */}
         <StatusRegion className="visually-hidden">{annotationAnnouncement}</StatusRegion>
+        {/* Issue #205 — the open's announcement when the loading card first
+            appeared over the page (an announcement already made on the
+            loading screen is not repeated here). */}
+        <StatusRegion className="visually-hidden">
+          {loadingCard?.where === "surface" ? loadingCard.label.announcement : null}
+        </StatusRegion>
+        {loadingCard !== null && !isPaginated && correctionEntry === null && (
+          <div className="reader-cover reader-cover-fixed">{loadingCardView}</div>
+        )}
         {/* Plan 09-05 (D9-06, PORT-03): a SECOND visually-hidden polite
             region for the per-article highlights-export result ("Exported N
             highlights for this article." / "Export didn't complete."). Kept
@@ -4323,7 +4360,9 @@ export function ArticleView({
                               chapterContext !== null ? "this chapter" : undefined
                             }
                           />
-                          {!surfacePrepared && <div className="reader-cover" aria-hidden="true" />}
+                          {(!surfacePrepared || loadingCard !== null) && (
+                            <div className="reader-cover">{loadingCardView}</div>
+                          )}
                         </div>
                         {/* Plan 12-06 (D12-05): paginated chapter nav — ArticleView-
                   owned chrome rendered AFTER the surface element (never
@@ -4496,18 +4535,16 @@ export function ArticleView({
                         {/*
                 Plan 13-09 (G4): a calm placeholder inside the REAL page
                 viewport — the frame rides the pinned .paginated-surface
-                geometry already applied to the <article>, and this paragraph
-                rides the existing .meta typography (zero new CSS). Polite
-                role=status announcement; no motion, no spinner. Placeholder
-                cannot wedge: a measurement failure/oversize emits
-                dom-fallback → the session override flips to scrolling →
-                this branch unmounts and the banner discloses the mode
-                change.
+                geometry already applied to the <article>. Issue #205: the
+                placeholder is the page's own paper (.reader-cover), carrying
+                the delayed loading card; the open is announced once by the
+                route's loading region. Placeholder cannot wedge: a
+                measurement failure/oversize emits dom-fallback → the session
+                override flips to scrolling → this branch unmounts and the
+                banner discloses the mode change.
               */}
                         <div className="page-viewport">
-                          <p className="meta" role="status" aria-live="polite">
-                            Preparing pages…
-                          </p>
+                          <div className="reader-cover">{loadingCardView}</div>
                         </div>
                       </>
                     ) : (
