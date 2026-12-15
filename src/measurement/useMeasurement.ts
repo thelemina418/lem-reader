@@ -102,11 +102,22 @@ export function useMeasurement(
   // change (mirrors useScrollSave L77–80 + SettingsContext pendingRef pattern).
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const retryEpochRef = useRef(retryEpoch);
+  retryEpochRef.current = retryEpoch;
 
   // The coalescer lives in a ref so the settings-change effect can signal
   // it without recreating it (the article-mount effect owns construction
   // + teardown; the settings effect only calls notifySettingsChange).
   const coalescerRef = useRef<TriggerCoalescer | null>(null);
+
+  // Issue #204 — the inputs the mount effect's immediate scope measurement
+  // already used. The settings effect below also runs on that first commit;
+  // without this record it queued a second, identical pass 400 ms later
+  // whose new trusted view re-ran pagination and dropped the overflow
+  // guard's corrections just as the reader started turning. Consumed (and
+  // cleared) by the settings effect's next run, so it only ever suppresses
+  // the redundant first-commit notification.
+  const measuredWithRef = useRef<{ settings: typeof settings; retryEpoch: number } | null>(null);
 
   // One diagnostic bus per mount — Phase 4 will surface recent(); Phase 3
   // only emits into it. Created once (lazy init via useRef).
@@ -157,7 +168,11 @@ export function useMeasurement(
       driftTolerancePx: RUNTIME_DRIFT_TOLERANCE_PX,
     });
     const unsubTrusted = engine.onTrusted((result) => {
-      setTrustedView(result);
+      // Issue #204 — a pass that measured exactly what the committed view
+      // already holds (a font `loadingdone` or image `load` that moved
+      // nothing) keeps the committed object: a new identity would re-run
+      // pagination and discard the overflow guard's live corrections.
+      setTrustedView((current) => (sameMeasurement(current, result) ? current : result));
       // DEV-only debug hook for the PAGE-07 e2e (stale-drop.spec.ts).
       if (import.meta.env.DEV) {
         (window as unknown as Record<string, unknown>).__lemLastTrustedConstraints =
@@ -177,7 +192,15 @@ export function useMeasurement(
     // mounted now; do not make Next/Previous wait for the resize/settings
     // debounce merely because the scope owns a fresh coalescer. Whole-
     // document resize and typography invalidations keep their burst policy.
-    if (blockWindow !== undefined) coalescer.measureScopeNow();
+    if (blockWindow !== undefined) {
+      coalescer.measureScopeNow();
+      measuredWithRef.current = {
+        settings: settingsRef.current,
+        retryEpoch: retryEpochRef.current,
+      };
+    } else {
+      measuredWithRef.current = null;
+    }
     // DEV-only hook for PAGE-09 banner tests (T-04-17): expose the
     // DiagnosticBus on window so tests can inject dom-fallback /
     // measurement-error events directly. This decouples the banner surface
@@ -204,8 +227,48 @@ export function useMeasurement(
   // constraints snapshot. Retry must run even before a trusted view exists;
   // retain the last valid view/window and let the engine drop stale work.
   useEffect(() => {
+    const measuredWith = measuredWithRef.current;
+    measuredWithRef.current = null;
+    if (measuredWith?.settings === settings && measuredWith.retryEpoch === retryEpoch) return;
     coalescerRef.current?.notifySettingsChange();
   }, [settings, retryEpoch]);
 
   return { trustedView, diagnostics: diagnosticsRef.current! };
+}
+
+/**
+ * Issue #204 — two results describe the same trusted view when everything
+ * but their `computedAt` stamp is equal (constraints, scope, every block's
+ * measurement and line boxes). Plain-data structural comparison: results are
+ * Zod-shaped JSON values (no functions, dates, or cycles).
+ */
+export function sameMeasurement(a: MeasurementResult | null, b: MeasurementResult): boolean {
+  if (a === null) return false;
+  if (a === b) return true;
+  return (
+    a.schemaVersion === b.schemaVersion &&
+    deepEqual(a.constraints, b.constraints) &&
+    deepEqual(a.scope, b.scope) &&
+    deepEqual(a.blocks, b.blocks)
+  );
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) {
+    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+    if (!deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+      return false;
+  }
+  return true;
 }
