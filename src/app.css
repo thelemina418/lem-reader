@@ -4038,40 +4038,67 @@ dialog.highlight-popover .tag-entry {
 }
 
 /* ════════════════════════════════════════════════════════════════════════
- * Phase 5 Plan 05-03 Task 2 — Annotations drawer CSS
+ * Highlights and notes (CONTEXT.md; ADR 0025)
  *
- * The drawer reuses .settings-panel sheet geometry VERBATIM (native <dialog>,
- * showModal, ::backdrop, near-full-width <640px, ~400px ≥640px). The CSS class
- * differs (.annotations-drawer) so the panel's internal layout can differ, but
- * the sheet behavior is identical (focus-trap, Esc, trigger-restore, inert
- * backdrop).
+ * One body, two placements:
+ *   - DOCKED (.hn-panel[data-placement="docked"]): a flat mat-board panel in
+ *     the margin band margin notes use — position:fixed, outside the
+ *     <article>, so the measured column never moves and nothing repaginates.
+ *     Flat by the One Elevation Rule (it is not a dialog): raised surface +
+ *     hairline, no shadow, no scrim. left/width are set inline from the band.
+ *   - SHEET (dialog.annotations-drawer): the native modal dialog at the
+ *     inline end, carrying the shared dialog anatomy (elevation, brass top,
+ *     scrim) — only where the band is too narrow.
  *
- * No transition/animation property on any drawer selector (A11Y-06).
+ * Inside: chrome speaks PT Sans; quotes speak Literata (they are prose) and
+ * are painted in their highlight's own tint, the classification mark the
+ * reader made. State is never color alone: the current entry carries a full
+ * brass border + aria-current; on-page entries say so in words.
+ * No transition/animation on any of it (A11Y-06).
  * ════════════════════════════════════════════════════════════════════════ */
 
-/* ── Drawer sheet (reuses .settings-panel geometry — D5-09) ─────────────────── */
+.hn-panel[data-placement="docked"] {
+  position: fixed;
+  /* Under the top chrome (0px in Full-page reading) and the ribbon. */
+  top: calc(var(--top-chrome-h) + var(--ribbon-top) + var(--space-sm));
+  bottom: calc(var(--space-sm) + var(--ribbon-bottom));
+  z-index: var(--z-chrome);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  overflow: hidden;
+}
+/* Full-page reading: the bar floats over the page; the panel sits below it. */
+:root[data-full-page] .hn-panel[data-placement="docked"] {
+  top: calc(var(--reader-bar-size) + var(--space-sm));
+}
+
+/* The sheet — the inline-end modal (shared dialog anatomy supplies the
+   border, surface, elevation and brass top rule). */
 dialog.annotations-drawer {
-  /* Same inline-end anchor as .settings-panel (#88): auto START margin hugs
-     the sheet to the inline end — the annotations trigger's side and the
-     radius below agree. */
   margin-block: 0;
   margin-inline: auto 0;
   padding: 0;
-  /* Sheet shape — rounded on the inline-start side only (shared anatomy
-     supplies border / surface / elevation / radius-lg). */
   border-radius: var(--radius-lg) 0 0 var(--radius-lg);
   width: calc(100vw - var(--space-md));
-  max-width: 420px;
+  max-width: 440px;
   height: 100vh;
   max-height: 100vh;
-  overflow-y: auto;
+  overflow: hidden;
+}
+dialog.annotations-drawer[open] {
+  display: flex;
+  flex-direction: column;
 }
 @media (min-width: 640px) {
   dialog.annotations-drawer {
     margin-inline-end: var(--space-sm);
-    /* 420px (the sheet's max): room for the one-row header — title, the
-       two compact actions, and close — without wrapping the title. */
-    width: 420px;
+    width: 440px;
     height: calc(100vh - var(--space-md));
     max-height: calc(100vh - var(--space-md));
     margin-block: var(--space-sm);
@@ -4079,26 +4106,558 @@ dialog.annotations-drawer {
   }
 }
 
-/* Drawer inner layout (header + body). */
-.annotations-drawer-inner {
+.hn-inner {
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
+  flex: 1 1 auto;
+  min-height: 0;
 }
-.annotations-drawer-header {
+
+/* ── Head: title + count, close at the inline end ───────────────────────── */
+.hn-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  margin-block: 0 calc(var(--space-lg) - var(--space-md));
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-sm) 0 var(--space-md);
 }
-.annotations-drawer-count {
+.hn-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--ink);
+}
+.hn-count,
+.hn-group-count {
   margin-inline-start: var(--space-sm);
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.hn-count {
+  font-size: 14px;
+}
+.hn-close {
+  flex: none;
+  background: transparent;
+  border-color: transparent;
+}
+.hn-close:hover:not(:disabled) {
+  border-color: var(--brass);
+}
+
+/* ── Tools: search, type, tag chips ─────────────────────────────────────── */
+.hn-tools {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  border-block-end: 1px solid var(--hairline);
+}
+.hn-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.hn-search-glyph {
+  position: absolute;
+  inset-inline-start: var(--space-sm);
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+.hn-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--touch);
+  padding-block: var(--space-sm);
+  padding-inline: calc(var(--space-sm) + 18px + var(--space-sm)) var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: 16px;
+}
+.hn-search-input::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+.hn-search-input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+/* The type filter: three boards on one rail; the chosen one is lit with the
+   brass underline (shape + aria-checked, never color alone). */
+.hn-types {
+  display: flex;
+  gap: var(--space-xs);
+  border-block-end: 1px solid var(--hairline);
+}
+.hn-type {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 0 var(--space-sm);
+  margin-block-end: -1px;
+  background: transparent;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hn-type:hover {
+  color: var(--ink);
+}
+.hn-type[aria-checked="true"] {
+  color: var(--accent);
+  border-block-end-color: var(--brass);
+}
+
+.hn-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.hn-chip {
+  min-height: 32px;
+  padding: 0 var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+  /* The hit area reaches 44px without fattening the chip. */
+  position: relative;
+}
+.hn-chip::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+.hn-chip:hover {
+  border-color: var(--brass);
+}
+.hn-chip[aria-pressed="true"] {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--board-text);
+  font-weight: 700;
+}
+.hn-chip-unplaced {
+  border-style: dashed;
+}
+
+/* ── The scrolling list ─────────────────────────────────────────────────── */
+.hn-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-md);
+  display: grid;
+  align-content: start;
+  gap: var(--space-lg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+.hn-group-title,
+.article-notes-head > h3 {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.hn-group-title {
+  margin-block-end: var(--space-sm);
+}
+.hn-group-count {
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.hn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+/* One entry: no card — rows are separated by space and a hairline between
+   peers, so the list reads as one calm column. */
+.hn-entry {
+  position: relative;
+  padding-block: var(--space-sm);
+  border-block-start: 1px solid var(--hairline);
+}
+.hn-entry:first-child,
+.hn-entry[data-here="before"] {
+  border-block-start-color: transparent;
+}
+/* The entry the reader last moved to: a full brass border (shape, not a
+   tint) — the passage it names is the one marked in the reading. */
+.hn-entry-body {
+  border-radius: var(--radius-sm);
+}
+.hn-entry[aria-current="true"] > .hn-entry-body {
+  outline: 2px solid var(--brass);
+  outline-offset: -2px;
+}
+.hn-entry[aria-current="true"] {
+  border-block-start-color: transparent;
+}
+.hn-entry[aria-current="true"] + .hn-entry {
+  border-block-start-color: transparent;
+}
+
+.hn-jump {
+  display: grid;
+  gap: var(--space-xs);
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.hn-jump:hover:not(:disabled) .hn-quote-mark {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.hn-jump:disabled {
+  cursor: default;
+}
+
+/* The quote, as it was marked: Literata (it is prose), painted in its
+   highlight's own fill; the line clamp keeps a long passage to three. */
+.hn-quote {
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.hn-quote-mark {
+  background-color: var(--highlight);
+  border-radius: var(--radius-2xs);
+  padding-inline: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.hn-tint-yellow {
+  background-color: var(--highlight-yellow);
+}
+.hn-tint-green {
+  background-color: var(--highlight-green);
+}
+.hn-tint-blue {
+  background-color: var(--highlight-blue);
+}
+.hn-tint-pink {
+  background-color: var(--highlight-pink);
+}
+.hn-jump:disabled .hn-quote-mark {
+  background-color: transparent;
+  outline: 1px dashed var(--ink-soft);
+  outline-offset: 1px;
+}
+.hn-note {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.hn-flag {
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
   color: var(--ink-soft);
+}
+.hn-clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hn-clamp[data-lines="3"] {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.hn-clamp[data-lines="4"] {
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+.hn-entry[data-expanded] .hn-clamp {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+  overflow: visible;
+}
+.hn-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.hn-tag {
+  padding: 1px var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+/* Search matches, marked where they are — an underline and weight, so a
+   match never reads as another highlight fill. */
+.hn-match {
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--brass);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* The entry's foot: where it is, Show all, Open — one quiet line. */
+.hn-entry-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-inline: var(--space-sm);
+  min-height: var(--touch);
+}
+.hn-on-page {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.hn-more {
+  min-height: var(--touch);
+  padding: 0 var(--space-xs);
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.hn-more[hidden] {
+  display: none;
+}
+.hn-entry-foot > .action-button-wrap {
+  margin-inline-start: auto;
+}
+/* The foot's action sits on the panel's mat board: no second board. */
+.hn-entry-foot .hn-action {
+  min-height: 36px;
+  background: transparent;
+  border-color: transparent;
+}
+.hn-entry-foot .hn-action:hover:not(:disabled) {
+  border-color: var(--brass);
+}
+
+/* "You are here": the reading position between entries — a brass rule
+   with its name, the reading-room hall sign in miniature. */
+.hn-here {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-block: 0 var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.hn-here::before,
+.hn-here::after {
+  content: "";
+  flex: 1 1 auto;
+  border-block-start: 2px solid var(--brass);
+}
+.hn-here::before {
+  flex: 0 0 var(--space-sm);
+}
+.hn-entry[data-here="after"] > .hn-here {
+  margin-block: var(--space-sm) 0;
+}
+
+.hn-no-match {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.hn-clear {
+  min-height: var(--touch);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.hn-empty {
+  padding: var(--space-md);
+}
+.hn-empty h3 {
+  margin: 0 0 var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+.hn-empty p {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+/* ── Article notes, grouped ahead of the highlights ─────────────────────── */
+.article-notes {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.article-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.article-notes-add {
+  min-height: 36px;
+  background: transparent;
+}
+.article-notes .tag-entry {
+  margin-block: var(--space-sm) 0;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.article-notes .tag-entry legend {
+  padding-inline: 0;
+  margin-block-end: var(--space-xs);
+}
+.article-notes textarea {
+  min-height: 10rem;
+}
+.article-notes > .status:empty {
+  margin-block: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.article-notes .btn {
+  white-space: normal;
+}
+.article-note-list {
+  list-style: none;
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  display: grid;
+}
+.article-note-list > li + li {
+  border-block-start: 1px solid var(--hairline);
+}
+.article-note-entry {
+  display: grid;
+  gap: var(--space-xs);
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--space-sm);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.article-note-text {
+  white-space: pre-line;
+  /* One calm line each in All; whole in the Article notes view or a search. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
+}
+.article-notes[data-expanded] .article-note-text {
+  display: block;
+  overflow: visible;
+}
+.article-note-entry:hover .article-note-text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── Foot: the reading in the Notebook, and Export ──────────────────────── */
+.hn-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-block-start: 1px solid var(--hairline);
+}
+.hn-foot > .action-button-wrap:last-child {
+  margin-inline-start: auto;
+}
+.hn-foot .action-button-tip {
+  inset-block-end: calc(100% + var(--space-xs));
+}
+
+/* A located passage is marked for a moment (focus stays in the list). */
+mark.highlight[data-located] {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .hn-entry[aria-current="true"] > .hn-entry-body {
+    outline-color: Highlight;
+  }
+  .hn-here::before,
+  .hn-here::after {
+    border-color: CanvasText;
+  }
+  .hn-type[aria-checked="true"],
+  .hn-chip[aria-pressed="true"] {
+    border-color: Highlight;
+  }
 }
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -4948,93 +5507,6 @@ dialog.edit-metadata {
    per-field RESET buttons are .btn-quiet. */
 /* The calm blank-title explanation line (D17-04). */
 .edit-metadata-hint {
-  margin: 0;
-  font-family: var(--font-ui);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink-soft);
-}
-
-/* ── Drawer list (reading order — D5-09) ────────────────────────────────────── */
-/* Issue #89 — entries are cards (chrome on .drawer-item), so the list is
-   a grid with a gap; the flat hairline-separated strip is gone. */
-.drawer-list {
-  display: grid;
-  gap: var(--space-md);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.drawer-entry {
-  display: block;
-  width: 100%;
-  text-align: start;
-  padding: var(--space-md);
-  border: none;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-family: var(--font-body);
-  font-size: 18px;
-  line-height: 1.5;
-  font-weight: 400;
-}
-.drawer-entry:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.drawer-entry:disabled {
-  cursor: default;
-  opacity: 0.7;
-}
-.drawer-entry-excerpt {
-  display: block;
-}
-.drawer-entry-note {
-  display: block;
-  margin-top: var(--space-xs);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  line-height: 1.45;
-  font-style: italic;
-  color: var(--ink-soft);
-}
-.drawer-entry-flag {
-  display: block;
-  margin-top: var(--space-xs);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  line-height: 1.45;
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-/* Actions row — the card's quiet foot, start-aligned with the content
-   column (issue #89 — one continuous card on both highlight surfaces;
-   see the #89 block at the tail for the card chrome). Buttons stay
-   OUTSIDE the jump button so they don't trigger navigation. */
-.drawer-entry-actions {
-  display: flex;
-  gap: var(--space-sm);
-  justify-content: flex-start;
-  padding: 0 var(--space-md) var(--space-sm);
-}
-/* Issue #89 — .drawer-entry-action rides .btn-quiet (the shared .btn
-   vocabulary); the bare class remains as the e2e locator hook, so the
-   per-surface button CSS above retired with it. Focus rides the global
-   :focus-visible ring; disabled rides .btn:disabled. */
-
-/* ── Drawer empty-state (reuses .status card geometry) ──────────────────────── */
-.drawer-empty {
-  padding: var(--space-lg);
-}
-.drawer-empty h3 {
-  margin: 0 0 var(--space-sm) 0;
-  font-family: var(--font-ui);
-  font-size: 22px;
-  line-height: 1.3;
-  font-weight: 600;
-}
-.drawer-empty p {
   margin: 0;
   font-family: var(--font-ui);
   font-size: 14px;
@@ -7463,16 +7935,6 @@ main#main > .status:empty {
   position: relative;
   z-index: var(--z-row-actions);
 }
-/* Issue #89 — the DRAWER half of the same treatment: each entry becomes
-   the review card's register (raised surface + hairline + --radius-md on
-   the .drawer-item li, set by AnnotationsDrawer.tsx); the flat-list
-   hairline between entries retired at its source, cards + list gap
-   (.drawer-list, drawer section) replace it. */
-.drawer-item {
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-}
 
 /* Approved LEM book mark: follows the active theme and link hover color. */
 .app-logo {
@@ -8783,87 +9245,6 @@ dialog.annotation-panel[open] {
   margin: 0;
 }
 
-.article-notes {
-  padding: 0;
-  overflow-wrap: anywhere;
-}
-/* The section heading inside chrome speaks in the signage voice (the Two
-   Voices Rule): PT Sans, a step under the 20px panel title. */
-.article-notes > h3 {
-  margin-block: 0 var(--space-sm);
-  font-family: var(--font-ui);
-  font-size: 16px;
-  line-height: 1.3;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: var(--ink);
-}
-/* Issue #209 — the article-note editor's annotation-tag field rides the
-   shared .tag-entry anatomy (the issue #207 register: always visible, the
-   ONE TagEntry seam). The October polish applies here too: the fieldset
-   stays a semantic group but loses the nested-card chrome so the drawer
-   editor reads as one calm surface; the picker's chips wrap below the
-   input, so narrow sheets stack without compressing the editor or actions. */
-.article-notes .tag-entry {
-  margin-block: var(--space-sm) 0;
-  margin-inline: 0;
-  padding: 0;
-  border: 0;
-  min-inline-size: 0;
-}
-.article-notes .tag-entry legend {
-  padding-inline: 0;
-  margin-block-end: var(--space-xs);
-}
-.article-notes textarea {
-  min-height: 10rem;
-}
-.article-notes > .status:empty {
-  margin-block: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.article-notes .btn {
-  white-space: normal;
-}
-.article-note-list {
-  padding-inline-start: 1.25rem;
-}
-.article-note-list .drawer-entry {
-  white-space: pre-wrap;
-}
-
-/* One header row (title · actions · close): the title takes the slack and
-   wraps inside its own box on narrow sheets; the action cluster never
-   wraps away from it, so close always sits at the row's inline end. */
-.annotations-drawer-header {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: var(--space-sm);
-}
-.annotations-drawer-header > h2 {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-block: 0;
-  padding-block-start: 10px;
-}
-.annotations-drawer-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: var(--space-xs);
-}
-/* The header sits at the sheet's top edge: names float below the squares,
-   never above (the sheet would clip them). */
-.annotations-drawer-actions .action-button-tip {
-  inset-block-end: auto;
-  inset-block-start: calc(100% + var(--space-xs));
-}
-.article-notes {
-  min-width: 0;
-}
-
 /* ── Collections (issue #242 — non-owning ordered groupings of whole
    readings; ADR 0011) ────────────────────────────────────────────────────
    The CollectionsView/CollectionDetailView surfaces ride the established
@@ -9862,21 +10243,13 @@ dialog.reprocess-book {
   }
 }
 
-/* The product name beside the logo: visible on every destination but
-   Reader, where the band stays quiet chrome (the name is clipped there and
-   remains the link's accessible name). Phones (≤639px, where the whole
-   brand link used to clip) keep the name without the logo; below 380px the
-   name clips too so the band's controls never crowd. */
-.app-header[data-destination="reader"] .app-wordmark-text {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
+/* The product name beside the logo: the same on every destination, the
+   Reader included — the band never changes as the reader moves between
+   rooms (stable spatial orientation). Phones (≤639px, where the whole brand
+   link used to clip) keep the name without the logo; below 380px the name
+   clips too so the band's controls never crowd. */
 @media (max-width: 639px) {
-  .app-header:not([data-destination="reader"]) .app-wordmark {
+  .app-header .app-wordmark {
     position: static;
     width: auto;
     height: auto;
@@ -9884,12 +10257,12 @@ dialog.reprocess-book {
     clip: auto;
     padding-inline: var(--space-xs);
   }
-  .app-header:not([data-destination="reader"]) .app-logo {
+  .app-header .app-logo {
     display: none;
   }
 }
 @media (max-width: 379px) {
-  .app-header:not([data-destination="reader"]) .app-wordmark:not(:focus-visible) {
+  .app-header .app-wordmark:not(:focus-visible) {
     position: absolute;
     width: 1px;
     height: 1px;

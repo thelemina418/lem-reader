@@ -371,3 +371,13 @@ export function UndoIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** Magnifier — search inside a list (Highlights and notes). */
+export function SearchIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <circle cx="11" cy="11" r="6.5" />
+      <line x1="16" y1="16" x2="20.5" y2="20.5" />
+    </Svg>
+  );
+}

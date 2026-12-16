@@ -1,11 +1,11 @@
-// The annotations drawer's deferred trigger restore must not take focus back
+// The Highlights and notes sheet's deferred trigger restore must not take focus back
 // from a destination the close handed it to. Linux WebKit, lem-reader #2
 // attempt 5: navigate-back closes the drawer and focuses the highlight's
 // <mark> when the jump settles. When frames ran slow, the two-frame trigger
 // restore landed after that and moved focus back to the drawer trigger.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render } from "@testing-library/react";
-import { AnnotationsDrawer } from "../../../src/reader/annotations/AnnotationsDrawer";
+import { HighlightsAndNotes } from "../../../src/reader/annotations/HighlightsAndNotes";
 
 vi.mock("../../../src/reader/annotations/HighlightOverlay", () => ({
   useHighlightOverlay: () => ({ highlights: [] }),
@@ -62,19 +62,24 @@ function mount() {
   trigger.focus();
   const props = {
     articleId: "a",
+    placement: "sheet" as const,
+    band: null,
+    currentId: null,
+    getReadingOffset: () => 0,
     onClose: () => {},
-    onNavigate: () => {},
-    onEditNote: () => {},
+    onLocate: () => {},
+    onOpen: () => {},
     onDelete: () => {},
+    onStep: () => {},
     onExportHighlights: () => {},
     exportingHighlights: false,
   };
-  const utils = render(<AnnotationsDrawer open {...props} />);
-  const close = () => act(() => utils.rerender(<AnnotationsDrawer open={false} {...props} />));
+  const utils = render(<HighlightsAndNotes open {...props} />);
+  const close = () => act(() => utils.rerender(<HighlightsAndNotes open={false} {...props} />));
   return { trigger, destination, close };
 }
 
-describe("AnnotationsDrawer focus restore after close", () => {
+describe("Highlights and notes (sheet) focus restore after close", () => {
   it("leaves focus on a destination focused before the deferred restore runs", () => {
     const { destination, close } = mount();
     close();

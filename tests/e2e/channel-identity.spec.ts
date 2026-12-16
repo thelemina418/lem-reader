@@ -255,10 +255,11 @@ test.describe("Next (forced through the test seam)", () => {
         paddingStart: getComputedStyle(header).paddingInlineStart,
       }));
       expect(row).toEqual({ height: 48, overflow: 0, paddingStart: "4px" });
-      // The sash really does cross the Menu button here, and the button
-      // still takes a click right on the ribbon.
-      expect(await sashCoverage(page, ".shell-nav-toggle")).toBeGreaterThan(0);
-      await page.getByRole("button", { name: "Menu" }).click({ position: { x: 14, y: 14 } });
+      // The Reader's band is the same as every destination's (the name
+      // shows beside the Menu), so the sash crosses the brand link's empty
+      // corner beneath it, and the Menu still works.
+      expect(await sashCoverage(page, ".app-wordmark")).toBeGreaterThan(0);
+      await page.getByRole("button", { name: "Menu" }).click();
       await expect(page.locator(".shell-nav-list")).toBeVisible();
     });
   }

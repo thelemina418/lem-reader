@@ -175,7 +175,7 @@ test.describe("Issue #127 — margin notes", () => {
     await expect(note).toHaveAttribute("data-margin-paired", "");
   });
 
-  test("clicking a note opens the annotation panel in the note's place; the drawer hides notes", async ({
+  test("clicking a note opens the annotation panel in the note's place; the docked panel stands in for notes", async ({
     page,
   }) => {
     await openArticle(page, FIXTURE);
@@ -194,10 +194,16 @@ test.describe("Issue #127 — margin notes", () => {
     await expect(dialog).not.toBeVisible();
     await expect(notes(page)).toHaveCount(1);
 
+    // ADR 0025 — at this width Highlights and notes docks in the margin band
+    // and stands in for the margin notes, without moving the text column;
+    // closing it brings them back.
+    const column = await columnBox(page);
     await drawerTrigger(page).click();
-    await expect(page.getByRole("dialog", { name: /Highlights and notes/ })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: /Highlights and notes/ })).toBeVisible();
     await expect(page.locator(".margin-note")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    expect(await columnBox(page)).toEqual(column);
+    await drawerTrigger(page).click();
+    await expect(page.getByRole("complementary", { name: /Highlights and notes/ })).toHaveCount(0);
     await expect(notes(page)).toHaveCount(1);
   });
 

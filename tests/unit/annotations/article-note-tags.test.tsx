@@ -47,7 +47,7 @@ it("a keystroke staged during a tag commit's routing await never reverts the com
       }),
   );
   render(<ArticleNotes articleId="article" onEditingChange={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "A kept reflection" }));
+  fireEvent.click(await screen.findByRole("button", { name: /A kept reflection/ }));
   const input = screen.getByLabelText("Add or search a tag");
   const text = screen.getByRole("textbox", { name: "Article note" });
 
@@ -71,7 +71,7 @@ it("a keystroke staged during a tag commit's routing await never reverts the com
 it("mounts the always-visible tag field and commits tags onto the note only", async () => {
   vi.mocked(loadArticleNotes).mockResolvedValue({ notes: [saved], drafts: [] });
   render(<ArticleNotes articleId="article" onEditingChange={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "A kept reflection" }));
+  fireEvent.click(await screen.findByRole("button", { name: /A kept reflection/ }));
 
   // Always visible with the editor — no expansion step.
   const field = screen.getByRole("region", { name: "Article note tags" });
@@ -143,7 +143,7 @@ it("Done waits for tag commits accepted while a text save is pending", async () 
   );
   const onEditingChange = vi.fn();
   render(<ArticleNotes articleId="article" onEditingChange={onEditingChange} />);
-  fireEvent.click(await screen.findByRole("button", { name: "A kept reflection" }));
+  fireEvent.click(await screen.findByRole("button", { name: /A kept reflection/ }));
   fireEvent.change(screen.getByRole("textbox", { name: "Article note" }), {
     target: { value: "Updated reflection" },
   });

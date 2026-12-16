@@ -356,9 +356,9 @@ test("drawer entry restores its action and deletion focuses the neighboring item
   await highlightControls(page).getByRole("button", { name: "Done" }).click();
   await drawerTrigger(page).click();
   const drawer = page.locator("dialog.annotations-drawer");
-  const edit = drawer.locator(".drawer-item").first().getByRole("button", { name: "Edit note" });
+  const edit = drawer.locator(".drawer-item").first().locator(".hn-open");
   await edit.click();
-  await expect(noteTextarea(page)).toBeFocused();
+  await expect(highlightControls(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(edit).toBeFocused();
   await edit.click();

@@ -9,12 +9,20 @@ The cleaned form of the URL a URL article was saved from: lowercase host, no def
 _Avoid_: canonical URL (the page's own declared link), source URL
 
 **Annotation panel**:
-The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it — until the reader turns the page: a page turn never opens a panel, and the reader's place follows the new page rather than staying on a highlight left behind. Deleting a highlight that carries a note is confirmed in place within the panel, with the note still in view; a highlight without a note deletes at once.
+The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it — until the reader turns the page: a page turn never opens a panel, and the reader's place follows the new page rather than staying on a highlight left behind. Deleting a highlight that carries a note is confirmed in place within the panel, with the note still in view; a highlight without a note deletes at once. Opened from Highlights and notes while it sits in the margin, the panel opens within that entry, with the passage kept in view in the reading.
 _Avoid_: separate highlighter and note windows, annotation editor
 
 **Margin note**:
-A highlight's note shown read-only in the margin beside its passage, tied visibly to its highlight, without the reader opening anything; opening it opens the annotation panel. On unless the reader turns it off, in both reading modes, and simply absent when the margin is too narrow — never moved above, below, or into a sheet. Article notes are never margin notes: they have no passage.
+A highlight's note shown read-only in the margin beside its passage, tied visibly to its highlight, without the reader opening anything; opening it opens the annotation panel. On unless the reader turns it off, in both reading modes, and simply absent when the margin is too narrow — never moved above, below, or into a sheet. While Highlights and notes sits in the margin it stands in for them. Article notes are never margin notes: they have no passage.
 _Avoid_: sticky note, comment, popover, gutter note
+
+**Highlights and notes**:
+One reading's annotations, read alongside the reading: the Notebook's vocabulary (type filter, search over quotes, notes, and annotation tags) scoped to a single reading, in reading order, marking the entries on the reader's current page and where the reader is between them. Where the margin has room it sits in the margin, in place of the margin notes it already shows, and the reading stays usable beside it; where it doesn't, it opens as a sheet over the reading. Whether it sits open in the margin is a device setting; the sheet never opens uninvited. Article notes are grouped ahead of the highlights, since they have no passage.
+_Avoid_: drawer, popover, sidebar, Notebook (that is the cross-library destination), annotations list
+
+**Highlight stepping**:
+Moving to the next or previous highlight in reading order from the keyboard, turning the page when needed and landing on the highlight. It always means the next highlight in the reading — what Highlights and notes is currently searching or filtering never narrows it.
+_Avoid_: highlight navigation (too broad), jump (that is activating an entry)
 
 **Notebook**:
 The cross-library destination listing highlights and article notes together, with All, Highlights, and Article notes type filters, search over quotes, notes, and annotation tags, combined counts labeled annotations, and per-row navigation — highlight rows jump to their passage; article-note rows carry an explicit Open article action at the saved reading position. Canonical route #/notebook; #/annotations, #/highlights and #/review remain legacy aliases.

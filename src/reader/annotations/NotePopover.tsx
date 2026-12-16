@@ -45,6 +45,7 @@ import { useSlotEditing } from "./useSlotEditing";
 import { TagEntry } from "../TagEntry";
 import { effectiveZoom } from "./anchorPosition";
 import { marginNoteTopFor } from "./MarginNotes";
+import { dockedEntryRectFor } from "./HighlightsAndNotes";
 import { ActionButton } from "../../ui/ActionButton";
 import { CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 
@@ -71,6 +72,7 @@ function placeEditor(
       visibleReadingColumnRect(),
       // Issue #127 — open in the margin note's place when one is shown.
       marginNoteTopFor(highlightId),
+      dockedEntryRectFor(highlightId),
     ),
     viewportHeight: viewport.height,
   };
