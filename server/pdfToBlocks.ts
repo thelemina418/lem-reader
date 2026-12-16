@@ -748,6 +748,51 @@ function normalizeTitle(text: string): string {
     .trim();
 }
 
+/** Where an outline entry landed, as a draft index: null when its
+ * destination landed on no block, -1 when its block was dropped since. */
+type Landing = number | null;
+
+const isLiveLanding = (landing: Landing): landing is number => landing !== null && landing >= 0;
+
+/**
+ * Issue #187 — correct early outline landings forward to the printed heading.
+ * LaTeX/hyperref `\chapter*` + `\addcontentsline` PDFs commonly point each
+ * bookmark at the PREVIOUS anchor (a footnote, the last section, the
+ * contents page, the previous chapter's opening), so a chapter would start
+ * before its heading — often pages before it. When an entry's landing block
+ * does not read as its title, the first heading or paragraph after the
+ * landing that does is taken instead. The search stops before the block
+ * where the next entry landed (the end of the document for the last one), so
+ * a correction only ever moves a start later, within the span the
+ * destination alone gave it, and entries keep their outline order. An entry
+ * that landed on no block searches from the start of its destination page.
+ * Without an exact title match the positional landing stands (ADR 0016).
+ */
+function correctedLandings(
+  targets: readonly OutlineTarget[],
+  positional: readonly Landing[],
+  drafts: readonly DraftBlock[],
+): Landing[] {
+  const titleOf = (i: number) => normalizeTitle(drafts[i]?.text ?? "");
+  return targets.map((target, t) => {
+    const landing = positional[t] ?? null;
+    const title = normalizeTitle(target.title);
+    // A title with no letters ("1", "IV") is no evidence: bare numerals are
+    // too common in running text to identify a heading.
+    if (!/\p{L}/u.test(title)) return landing;
+    if (landing !== null && (!isLiveLanding(landing) || titleOf(landing) === title)) return landing;
+    const start =
+      landing === null ? drafts.findIndex((d) => d.pageIndex >= target.pageIndex) : landing + 1;
+    if (start < 0) return landing;
+    const end = positional.slice(t + 1).find(isLiveLanding) ?? drafts.length;
+    for (let i = start; i < end; i += 1) {
+      const kind = drafts[i]!.kind;
+      if ((kind === "paragraph" || kind === "heading") && titleOf(i) === title) return i;
+    }
+    return landing;
+  });
+}
+
 /** Assemble ONE page into ordered draft blocks, region by region in reading
  * order (ADR 0016 — `orderPage`). A page with one region is read top to
  * bottom exactly as before the rebuild — from its own items, not the
@@ -1502,17 +1547,20 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     // identify the original first text block, even after another bookmark
     // has matched it; duplicates must not redirect to neighboring prose.
     const coerced = new Set<DraftBlock>();
-    // Issue #121 — where each chapter entry landed. A destination is position
-    // evidence: the chapter starts there whether or not the block is
-    // corroborated as a heading below.
-    const chapterLandings: { draft: DraftBlock; title: string }[] = [];
-    // Issue #208 — where EVERY entry landed, with its outline depth.
-    const entryLandings: { draft: DraftBlock; title: string; depth: number }[] = [];
+    // Where each entry's destination landed, one per target in outline order
+    // (null when it landed on no block). A destination is position evidence:
+    // the chapter (#121) or entry (#208) starts there whether or not the
+    // block is corroborated as a heading below — unless the printed title
+    // shows the destination is early (#187, `correctedLandings`).
+    const positionalLandings: (DraftBlock | null)[] = [];
     for (const target of outlineTargets) {
       const candidates = drafts.filter(
         (d) => (d.kind === "paragraph" || d.kind === "heading") && d.pageIndex === target.pageIndex,
       );
-      if (candidates.length === 0) continue;
+      if (candidates.length === 0) {
+        positionalLandings.push(null);
+        continue;
+      }
       let chosen: DraftBlock | null = null;
       if (target.destY === null) {
         chosen = candidates[0] ?? null; // Fit-style dest → top of page
@@ -1534,17 +1582,7 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
           chosen = candidates[0] ?? null; // dest at/above page content
         }
       }
-      if (target.chapter && chosen !== null) {
-        // The cap is the schema's; a real outline title is far shorter.
-        chapterLandings.push({ draft: chosen, title: target.title.trim().slice(0, 1000) });
-      }
-      if (chosen !== null) {
-        entryLandings.push({
-          draft: chosen,
-          title: target.title.trim().slice(0, 1000),
-          depth: target.depth,
-        });
-      }
+      positionalLandings.push(chosen);
       // Resolve geometry against the original candidates, including already
       // matched blocks. Duplicate bookmarks must not drift into later prose.
       // A destination is location evidence, not evidence of heading semantics.
@@ -1669,19 +1707,27 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     // Drafts map to blocks one to one, so a draft's index is its block's. A
     // landing on a line the settling pass joined into its neighbour follows
     // the line into the joined heading.
-    const outlineChapters = chapterLandings.map(({ draft, title }) => ({
-      blockIndex: drafts.indexOf(followMerges(draft, mergedInto)),
-      title,
+    const landings = correctedLandings(
+      outlineTargets,
+      positionalLandings.map((draft) =>
+        draft === null ? null : drafts.indexOf(followMerges(draft, mergedInto)),
+      ),
+      drafts,
+    );
+    // The cap is the schema's; a real outline title is far shorter.
+    const landed = outlineTargets.map((target, i) => ({
+      target,
+      blockIndex: landings[i] ?? null,
+      title: target.title.trim().slice(0, 1000),
     }));
+    const outlineChapters = landed.flatMap(({ target, blockIndex, title }) =>
+      target.chapter && blockIndex !== null ? [{ blockIndex, title }] : [],
+    );
     // A landing whose line no block holds any more is dropped on purpose:
     // the entry then simply offers no chapter start in Contents review.
-    const outlineEntries = entryLandings
-      .map(({ draft, title, depth }) => ({
-        blockIndex: drafts.indexOf(followMerges(draft, mergedInto)),
-        title,
-        depth,
-      }))
-      .filter((entry) => entry.blockIndex >= 0);
+    const outlineEntries = landed.flatMap(({ target, blockIndex, title }) =>
+      isLiveLanding(blockIndex) ? [{ blockIndex, title, depth: target.depth }] : [],
+    );
     const blockPages = drafts.map((draft) => draft.pageIndex + 1);
 
     return {
