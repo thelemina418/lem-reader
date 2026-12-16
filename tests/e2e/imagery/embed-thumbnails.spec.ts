@@ -86,6 +86,11 @@ test.describe("embed card thumbnails (issue #86)", () => {
       browserName === "webkit",
       "WebKit cannot store Blob values in IndexedDB (deferred-items.md) — persisted-asset seeding is engine-skipped",
     );
+    // The card (~392px) needs a page whose 75% oversize threshold holds it;
+    // under the header and the reader bar (issue #212) a 720px-tall window
+    // leaves a 520px page and the card honestly falls back. The geometry
+    // test below uses the same tall window.
+    await page.setViewportSize({ width: 1280, height: 1000 });
     const jpeg = registrySample("jpeg");
     const article = cardArticle("embed-thumb-dexie-e2e", jpeg.assetId, jpeg.width, jpeg.height);
     const dataBytes = await sampleBytes(jpeg);

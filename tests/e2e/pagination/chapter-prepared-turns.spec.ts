@@ -13,6 +13,7 @@ import { prepareFreshPage } from "../portability/_portability";
 import {
   attachPaginationTrail,
   enablePaginationTrail,
+  type PaginationTrailEvent,
   readPagination,
   readPaginationTrail,
   waitForPageSettled,
@@ -50,18 +51,35 @@ test("turning through a prepared chapter does no repagination, overflow split or
   await expect(page.locator(".reader-cover")).toHaveCount(0);
   const mark = await trailSeq(page);
 
+  // The trail is a bounded ring (3 events per turn), so a long chapter can
+  // evict the earliest turns before the walk ends: collect it after every
+  // turn and prove no event fell out between two reads.
+  const collected = new Map<number, PaginationTrailEvent>();
+  let lastSeq = mark;
+  async function collect(): Promise<void> {
+    const trail = (await readPaginationTrail(page))!;
+    expect(trail.firstEventSeq ?? lastSeq + 1, "no trail event evicted unread").toBeLessThanOrEqual(
+      lastSeq + 1,
+    );
+    for (const e of trail.events) if (e.seq > mark) collected.set(e.seq, e);
+    lastSeq = trail.events.at(-1)?.seq ?? lastSeq;
+  }
+
   const pagesLength = (await readPagination(page))!.pagesLength;
   for (let idx = 1; idx < pagesLength; idx++) {
     await page.keyboard.press("ArrowRight");
     await waitForPageSettled(page, idx);
+    await collect();
   }
   for (let idx = pagesLength - 2; idx >= 0; idx--) {
     await page.keyboard.press("ArrowLeft");
     await waitForPageSettled(page, idx);
+    await collect();
   }
 
-  const trail = await readPaginationTrail(page);
-  const after = trail!.events.filter((e) => e.seq > mark && e.articleId === chapter.id);
+  const after = [...collected.values()]
+    .sort((a, b) => a.seq - b.seq)
+    .filter((e) => e.articleId === chapter.id);
   expect(after.filter((e) => e.kind === "overflow-correction")).toEqual([]);
   const publications = after.filter((e) => e.kind === "publication");
   expect(publications.length).toBe((pagesLength - 1) * 2);

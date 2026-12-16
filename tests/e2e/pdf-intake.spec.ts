@@ -284,7 +284,9 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     let secondSectionFound = false;
     for (let target = 0; target < total; target++) {
       await turnToPage(page, target);
-      const heading = page.getByRole("heading", { name: "Second Section" });
+      // exact: the visually hidden page-start heading names the section too
+      // ("Page 2 begins — Second Section") once it opens the page.
+      const heading = page.getByRole("heading", { name: "Second Section", exact: true });
       if ((await heading.count()) > 0) {
         await expect(heading).toBeVisible();
         secondSectionFound = true;

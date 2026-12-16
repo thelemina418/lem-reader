@@ -174,7 +174,9 @@ test.describe("Change a block's type (#74)", () => {
     await page.keyboard.press("c");
     await expect(view(page)).toBeHidden();
     await expect(
-      readingText(page).getByRole("heading", { level: 2, name: "Open water" }),
+      // exact: the page-start heading ("Page N begins — Open water") names
+      // the new section once it opens the page.
+      readingText(page).getByRole("heading", { level: 2, name: "Open water", exact: true }),
     ).toHaveCount(1);
     expect(await contentsEntries(page)).toContain("Open water");
   });

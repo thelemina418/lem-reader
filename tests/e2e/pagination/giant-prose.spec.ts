@@ -727,7 +727,9 @@ test("a small viewport continues a splittable source window past page capacity",
       }),
     ],
   });
-  await page.setViewportSize({ width: 240, height: 330 });
+  // A 140px page box (issue #212: the reader bar joins the top chrome):
+  // room for two 43.2px lines plus the paragraph's margins, not three.
+  await page.setViewportSize({ width: 240, height: 340 });
   // A query change forces a fresh document, so SettingsProvider hydrates the
   // seeded preferences rather than retaining the bootstrap page's defaults.
   await page.goto(`${BASE}/?capacity=1#/article/${dense.id}`);
