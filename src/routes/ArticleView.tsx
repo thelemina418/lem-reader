@@ -189,7 +189,7 @@ import {
   focusInDockedPanel,
 } from "../reader/annotations/HighlightsAndNotes";
 import { useDockBand } from "../reader/annotations/useDockBand";
-import { stepHighlight } from "../reader/annotations/highlightsAndNotes";
+import { stepHighlight } from "../reader/annotations/highlightsAndNotesModel";
 import { visibleHighlightRect } from "../reader/annotations/notePlacement";
 import { MarginNotes } from "../reader/annotations/MarginNotes";
 // Issue #175 — the proportional drawer delete (issue #174 rules at the

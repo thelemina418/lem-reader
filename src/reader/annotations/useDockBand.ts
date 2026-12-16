@@ -5,7 +5,7 @@
 // Reads geometry only: it never touches the reading column.
 import { useEffect, useState } from "react";
 import { currentViewportRect, visibleReadingColumnRect } from "./notePlacement";
-import { dockBand, type DockBand } from "./highlightsAndNotes";
+import { dockBand, type DockBand } from "./highlightsAndNotesModel";
 
 function sameBand(a: DockBand | null, b: DockBand | null): boolean {
   if (a === null || b === null) return a === b;

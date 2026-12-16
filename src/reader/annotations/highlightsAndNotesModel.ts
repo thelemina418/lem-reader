@@ -1,4 +1,4 @@
-// src/reader/annotations/highlightsAndNotes.ts
+// src/reader/annotations/highlightsAndNotesModel.ts
 // Pure decisions for Highlights and notes (CONTEXT.md "Highlights and
 // notes", ADR 0025): where it docks, what an entry search matches, which
 // entries the filters keep, where the reader is between entries, and which

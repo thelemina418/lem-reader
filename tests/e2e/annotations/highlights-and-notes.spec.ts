@@ -2,7 +2,7 @@
 // Highlights and notes in the margin (CONTEXT.md "Highlights and notes",
 // "Highlight stepping"; ADR 0025). The pure rules (dock band, search,
 // you-are-here, stepping) are pinned in
-// tests/unit/annotations/highlightsAndNotes.test.ts; these specs prove the
+// tests/unit/annotations/highlightsAndNotesModel.test.ts; these specs prove the
 // real-DOM wiring:
 //   - it docks in the margin band without moving the reading column, is a
 //     labelled region (not a modal), and is remembered as a device setting;

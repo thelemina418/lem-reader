@@ -64,7 +64,7 @@ import {
   type DockBand,
   type EntryFilters,
   type EntryType,
-} from "./highlightsAndNotes";
+} from "./highlightsAndNotesModel";
 
 const ARIA_EXCERPT_CHARS = 60;
 

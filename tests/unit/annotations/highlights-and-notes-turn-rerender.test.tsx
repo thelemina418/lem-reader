@@ -19,9 +19,11 @@ vi.mock("../../../src/reader/annotations/ArticleNotes", () => ({
 // The per-row text split is the cost probe: one call per rendered text run
 // (quote, note, tags) per row render.
 const runCalls = vi.hoisted(() => ({ count: 0 }));
-vi.mock("../../../src/reader/annotations/highlightsAndNotes", async (importOriginal) => {
+vi.mock("../../../src/reader/annotations/highlightsAndNotesModel", async (importOriginal) => {
   const real =
-    await importOriginal<typeof import("../../../src/reader/annotations/highlightsAndNotes")>();
+    await importOriginal<
+      typeof import("../../../src/reader/annotations/highlightsAndNotesModel")
+    >();
   return {
     ...real,
     matchRuns: (...args: Parameters<typeof real.matchRuns>) => {

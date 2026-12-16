@@ -12,7 +12,7 @@ import {
   matchRuns,
   NO_FILTERS,
   type EntryFilters,
-} from "./highlightsAndNotes";
+} from "./highlightsAndNotesModel";
 
 /** Article-level reflection list + editing host. No selectors, passage
  * navigation, or reading-location writes. The editing session itself is the

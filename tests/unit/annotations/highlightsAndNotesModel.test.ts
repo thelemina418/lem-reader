@@ -11,7 +11,7 @@ import {
   stepHighlight,
   youAreHereIndex,
   type SearchableEntry,
-} from "../../../src/reader/annotations/highlightsAndNotes";
+} from "../../../src/reader/annotations/highlightsAndNotesModel";
 import { BLOCK_SEPARATOR } from "../../../src/content/normalizeText";
 
 const viewport = (width: number) => ({ left: 0, top: 0, width, height: 900 });
