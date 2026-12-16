@@ -17,10 +17,10 @@ describe("paginated mobile viewport geometry", () => {
     // breath + the 44px orientation row) is spent in the same budget.
     const flat = css.replace(/\s+/g, " ");
     expect(flat).toContain(
-      "--paginated-budget: calc( 100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-2xl) );",
+      "--paginated-budget: max( 1px, calc( 100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-2xl) ) );",
     );
     expect(flat).toContain(
-      "--paginated-budget: calc( 100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-2xl) );",
+      "--paginated-budget: max( 1px, calc( 100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-2xl) ) );",
     );
     expect(flat).toContain(
       "padding-block: calc(var(--space-sm) + var(--ribbon-top) + var(--touch)) calc(var(--space-2xl) + var(--ribbon-bottom));",
@@ -31,5 +31,11 @@ describe("paginated mobile viewport geometry", () => {
     expect(flat).toContain(":root:has(.reader-bar) { --reader-bar-h: var(--reader-bar-size); }");
     expect(flat).toContain(":root[data-full-page] { --header-h: 0px; --reader-bar-h: 0px; }");
     expect(css).toContain("height: var(--paginated-budget);");
+    // Floored at 1px (both the base budget above and the read-aloud
+    // shrink): a window too short for any page still gives the engine a
+    // page height, so it falls back honestly instead of never starting.
+    expect(css).toContain(
+      "height: max(1px, calc(var(--paginated-budget) - var(--readaloud-intrusion)));",
+    );
   });
 });

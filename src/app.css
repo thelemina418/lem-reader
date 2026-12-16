@@ -2592,9 +2592,15 @@ dialog.add-dialog {
      feature-gated — source-order doubling (the old height fallback trick)
      would make var() consumers invalid at computed-value time on legacy
      engines instead of falling back. */
-  --paginated-budget: calc(
-    100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) -
-      var(--space-2xl)
+  /* Floored at 1px: a window too short for any page (a 200px-tall view,
+     e.g. 400% zoom) must still hand the engine a real page height, so it
+     reaches its honest fallback instead of waiting forever for geometry. */
+  --paginated-budget: max(
+    1px,
+    calc(
+      100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) -
+        var(--space-2xl)
+    )
   );
   height: var(--paginated-budget);
   /* Mobile browser chrome changes the visible page height without changing
@@ -2632,9 +2638,12 @@ dialog.add-dialog {
 }
 @supports (height: 100dvh) {
   .article-body.paginated-surface {
-    --paginated-budget: calc(
-      100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) -
-        var(--space-2xl)
+    --paginated-budget: max(
+      1px,
+      calc(
+        100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) -
+          var(--space-2xl)
+      )
     );
   }
 }
@@ -6279,7 +6288,7 @@ body:has(.readaloud-bar--expanded) main#main:not(.paginated-main) {
  * rule — no duplicated viewport formulas to keep in sync. */
 body:has(.readaloud-bar--expanded) .article-body.paginated-surface {
   --readaloud-intrusion: max(0px, var(--readaloud-h, 0px) + var(--space-xs) - var(--space-2xl));
-  height: calc(var(--paginated-budget) - var(--readaloud-intrusion));
+  height: max(1px, calc(var(--paginated-budget) - var(--readaloud-intrusion)));
 }
 /* Bottom-band coexistence: when the transport bar is mounted, the final-page
  * completion button and the chapter nav stack ABOVE it (touch-target band —
