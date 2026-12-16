@@ -50,6 +50,7 @@ import type { HighlightSlotPreset } from "../../annotations/highlightSlots";
 import { slotSelectionTint } from "../../settings/highlightTint";
 import type { HighlightTintBases } from "../../settings/highlightTint";
 import { isFormField } from "../PageTurnControls";
+import type { BlockStepTarget } from "../blockStepping";
 import type {
   CreateFromSelectionResult,
   HighlightOverlayValue,
@@ -126,6 +127,11 @@ export function heldSlotTintFor(
   return paintSlot !== null ? slotSelectionTint(slots[paintSlot] ?? slots[0]!, bases) : null;
 }
 
+/** Issue #211 — a bare key (the block path never rides a chord). */
+function noModifiers(event: KeyboardEvent): boolean {
+  return !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
 /** The shipped-slot fallback for callers without settings (the unit harness;
  * any caller that omits the args keeps the pre-#195 behavior byte-for-byte). */
 const FALLBACK_SLOTS = defaultHighlightSlots();
@@ -183,6 +189,15 @@ export interface UseSelectionToolbarArgs {
    * showing slots) read it per creation; defaults to 0 (slot 1).
    */
   defaultHighlightSlotIndex?: number;
+  /**
+   * Issue #211 — Block stepping's current block (read at event time). With
+   * NOTHING selected, the highlight keys act on it: a digit tap creates
+   * with that slot over the whole block, H with the default slot, N with
+   * Highlight + note, and Enter selects the block's text so the toolbar
+   * shows. Any live selection (or a mounted toolbar) wins — the existing
+   * behavior is untouched. Absent → no block path (the unit harness).
+   */
+  blockTargetRef?: RefObject<BlockStepTarget | null>;
 }
 
 /**
@@ -241,6 +256,7 @@ export function useSelectionToolbar({
   surfaceKey,
   highlightSlots,
   defaultHighlightSlotIndex = 0,
+  blockTargetRef,
 }: UseSelectionToolbarArgs): SelectionToolbarController {
   // The live selection rect + enriched capture result for the current
   // selection (ok / overlap / empty / empty-span / ineligible /
@@ -581,6 +597,49 @@ export function useSelectionToolbar({
     [highlightApiRef, readingRootRef, clearToolbarState, armGrace],
   );
 
+  /**
+   * Issue #211 — the highlight keys over Block stepping's current block when
+   * NOTHING is selected. The same creation body as the selection routes
+   * (createHighlightAt shares createHighlightFromSelection's overlap
+   * refusal, in-flight guard and preset), then the same aftermath: the
+   * toolbar state clears, the undo grace arms, and N opens the note.
+   * Returns false when there is no current block to act on, so the caller
+   * falls through to the ordinary (selection-dependent) behavior.
+   */
+  const runBlockCreation = useCallback(
+    (withNote: boolean, preset: HighlightSlotPreset): boolean => {
+      const api = highlightApiRef.current;
+      const stop = blockTargetRef?.current?.current() ?? null;
+      if (!api || !stop || pendingSavesRef.current > 0) return false;
+      const dialogGeneration = dialogGenerationRef.current;
+      void (async () => {
+        const result = await api.createHighlightAt(stop, preset, true);
+        if (!result.ok) return; // refused (overlap) — announced by the overlay
+        clearToolbarState();
+        armGrace(result.highlightId, dialogGeneration);
+        if (withNote) api.setOpenPopoverFor(result.highlightId);
+      })();
+      return true;
+    },
+    [highlightApiRef, blockTargetRef, clearToolbarState, armGrace],
+  );
+  /** Issue #211 — "nothing selected": no live selection and no toolbar
+   * (focus moving into the toolbar collapses the live selection in
+   * Gecko/WebKit; the mounted toolbar still owns the keys then). */
+  const nothingSelected = useCallback((): boolean => {
+    const selection = window.getSelection();
+    const live = selection !== null && !selection.isCollapsed && selection.rangeCount > 0;
+    return !live && !isToolbarRectActive();
+  }, [isToolbarRectActive]);
+  const runBlockCreationRef = useRef(runBlockCreation);
+  runBlockCreationRef.current = runBlockCreation;
+  const nothingSelectedRef = useRef(nothingSelected);
+  nothingSelectedRef.current = nothingSelected;
+  const defaultPresetRef = useRef(defaultPreset);
+  defaultPresetRef.current = defaultPreset;
+  const slotAtRef = useRef(slotAt);
+  slotAtRef.current = slotAt;
+
   /** Stable `() => void` wrappers for the toolbar buttons + keydown refs. */
   const handleHighlight = useCallback(() => {
     void runCreation(false, defaultPreset());
@@ -765,6 +824,17 @@ export function useSelectionToolbar({
         if (inReadingContext && isCaptureOk() && isToolbarRectActive()) {
           event.preventDefault();
           handleHighlightRef.current();
+        } else if (
+          inReadingContext &&
+          !event.repeat &&
+          nothingSelectedRef.current() &&
+          blockTargetRef?.current?.selectText() === true
+        ) {
+          // Issue #211 — Enter with nothing selected selects the current
+          // block's text; the keyboard selection mounts the toolbar at once
+          // (selectionchange), and a second Enter commits the default slot
+          // through the branch above, as for any selection.
+          event.preventDefault();
         }
       }
       // Plan 13-11 (G6 — Flow C2 Tab routing): a plain Tab from the reading
@@ -818,10 +888,24 @@ export function useSelectionToolbar({
       // H/N highlight the current selection (UI-SPEC §Interaction 33) — the
       // explicit default slot's payload rides the ONE creation path (#195).
       // No preventDefault — no native default action worth suppressing.
+      // Issue #211 — with NOTHING selected they act on Block stepping's
+      // current block instead (whole block, same creation path).
       if (key === "h" || key === "H") {
-        handleHighlightRef.current();
+        if (!(
+          noModifiers(event) &&
+          nothingSelectedRef.current() &&
+          runBlockCreationRef.current(false, defaultPresetRef.current())
+        )) {
+          handleHighlightRef.current();
+        }
       } else if (key === "n" || key === "N") {
-        handleHighlightAndNoteRef.current();
+        if (!(
+          noModifiers(event) &&
+          nothingSelectedRef.current() &&
+          runBlockCreationRef.current(true, defaultPresetRef.current())
+        )) {
+          handleHighlightAndNoteRef.current();
+        }
       }
     };
     // Registered on window (shortcuts from anywhere in the app while an
@@ -844,6 +928,7 @@ export function useSelectionToolbar({
     isCaptureOk,
     isToolbarRectActive,
     setPaintSlot,
+    blockTargetRef,
   ]);
 
   // Issue #220 — the armed hold's release semantics: a digit keyup disarms
@@ -893,7 +978,13 @@ export function useSelectionToolbar({
         const canCommitTap =
           !modifiedRelease && !holdCancelledRef.current && isToolbarRectActive() && isCaptureOk();
         disarmHold(); // consumed either way — the digit is physically up
-        if (canCommitTap) commitSlotRef.current?.(armedTap);
+        if (canCommitTap) {
+          commitSlotRef.current?.(armedTap);
+        } else if (!modifiedRelease && !holdCancelledRef.current && nothingSelectedRef.current()) {
+          // Issue #211 — a tap with NOTHING selected is a slot tap on Block
+          // stepping's current block (a no-op when stepping is off).
+          runBlockCreationRef.current(false, slotPreset(slotAtRef.current(armedTap)));
+        }
       }
     };
     const onWindowBlur = () => {

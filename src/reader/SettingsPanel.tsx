@@ -798,6 +798,25 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 an article, book progress is how far through the article you are.
               </p>
             </fieldset>
+            {/* Issue #211 — Block stepping (CONTEXT.md "Block stepping"), a
+                device setting; B toggles the same value while reading. */}
+            <fieldset className="settings-section">
+              <legend>Block stepping</legend>
+              <label className="settings-row">
+                <input
+                  type="checkbox"
+                  checked={settings.blockStepping ?? false}
+                  onChange={(e) => update({ blockStepping: e.currentTarget.checked })}
+                  aria-describedby="block-stepping-help"
+                />
+                <span>Step through blocks with the keyboard</span>
+              </label>
+              <p id="block-stepping-help" className="settings-help">
+                Up and Down, or K and J, move a marker from one paragraph, heading or list item to
+                the next. With nothing selected, a slot number, H or N highlights the marked block.
+                Press B while reading to turn it on or off.
+              </p>
+            </fieldset>
             {/* The reader-menu consolidation: the Correction view's header
                 button is opt-in. The C shortcut works with or without it,
                 and the help line says so — the setting is where a reader

@@ -95,6 +95,10 @@ import {
 } from "../content/chapterTargets";
 import { assignmentWindows } from "../pagination/assignmentWindows";
 import { PageTurnControls, isFormField } from "../reader/PageTurnControls";
+import type { PageTurnResult } from "../reader/PaginatedSurface";
+// Issue #211 — Block stepping (CONTEXT.md "Block stepping").
+import { useBlockStepping } from "../reader/useBlockStepping";
+import type { BlockStepTarget } from "../reader/blockStepping";
 // Issue #238 — the cancellation-safe whole-book chapter handoff (intent,
 // deferred route assignment, supersession, once-per-generation arrival).
 import { useBookHandoff, type ReadAloudStopScope } from "../reader/useBookHandoff";
@@ -1076,6 +1080,14 @@ export function ArticleView({
   // store only SelectionToolbarHost subscribes to — a toolbar mounting or
   // unmounting (every new selection while one is up) and the armed hold's
   // paint never re-render this route.
+  // Issue #211 — Block stepping's current block, for the nothing-selected
+  // highlight keys (populated by useBlockStepping below; read at event
+  // time), and PageTurnControls' announced turn the page-edge step drives.
+  const blockTargetRef = useRef<BlockStepTarget | null>(null);
+  const blockStepTurnRef = useRef<
+    ((direction: "next" | "previous") => Promise<PageTurnResult | null>) | null
+  >(null);
+  const blockStepPlayStartRef = useRef<() => number | null>(() => null);
   const {
     view: toolbarView,
     handleActivateSlot,
@@ -1091,6 +1103,7 @@ export function ArticleView({
     surfaceKey: pageState ? `${pageState.windowStart ?? 0}:${pageState.page}` : "scrolling",
     highlightSlots: settings.highlightSlots,
     defaultHighlightSlotIndex: defaultSlotPosition,
+    blockTargetRef,
   });
   // Issue #198 — the toolbar's New slot ("+"): the highlight is saved first
   // (with the new slot, no undo grace), then Settings opens on the slot; the
@@ -1533,7 +1546,8 @@ export function ArticleView({
   } = useReadAloud(
     article,
     {
-      getStartOffset: () => currentAnchorOffsetRef.current,
+      // Issue #211 — with Block stepping on, Play starts at the current block.
+      getStartOffset: () => blockStepPlayStartRef.current() ?? currentAnchorOffsetRef.current,
       onListenProgress: (offset) => {
         // Issue #246 — the voice IS a reading move (ADR 0001): listened
         // traversal completes exactly the chapters its offset crosses. The
@@ -1651,6 +1665,24 @@ export function ArticleView({
   spokenSetterRef.current = follow.updateSpokenRange;
   spokenSentenceSetterRef.current = follow.updateSpokenSentence;
   const { spokenMarkers, reacquire: reacquireFollow } = follow;
+
+  // Issue #211 — Block stepping (src/reader/useBlockStepping.ts): B, the
+  // step keys, the block marker, and its read-aloud coupling. A device
+  // setting; inert while the Correction view is up (articleEl is null then).
+  const blockStepping = useBlockStepping({
+    article,
+    articleEl,
+    enabled: settings.blockStepping ?? false,
+    setEnabled: (on) => update({ blockStepping: on }),
+    turnRef: blockStepTurnRef,
+    readAloudActive: transportIsActive(readAloudState),
+    spokenRange: follow.spokenRange,
+    seekReadAloud,
+    reacquireFollow,
+    announce: setAnnotationAnnouncement,
+  });
+  blockTargetRef.current = blockStepping.targetRef.current;
+  blockStepPlayStartRef.current = blockStepping.playStartOffset;
 
   // Issue #238 — the surface's manual-turn signal, wrapped: any real page
   // turn (keys, chevrons, swipe, an internal window crossing) supersedes
@@ -4061,11 +4093,14 @@ export function ArticleView({
         <p className="visually-hidden">
           Keyboard shortcuts: M switches reading mode. F enters and leaves full-page reading. D
           switches between light and dark. PageUp and PageDown, ArrowLeft and ArrowRight, and Space
-          and Shift+Space turn pages. To highlight selected text, keyboard users can press H, or N
-          to highlight and open a note. Hold a slot number (1–9, or 0 for slot 10) while selecting
-          with the pointer to save a highlight; use Undo or Escape to remove the new highlight.
-          Screen-reader users: after selecting text, Tab to the "Highlight" toolbar button and press
-          Enter — screen readers reserve single-letter keys like H and N for their own navigation.
+          and Shift+Space turn pages. B turns block stepping on and off; then ArrowUp and ArrowDown,
+          or K and J, move from block to block, and with nothing selected a slot number, H, N, or
+          Enter acts on the current block. To highlight selected text, keyboard users can press H,
+          or N to highlight and open a note. Hold a slot number (1–9, or 0 for slot 10) while
+          selecting with the pointer to save a highlight; use Undo or Escape to remove the new
+          highlight. Screen-reader users: after selecting text, Tab to the "Highlight" toolbar
+          button and press Enter — screen readers reserve single-letter keys like H and N for their
+          own navigation.
         </p>
         {/* Phase 5 Plan 05-02 (D5-12, A11Y-08): polite live region for
             annotation announces. Concise copy ("Highlight saved." / "Highlight
@@ -4405,6 +4440,7 @@ export function ArticleView({
                           <PageTurnControls
                             enabled={paginatedActive}
                             surfaceRef={surfaceRef}
+                            turnRef={blockStepTurnRef}
                             articleEl={articleEl}
                             orientationText={orientationLabel}
                             progressPercent={orientationPercent}

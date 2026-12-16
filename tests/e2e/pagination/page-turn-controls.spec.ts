@@ -183,7 +183,9 @@ test.describe("PAGE-02 page-turn controls (04-05)", () => {
       return {
         before,
         after: article.scrollTop,
-        overflow: getComputedStyle(article).overflow,
+        // Issue #211 — the clip is block-axis only (paint beside the
+        // column, the block marker, is not cut off); still no scroll box.
+        overflowY: getComputedStyle(article).overflowY,
       };
     });
     expect(internalScroll.before).toBe(0);
@@ -191,7 +193,7 @@ test.describe("PAGE-02 page-turn controls (04-05)", () => {
       internalScroll.after,
       "AT/programmatic scrolling must not move the clipped page surface",
     ).toBe(0);
-    expect(internalScroll.overflow).toBe("clip");
+    expect(internalScroll.overflowY).toBe("clip");
     expect(
       await currentPage(page),
       "screen-reader-induced scrolling must not advance pagination",

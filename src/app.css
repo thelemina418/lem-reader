@@ -2604,8 +2604,13 @@ dialog.add-dialog {
   /* `hidden` still creates a programmatically scrollable box. VoiceOver can
      scroll that box while traversing past the final visible block, especially
      because the full measurement article is positioned inside it. `clip`
-     preserves visual clipping without exposing any internal scroll offset. */
-  overflow: clip;
+     preserves visual clipping without exposing any internal scroll offset.
+     Issue #211 — the clip is block-axis only: the page ends at its foot,
+     but paint beside the column (the block marker, a focus ring on a
+     line-start link) is not cut off. `clip` mixes with `visible`, still
+     creates no scroll container, and changes no layout. */
+  overflow-x: visible;
+  overflow-y: clip;
   touch-action: pan-y pinch-zoom;
   /* Plan 04-08: contain the absolute-positioned measurement ArticleBody
      (.article-body-measurement below). Without position:relative, the
@@ -2650,7 +2655,9 @@ dialog.add-dialog {
 .page-viewport {
   position: relative;
   min-height: 0;
-  overflow: clip;
+  /* Block-axis clip only (issue #211 — see .paginated-surface above). */
+  overflow-x: visible;
+  overflow-y: clip;
 }
 
 /* The screen-reader page boundary must have deterministic spatial geometry.
@@ -2689,6 +2696,10 @@ dialog.add-dialog {
   width: 100%;
   visibility: hidden;
   pointer-events: none;
+  /* Issue #211 — the surfaces above clip the block axis only; the hidden
+     copy keeps its inline overflow to itself (paint-only — clip makes no
+     scroll container and no formatting context). */
+  overflow-x: clip;
 }
 
 /* The page-fragment section fills the content box height so the engine's
@@ -6942,6 +6953,49 @@ main:has(.readaloud-bar)
   .paginated-surface .destination-mark {
     text-decoration: underline 3px;
     text-underline-offset: 0.2em;
+  }
+}
+
+/* Issue #211 — the block marker (CONTEXT.md **Block marker**): a vertical
+ * brass bar beside the current block's inline-start edge while Block
+ * stepping is on. It is the current block's visible keyboard focus — the
+ * one sanctioned replacement for the focus ring on these programmatic
+ * (tabindex="-1") landings — so the ring itself is not drawn on top of it.
+ * A shape, not a tint: it never reads as a highlight. Paint only (an
+ * absolutely positioned pseudo-element; position: relative moves nothing),
+ * so page breaks never move; no animation, so reduced motion has nothing
+ * to stop. useBlockStepping sets the attribute. */
+[data-block-current] {
+  position: relative;
+}
+[data-block-current]:focus,
+[data-block-current]:focus-visible {
+  outline: none;
+}
+[data-block-current]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * (var(--space-sm) + 4px));
+  inline-size: 4px;
+  border-radius: 2px;
+  background: var(--focus-ring);
+  pointer-events: none;
+}
+/* A list item's bullet or number sits in the space before it: the bar
+   stands clear of the marker. */
+li[data-block-current]::before {
+  inset-inline-start: calc(-1 * (1.6em + var(--space-sm) + 4px));
+}
+/* A code block scrolls inside its own box, which would clip a bar outside
+   it: the bar runs along its inside edge instead. */
+pre[data-block-current]::before {
+  inset-inline-start: 0;
+}
+@media (forced-colors: active) {
+  [data-block-current]::before {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
 }
 
