@@ -11,7 +11,7 @@
 // the __lemPagination DEV publication + the shared harness waits — never
 // fixed sleeps.
 import { test, expect, type Page } from "@playwright/test";
-import { giantProseArticle, giantCodeArticle } from "../../fixtures/giantProse";
+import { giantProseArticle, giantAtomicArticle } from "../../fixtures/giantProse";
 import { articleGraphemeIndex, deriveQuoteSelector } from "../../../src/content/normalizeText";
 import { blockWindowForOffset } from "../../../src/pagination/blockWindow";
 import {
@@ -777,14 +777,14 @@ for (const notes of [false, true]) {
 }
 
 test("a giant atomic block keeps its explicit typed failure", async ({ page }) => {
-  const codeArticle = giantCodeArticle();
-  await seedRows(page, { articles: [codeArticle] });
+  const atomicArticle = giantAtomicArticle();
+  await seedRows(page, { articles: [atomicArticle] });
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto(`${BASE}/#/article/${codeArticle.id}`);
+  await page.goto(`${BASE}/#/article/${atomicArticle.id}`);
   await expect(
-    page.getByRole("heading", { level: 1, name: codeArticle.provenance.title }),
+    page.getByRole("heading", { level: 1, name: atomicArticle.provenance.title }),
   ).toBeVisible();
-  // The oversized code block cannot split — the REAL engine guard emits
+  // The oversized figure cannot split — the REAL engine guard emits
   // oversized-block, the classifier names the SPECIFIC content limit, and
   // the disclosed session flip keeps the work readable in scrolling mode
   // (issue #240: typed reasons, never the generic inference).

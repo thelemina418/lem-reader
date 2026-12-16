@@ -8,9 +8,9 @@
 // Locked decisions honored here:
 //   - D4-01: booklike flow — split at line boundaries with source offsets
 //            preserved at every split (D-05 round-trip).
-//   - D4-02/#296: atomic set = figure + code-block + footnote-reference
+//   - D4-02/#296/#214: atomic set = figure + footnote-reference
 //            + unsupported; splitting set = paragraph + list-item contents +
-//            blockquote children.
+//            blockquote children + top-level code blocks (between lines).
 //   - D-05:  grapheme-offset substrate is the ONLY durable passage identity;
 //            page numbers are informational, never persisted/bookmarked.
 //

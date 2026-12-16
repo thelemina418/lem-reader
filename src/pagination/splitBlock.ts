@@ -9,11 +9,12 @@
 // slice blocks at render time.
 //
 // D4-02 atomic/splitting classification:
-//   atomic    = figure + code-block + footnote-reference
+//   atomic    = figure + footnote-reference
 //               + unsupported  (move whole to the next page if it doesn't fit)
 //   splitting = paragraph + heading + blockquote + bulleted-list + numbered-list
-//               (may be split at a line boundary when the page boundary
-//               falls inside the block)
+//               + code-block (may be split at a line boundary when the page
+//               boundary falls inside the block; a code block splits only
+//               between its SOURCE lines — issue #214)
 //
 // BlockKind (src/measurement/engine.ts:63-72) is the canonical union of
 // the 9 block-kind string literals. We import it as the canonical
@@ -119,23 +120,27 @@ function itemsRawText(items: { content: Block[] }[]): string {
  * set covers all 9 BlockKind literals; TS narrows the return type so the
  * caller can branch on `decision.kind` without a fallback path.
  *
- * The atomic set (figure, code-block, footnote-reference,
- * unsupported) NEVER splits: if the block does not fit on the current
- * page, the orchestrator moves it whole to the next page (subject to the
- * 75% oversize fallback per PAGE-04).
+ * The atomic set (figure, footnote-reference, unsupported) NEVER splits:
+ * if the block does not fit on the current page, the orchestrator moves it
+ * whole to the next page (subject to the 75% oversize fallback per PAGE-04).
  *
  * The splitting set (paragraph, heading, blockquote, bulleted-list,
- * numbered-list) carries a split decision; the orchestrator chooses the
+ * numbered-list, code-block) carries a split decision; the orchestrator chooses the
  * actual split offset using line boxes + widow rules. (Container kinds —
  * blockquote, bulleted-list, numbered-list — split recursively in Plan
  * 03's fragment renderer; the engine produces the source ranges, the
  * renderer slices the model.) Headings prefer whole-page placement in the
  * orchestrator, but can continue when they cannot fit (#296).
+ *
+ * Issue #214: a top-level code block splits like a paragraph, but only
+ * between source lines (blockSliceBoundary rounds every other offset to a
+ * line start), keeping SPLIT_WIDOW_LINES lines on each side. A code block
+ * NESTED in a quotation or list stays whole: container slicing treats it
+ * as an atomic descendant, exactly as before.
  */
 export function classifyBlock(block: Block): SplitDecision {
   switch (block.kind) {
     case "figure":
-    case "code-block":
     case "footnote-reference":
     case "unsupported":
       return { kind: "atomic" };
@@ -150,8 +155,77 @@ export function classifyBlock(block: Block): SplitDecision {
     case "blockquote":
     case "bulleted-list":
     case "numbered-list":
+    case "code-block":
       return { kind: "split" };
   }
+}
+
+// ── Code-block source lines (issue #214) ─────────────────────────────────
+// A code block's D-05 stream is its verbatim source (raw == norm), so one
+// cached grapheme index serves projection, raw rebasing, offset conversion
+// and the legal-cut rule. A legal cut is a LINE START: offset 0 or the
+// grapheme right after a newline. The <pre> never wraps (overflow-x: auto),
+// so every rendered line box is one source line.
+interface CodeLines {
+  lang: string;
+  /** Grapheme boundary → UTF-16 boundary, including the exclusive end. */
+  utf16: number[];
+  /** Grapheme ordinals that start a source line, ascending; always has 0. */
+  lineStarts: number[];
+  /** The longest source line, in graphemes (its unsplittable extent). */
+  longestLine: number;
+}
+type CodeBlock = Extract<Block, { kind: "code-block" }>;
+const codeLinesCache = new WeakMap<CodeBlock, CodeLines>();
+
+function codeLines(block: CodeBlock, lang: string): CodeLines {
+  const hit = codeLinesCache.get(block);
+  if (hit && hit.lang === lang) return hit;
+  const clusters = graphemeClusters(block.source, lang);
+  const utf16 = [0];
+  const lineStarts = [0];
+  let longestLine = 0;
+  for (const [i, cluster] of clusters.entries()) {
+    utf16.push(utf16.at(-1)! + cluster.length);
+    // "\r\n" is one grapheme cluster; it ends a line like "\n".
+    if (cluster.endsWith("\n")) {
+      longestLine = Math.max(longestLine, i + 1 - lineStarts.at(-1)!);
+      if (i + 1 < clusters.length) lineStarts.push(i + 1);
+    }
+  }
+  longestLine = Math.max(longestLine, clusters.length - lineStarts.at(-1)!);
+  const value = { lang, utf16, lineStarts, longestLine };
+  codeLinesCache.set(block, value);
+  return value;
+}
+
+/** Index of the last line start ≤ offset. */
+function codeLineAt(lines: CodeLines, offset: number): number {
+  let lo = 0;
+  let hi = lines.lineStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1;
+    if (lines.lineStarts[mid]! <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/**
+ * Issue #214 — a line box's charOffset for a code line can address the
+ * PREVIOUS line's terminating newline (engines differ on which line a
+ * newline's rect sits on). A code offset sitting on a newline that is not
+ * itself a line start therefore means the line after it. Identity for
+ * every other kind and offset.
+ */
+export function snapCodeLineStart(block: Block, offset: number, lang: string): number {
+  if (block.kind !== "code-block") return offset;
+  const lines = codeLines(block, lang);
+  const total = lines.utf16.length - 1;
+  if (offset <= 0 || offset >= total) return offset;
+  if (lines.lineStarts[codeLineAt(lines, offset)] === offset) return offset;
+  const next = lines.lineStarts[codeLineAt(lines, offset) + 1] ?? total;
+  return next === offset + 1 ? next : offset;
 }
 
 /**
@@ -514,8 +588,11 @@ function sourceIndex(block: Block, lang: string): BlockSourceIndex {
       rawLength += childIndex.rawLength;
       maxAtomicLength = Math.max(
         maxAtomicLength,
-        // A card's paragraphs never split (issue #84): each is atomic here.
-        block.kind === "embed-card" ? childIndex.length : childIndex.maxAtomicLength,
+        // A card's paragraphs never split (issue #84), and a nested code
+        // block stays whole (issue #214): each is atomic here.
+        block.kind === "embed-card" || child.kind === "code-block"
+          ? childIndex.length
+          : childIndex.maxAtomicLength,
       );
     }
   } else {
@@ -525,6 +602,9 @@ function sourceIndex(block: Block, lang: string): BlockSourceIndex {
         : graphemeClusters(blockNormalizedText(block), lang).length;
     rawLength = blockRawText(block).length;
     if (classifyBlock(block).kind === "atomic") maxAtomicLength = length;
+    // Issue #214 — a code block splits only between source lines, so its
+    // longest line is the extent no cut can enter.
+    if (block.kind === "code-block") maxAtomicLength = codeLines(block, lang).longestLine;
   }
   const value = { lang, length, rawLength, children, maxAtomicLength };
   sourceIndexCache.set(block, value);
@@ -565,7 +645,8 @@ function* sliceExtents(
 }
 
 /** Round a candidate cursor out of an atomic descendant. Never silently
- * split a figure, code block, reference, or disclosure. */
+ * split a figure, nested code block, reference, or disclosure; a top-level
+ * code block rounds to a source-line start (issue #214). */
 export function blockSliceBoundary(
   block: Block,
   offset: number,
@@ -574,6 +655,13 @@ export function blockSliceBoundary(
 ): number {
   const index = sourceIndex(block, lang);
   if (offset <= 0 || offset >= index.length || block.kind === "paragraph") return offset;
+  if (block.kind === "code-block") {
+    const lines = codeLines(block, lang);
+    const line = codeLineAt(lines, offset);
+    const start = lines.lineStarts[line]!;
+    if (start === offset || direction === "before") return start;
+    return lines.lineStarts[line + 1] ?? index.length;
+  }
   if (classifyBlock(block).kind === "atomic") return direction === "before" ? 0 : index.length;
   if (block.kind === "embed-card") {
     // Issue #84 — a card splits only BETWEEN its reading paragraphs.
@@ -593,6 +681,11 @@ export function blockSliceBoundary(
     const extent = index.children[i]!;
     if (extent.start >= offset) break;
     if (extent.end > offset) {
+      // A nested code block stays whole (issue #214 splits top-level code
+      // only): round out of it like any atomic descendant.
+      if (extent.block.kind === "code-block") {
+        return direction === "before" ? extent.start : extent.end;
+      }
       return (
         extent.start + blockSliceBoundary(extent.block, offset - extent.start, lang, direction)
       );
@@ -641,9 +734,29 @@ export function footnoteBodyBlock(
   return block;
 }
 
-export function blockCharOffsetToNormGrapheme(block: Block, offset: number, lang: string): number {
+export function blockCharOffsetToNormGrapheme(
+  block: Block,
+  offset: number,
+  lang: string,
+  /** False inside a container: a nested code block stays whole (#214). */
+  snapCodeLine = true,
+): number {
   if (block.kind === "paragraph" || block.kind === "heading") {
     return charOffsetToNormGrapheme(block.content, offset, lang);
+  }
+  if (block.kind === "code-block") {
+    // Issue #214 — verbatim source (raw == norm): the grapheme holding the
+    // UTF-16 offset, snapped off a previous line's newline.
+    const { utf16 } = codeLines(block, lang);
+    if (offset >= utf16.at(-1)!) return utf16.length - 1;
+    let lo = 0;
+    let hi = utf16.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >>> 1;
+      if (utf16[mid]! <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return snapCodeLine ? snapCodeLineStart(block, lo, lang) : lo;
   }
   const index = sourceIndex(block, lang);
   if (offset >= index.rawLength) return index.length;
@@ -652,7 +765,8 @@ export function blockCharOffsetToNormGrapheme(block: Block, offset: number, lang
       const extent = index.children[i]!;
       if (extent.rawEnd > offset) {
         return (
-          extent.start + blockCharOffsetToNormGrapheme(extent.block, offset - extent.rawStart, lang)
+          extent.start +
+          blockCharOffsetToNormGrapheme(extent.block, offset - extent.rawStart, lang, false)
         );
       }
     }
@@ -692,7 +806,6 @@ export function resolveBlockSlice(
   // partially. Atomic blocks have no D4-01 split semantic.
   if (
     block.kind === "figure" ||
-    block.kind === "code-block" ||
     block.kind === "footnote-reference" ||
     block.kind === "unsupported" ||
     (block.kind === "embed-card" && classifyBlock(block).kind === "atomic")
@@ -703,6 +816,17 @@ export function resolveBlockSlice(
   const blockLen = sourceIndex(block, lang).length;
   const isWhole = startGrapheme === 0 && endGrapheme === blockLen;
   if (isWhole) return block;
+
+  if (block.kind === "code-block") {
+    // Issue #214 — a code slice is its verbatim source lines (whitespace and
+    // newlines kept exactly); the engine cuts only at line starts, so the
+    // slice never opens with a stray newline.
+    const { utf16 } = codeLines(block, lang);
+    const start = Math.max(0, Math.min(startGrapheme, blockLen));
+    const end = Math.max(start, Math.min(endGrapheme, blockLen));
+    if (start === 0 && end === blockLen) return block;
+    return { ...block, source: block.source.slice(utf16[start], utf16[end]) };
+  }
 
   // INTRA-BLOCK sub-range — D4-01 booklike splitting (#296 adds headings).
   if (block.kind === "paragraph" || block.kind === "heading") {
@@ -804,8 +928,12 @@ export function blockRawPrefixUtf16(block: Block, startGrapheme: number, lang: s
       }
       return index.rawLength;
     }
+    case "code-block": {
+      // Issue #214 — raw == norm: the UTF-16 length of the omitted lines.
+      const { utf16 } = codeLines(block, lang);
+      return utf16[Math.min(startGrapheme, utf16.length - 1)]!;
+    }
     case "figure":
-    case "code-block":
     case "footnote-reference":
     case "unsupported":
       // Atomic kinds never slice — resolveBlockSlice renders them whole, so
