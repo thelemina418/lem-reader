@@ -144,7 +144,10 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
    * above the read-aloud transport. */
   const band = useCallback((root: HTMLElement) => {
     const top = readingLinePx(surfaceBlocks(root)[0]);
-    const bar = document.querySelector(".readaloud-bar");
+    // The playing transport only: the read-aloud availability notice (shown
+    // where speech is unsupported, e.g. Firefox) also wears .readaloud-bar
+    // but sits at the TOP of the reading, and would collapse the band.
+    const bar = document.querySelector(".readaloud-bar--expanded");
     const barTop = bar ? bar.getBoundingClientRect().top : window.innerHeight;
     return { top, bottom: Math.min(window.innerHeight, barTop > 0 ? barTop : window.innerHeight) };
   }, []);
