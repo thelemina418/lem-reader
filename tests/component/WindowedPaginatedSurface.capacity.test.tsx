@@ -94,6 +94,15 @@ vi.mock("../../src/pagination/overflowGuard", async (importOriginal) => {
   };
 });
 
+// Issue #213 — page-aligned window edges (seams) move a window's end to its
+// last page's start. This suite pins capacity refinement routing at exact
+// source offsets, so it isolates that machinery from seams; seams are pinned
+// in WindowedPaginatedSurface.seams.test.tsx.
+vi.mock("../../src/pagination/blockWindow", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/pagination/blockWindow")>()),
+  seamWindows: () => null,
+}));
+
 import { ArticleSchema } from "../../src/content/schema";
 import { blockWindows } from "../../src/pagination/blockWindow";
 import { DiagnosticBus } from "../../src/measurement/diagnostics";

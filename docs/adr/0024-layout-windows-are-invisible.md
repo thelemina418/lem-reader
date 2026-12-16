@@ -14,3 +14,11 @@ We chose this because a page that stops halfway for no reason the reader can see
 
 - Windows are no longer laid out independently. Laying out a window depends on where the window before it ended, so jumping deep into a reading has to work out the earlier windows' page ends, or settle them once the jump lands, without the reader's page visibly reflowing.
 - A window edge never starts a page, never ends a page early, and is never a chapter handoff.
+
+## Addendum: how edges are made invisible (issue #213)
+
+Window edges move to page starts as windows are laid out. A window that has a following window of the same kind never shows its last page. That page's start becomes the window's edge, and its text joins the following window, which lays it out again from that page start and keeps filling the page. Because layout only ever restarts at a page start, the pages match a single pass over the reading. A window with only one page joins the following window entirely. The edge between the main text and the notes stays where it is: body and note rows never share a page, in a single pass too.
+
+- The moved edges are kept only while the reading is open. A window whose edge moved is laid out again over the same text it had when its edge was found, so it gives the same pages and the edge stays put. A new font, size or viewport moves the edge again the next time the window is laid out.
+- A deep jump (opening at a saved place, a Contents jump, a search result) starts the chain at the start of the window it lands in: that page starts where the window starts, and every edge after it is invisible. Turning back past that start lays out the window before it and moves the edge to that window's last page start. The reader lands on the page that now holds the passage they turned back from, so a few lines they have just read can appear again on that one page. The page on screen is never reflowed while it is being read. Earlier windows are not laid out ahead of a deep jump, because laying out every earlier window would make opening slow.
+- When the overflow check moves the end of a window's last shown page onto a new page, that new page also joins the following window instead of standing as a short page at the edge.

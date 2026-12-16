@@ -1,5 +1,24 @@
 // Long-prose adapter: one canonical article, bounded measurement DOM, and
 // the SAME paginator/renderer as short works. No persisted window or page IDs.
+//
+// Issue #213 / ADR 0024 — layout-window edges are invisible. Window edges
+// start where blockWindows cut the source, but they MOVE to page starts as
+// windows are laid out: an open-ended window (one with a successor of the
+// same row kind) never publishes its last page; that page's start becomes
+// the edge and its source joins the next window, which lays it out again
+// from the page start and keeps filling (seamWindows / trailingPageSeam in
+// blockWindow.ts). The re-cut list lives in `windows` for this mount, so a
+// window is never laid out from a stale edge twice.
+//
+// A window whose end moved keeps being MEASURED over the source it had when
+// its seam was found (`measuredScopes`): re-measuring that same scope yields
+// the same pages and drops the same last page, so the edge is idempotent and
+// a revisited window never shrinks a page per visit. Pages after the first
+// laid-out window match a single pass from where the chain began. A deep
+// jump begins its chain at its window's start; turning back across that
+// start lays out the previous window, moves the edge to that window's last
+// page start, and lands on the page that now holds the target passage — the
+// page on screen is never reflowed under the reader.
 import {
   forwardRef,
   useCallback,
@@ -23,10 +42,12 @@ import {
   cursorGlobalOffset,
   refineWindow,
   sameWindow,
+  seamWindows,
+  BlockWindowSchema,
   windowGlobalEnd,
   windowGlobalStart,
 } from "../pagination/blockWindow";
-import type { BlockWindow } from "../pagination/blockWindow";
+import type { BlockWindow, SeamPlan } from "../pagination/blockWindow";
 import type { PageFragment, SourceCursor } from "../pagination/types";
 import { fragmentContainingOffset, pageStartGlobalOffset } from "../pagination/anchor";
 import { focusNewPageTop } from "./PageTurnControls";
@@ -92,6 +113,10 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
     const measurementRef = useRef<HTMLDivElement | null>(null);
     const child = useRef<PaginatedSurfaceHandle | null>(null);
     const pending = useRef<PendingJump | null>(null);
+    // Issue #213 — window start offset → the wider source scope that window
+    // is measured over since its trailing edge moved to a page start (see
+    // the module header). Cleared when the window list is re-bound.
+    const measuredScopes = useRef(new Map<number, BlockWindow>());
     const settledPage = useRef<{ pages: PageFragment[]; page: number } | null>(null);
     const anchor = useRef(
       Math.max(0, Math.min(initialAnchorOffset, articleGraphemeIndex(article).totalGraphemes)),
@@ -167,12 +192,17 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
     }
 
     function displayedRange(): BlockWindow | null {
-      // Every entry carries original coordinates — body entries AND footnote
-      // entries (issue #235); pageStartGlobalOffset is the ONE canonical
-      // translation for both.
+      // The window whose start is the committed pages' measured scope start
+      // (every scope's pages begin at its start; footnote scopes included —
+      // issue #235). Issue #213: when a seam has since moved that window's
+      // start, the pages on screen belong to no current window (null) until
+      // the window that now owns their passage commits.
       const firstPage = child.current?.getPages()?.[0];
-      if (!firstPage || firstPage.blocks.length === 0) return null;
-      return windowFor(pageStartGlobalOffset(article, firstPage));
+      const scope = child.current?.getPagesScope?.();
+      if (!firstPage || firstPage.blocks.length === 0 || !scope) return null;
+      const start = windowGlobalStart(article, scope);
+      const owner = windowFor(start);
+      return windowGlobalStart(article, owner) === start ? owner : null;
     }
 
     function getState(): PageState | null {
@@ -206,8 +236,17 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
       return current !== null && sameWindow(current, windowFor(offset));
     }
 
+    /** Issue #213 — the scope a window is measured over (module header). */
+    function measuredScopeFor(target: BlockWindow): BlockWindow {
+      const measured = measuredScopes.current.get(windowGlobalStart(article, target));
+      return measured && windowGlobalEnd(article, measured) > windowGlobalEnd(article, target)
+        ? measured
+        : target;
+    }
+
     function selectRange(target: BlockWindow): void {
-      setRange((current) => (sameWindow(current, target) ? current : target));
+      const scope = measuredScopeFor(target);
+      setRange((current) => (sameWindow(current, scope) ? current : scope));
     }
 
     function requestOffset(
@@ -305,6 +344,8 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
       );
       const current = windowsRef.current[index];
       if (!current) return; // stale measurement from an abandoned scope
+      // Issue #213 — a refined window is measured over its own source again.
+      measuredScopes.current.delete(sourceStart);
       // The ONE cursor→offset conversion (issue #235: footnote cursors read
       // their footnote row's canonical start, never a block prefix sum).
       const cut = cursorGlobalOffset(article, cursor);
@@ -347,6 +388,66 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
         // Ordinary refinement retains the entire prefix in its first window;
         // keep it usable without introducing a pending navigation.
         selectRange(refined[0]!);
+      }
+    }
+
+    /**
+     * Issue #213 — the passage this surface is resolving: a pending jump's
+     * precise offset, else the reading position.
+     */
+    function resolvingOffset(): number {
+      return pending.current?.offset ?? anchor.current;
+    }
+
+    /** Issue #213 — will the window edge after `scope` move to `cursor`? */
+    function planSeam(scope: BlockWindow, cursor: SourceCursor): SeamPlan | null {
+      if (!seamWindows(article, windowsRef.current, scope, cursor)) return null;
+      const passage = resolvingOffset();
+      return {
+        holdsPassage:
+          passage >= cursorGlobalOffset(article, cursor) &&
+          passage < windowGlobalEnd(article, scope),
+      };
+    }
+
+    /**
+     * Issue #213 — the surface published `scope` without its last page; move
+     * the window edge to that page's start so the next window lays it out
+     * again and keeps filling. Runs after the trimmed pages committed.
+     */
+    function handleSeam(scope: BlockWindow, cursor: SourceCursor): void {
+      const next = seamWindows(article, windowsRef.current, scope, cursor);
+      if (!next) return;
+      const start = windowGlobalStart(article, scope);
+      const cut = cursorGlobalOffset(article, cursor);
+      if (cut > start) {
+        measuredScopes.current.set(start, BlockWindowSchema.parse(scope));
+      } else {
+        // A one-page window merged into its successor: the merged window is
+        // measured over its own (wider) source.
+        measuredScopes.current.delete(start);
+      }
+      if (next !== windowsRef.current) {
+        windowsRef.current = next;
+        setWindows(next);
+      }
+      // The SAME passage planSeam judged (no state changes in between), so a
+      // held publication always gets its next window loaded here.
+      const jump = pending.current;
+      if (jump) {
+        // The dropped page may hold the jump's passage: chase it into the
+        // window that now owns it, keeping the original promise.
+        const target = windowFor(jump.offset);
+        jump.range = target;
+        selectRange(target);
+      } else if (anchor.current >= cut && anchor.current < windowGlobalEnd(article, scope)) {
+        // The reader's passage was on the dropped page (or the merged
+        // window must be measured whole): re-resolve it in its new window.
+        void requestOffset(anchor.current, "layout");
+      } else if (cut === start) {
+        // A merged window always re-measures whole: its one published page
+        // must not stand for the successor's source it now also owns.
+        selectRange(windowFor(start));
       }
     }
 
@@ -417,6 +518,8 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
       requestOffset,
       turnAsync,
       handleCapacity,
+      planSeam,
+      handleSeam,
       handleSettled,
       reportAnchor,
       boundaryTurn,
@@ -427,6 +530,8 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
       requestOffset,
       turnAsync,
       handleCapacity,
+      planSeam,
+      handleSeam,
       handleSettled,
       reportAnchor,
       boundaryTurn,
@@ -440,12 +545,21 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
       if (props.windows === windowsPropRef.current) return;
       windowsPropRef.current = props.windows;
       const next = props.windows ?? readingWindows(article);
+      measuredScopes.current.clear();
       windowsRef.current = next;
       setWindows(next);
       void methods.current.requestOffset(anchor.current, "layout");
     }, [props.windows, article]);
     const onCapacity = useCallback(
       (scope: BlockWindow, cursor: SourceCursor) => methods.current.handleCapacity(scope, cursor),
+      [],
+    );
+    const planSeamCallback = useCallback(
+      (scope: BlockWindow, cursor: SourceCursor) => methods.current.planSeam(scope, cursor),
+      [],
+    );
+    const onSeam = useCallback(
+      (scope: BlockWindow, cursor: SourceCursor) => methods.current.handleSeam(scope, cursor),
       [],
     );
     const onPageSettled = useCallback(() => methods.current.handleSettled(), []);
@@ -609,6 +723,8 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
             onAnchorChange={onAnchorChange}
             onPageSettled={onPageSettled}
             onCapacity={onCapacity}
+            planSeam={planSeamCallback}
+            onSeam={onSeam}
             onBoundaryTurn={onBoundaryTurn}
           />
         ) : // Issue #205 — measuring: the host's cover (page paper + the
