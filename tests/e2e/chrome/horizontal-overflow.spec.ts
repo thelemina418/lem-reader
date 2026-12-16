@@ -163,14 +163,20 @@ async function expectArticleTextInsideMeasure(page: Page, label: string): Promis
     while ((node = walker.nextNode()) !== null) {
       // Code blocks scroll inside their own box by design; inline runs don't.
       // Viewport-anchored chrome (the fixed Back-to-library) is not article
-      // text, so the article's box is not its frame.
+      // text, so the article's box is not its frame. Visually hidden text
+      // (the paginated article header — issue #212 — clipped to a 1px box
+      // like .visually-hidden) paints nothing, so it cannot spill.
       const parent = node.parentElement;
       if (!parent || parent.closest("pre, .visually-hidden")) continue;
-      let fixed = false;
+      let skip = false;
       for (let el: Element | null = parent; el && el !== article; el = el.parentElement) {
-        if (getComputedStyle(el).position === "fixed") fixed = true;
+        const cs = getComputedStyle(el);
+        if (cs.position === "fixed") skip = true;
+        if (cs.clip === "rect(0px, 0px, 0px, 0px)" && el.getBoundingClientRect().width <= 1) {
+          skip = true;
+        }
       }
-      if (fixed) continue;
+      if (skip) continue;
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) {
         if (rect.width === 0) continue;
@@ -202,15 +208,18 @@ const READER_CONTROLS = [
 
 function headerGeometry(page: Page) {
   return page.evaluate((controls) => {
-    const header = document.querySelector<HTMLElement>(".app-header")!;
-    const start = document.querySelector<HTMLElement>(".header-start")!;
-    const group = document.querySelector<HTMLElement>(".header-controls")!;
+    // Issue #212 — the Reader's controls live in the reader bar: its start
+    // group (back, title, pencil) against its tools. The shell nav stays in
+    // the app header and must not overflow there either.
+    const header = document.querySelector<HTMLElement>(".reader-bar")!;
+    const start = document.querySelector<HTMLElement>(".reader-bar-start")!;
+    const group = document.querySelector<HTMLElement>(".reader-bar-tools")!;
     const nav = document.querySelector<HTMLElement>(".shell-nav")!;
     const vw = document.documentElement.clientWidth;
     const missing: string[] = [];
     const offscreen: string[] = [];
     for (const sel of controls) {
-      const el = document.querySelector<HTMLElement>(`.app-header ${sel}`);
+      const el = document.querySelector<HTMLElement>(`.reader-bar ${sel}`);
       if (!el) {
         missing.push(sel);
         continue;
@@ -315,7 +324,7 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
     });
   }
 
-  test("header: with every conditional Reader control present the row fits from 640px to 960px", async ({
+  test("reader bar: with every conditional Reader control present the row fits from 640px to 960px", async ({
     page,
   }) => {
     await openProbe(page, 960);
@@ -335,7 +344,7 @@ test.describe("issue #167 — no horizontal overflow at half-screen widths", () 
       expect(g.offscreen, `${at}: reader controls on screen`).toEqual([]);
       expect(g.wraps, `${at}: one row`).toBe(false);
       expect(g.headerOverflow, `${at}: header overflow`).toBeLessThanOrEqual(0);
-      expect(g.startOverflow, `${at}: brand + nav overflow`).toBeLessThanOrEqual(0);
+      expect(g.startOverflow, `${at}: back + title + pencil overflow`).toBeLessThanOrEqual(0);
       expect(g.navOverflow, `${at}: nav overflow`).toBeLessThanOrEqual(0);
       expect(g.startRight, `${at}: groups never overlap`).toBeLessThanOrEqual(g.controlsLeft + 0.5);
       expect(g.controlsRight, `${at}: controls inside the window`).toBeLessThanOrEqual(g.vw + 0.5);

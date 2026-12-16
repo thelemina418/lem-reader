@@ -11,7 +11,7 @@
 // the __lemPagination DEV publication + the shared harness waits — never
 // fixed sleeps.
 import { test, expect, type Page } from "@playwright/test";
-import { giantProseArticle, giantCodeArticle } from "../../fixtures/giantProse";
+import { giantProseArticle, giantAtomicArticle } from "../../fixtures/giantProse";
 import { articleGraphemeIndex, deriveQuoteSelector } from "../../../src/content/normalizeText";
 import { blockWindowForOffset } from "../../../src/pagination/blockWindow";
 import {
@@ -155,6 +155,7 @@ test("turning pages crosses continuations with strict advance, no clipping, and 
   };
   const seen = new Set<string>();
   let previousCursor = cursorKey(await scope(page));
+  const starts = [previousCursor];
   let crossedSeams = 0;
   for (let turn = 0; turn < 90 && crossedSeams < 3; turn++) {
     const before = await scope(page);
@@ -166,6 +167,7 @@ test("turning pages crosses continuations with strict advance, no clipping, and 
       expect(earlierThan(previousCursor, key)).toBe(true);
       crossedSeams += 1;
       seen.add(key);
+      starts.push(key);
       previousCursor = key;
     }
     const beforeKey = `${key}:${before.currentPageIdx}`;
@@ -209,9 +211,11 @@ test("turning pages crosses continuations with strict advance, no clipping, and 
     .not.toBe(beforeBack);
   await waitForPaginationSettled(page);
   const back = await scope(page);
-  // The back-turn lands the EARLIER continuation's FINAL page (the walk
-  // stopped three seams deep, so the previous continuation opens at 15992).
-  expect(back.startGrapheme ?? 0).toBe(15992);
+  // The back-turn lands the EARLIER continuation's FINAL page: the window
+  // the forward walk entered before the current one. Its start is where
+  // the window before it stopped publishing pages (issue #213 — a page
+  // start, not the 8,000-grapheme source tile edge).
+  expect(cursorKey(back)).toBe(starts.at(-2));
   expect(back.currentPageIdx).toBe(back.pagesLength - 1);
   await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
 });
@@ -358,9 +362,11 @@ test("annotation creation on a continuation page stores original global coordina
 test("speech follows across a continuation seam without restarting playback", async ({ page }) => {
   await installFakeSpeech(page, "word");
   await prepareFreshPage(page);
-  // The seeded offset opens segment 0210's sentence (segment 210's start,
-  // inside window 0's final page — a pure-stride region of the fixture).
-  const startOffset = GIANT_START + 210 * 37;
+  // The seeded offset opens segment 0150's sentence (segment 150's start,
+  // well inside window 0 — a pure-stride region of the fixture — so the
+  // restore stays in window 0, ahead of its last laid-out page, which
+  // issue #213 hands on to the next window).
+  const startOffset = GIANT_START + 150 * 37;
   await seedRows(page, {
     articles: [article],
     locations: [
@@ -385,9 +391,16 @@ test("speech follows across a continuation seam without restarting playback", as
           .evaluate((el) => el.textContent ?? ""),
       { timeout: 20_000 },
     )
-    .toContain("Segment 0210");
+    .toContain("Segment 0150");
+  // Issue #213 — the restored window's measured source ends at a source
+  // tile edge (a multiple of 37 graphemes + the heading: segment k begins
+  // at giant grapheme 37k). The first segment starting at or past that end
+  // is in the NEXT window, which begins where this window's published
+  // pages end.
+  const restored = await scope(page);
+  const nextSegment = Math.ceil(restored.endGrapheme! / 37);
+  const label = `Segment ${String(nextSegment).padStart(4, "0")} `;
   await playAndAwaitProbe(page);
-  // Segment 0216's sentence begins exactly at the first seam (7992).
   const reached = await page.evaluate((label) => {
     const w = window as unknown as {
       __speechSpoken: { text: string; volume: number; done: boolean; cancelled: boolean }[];
@@ -405,11 +418,20 @@ test("speech follows across a continuation seam without restarting playback", as
       w.__speechFire("end");
     }
     return false;
-  }, "Segment 0216 "); // the sentence continues "…of the enormous record."
+  }, label); // the sentence continues "…of the enormous record."
   expect(reached).toBe(true);
-  // The follower dragged the window across the seam: the scope cursor now
-  // sits in the second continuation (giant graphemes 7992…).
-  await expect.poll(async () => (await scope(page)).startGrapheme, { timeout: 15_000 }).toBe(SEAM);
+  // The follower dragged the window across the edge: the scope cursor now
+  // sits in the next continuation, at or before the spoken segment.
+  await expect
+    .poll(
+      async () => {
+        const g = (await scope(page)).startGrapheme ?? 0;
+        return g > (restored.startGrapheme ?? 0) && g <= nextSegment * 37;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  const spokenStart = (await scope(page)).startGrapheme;
   await waitForPaginationSettled(page);
   await expect(page.locator("mark.spoken-word")).toBeVisible();
   expect(
@@ -444,7 +466,9 @@ test("speech follows across a continuation seam without restarting playback", as
   expect((await scope(page)).startGrapheme).toBeUndefined(); // genuinely far from speech
   await expect(page.locator("mark.spoken-word")).toHaveCount(0);
   await page.getByRole("button", { name: "Jump to spoken position" }).click();
-  await expect.poll(async () => (await scope(page)).startGrapheme, { timeout: 15_000 }).toBe(SEAM);
+  await expect
+    .poll(async () => (await scope(page)).startGrapheme, { timeout: 15_000 })
+    .toBe(spokenStart);
   await waitForPaginationSettled(page);
   await expect(page.locator("mark.spoken-word")).toBeVisible();
 });
@@ -599,9 +623,20 @@ test("a late headingless continuation has no article-start metadata or reserve",
   await expect(
     page.getByRole("heading", { level: 1, name: headingless.provenance.title }),
   ).toBeVisible();
+  // Issue #213 — the continuation holding 8,050 begins where the window
+  // before it stopped publishing pages: a page start at or before the
+  // 8,000-grapheme source tile edge, never the work's start.
   await expect
-    .poll(async () => scope(page))
-    .toMatchObject({ startBlock: 0, startGrapheme: 8_000, currentPageIdx: 0 });
+    .poll(async () => {
+      const s = await scope(page);
+      return (
+        s.startBlock === 0 &&
+        (s.startGrapheme ?? 0) > 0 &&
+        (s.startGrapheme ?? 0) <= 8_050 &&
+        s.currentPageIdx === 0
+      );
+    })
+    .toBe(true);
   await waitForPaginationSettled(page);
   await expect(page.locator(".page-viewport .article-top-meta")).toHaveCount(0);
   await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
@@ -692,7 +727,9 @@ test("a small viewport continues a splittable source window past page capacity",
       }),
     ],
   });
-  await page.setViewportSize({ width: 240, height: 330 });
+  // A 140px page box (issue #212: the reader bar joins the top chrome):
+  // room for two 43.2px lines plus the paragraph's margins, not three.
+  await page.setViewportSize({ width: 240, height: 340 });
   // A query change forces a fresh document, so SettingsProvider hydrates the
   // seeded preferences rather than retaining the bootstrap page's defaults.
   await page.goto(`${BASE}/?capacity=1#/article/${dense.id}`);
@@ -777,14 +814,14 @@ for (const notes of [false, true]) {
 }
 
 test("a giant atomic block keeps its explicit typed failure", async ({ page }) => {
-  const codeArticle = giantCodeArticle();
-  await seedRows(page, { articles: [codeArticle] });
+  const atomicArticle = giantAtomicArticle();
+  await seedRows(page, { articles: [atomicArticle] });
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto(`${BASE}/#/article/${codeArticle.id}`);
+  await page.goto(`${BASE}/#/article/${atomicArticle.id}`);
   await expect(
-    page.getByRole("heading", { level: 1, name: codeArticle.provenance.title }),
+    page.getByRole("heading", { level: 1, name: atomicArticle.provenance.title }),
   ).toBeVisible();
-  // The oversized code block cannot split — the REAL engine guard emits
+  // The oversized figure cannot split — the REAL engine guard emits
   // oversized-block, the classifier names the SPECIFIC content limit, and
   // the disclosed session flip keeps the work readable in scrolling mode
   // (issue #240: typed reasons, never the generic inference).

@@ -23,11 +23,11 @@
 // react/no-danger enforces statically. The renderer slices the same Block
 // model the scrolling ArticleBody renders — no new injection surface.
 //
-// D4-02/#296 atomic kinds (figure, code-block, footnote-reference,
-// unsupported) NEVER split — the engine always emits whole-block ranges for
-// them. The renderer short-circuits these to a direct BlockView render.
-// Splitting kinds (paragraph + blockquote + bulleted-list + numbered-list)
-// carry the D4-01 slicing path; for paragraphs the slicer is splitParagraphRuns
+// D4-02/#296 atomic kinds (figure, footnote-reference, unsupported) NEVER
+// split — the engine always emits whole-block ranges for them. The renderer
+// short-circuits these to a direct BlockView render. Splitting kinds
+// (paragraph + blockquote + bulleted-list + numbered-list, and code-block
+// between source lines — issue #214) carry the D4-01 slicing path; for paragraphs the slicer is splitParagraphRuns
 // (the project's InlineRun primitive); for container kinds the renderer walks
 // children/items recursively. The MVP engine assumes a 1:1 article.blocks ↔
 // querySelectorAll mapping and currently trips a block-element-mismatch
@@ -501,7 +501,11 @@ function sliceHighlightsForEntry(
   // page seams, for every split offset (the wrap-sweep differential pins
   // this). Interior separators need no special casing: the slicer's child
   // windows account for them via BLOCK_SEPARATOR arithmetic.
-  const windowLen = entryEndGrapheme - entryStartGrapheme;
+  // Issue #214 — a code-block slice renders its edge whitespace verbatim
+  // (indentation, the closing newline), so its visible window is the whole
+  // entry window: no clip.
+  const verbatim = row === undefined && article.blocks[blockIndex]?.kind === "code-block";
+  const windowLen = verbatim ? 0 : entryEndGrapheme - entryStartGrapheme;
   let lead = 0;
   while (lead < windowLen && isWhitespaceCluster(windowClusters[entryStartGrapheme + lead] ?? "")) {
     lead++;

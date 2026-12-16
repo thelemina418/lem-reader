@@ -297,10 +297,13 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
 
   test("no room above or below: the editor docks as a bottom sheet", async ({ page }) => {
     // A short scrolling viewport: the passage centered in it leaves less
-    // room than the editor's bounded height on either vertical side.
-    await page.setViewportSize({ width: 375, height: 320 });
+    // room than the editor's bounded height on either vertical side. Switch
+    // to scrolling first: a 320px-tall paginated page (under the header and
+    // the reader bar, issue #212) is too short for the fixture's blocks and
+    // honestly falls back to scrolling on its own.
     await openArticle(page, FIXTURE);
     await switchMode(page);
+    await page.setViewportSize({ width: 375, height: 320 });
     await createHighlight(page);
     // Center the mark vertically so neither side can fit the editor.
     await page.evaluate(() => {

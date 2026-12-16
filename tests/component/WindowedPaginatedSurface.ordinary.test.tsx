@@ -86,15 +86,18 @@ it("settles a backward tile jump whose target is a trailing block separator", as
   });
   const { ref, cleanup } = mount(article, 240, blockWindows(article));
   try {
-    await waitFor(() => expect(ref.current?.getState()?.total).toBe(8));
-    for (let i = 0; i < 8; i++) {
+    // Issue #213 — the first tile (blocks 0–31, eight pages of four) drops
+    // its last page: the window edge moves to block 28, the dropped page's
+    // start, and the next window lays blocks 28–31 out again.
+    await waitFor(() => expect(ref.current?.getState()?.total).toBe(7));
+    for (let i = 0; i < 7; i++) {
       const moved = vi.fn();
       act(() => {
         void ref.current!.turnAsync!("next").then(moved);
       });
       await waitFor(() => expect(moved).toHaveBeenCalledTimes(1));
     }
-    expect(ref.current!.getState()?.windowStart).toBe(32);
+    expect(ref.current!.getState()?.windowStart).toBe(28);
     // Start the request without awaiting inside act: a broken pending promise
     // must fail the assertion rather than deadlock React's commit flush.
     const settled = vi.fn();
@@ -102,7 +105,7 @@ it("settles a backward tile jump whose target is a trailing block separator", as
       void ref.current!.turnAsync!("previous").then(settled);
     });
     await waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
-    expect(ref.current!.getState()).toMatchObject({ windowStart: 0, page: 8 });
+    expect(ref.current!.getState()).toMatchObject({ windowStart: 0, page: 7 });
   } finally {
     cleanup();
   }

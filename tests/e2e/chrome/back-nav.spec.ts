@@ -160,8 +160,11 @@ test("(d) keyboard: Back to library is Tab-reachable from the article top and En
     // notice adds one dismiss button before the article when it is present.
     // The reader-band critique moved the read-aloud entry into the band (a
     // Read aloud tool beside the tags trigger) where speech is available:
-    // one more stop before the article.
-    const readAloudToolStops = await page.locator(".app-header .readaloud-trigger").count();
+    // one more stop before the article. Issue #212 moved every reading tool
+    // into the reader bar AFTER the back affordance (skip link → wordmark →
+    // destinations → back), so the walk is shorter now; the bound stays an
+    // upper limit.
+    const readAloudToolStops = await page.locator(".reader-bar .readaloud-trigger").count();
     const speechNoticeStops = await page
       .getByRole("complementary", { name: "Read-aloud availability" })
       .getByRole("button", { name: "Dismiss", exact: true })

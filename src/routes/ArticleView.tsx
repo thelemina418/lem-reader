@@ -35,7 +35,12 @@ import type { Book } from "../content/schema";
 import { ArticleBody } from "../content/render/BlockRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
 import { loadLocation } from "../persistence/locationStore";
-import { computeTopVisibleOffset, notesRegionTop, queryBlocks } from "../reader/restoreLocation";
+import {
+  computeTopVisibleOffset,
+  notesRegionTop,
+  queryBlocks,
+  visibleGraphemeCount,
+} from "../reader/restoreLocation";
 // Issue #98 (decision #96) — the ONE polite status-region primitive: this
 // route's load/error card and its three visually-hidden announcers render
 // through it (no raw aria-live trio outside the primitive). One disclosed
@@ -90,6 +95,10 @@ import {
 } from "../content/chapterTargets";
 import { assignmentWindows } from "../pagination/assignmentWindows";
 import { PageTurnControls, isFormField } from "../reader/PageTurnControls";
+import type { PageTurnResult } from "../reader/PaginatedSurface";
+// Issue #211 — Block stepping (CONTEXT.md "Block stepping").
+import { useBlockStepping } from "../reader/useBlockStepping";
+import type { BlockStepTarget } from "../reader/blockStepping";
 // Issue #238 — the cancellation-safe whole-book chapter handoff (intent,
 // deferred route assignment, supersession, once-per-generation arrival).
 import { useBookHandoff, type ReadAloudStopScope } from "../reader/useBookHandoff";
@@ -183,7 +192,7 @@ import { deleteHighlightNearPassage } from "../reader/annotations/highlightMarks
 // Reading details — tags and display details edited WHILE reading, in the
 // same dialog the library row opens.
 import { ReadingDetailsDialog } from "../ingestion/library/ReadingDetailsDialog";
-import { BackToLibrary } from "../reader/BackToLibrary";
+import { ReaderBar } from "../reader/ReaderBar";
 import { MarkReadAndClose } from "../reader/MarkReadAndClose";
 // Phase 18 Plan 18-02 (ORNT-01/03/04/05): the non-modal TOC panel + the
 // derived-entry type consumed by the mode-aware jump handler (the D5-11
@@ -258,9 +267,6 @@ import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/Embed
 import { useFullPageReading } from "../reader/useFullPageReading";
 import { FullPageExit } from "../reader/FullPageExit";
 
-/** The D4-10 mode-toggle handler signature (App threads a ref of this shape). */
-type ModeToggleHandler = () => void;
-
 /**
  * 260820 giant-article freeze: the referentially-stable empty highlights
  * array for ArticleBody's memoized measurement-body call sites. An inline
@@ -324,44 +330,14 @@ export interface ArticleViewProps {
   collectionId?: string;
   collectionEntryId?: string;
   /**
-   * D4-10 bridge: App passes a ref here. ArticleView registers its anchor-
-   * capturing toggle handler on mount so the header ModeToggle button (and
-   * the M shortcut via PageTurnControls) preserve the reader's passage across
-   * the mode swap. On unmount the ref clears and App falls back to a plain
-   * preference flip.
-   */
-  modeToggleHandlerRef: React.RefObject<ModeToggleHandler | null>;
-  /**
-   * Spec #68 / issue #70 — the Correction view bridge (the modeToggle-
-   * HandlerRef pattern): ArticleView registers its enter/leave handler so
-   * the header button shares the C shortcut's ONE path (with its position
-   * capture); cleared on unmount.
-   */
-  correctionToggleHandlerRef?: React.RefObject<(() => void) | null>;
-  /** Issue #70 — reports the Correction view state up so the header reflects it. */
-  onCorrectionViewChange?: (active: boolean) => void;
-  /**
-   * The band's Read aloud tool bridge (the correction-toggle pattern):
-   * ArticleView registers start-or-stop here and reports the entry state
-   * ("hidden" when read-aloud is off, speech is unavailable, or the
-   * Correction view is up) so the header button reflects it.
-   */
-  readAloudToggleHandlerRef?: React.RefObject<(() => void) | null>;
-  onReadAloudEntryChange?: (entry: "hidden" | "idle" | "active") => void;
-  /**
-   * Issue #195 — the Full-page reading bridge (the correction-toggle
-   * pattern): ArticleView registers its enter/leave handler so the header's
-   * Full page button shares the F shortcut's ONE path (with its passage
-   * capture); cleared on unmount.
-   */
-  fullPageToggleHandlerRef?: React.RefObject<(() => void) | null>;
-  /**
    * Phase 5 Plan 05-03 (D5-09): annotations drawer open state — owned by App
    * (same lifting pattern as settingsOpen) so Header (the trigger) and this
    * component (which mounts the drawer + handles navigate-back close) share
    * one source of truth.
    */
   drawerOpen: boolean;
+  /** Issue #212 — the reader bar's Highlights and notes trigger (App's toggle). */
+  onToggleDrawer: () => void;
   /** Phase 5 Plan 05-03: close the drawer (App's setter). */
   onCloseDrawer: () => void;
   /**
@@ -370,6 +346,8 @@ export interface ArticleViewProps {
    * of truth. Save, Cancel, and Esc route back through onCloseDetails.
    */
   detailsOpen: boolean;
+  /** Issue #212 — the reader bar's pencil (App's toggle). */
+  onToggleDetails: () => void;
   /** Close Reading details (App's setter). */
   onCloseDetails: () => void;
   /**
@@ -381,13 +359,13 @@ export interface ArticleViewProps {
    * the same seam via App's [view] reset).
    */
   tocOpen: boolean;
+  /** Issue #212 — the reader bar's Contents trigger (App's toggle). */
+  onToggleToc: () => void;
   /** Plan 18-02: close the TOC panel (App's setter). */
   onCloseToc: () => void;
-  /**
-   * Phase 5 Plan 05-03: push the resolved-highlight count up to App so the
-   * Header badge stays in sync.
-   */
-  onAnnotationCountChange: (count: number) => void;
+  /** Issue #212 — Settings is App's panel; the reader bar's gear opens it. */
+  settingsOpen: boolean;
+  onOpenSettings: () => void;
   /**
    * Plan 13-04 (D13-15): App's in-app navigation flag — true once an in-app
    * hashchange routed AFTER initial mount. Drives the BackToLibrary
@@ -397,12 +375,6 @@ export interface ArticleViewProps {
   hasAppHistory: boolean;
 }
 
-/**
- * Return focus to a band control. On the phone band the less-used tools
- * fold into the "More reading tools" panel; when the control is folded away
- * (no layout box), focus the disclosure that holds it instead — never
- * <body>.
- */
 /** The article with `saved`'s reader-owned details (display overrides and
  * tags) in place of its own — absent keys stay absent (a cleared override
  * shows the canonical value). Blocks and everything else come from `base`. */
@@ -427,13 +399,34 @@ function withReaderDetails(base: CanonicalArticle, saved: CanonicalArticle): Can
   };
 }
 
+/**
+ * Return focus to a reader bar control. On narrow bars the folding tools sit
+ * in the "More reading tools" panel; when the control is folded away (no
+ * layout box), focus the disclosure that holds it instead — never <body>.
+ */
 function focusBandControl(selector: string): void {
   const target = document.querySelector<HTMLElement>(selector);
   if (target && target.getClientRects().length > 0) {
     target.focus({ preventScroll: true });
     return;
   }
-  document.querySelector<HTMLElement>(".header-overflow-toggle")?.focus({ preventScroll: true });
+  document
+    .querySelector<HTMLElement>(".reader-bar-overflow-toggle")
+    ?.focus({ preventScroll: true });
+}
+
+/**
+ * Issue #215 — the destination mark (CONTEXT.md **Contents entry**): a
+ * Contents heading jump marks its heading so, in pages, the reader sees which
+ * heading on the page they jumped to (app.css paints it on the paginated
+ * surface only). The mark lasts while the heading holds the jump's focus and
+ * leaves with it. Idempotent across the settle guard's double call: a marked
+ * heading already has its blur listener.
+ */
+function markDestination(el: HTMLElement): void {
+  if (el.classList.contains("destination-mark")) return;
+  el.classList.add("destination-mark");
+  el.addEventListener("blur", () => el.classList.remove("destination-mark"), { once: true });
 }
 
 function formatDate(iso: string): string {
@@ -511,19 +504,17 @@ export function ArticleView({
   chapterScope,
   collectionId,
   collectionEntryId,
-  modeToggleHandlerRef,
-  correctionToggleHandlerRef,
-  onCorrectionViewChange,
-  readAloudToggleHandlerRef,
-  onReadAloudEntryChange,
-  fullPageToggleHandlerRef,
   drawerOpen,
+  onToggleDrawer,
   onCloseDrawer,
   detailsOpen,
+  onToggleDetails,
   onCloseDetails,
   tocOpen,
+  onToggleToc,
   onCloseToc,
-  onAnnotationCountChange,
+  settingsOpen,
+  onOpenSettings,
   hasAppHistory,
 }: ArticleViewProps) {
   const [starterRemoved, setStarterRemoved] = useState(false);
@@ -937,9 +928,9 @@ export function ArticleView({
   // persistent rail. A pointerdown outside the panel (and outside the
   // trigger) closes it through the seam. On the page, that gesture ONLY
   // closes — swallowGesture eats it, so it never turns a page, follows a
-  // link, starts a selection, or moves focus. In the header band the
-  // gesture closes AND reaches its control: the reader asked for another
-  // tool, not merely to put this one away. Capture phase on window, so the
+  // link, starts a selection, or moves focus. In the app header or the
+  // reader bar the gesture closes AND reaches its control: the reader asked
+  // for another tool, not merely to put this one away. Capture phase on window, so the
   // page's own pointer handlers never see a swallowed gesture.
   useEffect(() => {
     if (!tocOpen) return;
@@ -952,7 +943,7 @@ export function ArticleView({
       // the captured focus target (in WebKit that can be <body>, which
       // would contain every click).
       if (target.closest(".toc-trigger")) return;
-      if (!target.closest(".app-header")) swallowGesture(event);
+      if (!target.closest(".app-header, .reader-bar")) swallowGesture(event);
       el.hidePopover(); // routes through the one toggle seam
     };
     window.addEventListener("pointerdown", onPointerDown, true);
@@ -984,13 +975,15 @@ export function ArticleView({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [tocOpen]);
 
-  // Phase 5 Plan 05-03: push the resolved-highlight count up to App so the
-  // Header badge stays in sync. Runs whenever the apiRef bridge updates (which
-  // happens on every render of the provider — highlights, CRUD, etc.).
+  // Phase 5 Plan 05-03: the resolved-highlight count for the reader bar's
+  // Highlights and notes badge. Read from the apiRef bridge on each render
+  // and settled into state after commit (the provider renders after this
+  // route), so the badge follows highlight CRUD.
   const highlightCount = highlightApiRef.current?.highlights.length ?? 0;
+  const [annotationCount, setAnnotationCount] = useState(0);
   useEffect(() => {
-    onAnnotationCountChange(highlightCount);
-  }, [highlightCount, onAnnotationCountChange]);
+    setAnnotationCount(highlightCount);
+  }, [highlightCount]);
 
   // Phase 5 Plan 05-04 (D5-04 / ANNO-07 — one-time open-announce): after the
   // eager batch-resolve completes on article open, count highlights that
@@ -1087,6 +1080,14 @@ export function ArticleView({
   // store only SelectionToolbarHost subscribes to — a toolbar mounting or
   // unmounting (every new selection while one is up) and the armed hold's
   // paint never re-render this route.
+  // Issue #211 — Block stepping's current block, for the nothing-selected
+  // highlight keys (populated by useBlockStepping below; read at event
+  // time), and PageTurnControls' announced turn the page-edge step drives.
+  const blockTargetRef = useRef<BlockStepTarget | null>(null);
+  const blockStepTurnRef = useRef<
+    ((direction: "next" | "previous") => Promise<PageTurnResult | null>) | null
+  >(null);
+  const blockStepPlayStartRef = useRef<() => number | null>(() => null);
   const {
     view: toolbarView,
     handleActivateSlot,
@@ -1102,6 +1103,7 @@ export function ArticleView({
     surfaceKey: pageState ? `${pageState.windowStart ?? 0}:${pageState.page}` : "scrolling",
     highlightSlots: settings.highlightSlots,
     defaultHighlightSlotIndex: defaultSlotPosition,
+    blockTargetRef,
   });
   // Issue #198 — the toolbar's New slot ("+"): the highlight is saved first
   // (with the new slot, no undo grace), then Settings opens on the slot; the
@@ -1257,10 +1259,20 @@ export function ArticleView({
   // records nothing; the hook registers its own scroll/presence/visibility
   // listeners and reads the continuously-fresh D4-10 anchor (below) for
   // pulse offsets. noteActivity is stable — callbacks below depend on it
-  // without churn.
-  const { noteActivity } = useReadingSession(
+  // without churn. Issue #210: the quiet-stretch cap scales with the text
+  // in view (both modes — the visible page's fragments / the blocks the
+  // window shows), measured only when a quiet stretch outlives the floor;
+  // setListening (wired after useReadAloud below) keeps time counting
+  // while the voice plays.
+  const { noteActivity, setListening: setSessionListening } = useReadingSession(
     article?.id ?? null,
     () => currentAnchorOffsetRef.current,
+    {
+      visibleGraphemes: () =>
+        article && articleRef.current
+          ? visibleGraphemeCount(article, queryBlocks(articleRef.current))
+          : 0,
+    },
   );
   // The ONE shared progress-recording step (issue #40 — listening is
   // reading): every position source (page turn, scroll anchor, listened
@@ -1534,7 +1546,8 @@ export function ArticleView({
   } = useReadAloud(
     article,
     {
-      getStartOffset: () => currentAnchorOffsetRef.current,
+      // Issue #211 — with Block stepping on, Play starts at the current block.
+      getStartOffset: () => blockStepPlayStartRef.current() ?? currentAnchorOffsetRef.current,
       onListenProgress: (offset) => {
         // Issue #246 — the voice IS a reading move (ADR 0001): listened
         // traversal completes exactly the chapters its offset crosses. The
@@ -1627,6 +1640,11 @@ export function ArticleView({
     },
   );
   readAloudStateRef.current = readAloudState;
+  // Issue #210 — listening is reading: while the voice plays, Time read
+  // counts regardless of input.
+  useEffect(() => {
+    setSessionListening(readAloudState === "playing");
+  }, [readAloudState, setSessionListening]);
   cancelReadAloudContinuationRef.current = cancelReadAloudContinuation;
   useEffect(() => {
     if (!settings.showReadAloud) stopReadAloud();
@@ -1647,6 +1665,24 @@ export function ArticleView({
   spokenSetterRef.current = follow.updateSpokenRange;
   spokenSentenceSetterRef.current = follow.updateSpokenSentence;
   const { spokenMarkers, reacquire: reacquireFollow } = follow;
+
+  // Issue #211 — Block stepping (src/reader/useBlockStepping.ts): B, the
+  // step keys, the block marker, and its read-aloud coupling. A device
+  // setting; inert while the Correction view is up (articleEl is null then).
+  const blockStepping = useBlockStepping({
+    article,
+    articleEl,
+    enabled: settings.blockStepping ?? false,
+    setEnabled: (on) => update({ blockStepping: on }),
+    turnRef: blockStepTurnRef,
+    readAloudActive: transportIsActive(readAloudState),
+    spokenRange: follow.spokenRange,
+    seekReadAloud,
+    reacquireFollow,
+    announce: setAnnotationAnnouncement,
+  });
+  blockTargetRef.current = blockStepping.targetRef.current;
+  blockStepPlayStartRef.current = blockStepping.playStartOffset;
 
   // Issue #238 — the surface's manual-turn signal, wrapped: any real page
   // turn (keys, chevrons, swipe, an internal window crossing) supersedes
@@ -1814,16 +1850,6 @@ export function ArticleView({
     markProgrammaticScroll,
   ]);
 
-  // Register the handler on the App-provided ref. Updated every render so the
-  // closure always sees the latest settings.readingMode; cleared on unmount
-  // so App falls back to the plain-preference-flip path.
-  useEffect(() => {
-    modeToggleHandlerRef.current = handleToggleMode;
-    return () => {
-      modeToggleHandlerRef.current = null;
-    };
-  }, [handleToggleMode, modeToggleHandlerRef]);
-
   // Plan 04-09 (PAGE-01 M-toggle round-trip fix): register the M shortcut
   // GLOBALLY on window in BOTH paginated and scrolling modes. Prior to this
   // fix the M listener lived in PageTurnControls, which only mounts when
@@ -1910,18 +1936,10 @@ export function ArticleView({
     // they stand at that moment (an article swap ends the mode anyway).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullPageActive]);
-  const fullPageToggle = fullPage.toggle;
-  useEffect(() => {
-    if (!fullPageToggleHandlerRef) return;
-    fullPageToggleHandlerRef.current = fullPageToggle;
-    return () => {
-      fullPageToggleHandlerRef.current = null;
-    };
-  }, [fullPageToggle, fullPageToggleHandlerRef]);
   // Leaving by the ✕ unmounts it: focus that sat on it returns to the
-  // header's Full page button (on phones, the band's overflow disclosure
+  // reader bar's Full page button (on phones, the bar's overflow disclosure
   // that holds it), never <body>.
-  // The header may return a beat later (after the fullscreen exit lands),
+  // The button may return a beat later (after the fullscreen exit lands),
   // so the focus move waits for the flip.
   const refocusFullPageToggleRef = useRef(false);
   const leaveFullPageFromExit = () => {
@@ -2046,18 +2064,7 @@ export function ArticleView({
     setCorrectionLanding,
   ]);
 
-  useEffect(() => {
-    if (!correctionToggleHandlerRef) return;
-    correctionToggleHandlerRef.current = handleToggleCorrectionView;
-    return () => {
-      correctionToggleHandlerRef.current = null;
-    };
-  }, [handleToggleCorrectionView, correctionToggleHandlerRef]);
-  useEffect(() => {
-    onCorrectionViewChange?.(correctionEntry !== null);
-  }, [correctionEntry, onCorrectionViewChange]);
-  useEffect(() => () => onCorrectionViewChange?.(false), [onCorrectionViewChange]);
-  // The band's Read aloud tool: the entry the floating idle button used to
+  // The reader bar's Read aloud tool: the entry the floating idle button used to
   // be. It starts a session when none exists and stops the one that does;
   // the transport bar mounts only while a session runs.
   const readAloudSessionActive = readAloudState !== "stopped" || readAloudContinuationPending;
@@ -2067,19 +2074,6 @@ export function ArticleView({
         ? "active"
         : "idle"
       : "hidden";
-  useEffect(() => {
-    if (!readAloudToggleHandlerRef) return;
-    readAloudToggleHandlerRef.current = readAloudSessionActive
-      ? handleStopReadAloud
-      : handlePlayReadAloud;
-    return () => {
-      readAloudToggleHandlerRef.current = null;
-    };
-  }, [readAloudSessionActive, handleStopReadAloud, handlePlayReadAloud, readAloudToggleHandlerRef]);
-  useEffect(() => {
-    onReadAloudEntryChange?.(readAloudEntry);
-  }, [readAloudEntry, onReadAloudEntryChange]);
-  useEffect(() => () => onReadAloudEntryChange?.("hidden"), [onReadAloudEntryChange]);
   // The C shortcut: registered whenever an article is open (the reading
   // <article> is unmounted while the view is up, so it cannot depend on
   // articleEl the way M does). Plain C only — Ctrl/Cmd+C stays copy — and
@@ -2131,7 +2125,7 @@ export function ArticleView({
     if (!exit || correctionEntry !== null || !article || !articleEl) return;
     if (exit.refocus) {
       focusBandControl(
-        document.querySelector(".app-header .correction-toggle")
+        document.querySelector(".reader-bar .correction-toggle")
           ? ".correction-toggle"
           : ".mode-toggle:not(.correction-toggle)",
       );
@@ -3674,6 +3668,7 @@ export function ArticleView({
           if (!el) return;
           el.tabIndex = -1;
           el.classList.add("toc-destination"); // the :focus-visible ring hook
+          markDestination(el);
           el.focus();
         },
       });
@@ -4045,6 +4040,30 @@ export function ArticleView({
       {/* Issue #195 — the way out of Full-page reading, first in the
           reader's tab order. Fixed over the page: it never reflows text. */}
       {fullPageActive && <FullPageExit onExit={leaveFullPageFromExit} />}
+      {/* Issue #212 — the reader bar (CONTEXT.md "Reader bar"): the way
+          back, the title with Reading details beside it, and the reading
+          tools. Sticky under the app header in both reading modes and in
+          the Correction view (its toggle is the view's way out); its 48px
+          is part of every reader budget (--top-chrome-h). */}
+      <ReaderBar
+        title={effectiveTitle(shown ?? article)}
+        hasAppHistory={hasAppHistory}
+        detailsOpen={detailsOpen}
+        onToggleDetails={onToggleDetails}
+        tocOpen={tocOpen}
+        onToggleToc={onToggleToc}
+        drawerOpen={drawerOpen}
+        onToggleAnnotations={onToggleDrawer}
+        annotationCount={annotationCount}
+        onToggleMode={handleToggleMode}
+        correctionViewActive={correctionEntry !== null}
+        onToggleCorrectionView={handleToggleCorrectionView}
+        readAloudEntry={readAloudEntry}
+        onToggleReadAloud={readAloudSessionActive ? handleStopReadAloud : handlePlayReadAloud}
+        onToggleFullPage={fullPage.toggle}
+        settingsOpen={settingsOpen}
+        onOpenSettings={onOpenSettings}
+      />
       {!isPaginated && correctionEntry === null && (
         <ProgressHairline progress={progress} placement="viewport" />
       )}
@@ -4074,11 +4093,14 @@ export function ArticleView({
         <p className="visually-hidden">
           Keyboard shortcuts: M switches reading mode. F enters and leaves full-page reading. D
           switches between light and dark. PageUp and PageDown, ArrowLeft and ArrowRight, and Space
-          and Shift+Space turn pages. To highlight selected text, keyboard users can press H, or N
-          to highlight and open a note. Hold a slot number (1–9, or 0 for slot 10) while selecting
-          with the pointer to save a highlight; use Undo or Escape to remove the new highlight.
-          Screen-reader users: after selecting text, Tab to the "Highlight" toolbar button and press
-          Enter — screen readers reserve single-letter keys like H and N for their own navigation.
+          and Shift+Space turn pages. B turns block stepping on and off; then ArrowUp and ArrowDown,
+          or K and J, move from block to block, and with nothing selected a slot number, H, N, or
+          Enter acts on the current block. To highlight selected text, keyboard users can press H,
+          or N to highlight and open a note. Hold a slot number (1–9, or 0 for slot 10) while
+          selecting with the pointer to save a highlight; use Undo or Escape to remove the new
+          highlight. Screen-reader users: after selecting text, Tab to the "Highlight" toolbar
+          button and press Enter — screen readers reserve single-letter keys like H and N for their
+          own navigation.
         </p>
         {/* Phase 5 Plan 05-02 (D5-12, A11Y-08): polite live region for
             annotation announces. Concise copy ("Highlight saved." / "Highlight
@@ -4279,20 +4301,13 @@ export function ArticleView({
                     ref={articleCallbackRef}
                     className={isPaginated ? "article-body paginated-surface" : "article-body"}
                   >
-                    {/* Plan 13-04 (POLISH-03 / D13-13): the pinned per-page header is
-              SLIM — BackToLibrary + the title ONLY. Byline/source/book
-              context moved to the article-top metadata spot (13-10 G5:
-              provenance-only); tags live in the top-bar popover and export
-              in the annotations drawer. The header row's 09-07 geometry cap
-              stays byte-unchanged; the slimmer content keeps it far under
-              the cap (no internal scrolling at 360×640). */}
+                    {/* The article header is the title ONLY. Byline/source/book
+              context sit in the article-top metadata spot (13-10 G5:
+              provenance-only). Issue #212: the way back moved to the reader
+              bar, whose running head shows the title; scrolling mode keeps
+              this h1 as the page's full-size title, and paginated mode keeps
+              it visually hidden (the bar and page 1's title page show it). */}
                     <header>
-                      {/* Plan 13-04 (POLISH-05 / D13-15) — the standardized back
-                affordance at the article header start, BEFORE the title
-                cluster. Native button = keyboard-reachable by construction;
-                history.back() only when App's in-app flag is set, else the
-                "#/" fallback (Pitfall 7 — deep-link tabs never exit). */}
-                      <BackToLibrary hasAppHistory={hasAppHistory} />
                       {/* Plan 14-03 Task 3: gains ONLY tabIndex={-1} + the focus ref —
                 text and level byte-stable. Plan 17-03: the text VALUE source
                 is now the effective title (ref + tabIndex untouched). */}
@@ -4425,6 +4440,7 @@ export function ArticleView({
                           <PageTurnControls
                             enabled={paginatedActive}
                             surfaceRef={surfaceRef}
+                            turnRef={blockStepTurnRef}
                             articleEl={articleEl}
                             orientationText={orientationLabel}
                             progressPercent={orientationPercent}

@@ -49,7 +49,7 @@ function correctionToggle(page: Page) {
  * on the given surface (the reader's "passage in view"). */
 async function topVisibleBlock(page: Page, surfaceSelector: string): Promise<number> {
   return page.evaluate((sel) => {
-    const header = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+    const header = document.querySelector(".reader-bar")?.getBoundingClientRect().bottom ?? 0;
     const blocks = Array.from(
       document.querySelectorAll<HTMLElement>(`${sel} [data-block-index]`),
     ).filter((el) => !el.closest(".article-body-measurement"));
@@ -78,11 +78,11 @@ async function pageHoldsBlock(page: Page, index: number): Promise<boolean> {
 async function enterView(page: Page, via: "key" | "button" = "key") {
   if (via === "key") await page.keyboard.press("c");
   else {
-    // Below 640px the unpressed toggle folds into the band's "More reading
+    // Below 640px the unpressed toggle folds into the reader bar's "More reading
     // tools" disclosure; open it first.
     // The header toggle is opt-in (Settings → Reading → Corrections).
     if ((await correctionToggle(page).count()) === 0) await showCorrectionButton(page);
-    const more = page.locator(".app-header .header-overflow-toggle");
+    const more = page.locator(".reader-bar .reader-bar-overflow-toggle");
     if (await more.isVisible()) await more.click();
     await correctionToggle(page).click();
   }
@@ -109,7 +109,7 @@ async function scrollViewToBlock(page: Page, index: number) {
   await page.evaluate((i) => {
     const el = document.querySelector<HTMLElement>(`.correction-view [data-block-index="${i}"]`);
     if (!el) throw new Error(`no block ${i} in the view`);
-    const header = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+    const header = document.querySelector(".reader-bar")?.getBoundingClientRect().bottom ?? 0;
     window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - header - 4);
   }, index);
 }

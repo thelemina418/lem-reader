@@ -246,15 +246,21 @@ function rowGeometry(page: Page) {
   return page.evaluate(() => {
     const header = document.querySelector<HTMLElement>(".app-header");
     const start = document.querySelector<HTMLElement>(".header-start");
+    // Issue #212 — the Reader's band has no inline-end controls (its tools
+    // live in the reader bar); the row's end stands in for them.
     const controls = document.querySelector<HTMLElement>(".header-controls");
-    if (!header || !start || !controls) return null;
+    if (!header || !start) return null;
+    const bar = document.querySelector<HTMLElement>(".reader-bar");
     return {
       scrollHeight: header.scrollHeight,
       clientHeight: header.clientHeight,
       scrollWidth: header.scrollWidth,
       clientWidth: header.clientWidth,
       startRight: start.getBoundingClientRect().right,
-      controlsLeft: controls.getBoundingClientRect().left,
+      controlsLeft: (controls ?? header).getBoundingClientRect()[controls ? "left" : "right"],
+      barScrollWidth: bar?.scrollWidth ?? 0,
+      barClientWidth: bar?.clientWidth ?? 0,
+      barHeight: bar?.getBoundingClientRect().height ?? 0,
     };
   });
 }
@@ -433,7 +439,7 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
       ).toBeLessThanOrEqual(libGeom!.controlsLeft + 0.5);
     }
 
-    // The Reader is the worst case (five 44px article-scoped controls);
+    // The Reader: its band holds the brand and the nav (issue #212 moved the tools to the reader bar);
     // reading the TARGET also puts the link at weight 600 (aria-current)
     // — the widest cell of the sweep.
     await page.goto(`${BASE}/#/article/${A_ID}`);
@@ -452,6 +458,11 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
       );
       expect(geom!.startRight, `reader: groups never overlap at ${width}px`).toBeLessThanOrEqual(
         geom!.controlsLeft + 0.5,
+      );
+      // Issue #212 — the reader bar holds its tools in one 48px row too.
+      expect(geom!.barHeight, `reader bar: one 48px row at ${width}px`).toBe(48);
+      expect(geom!.barScrollWidth, `reader bar: no overflow at ${width}px`).toBeLessThanOrEqual(
+        geom!.barClientWidth + 1,
       );
     }
 

@@ -711,6 +711,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // Issue #208 — when Contents review opens before adding: an additive
       // optional, present only when the export carried it.
       reviewContents: p.reviewContents,
+      // Issue #211 — Block stepping on/off: an additive optional, present
+      // only when the export carried it.
+      blockStepping: p.blockStepping,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

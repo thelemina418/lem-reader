@@ -9,7 +9,8 @@
 //   - TocPanel (Plan 18-02) passes "h2, h3, h4, h5, h6" and maps the current
 //     heading element's data-block-index to its aria-current entry.
 //
-// Detection mechanics (carried over byte-for-byte from the 02-03 original):
+// Detection mechanics (carried over from the 02-03 original; issue #215
+// moved the sentinel from a fixed 48px to the reading line):
 //   - Primary trigger: IntersectionObserver with a sentinel rootMargin band
 //     just under the header. Pitfall 6 (02-RESEARCH): IO alone is flaky — it
 //     batches callbacks and percentage-based rootMargin misbehaves across
@@ -17,8 +18,9 @@
 //   - Fallback trigger: passive rAF-throttled window scroll listener. Both
 //     triggers feed the same detect() function.
 //   - The rule: the most-recently-passed heading — the LAST heading whose
-//     viewport-relative top has crossed HEADER_PX + 8 (the sentinel line
-//     just under the 48px sticky header) — is "current".
+//     viewport-relative top has crossed the reading line + 8 (the sentinel
+//     line just under the sticky chrome; issue #215 — readingLinePx, the
+//     line a Contents jump lands its heading on) — is "current".
 //   - Notify on CHANGE only, debounced ~250ms, so a scroll within the same
 //     section (or a fast scroll past several headings) cannot flood the
 //     consumer (Pitfall 6 anti-flood). Change is tracked by heading
@@ -29,6 +31,7 @@
 //   - FULL cleanup: observer disconnect, scroll listener removal, pending
 //     rAF cancel, debounce timer clear — nothing fires after unmount.
 import { useEffect, useRef } from "react";
+import { readingLinePx } from "./restoreLocation";
 
 /** Options for {@link useSectionSpy}. */
 export interface UseSectionSpyOptions {
@@ -45,9 +48,9 @@ export interface UseSectionSpyOptions {
   /**
    * Plan 18-04 (Rule 2 — D18-12's page-turn half was unreachable with the
    * scroll-only rule): the reading geometry. "scrolling" (DEFAULT) keeps the
-   * original most-recently-passed-sentinel rule byte-identical —
+   * original most-recently-passed-sentinel rule —
    * SectionAnnouncer passes nothing and its contract is untouched. On a
-   * PINNED paginated surface nothing ever scrolls past the 48px sentinel
+   * PINNED paginated surface nothing ever scrolls past the sentinel
    * (page fragments sit below the pinned header), so "paginated" derives
    * the current heading from the page instead: the FIRST connected heading
    * on the visible .page-fragment (the section the reader opened onto); a
@@ -83,9 +86,6 @@ export interface UseSectionSpyOptions {
    */
   onNone?: () => void;
 }
-
-/** Approximate header height — sentinel line sits just under the header. */
-const HEADER_PX = 48;
 
 /** Debounce window for the on-change notify (Pitfall 6 — anti-flood). */
 const NOTIFY_DEBOUNCE_MS = 250;
@@ -245,9 +245,10 @@ export function useSectionSpy({
       };
     }
 
-    // ── SCROLLING geometry — the ORIGINAL rule, byte-identical (the
-    // SectionAnnouncer contract; section-announce.spec.ts must stay green
-    // with zero diff). Snapshot at effect setup, IO + rAF-throttled scroll
+    // ── SCROLLING geometry — the ORIGINAL rule (the SectionAnnouncer
+    // contract; section-announce.spec.ts must stay green). Issue #215 moved
+    // only the sentinel line: the reading line under the sticky chrome
+    // instead of a fixed 48px. Snapshot at effect setup, IO + rAF-throttled scroll
     // fallback, most-recently-passed-heading sentinel. Issue #181 changed
     // only the change KEY (identity, not text): the announcer's
     // `Section: {text}.` string for a 2nd identically named section is the
@@ -262,7 +263,10 @@ export function useSectionSpy({
      * debounced notify.
      */
     const detect = () => {
-      const passed = headings.filter((h) => h.getBoundingClientRect().top < HEADER_PX + 8);
+      // Issue #215: read per pass — the line follows the chrome (Full-page
+      // reading, the ribbon's thickness and placement) without a re-setup.
+      const line = readingLinePx(headings[0]) + 8;
+      const passed = headings.filter((h) => h.getBoundingClientRect().top < line);
       const current = passed.length > 0 ? passed[passed.length - 1] : null;
       const text = current?.textContent?.trim() ?? "";
       if (!current) {
@@ -288,7 +292,7 @@ export function useSectionSpy({
     // band just under the header (negative top) with a narrow bottom margin
     // so only headings near the top of the viewport are considered "current".
     const obs = new IntersectionObserver(detect, {
-      rootMargin: `-${HEADER_PX}px 0px -60% 0px`,
+      rootMargin: `-${readingLinePx(headings[0])}px 0px -60% 0px`,
       threshold: [0],
     });
     headings.forEach((h) => obs.observe(h));

@@ -167,6 +167,19 @@ export interface HighlightOverlayValue {
    */
   captureCurrentSelection: (readingRoot: HTMLElement) => ToolbarCaptureResult;
   /**
+   * Issue #211 — Block stepping's highlight keys with nothing selected:
+   * create a highlight over a known article-global range (the whole current
+   * block) through the SAME creation body as createHighlightFromSelection —
+   * the overlap refusal (announced), the in-flight guard, the slot preset
+   * and the undo-grace flag. Only the capture differs: the range comes from
+   * the stop model instead of the DOM selection.
+   */
+  createHighlightAt: (
+    target: { blockIndex: number; start: number; end: number },
+    preset?: HighlightSlotPreset,
+    undoable?: boolean,
+  ) => Promise<CreateFromSelectionResult>;
+  /**
    * Delete a highlight + cascade-delete its note (D5-12). Issue #174 failure
    * contract: on a failed write the in-memory removal rolls back, the error
    * routes to StorageBanner, and the error RETHROWS — modal hosts keep
@@ -378,10 +391,11 @@ export function HighlightOverlayProvider({
    * creations, so a rapid repeated attempt is refused in the window before
    * the first attempt's prepend commits.
    */
-  const captureCurrentSelection = useCallback(
-    (readingRoot: HTMLElement): ToolbarCaptureResult => {
-      const capture = captureSelection(article, readingRoot);
-      if (!capture.ok) return capture;
+  /** D5-13 disjoint-range check shared by every capture source (the DOM
+   * selection, and issue #211's whole-block range): an ok capture that
+   * overlaps a highlight — committed or still in flight — refuses. */
+  const overlapChecked = useCallback(
+    (capture: CaptureResult & { ok: true }): ToolbarCaptureResult => {
       // D5-13 disjoint-range check: reject overlap with ANY existing highlight.
       const overlapsExisting = highlightsRef.current.some((h) => {
         const pos = h.resolvedPosition;
@@ -399,19 +413,27 @@ export function HighlightOverlayProvider({
       }
       return capture;
     },
+    [],
+  );
+
+  const captureCurrentSelection = useCallback(
+    (readingRoot: HTMLElement): ToolbarCaptureResult => {
+      const capture = captureSelection(article, readingRoot);
+      if (!capture.ok) return capture;
+      return overlapChecked(capture);
+    },
     // article is captured in the closure (used by captureSelection). The
     // callback must be recreated when the article changes so the capture
     // runs against the right article's block structure.
-    [article],
+    [article, overlapChecked],
   );
 
-  const createHighlightFromSelection = useCallback(
+  const createFromCapture = useCallback(
     async (
-      readingRoot: HTMLElement,
+      capture: ToolbarCaptureResult,
       preset?: HighlightSlotPreset,
       undoable?: boolean,
     ): Promise<CreateFromSelectionResult> => {
-      const capture = captureCurrentSelection(readingRoot);
       if (!capture.ok) {
         if (capture.reason === "overlap") {
           // Issue #190 — the refusal must be EXPLAINED on every creation
@@ -455,9 +477,40 @@ export function HighlightOverlayProvider({
         throw e;
       }
     },
-    // article is captured transitively via captureCurrentSelection (which
-    // depends on article). state provides createHighlight.
-    [article, state, captureCurrentSelection],
+    // state provides createHighlight; article tags the pending entry.
+    [article, state],
+  );
+
+  const createHighlightFromSelection = useCallback(
+    (
+      readingRoot: HTMLElement,
+      preset?: HighlightSlotPreset,
+      undoable?: boolean,
+    ): Promise<CreateFromSelectionResult> =>
+      createFromCapture(captureCurrentSelection(readingRoot), preset, undoable),
+    [createFromCapture, captureCurrentSelection],
+  );
+
+  // Issue #211 — the whole-block range from Block stepping rides the same
+  // creation body; only the capture source differs (see the interface).
+  const createHighlightAt = useCallback(
+    (
+      target: { blockIndex: number; start: number; end: number },
+      preset?: HighlightSlotPreset,
+      undoable?: boolean,
+    ): Promise<CreateFromSelectionResult> =>
+      createFromCapture(
+        target.end > target.start
+          ? overlapChecked({
+              ok: true,
+              blockIndex: target.blockIndex,
+              position: { start: target.start, end: target.end },
+            })
+          : { ok: false, reason: "empty-span" },
+        preset,
+        undoable,
+      ),
+    [createFromCapture, overlapChecked],
   );
 
   const value = useMemo<HighlightOverlayValue>(
@@ -468,6 +521,7 @@ export function HighlightOverlayProvider({
       bases: highlightBases,
       createHighlightFromSelection,
       captureCurrentSelection,
+      createHighlightAt,
       deleteHighlight: state.deleteHighlight,
       updateNote: state.updateNote,
       flushNoteSave: state.flushNoteSave,
@@ -491,6 +545,7 @@ export function HighlightOverlayProvider({
       state,
       createHighlightFromSelection,
       captureCurrentSelection,
+      createHighlightAt,
       resolvedSlots,
       highlightBases,
       openPopoverFor,

@@ -102,6 +102,16 @@ interface PageTurnControlsProps {
    * (b) D4-07 focus restoration (querying the new page's first heading).
    */
   articleEl: HTMLElement | null;
+  /**
+   * Issue #211 — Block stepping turns the page when a step crosses a page
+   * edge. The control publishes its turn here (the same surface turn and
+   * the same debounced "Page N of M" announce as the keys) WITHOUT the
+   * D4-07 focus handoff: the step itself lands focus on the new page's
+   * block. Resolves the committed turn, or null.
+   */
+  turnRef?: React.MutableRefObject<
+    ((direction: "next" | "previous") => Promise<PageTurnResult | null>) | null
+  >;
   // NOTE: The M shortcut (D4-09) is NO LONGER handled here. Plan 04-09 moved
   // the M listener to ArticleView so it survives the paginated↔scrolling mode
   // swap (PageTurnControls unmounts when paginated mode is off, which broke
@@ -127,6 +137,7 @@ export function PageTurnControls({
   orientationText,
   progressPercent,
   progressScopeLabel,
+  turnRef,
 }: PageTurnControlsProps): React.ReactElement {
   const [announce, setAnnounce] = useState("");
   // Latest-orientation ref: the debounced announce reads the orientation of
@@ -174,6 +185,39 @@ export function PageTurnControls({
     if (surface.turnAsync) void surface.turnAsync(direction).then(onCommitted);
     else onCommitted(surface.turn(direction));
   }
+
+  /** Issue #211 — the turn Block stepping drives: announced like the keys,
+   * focus left to the caller (see the turnRef prop). */
+  async function turnForStep(direction: "next" | "previous"): Promise<PageTurnResult | null> {
+    const surface = surfaceRef.current;
+    if (!surface) return null;
+    const generation = ++turnGeneration.current;
+    const committed = surface.turnAsync
+      ? await surface.turnAsync(direction)
+      : surface.turn(direction);
+    if (
+      !committed?.moved ||
+      generation !== turnGeneration.current ||
+      surfaceRef.current !== surface
+    ) {
+      return null;
+    }
+    scheduleAnnounce(committed.page, committed.total, committed.scopeLabel);
+    return committed;
+  }
+  useEffect(() => {
+    if (!turnRef) return;
+    if (!enabled) {
+      turnRef.current = null;
+      return;
+    }
+    turnRef.current = turnForStep;
+    return () => {
+      turnRef.current = null;
+    };
+    // turnForStep reads surfaceRef + the announce refs at call time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, turnRef]);
 
   /** Debounced "Page N of M." announce (A11Y-08). */
   function scheduleAnnounce(page: number, total: number, scopeLabel?: string): void {

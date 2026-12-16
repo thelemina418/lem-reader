@@ -76,7 +76,13 @@ import {
   pageAnchorOffset,
   pageStartGlobalOffset,
 } from "../pagination/anchor";
-import { isWorkStart, windowScopeKey, hasWholeArticlePagination } from "../pagination/blockWindow";
+import {
+  isWorkStart,
+  windowScopeKey,
+  hasWholeArticlePagination,
+  trailingPageSeam,
+} from "../pagination/blockWindow";
+import type { SeamPlan } from "../pagination/blockWindow";
 import { committedPageProgressRatio } from "../pagination/progress";
 import { PageFragmentView } from "../pagination/fragmentRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
@@ -257,6 +263,19 @@ export interface PaginatedSurfaceProps {
   /** Refine this measured source window at the first omitted capacity cursor. */
   onCapacity?: (scope: BlockWindow, continuation: SourceCursor) => void;
   /**
+   * Issue #213 / ADR 0024 — page-aligned layout-window edges. A windowed
+   * host answers whether it will move this scope's trailing window edge to
+   * `cursor` (the last page's start); when it does, the surface publishes
+   * the scope's pages WITHOUT that page (trailingPageSeam) and then reports
+   * the seam through onSeam so the next window starts there. A first or
+   * scope-changing publication whose passage lies on the dropped page
+   * publishes nothing (SeamPlan.holdsPassage): the host loads the next
+   * window instead. Absent → every page is published (single-scope readers,
+   * the last window, note pages).
+   */
+  planSeam?: (scope: BlockWindow, cursor: SourceCursor) => SeamPlan | null;
+  onSeam?: (scope: BlockWindow, cursor: SourceCursor) => void;
+  /**
    * Issue #240 — the retry epoch. ArticleView bumps it when the reader
    * chooses "Try pages again" after a processing failure: the pagination
    * effect re-runs at the SAME anchor (the affected passage — never the
@@ -376,6 +395,13 @@ export interface PaginatedSurfaceHandle {
    * fragmentContainingOffset (anchor.ts — D4-10/D4-11 machinery in reverse).
    */
   getPages: () => PageFragment[] | null;
+  /**
+   * Issue #213 — the measured source scope the committed pages were laid
+   * out for (null without pages). A windowed host resolves the displayed
+   * window from it: once a seam moves a window edge, pages still on screen
+   * from before may no longer belong to any current window.
+   */
+  getPagesScope?: () => BlockWindow | null;
 }
 
 export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurfaceProps>(
@@ -400,6 +426,8 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       onBoundaryTurn,
       onPageSettled,
       onCapacity,
+      planSeam,
+      onSeam,
       paginationRetryEpoch = 0,
       preparationDeadline,
       onPreparedChange,
@@ -437,6 +465,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
     // pending jump's offset.
     const scopeKey = windowScopeKey(trustedView.scope);
     const pagesScopeRef = useRef<string | null>(null);
+    const pagesScopeWindowRef = useRef<BlockWindow | null>(null);
     const boundaryRef = useRef({ hasPreviousWindow, hasNextWindow, onBoundaryTurn });
     boundaryRef.current = { hasPreviousWindow, hasNextWindow, onBoundaryTurn };
 
@@ -479,6 +508,23 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
     onPageSettledRef.current = onPageSettled;
     const onCapacityRef = useRef(onCapacity);
     onCapacityRef.current = onCapacity;
+    // Issue #213 — the seam pair, read through a ref like onCapacity so the
+    // pagination/guard effects never re-run on a callback identity change.
+    const seamRef = useRef({ planSeam, onSeam });
+    seamRef.current = { planSeam, onSeam };
+    // The pages to publish for this scope: all of them (null), or (for an
+    // open-ended layout window) all but the last, whose source the next
+    // window lays out again from the dropped page's start. See
+    // trailingPageSeam.
+    const seamFor = useCallback(
+      (scope: BlockWindow | undefined, candidate: readonly PageFragment[]) => {
+        const plan = seamRef.current.planSeam;
+        const seam = scope && plan ? trailingPageSeam(candidate) : null;
+        const decision = seam ? plan!(scope!, seam.cursor) : null;
+        return seam && decision ? { ...seam, holdsPassage: decision.holdsPassage } : null;
+      },
+      [],
+    );
 
     const pendingTurnMotion = useRef(false);
     const pendingManualTurn = useRef<"next" | "previous" | null>(null);
@@ -816,24 +862,39 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
           scope: trustedView.scope,
         };
         if (result.status === "ok" && result.pages.length > 0) {
-          const nextIdx = fragmentContainingOffset(result.pages, anchorOffset, currentArticle);
+          // Issue #213 — a capacity prefix is not the scope's end: only a
+          // fully paginated scope can hand its last page to the next window.
+          const seam = result.continuation ? null : seamFor(trustedView.scope, result.pages);
+          if (seam?.holdsPassage && (!currentPages || changingScope) && trustedView.scope) {
+            // Deliberately publishes nothing: the passage being opened is on
+            // the dropped page, so the host loads the next window, and the
+            // reader keeps the previous page (or the loading cover) until
+            // that window's pages commit — never a page about to be left.
+            seamRef.current.onSeam?.(trustedView.scope, seam.cursor);
+            return;
+          }
+          const published = seam?.pages ?? result.pages;
+          const nextIdx = fragmentContainingOffset(published, anchorOffset, currentArticle);
           pagesScopeRef.current = scopeKey;
+          pagesScopeWindowRef.current = trustedView.scope ?? null;
           // Issue #205 — a fresh layout: nothing is known to fit yet.
           setVerified(NO_KEYS);
           setPreflightHalted(false);
           commitPages(
-            result.pages,
+            published,
             nextIdx,
             !currentPages ? "initial" : changingScope ? "scope-change" : "repagination",
           );
           if (result.continuation && trustedView.scope) {
             onCapacityRef.current?.(trustedView.scope, result.continuation);
+          } else if (seam && trustedView.scope) {
+            seamRef.current.onSeam?.(trustedView.scope, seam.cursor);
           }
         } else {
           // PAGE-04 fallback — Plan 04-05 wires the banner + session-mode flip
           // in ArticleView via the DiagnosticBus subscription (the engine
-          // already emitted dom-fallback). Render nothing here; the shared
-          // <article> header stays visible so the surface isn't blank chrome.
+          // already emitted dom-fallback). Render nothing here; the reader
+          // bar above the surface stays, so the view isn't blank chrome.
           publishDev(devPublication.current, null, 0, "fallback");
           commitPages(null, 0, "fallback");
         }
@@ -868,6 +929,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       scopeKey,
       commitPages,
       publishDev,
+      seamFor,
       // Issue #240 — a retry after a processing failure re-runs THIS effect at
       // the same anchor. Never part of a normal render's dependency churn:
       // only ArticleView's explicit "Try pages again" action bumps it.
@@ -1049,8 +1111,16 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
           return;
         }
 
+        // Issue #213 — the last page overflowed: the guard's remnant page is
+        // the new last page, so it flows into the next window like any
+        // window's last page (never a short page at the window edge).
+        const seam =
+          currentIdx === currentPages.length - 1 && result.length > currentPages.length
+            ? seamFor(trustedView.scope, result)
+            : null;
+        const corrected = seam?.pages ?? result;
         // Corrected pages: commit + re-anchor to the same passage.
-        const nextIdx = fragmentContainingOffset(result, anchorOffset, currentArticle);
+        const nextIdx = fragmentContainingOffset(corrected, anchorOffset, currentArticle);
         recordTrailEvent({
           kind: "overflow-correction",
           articleId: currentArticle.id,
@@ -1059,9 +1129,10 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
           pageIndex: currentIdx,
           pagesLength: currentPages.length,
           anchorOffset,
-          note: `guard re-split page ${currentIdx}; committing ${result.length} pages`,
+          note: `guard re-split page ${currentIdx}; committing ${corrected.length} pages`,
         });
-        commitPages(result, nextIdx, "overflow-correction");
+        commitPages(corrected, nextIdx, "overflow-correction");
+        if (seam && trustedView.scope) seamRef.current.onSeam?.(trustedView.scope, seam.cursor);
       });
 
       return () => {
@@ -1078,6 +1149,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       diagnostics,
       trustedView,
       commitPages,
+      seamFor,
     ]);
 
     // ── Issue #205 — the up-front overflow check ──────────────────────────
@@ -1164,8 +1236,15 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
           return;
         }
         if (outcome.kind === "corrected") {
+          // Issue #213 — a remnant split off the LAST page flows into the
+          // next window (the live guard's rule, above).
+          const seam =
+            outcome.correctedIndex === forPages.length - 1 && outcome.pages.length > forPages.length
+              ? seamFor(trustedView.scope, outcome.pages)
+              : null;
+          const corrected = seam?.pages ?? outcome.pages;
           const anchorOffset = lastAnchorOffsetRef.current;
-          const nextIdx = fragmentContainingOffset(outcome.pages, anchorOffset, currentArticle);
+          const nextIdx = fragmentContainingOffset(corrected, anchorOffset, currentArticle);
           recordTrailEvent({
             kind: "overflow-correction",
             articleId: currentArticle.id,
@@ -1174,12 +1253,13 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
             pageIndex: outcome.correctedIndex,
             pagesLength: forPages.length,
             anchorOffset,
-            note: `preflight re-split page ${outcome.correctedIndex}; committing ${outcome.pages.length} pages`,
+            note: `preflight re-split page ${outcome.correctedIndex}; committing ${corrected.length} pages`,
           });
-          commitPages(outcome.pages, nextIdx, "overflow-correction");
+          commitPages(corrected, nextIdx, "overflow-correction");
+          if (seam && trustedView.scope) seamRef.current.onSeam?.(trustedView.scope, seam.cursor);
         }
       },
-      [commitPages, diagnostics, pageContentBoxHeightPx, trustedView],
+      [commitPages, diagnostics, pageContentBoxHeightPx, trustedView, seamFor],
     );
 
     // The DEV readiness flag also waits for the up-front check: a test that
@@ -1380,6 +1460,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
           };
         },
         getPages: () => pagesRef.current,
+        getPagesScope: () => (pagesRef.current ? pagesScopeWindowRef.current : null),
       }),
       [commitTurn, turnToPage],
     );

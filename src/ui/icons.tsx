@@ -57,13 +57,34 @@ export function MenuIcon(props: IconProps) {
   );
 }
 
-/** Highlighter — annotations trigger. */
+/** Highlighter — a library row's highlights count and review link. */
 export function HighlighterIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
       <path d="M9 11l-6 6v3h3l6-6" />
       <path d="M12 8l4 4" />
       <path d="M17 3l4 4-9 9-4-4 9-9z" />
+    </Svg>
+  );
+}
+
+/** Bookmark ribbon — Highlights and notes (the reader bar's drawer of this
+ * reading's highlights and article notes). Library rows keep the
+ * highlighter: their count and review link are about highlights. */
+export function BookmarkIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M18 21l-6-4.5L6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" />
+    </Svg>
+  );
+}
+
+/** Left arrow — the reader bar's way back (Back to library). */
+export function BackIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M19 12H5" />
+      <path d="M11 18l-6-6 6-6" />
     </Svg>
   );
 }
@@ -79,7 +100,8 @@ export function TagIcon(props: IconProps) {
 }
 
 /** A page with an "i" — Reading details (the article's tags and display
- * details), in the reader's band and on library rows. */
+ * details) on library rows; the reader bar opens it from the pencil beside
+ * the title. */
 export function DetailsIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
@@ -228,7 +250,7 @@ export function SpinnerIcon(props: IconProps) {
   );
 }
 
-/** Pencil — edit-metadata affordance. */
+/** Pencil — edit affordance (note edits, and the reader bar's Edit reading details). */
 export function EditIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>

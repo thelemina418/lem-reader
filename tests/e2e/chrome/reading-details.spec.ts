@@ -85,9 +85,11 @@ async function openArticle(page: Page): Promise<void> {
   );
 }
 
-/** The header details trigger. */
+/** The reader bar's details trigger (the pencil beside the title). */
 function detailsTrigger(page: Page) {
-  return page.locator(".app-header").getByRole("button", { name: "Reading details", exact: true });
+  return page
+    .locator(".reader-bar")
+    .getByRole("button", { name: "Edit reading details", exact: true });
 }
 
 /** Assert focus rests on the details trigger (the Pitfall 1 restore).

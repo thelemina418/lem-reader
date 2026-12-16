@@ -3,9 +3,8 @@
 // the slimmed article header + article-top metadata spot geometry bar.
 //
 // SCENARIOS (360×640 — the D13-13 narrow-phone reference cell):
-//   1. PAGINATED slim header: the pinned per-page header (BackToLibrary +
-//      title only) reports NO internal scrolling (scrollHeight ≤
-//      clientHeight) — the 09-07 cap composes with the slimmer content.
+//   1. PAGINATED article header: the h1 alone, visually hidden (issue #212
+//      — the running head is the reader bar now).
 //   2. Render-once metadata spot + Option A reserve: exactly ONE
 //      .article-top-meta / TagEntry / Export instance; while mounted at
 //      article start the spot + page-1 fragment coexist inside
@@ -62,27 +61,29 @@ async function openPaginatedAtSmallPhone(page: import("@playwright/test").Page):
 }
 
 test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
-  test("paginated: slim header has no internal scrolling at 360×640", async ({ page }) => {
+  test("paginated: the article header is the h1 alone, visually hidden, at 360×640", async ({
+    page,
+  }) => {
     await openPaginatedAtSmallPhone(page);
 
+    // Issue #212 — the running head (Back to library + the quiet title) is
+    // the reader bar now; the paged article header keeps only the h1 (the
+    // one heading and the focus landing), visually hidden, so the page
+    // viewport owns the whole pinned surface.
     const headerGeom = await page.evaluate(() => {
       const header = document.querySelector<HTMLElement>("article.article-body > header");
       if (!header) return null;
       return {
-        scrollHeight: header.scrollHeight,
-        clientHeight: header.clientHeight,
+        width: header.getBoundingClientRect().width,
         h1Count: header.querySelectorAll("h1").length,
+        buttonCount: header.querySelectorAll("button").length,
         tagEntryCount: header.querySelectorAll(".tag-entry").length,
       };
     });
     expect(headerGeom, "article header must be mounted").not.toBeNull();
-    expect(
-      headerGeom!.scrollHeight,
-      `header must not scroll internally at 360×640 (scrollHeight ${headerGeom!.scrollHeight} vs clientHeight ${headerGeom!.clientHeight})`,
-    ).toBeLessThanOrEqual(headerGeom!.clientHeight);
-    // The slim anatomy: exactly one title; the TagEntry form lives at the
-    // article-top metadata spot, never in the pinned header.
+    expect(headerGeom!.width).toBeLessThanOrEqual(1);
     expect(headerGeom!.h1Count).toBe(1);
+    expect(headerGeom!.buttonCount).toBe(0);
     expect(headerGeom!.tagEntryCount).toBe(0);
   });
 
@@ -218,7 +219,7 @@ test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
     await page.goto(`${BASE}/#/article/${FIXTURE}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-    // Switch to scrolling via the header mode toggle (the shared
+    // Switch to scrolling via the reader bar's mode toggle (the shared
     // handleToggleMode path — same as the M shortcut).
     await page.getByRole("button", { name: "Paginated reading", exact: true }).click();
     await expect(page.locator(".page-viewport")).toHaveCount(0);

@@ -1398,6 +1398,11 @@ const ReaderSettingsObjectSchema = z.object({
   // READS as "when-uncertain" (src/ingestion/contents/reviewContentsChoice.ts
   // is the one place absence is interpreted). Kept LAST.
   reviewContents: z.enum(REVIEW_CONTENTS_CHOICES).optional(),
+  // Issue #211 — Block stepping (CONTEXT.md "Block stepping"): whether it
+  // is on, toggled by B while reading or in Settings. A device setting in
+  // the reviewContents mould — an ADDITIVE OPTIONAL with no hydration
+  // default and no schemaVersion bump; absence READS as off. Kept LAST.
+  blockStepping: z.boolean().optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in

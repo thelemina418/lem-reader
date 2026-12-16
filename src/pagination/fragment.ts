@@ -20,9 +20,9 @@
 // through their windows, never the scope-less walk).
 //
 // PAGE-04 (termination + oversize fallback): three guards — (1) an atomic
-// block whose measured height exceeds its kind-specific page threshold
-// (75% generally, 90% for code) → status "fallback" + dom-fallback
-// diagnostic; (2) at 300 pages, source-scoped callers receive a usable
+// block whose measured height exceeds 75% of the page → status "fallback" +
+// dom-fallback diagnostic (code blocks split between lines since issue
+// #214, so they no longer reach this guard); (2) at 300 pages, source-scoped callers receive a usable
 // prefix + advancing continuation (legacy full-document callers fall back);
 // (3) a page produced with zero new content →
 // status "fallback" + dom-fallback. The engine NEVER infinite-loops on
@@ -76,18 +76,18 @@ import {
   classifyBlock,
   footnoteBodyBlock,
 } from "./splitBlock";
-import { applyLineWidowOrphan, SPLIT_WIDOW_LINES } from "./widowRules";
+import { applyLineWidowOrphan, HEADING_WIDOW_LINES, SPLIT_WIDOW_LINES } from "./widowRules";
 
 /**
  * PAGE-04 termination guard 1: an atomic block whose measured height
  * exceeds this fraction of the page content-box height triggers a
  * whole-article fallback (status "fallback" + dom-fallback diagnostic).
- * The 0.75 threshold leaves room for a heading + a few lines of the next
- * block, preserving spatial context before the engine gives up.
+ * The 0.85 threshold leaves room for a few lines of the next block,
+ * preserving spatial context before the engine gives up. It was 0.75 until
+ * the reader bar (issue #212) took ~32px from every page and pushed a
+ * laptop-sized video embed card (~392px of a 520px page) into fallback.
  */
-const OVERSIZE_THRESHOLD = 0.75;
-/** Code remains readable as a mostly-full standalone page; allow extra room. */
-const CODE_BLOCK_OVERSIZE_THRESHOLD = 0.9;
+const OVERSIZE_THRESHOLD = 0.85;
 
 /**
  * PAGE-04 termination guard 2: the absolute page-count ceiling. If the
@@ -182,7 +182,8 @@ interface SplitPlan {
  *
  * Walks article.blocks in canonical order; classifies each block via
  * {@link classifyBlock} (D4-02); for atomic kinds places the whole block
- * or moves it to the next page (subject to the kind-specific oversize guard); for
+ * or moves it to the next page (subject to the oversize guard); keeps a
+ * heading with the start of the block after it (D4-03, issue #214); for
  * splitting kinds reads line boxes via {@link readLineBoxes}, finds the
  * natural split point where the page budget is exceeded, applies
  * {@link applyLineWidowOrphan} (D4-04), and emits a PageFragment with the
@@ -454,6 +455,103 @@ export function paginateDocument(opts: PaginateOptions): FragmentationResult {
     currentTrailingMarginPx = 0;
   };
 
+  // ── D4-03 heading keep-with-next (issue #214) ──────────────────────────
+  // Geometry of a source row at its natural start (no remainder): the walk's
+  // own measured height, margins and line boxes.
+  const rowGeometry = (j: number) => {
+    const sourceRow = sourceRows[j]!;
+    const m = opts.measurement.blocks[sourceRow.measureIndex];
+    return {
+      sourceRow,
+      heightPx: m?.heightPx ?? 0,
+      marginBlockStartPx: m?.marginBlockStartPx ?? 0,
+      marginBlockEndPx: m?.marginBlockEndPx ?? 0,
+    };
+  };
+  /** Page height after appending a whole row (adjacent margins collapse). */
+  const stackedHeightPx = (
+    occupiedPx: number,
+    trailingMarginPx: number,
+    marginBlockStartPx: number,
+  ): number => occupiedPx - trailingMarginPx + Math.max(trailingMarginPx, marginBlockStartPx);
+  /**
+   * Can row `j` BEGIN on a page filled to `occupiedPx` within `budgetPx`?
+   * True when it fits whole, or when it is a splitting kind whose
+   * widow-legal split leaves at least HEADING_WIDOW_LINES lines here — the
+   * same chooseSplit decision Case C would make.
+   */
+  const rowCanStartAt = (
+    j: number,
+    occupiedPx: number,
+    trailingMarginPx: number,
+    budgetPx: number,
+  ): boolean => {
+    const g = rowGeometry(j);
+    const block = g.sourceRow.slice;
+    const beforePx = stackedHeightPx(occupiedPx, trailingMarginPx, g.marginBlockStartPx);
+    if (beforePx + g.heightPx + g.marginBlockEndPx <= budgetPx) return true;
+    // Kinds the walk keeps whole when they fit a page cannot start here.
+    if (
+      classifyBlock(block).kind === "atomic" ||
+      block.kind === "heading" ||
+      (block.kind === "embed-card" &&
+        g.heightPx + g.marginBlockStartPx + g.marginBlockEndPx <= OVERSIZE_THRESHOLD * pageHeight)
+    ) {
+      return false;
+    }
+    const lineBoxes = lineBoxesForRow(g.sourceRow.measureIndex, g.sourceRow, 0);
+    const lineSpanPx =
+      lineBoxes.length > 0 ? lineBoxes[lineBoxes.length - 1]!.bottomPx - lineBoxes[0]!.topPx : 0;
+    const plan = chooseSplit(
+      lineBoxes,
+      beforePx,
+      g.marginBlockEndPx,
+      Math.max(0, g.heightPx - lineSpanPx),
+      budgetPx,
+      (charOffset) => {
+        const offset = blockCharOffsetToNormGrapheme(block, charOffset, lang);
+        return blockSliceBoundary(block, offset, lang) === offset;
+      },
+    );
+    return plan !== null && plan.splitLineIdx >= HEADING_WIDOW_LINES;
+  };
+  /**
+   * Do the consecutive headings from row `first` fit, whole, together with
+   * the start of the block after them on a page filled to `occupiedPx`?
+   * A run that ends this pass's rows (or meets the footnote boundary) has no
+   * follower here and keeps nothing.
+   */
+  const headingRunKeepsWithNext = (
+    first: number,
+    occupiedPx: number,
+    trailingMarginPx: number,
+    budgetPx: number,
+  ): boolean => {
+    const footnote = sourceRows[first]!.footnote;
+    let occupied = occupiedPx;
+    let trailing = trailingMarginPx;
+    let j = first;
+    for (; j < sourceRows.length && sourceRows[j]!.footnote === footnote; j++) {
+      const g = rowGeometry(j);
+      if (g.sourceRow.slice.kind !== "heading") break;
+      occupied =
+        stackedHeightPx(occupied, trailing, g.marginBlockStartPx) + g.heightPx + g.marginBlockEndPx;
+      trailing = g.marginBlockEndPx;
+      if (occupied > budgetPx) return false;
+    }
+    if (j >= sourceRows.length || sourceRows[j]!.footnote !== footnote) return true;
+    return rowCanStartAt(j, occupied, trailing, budgetPx);
+  };
+  /** True when the current page's last entry is a body heading. */
+  const lastPlacedIsHeading = (): boolean => {
+    const last = currentPageBlocks.at(-1);
+    return (
+      last !== undefined &&
+      last.footnoteIndex === undefined &&
+      articleBlocks[last.blockIndex]?.kind === "heading"
+    );
+  };
+
   // At most one source row is pending.
   let sliceRemainder:
     | {
@@ -546,17 +644,14 @@ export function paginateDocument(opts: PaginateOptions): FragmentationResult {
       }
 
       // PAGE-04 termination guard 1: atomic block > its safe page fraction.
-      // Code may occupy up to 90% because it remains readable as a standalone
-      // page; other atomic content retains the calmer 75% ceiling.
       // Atomic blocks can't split; if one alone dominates the page, the
       // reader is better served by the scrolling fallback at the same
-      // passage. (Splitting kinds skip this guard — they can split.)
+      // passage. (Splitting kinds skip this guard — they can split. Code
+      // blocks are one of them since issue #214: they split between lines.)
       if (
         decision.kind === "atomic" &&
         block.kind !== "heading" &&
-        heightPx >
-          (block.kind === "code-block" ? CODE_BLOCK_OVERSIZE_THRESHOLD : OVERSIZE_THRESHOLD) *
-            pageHeight
+        heightPx > OVERSIZE_THRESHOLD * pageHeight
       ) {
         return emitFallback("oversized-block");
       }
@@ -573,6 +668,33 @@ export function paginateDocument(opts: PaginateOptions): FragmentationResult {
             currentTrailingMarginPx +
             Math.max(currentTrailingMarginPx, marginBlockStartPx);
       const wholeBlockPageHeightPx = occupiedBeforeBlockPx + heightPx + marginBlockEndPx;
+
+      // D4-03 heading keep-with-next (issue #214): a heading that would end
+      // this page without the start of the block after it moves to the next
+      // page instead. Checked once per run of consecutive headings (at its
+      // first heading — later ones follow it), only on a page that already
+      // holds content (so the move never leaves an empty page), and only when
+      // the run and its follower's start DO fit a fresh page (otherwise
+      // moving buys nothing and the walk places the heading as before).
+      if (
+        block.kind === "heading" &&
+        decision.kind === "atomic" &&
+        !remainder &&
+        currentPageBlocks.length > 0 &&
+        !lastPlacedIsHeading() &&
+        wholeBlockPageHeightPx <= currentBudgetPx() &&
+        !headingRunKeepsWithNext(
+          ri,
+          currentPageHeightPx,
+          currentTrailingMarginPx,
+          currentBudgetPx(),
+        ) &&
+        headingRunKeepsWithNext(ri, 0, 0, pageHeight)
+      ) {
+        flushPage();
+        ri--; // re-place this heading on the fresh page (now non-empty-guarded)
+        continue;
+      }
 
       // Case A: whole block fits on the current page — place + continue.
       // Plan 13-04 (Option A): the placement budget is the current page's

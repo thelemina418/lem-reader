@@ -184,7 +184,7 @@ test.describe("Move words to the next block — the caption example (#73)", () =
     await expect
       .poll(() =>
         page.evaluate(() => {
-          const header = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+          const header = document.querySelector(".reader-bar")?.getBoundingClientRect().bottom ?? 0;
           const blocks = Array.from(
             document.querySelectorAll<HTMLElement>(".article-body [data-block-index]"),
           ).filter((el) => !el.closest(".article-body-measurement"));

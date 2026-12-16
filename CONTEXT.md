@@ -61,7 +61,7 @@ How closely the reader can follow speech with a given voice — word, sentence, 
 _Avoid_: degradation ladder, fallback mode, capability tier
 
 **Full-page reading**:
-A temporary way of reading with the app's header gone and the page filling the screen (true fullscreen where the device allows it). Only the progress ribbon and, while read-aloud is active, the transport bar stay; the running head goes too. The way out and the page-turn controls (the chevrons and the page indicator) appear together on reveal — pointer movement, a tap, or keyboard focus on one of them — floating over the page, and fade again after a moment idle; keyboard and swipe page turns work while they are hidden, and Escape always leaves. Entering and leaving keep the reader's place. Not remembered between sessions, and not a reading mode — both reading modes work inside it.
+A temporary way of reading with the app's header and the reader bar gone and the page filling the screen (true fullscreen where the device allows it). Only the progress ribbon and, while read-aloud is active, the transport bar stay. The reader bar, the way out, and the page-turn controls (the chevrons and the page indicator) appear together on reveal — pointer movement, a tap, or keyboard focus on one of them — floating over the page, and fade again after a moment idle; keyboard and swipe page turns work while they are hidden, and Escape always leaves. Entering and leaving keep the reader's place. Not remembered between sessions, and not a reading mode — both reading modes work inside it.
 _Avoid_: focus mode (focus means keyboard focus here), zen mode, immersive mode, distraction-free mode
 
 **Transport bar**:
@@ -108,6 +108,10 @@ _Avoid_: article tag (when the label belongs to the highlight)
 A whole-article estimate of how long the text takes to read at a fixed typical pace, shown on library rows; a book row shows one total across its chapters. It counts the article's main text (code included, images not); the notes at the end are reference material and are left out, and so are hidden blocks. It describes the article, never the reader — it does not change as you read and is never learned from your sessions.
 _Avoid_: time read, time left, reading speed (the accrued "read here" time is a different thing)
 
+**Time read**:
+How long the reader has actually spent reading a reading, shown on library rows ("read here") and summed in the library's stats. It counts only while the reading is in front of the reader and they are plausibly reading: it pauses the moment the reader switches away, and a quiet stretch counts no longer than the text in view should take to read, so a careful read of a dense page still counts while a reading left open does not. Listening counts too: while read-aloud plays, time keeps counting. It describes the reader, never the text.
+_Avoid_: reading time, estimated reading time (that describes the text), session length, time open
+
 **Highlight slot**:
 One of one to ten ordered, numbered presets (short name, one color choice, zero or more highlight tags) that quick highlight creation copies from. The reader adds, removes, and reorders slots; a new slot starts as a copy of the default slot's color and tags, unnamed; a slot's number is its position, so reordering changes which number (and which digit) names it. A slot is configuration, not a live relation: editing, moving, or removing a slot never changes historical highlights. Making a new slot from an open highlight applies it to that highlight once, when the reader finishes editing the slot — still a copy, never a link. The default slot is an explicit choice of a particular slot — it follows that slot when it moves, applying another slot never rewrites it, and removing the default slot makes slot 1 the default. There is always at least one slot; an unnamed slot reads by its number and color ("Slot 6 · Neutral"). The color choice is either a named fill or a custom color snapshot — the reader-chosen hex stored verbatim on the slot and copied onto each highlight at creation — and the slot remembers its hex even while a named fill is active, dormant until Custom is chosen again; highlight records keep no dormant hex (a named pick on a highlight clears its snapshot — the slot is the memory home). The painted tint is always derived for the active theme (ADR 0008), so the snapshot stays independent of the mutable slot. The slots are THE color vocabulary everywhere a highlight's color is chosen: the annotation panel's color & tags row (the legend names both effects — applying a slot also joins its tags), the review color dialog, and the selection toolbar all render the same slot pills, in slot order — the default fill's label reads "Neutral" (the schema id stays "default"; slot 1's shipped name stays "Default"), so no pill and slot share a label.
 _Avoid_: color preset, palette, quick color (the slot carries tags and a name, not only a color), color picker (the pills are the picker)
@@ -115,6 +119,26 @@ _Avoid_: color preset, palette, quick color (the slot carries tags and a name, n
 **Selection toolbar**:
 The floating actions over a finished selection — framed as one save action ("Save highlight as:") across the slot pills, plus New slot ("+", which saves the highlight at once and then opens the new slot for editing) and Highlight + note. It appears on pointer-up, never mid-sweep, and a fresh pointerdown dismisses it — chrome never survives into a new gesture. Enter from the reading context commits the default slot; a slot tap commits its slot.
 _Avoid_: popover, annotation panel (that is the dialog on an existing highlight), highlight toolbar
+
+**Block stepping**:
+A way of moving through a reading one block at a time from the keyboard — every paragraph, heading, list item, quotation paragraph, code block, or figure caption is a stop; hidden blocks are skipped. One key turns it on and off; turning it on starts at the first block fully in view, and turning it off leaves the reader's place where it is. Whether it is on is a device setting. It works in both reading modes: stepping past the last block on a page turns the page, and in scrolling it brings the next block fully into view. Stepping moves keyboard focus, so a screen reader reads each block as it arrives; a plain click on a block moves there too. With read-aloud, speech starts from the current block and the block marker follows the block being spoken; stepping moves where speech is. It pauses in the correction view, which has its own keys, and resumes on leaving. With nothing selected, the highlight keys act on the current block: a digit is a slot tap on the whole block, H uses the default slot, N is Highlight + note, and Enter selects the block's text under the selection toolbar.
+_Avoid_: focus mode (focus means keyboard focus), block cursor, line focus, reading ruler
+
+**Current block**:
+The block that block stepping is on. It is position, not an annotation, and never more than one block.
+_Avoid_: selected block (a selection is text the reader chose), active paragraph
+
+**Block marker**:
+The vertical bar beside the current block's left edge that shows where block stepping is; it is the current block's visible keyboard focus.
+_Avoid_: ribbon (the progress ribbon is a different thing), focus ring, cursor
+
+**Layout window**:
+One of the stretches a long reading without chapters is laid out in, a handful of pages at a time. Its edges are invisible to the reader: text flows across them exactly as within one, so a window's edge never ends a page early, starts a page, or hands off a chapter.
+_Avoid_: chunk, tile, page range
+
+**Reader bar**:
+The band at the top of the reading view holding the way back, the reading's title (with Reading details beside it) and the reading tools — Contents, Highlights and notes, read-aloud, the reading-mode toggle, full-page reading, and Settings. The app's header carries only the app's destinations; reading tools live with the reading.
+_Avoid_: header (that is the app's), toolbar, reading controls (as a place)
 
 **Slot hold**:
 Holding a slot's digit (1–9, with 0 for slot 10) while sweeping a pointer selection; the slot arms and the release creates the highlight with it. Release order of digit and pointer does not matter; Escape during the sweep cancels. A release with no pointer gesture between press and keyup is not a hold — that is a slot tap.
@@ -173,7 +197,7 @@ What the article shows in place of embedded content from another service — a v
 _Avoid_: embed (for what the reader sees), widget, player, preview
 
 **Contents entry**:
-One row in the reader's Contents: a heading within the article that is open, the single top row that returns to its start (labeled "Top of chapter" when the article is a chapter of a larger work, since it never leaves that chapter for the work's beginning), or — when the open article is a chapter of a book — one of that book's chapters. A book's Contents lists its chapters in book order with the open chapter's headings nested beneath it; other chapters show only their title, and a chapter that did not import is left out. The open chapter's own row is its top row. Choosing a chapter opens it at its start, never at the reader's saved place in it — Contents shows where things are, while the Library's chapter rows are where reading resumes. The reader's current place is marked on one row only: the heading they are in, or the open chapter before its first heading. Every entry stays in the list at once, fully expanded, however many there are.
+One row in the reader's Contents: a heading within the article that is open, the single top row that returns to its start (labeled "Top of chapter" when the article is a chapter of a larger work, since it never leaves that chapter for the work's beginning), or — when the open article is a chapter of a book — one of that book's chapters. A book's Contents lists its chapters in book order with the open chapter's headings nested beneath it; other chapters show only their title, and a chapter that did not import is left out. The open chapter's own row is its top row. Choosing a chapter opens it at its start, never at the reader's saved place in it — Contents shows where things are, while the Library's chapter rows are where reading resumes. Choosing a heading brings it into view just below the reader bar when scrolling; in pages it turns to the page holding the heading and marks it there — page breaks never move to suit a jump, and only a chapter's start is sure to begin a page. The reader's current place is marked on one row only: the heading they are in, or the open chapter before its first heading. Every entry stays in the list at once, fully expanded, however many there are.
 _Avoid_: section (when meaning the row rather than the text it leads to), chapter handoff (choosing a chapter is a jump, not the turn at a chapter's edge)
 
 **Book**:

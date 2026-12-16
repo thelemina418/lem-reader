@@ -12,8 +12,11 @@
 // Idle publishes nothing (the 48px calm inset already covers the quiet
 // entry) and the property is un-published at session end.
 //
-// Narrow 375×667 on purpose: the full transport wraps there, so the band
+// Narrow 375px on purpose: the full transport wraps there, so the band
 // is at its tallest — the worst case the PR's own manual check calls for.
+// 760px tall: the wrapped band (~370px) plus the reader bar's top chrome
+// (issue #212) must still leave a page that holds the fixture's blocks;
+// at 667px the remaining ~140px page honestly falls back to scrolling.
 // Harness cloned from read-aloud.spec.ts (REUSE-DO-NOT-FORK): controllable
 // fake speech + image stub + raw IndexedDB reset.
 import { test, expect, type Page } from "@playwright/test";
@@ -27,7 +30,7 @@ import { READALOUD_HEIGHT_VAR } from "../../../src/reader/ReadAloudBar";
 const ARTICLE = libraryFixtures[0]!;
 const ARTICLE_HREF = `#/article/${ARTICLE.id}`;
 
-test.use({ viewport: { width: 375, height: 667 } });
+test.use({ viewport: { width: 375, height: 760 } });
 
 test.beforeEach(async ({ page }) => {
   await page.route(/\.(png|jpe?g|gif|webp|svg)(\?|$)/, (route) =>
@@ -68,6 +71,9 @@ async function bandGeometry(page: Page): Promise<{
     let paginatedLeafBottom: number | null = null;
     for (const el of document.querySelectorAll(".page-viewport *")) {
       if (el.children.length > 0) continue;
+      // Visually hidden announcers (the page-turn status) are not text
+      // boxes: they sit, clipped, at their static position after the page.
+      if (el.closest(".visually-hidden")) continue;
       const bottom = el.getBoundingClientRect().bottom;
       paginatedLeafBottom =
         paginatedLeafBottom === null ? bottom : Math.max(paginatedLeafBottom, bottom);

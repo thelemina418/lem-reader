@@ -28,6 +28,8 @@ import {
   computeTopVisibleOffset,
   findScrollTarget,
   normalizeElText,
+  readingLinePx,
+  visibleGraphemeCount,
 } from "../../src/reader/restoreLocation";
 
 function parseArticle(raw: unknown): CanonicalArticle {
@@ -257,5 +259,69 @@ describe("findScrollTarget round-trips with normalizeText block boundaries", () 
     // blocks' canonical text with BLOCK_SEPARATOR.
     const bodyText = ["Title", "Body one.", "code\n  here"].join(BLOCK_SEPARATOR);
     expect(consumed).toBe(graphemeClusters(bodyText, article.lang).length);
+  });
+});
+
+describe("readingLinePx — the line a Contents jump lands on (issue #215)", () => {
+  it("reads the element's resolved scroll-margin-top", () => {
+    const el = document.createElement("p");
+    el.style.scrollMarginTop = "60px";
+    document.body.append(el);
+    expect(readingLinePx(el)).toBe(60);
+    el.remove();
+  });
+
+  it("falls back to the 48px header when no margin resolves", () => {
+    const el = document.createElement("p");
+    document.body.append(el);
+    expect(readingLinePx(el)).toBe(48);
+    expect(readingLinePx(undefined)).toBe(48);
+    el.remove();
+  });
+});
+
+describe("visibleGraphemeCount — the text in view (issue #210)", () => {
+  const article = parseArticle({
+    ...baseArticle,
+    blocks: [{ kind: "paragraph", content: [{ text: "unused" }] }],
+  });
+  const viewport = { width: 800, height: 600 };
+
+  /** A block stub with a stubbed box (jsdom has no layout — geometry is
+   * supplied, not claimed). */
+  function boxed(text: string, rect: { left: number; top: number; width: number; height: number }) {
+    const el = makeBlock(text);
+    el.getBoundingClientRect = () =>
+      ({
+        left: rect.left,
+        top: rect.top,
+        right: rect.left + rect.width,
+        bottom: rect.top + rect.height,
+        width: rect.width,
+        height: rect.height,
+        x: rect.left,
+        y: rect.top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    return el;
+  }
+
+  it("counts fully visible blocks, a share of partly visible ones, none off screen", () => {
+    const full = boxed("a".repeat(100), { left: 0, top: 0, width: 800, height: 200 });
+    const half = boxed("b".repeat(100), { left: 0, top: 500, width: 800, height: 200 });
+    const below = boxed("c".repeat(100), { left: 0, top: 700, width: 800, height: 200 });
+    const otherPage = boxed("d".repeat(100), { left: 900, top: 0, width: 800, height: 200 });
+
+    expect(visibleGraphemeCount(article, [full, half, below, otherPage], viewport)).toBe(150);
+  });
+
+  it("skips unrendered blocks and the hidden measurement projection", () => {
+    const hidden = boxed("a".repeat(100), { left: 0, top: 0, width: 0, height: 0 });
+    const wrap = document.createElement("div");
+    wrap.className = "article-body-measurement";
+    const measured = boxed("b".repeat(100), { left: 0, top: 0, width: 800, height: 200 });
+    wrap.appendChild(measured);
+
+    expect(visibleGraphemeCount(article, [hidden, measured], viewport)).toBe(0);
   });
 });

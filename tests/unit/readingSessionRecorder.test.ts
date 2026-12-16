@@ -14,7 +14,13 @@
 //   - identity + row shape: one stable visit id across every snapshot;
 //     activeSeconds floors; schemaVersion literal
 import { describe, expect, it } from "vitest";
-import { ReadingSessionRecorder, IDLE_CAP_MS } from "../../src/reader/readingSessionRecorder";
+import {
+  ReadingSessionRecorder,
+  IDLE_CAP_MS,
+  QUIET_CAP_CEILING_MS,
+  quietStretchCapMs,
+} from "../../src/reader/readingSessionRecorder";
+import { READING_PACE_GRAPHEMES_PER_MINUTE } from "../../src/ingestion/library/readingStats";
 
 /** A manually-advanced clock: deterministic truth tables without timers. */
 function manualClock(startAt = 0): { now(): number; advance(ms: number): void } {
@@ -29,12 +35,13 @@ function manualClock(startAt = 0): { now(): number; advance(ms: number): void } 
 
 function makeRecorder(
   clock: ReturnType<typeof manualClock>,
-  overrides: { idleCapMs?: number; uuid?: () => string } = {},
+  overrides: { idleCapMs?: number; uuid?: () => string; visibleGraphemes?: () => number } = {},
 ): ReadingSessionRecorder {
   const rec = new ReadingSessionRecorder("session-article", {
     now: clock.now,
     idleCapMs: overrides.idleCapMs,
     uuid: overrides.uuid,
+    visibleGraphemes: overrides.visibleGraphemes,
   });
   rec.begin({ initialOffset: 0 });
   return rec;
@@ -247,5 +254,179 @@ describe("ReadingSessionRecorder — dormancy + write discipline (issue #34)", (
       new Date(record.startedAt).getTime(),
     );
     expect(record.activeSeconds).toBe(1);
+  });
+});
+
+describe("ReadingSessionRecorder — not in front (issue #210)", () => {
+  it("pause stops crediting immediately — not a cap-length later", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock);
+
+    clock.advance(10_000);
+    rec.activity(10);
+    clock.advance(5_000);
+    rec.pause(); // hidden / blur at t=15s
+    clock.advance(50_000); // well inside the old 60s cap
+    rec.creditToNow();
+
+    expect(rec.toRecord().activeSeconds).toBe(15);
+  });
+
+  it("the return pulse resumes accrual without crediting the away gap (no double credit)", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock);
+
+    clock.advance(10_000);
+    rec.pause();
+    clock.advance(40_000);
+    rec.creditToNow(); // a flush tick while away adds nothing
+    expect(rec.toRecord().activeSeconds).toBe(10);
+    rec.activity(20); // return (visible / focus) at t=50s
+    rec.activity(20); // a second pulse at the same instant adds nothing
+    clock.advance(20_000);
+    rec.creditToNow();
+    rec.creditToNow(); // repeated flushes never re-credit
+
+    expect(rec.toRecord().activeSeconds).toBe(10 + 20);
+  });
+
+  it("a pause is not a pulse — a paused-at-open visit stays dormant", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock);
+
+    rec.pause();
+    clock.advance(30_000);
+    rec.creditToNow();
+
+    expect(rec.isDormant()).toBe(true);
+    expect(rec.toRecord().activeSeconds).toBe(0);
+  });
+});
+
+describe("ReadingSessionRecorder — quiet-stretch cap scales with visible text (issue #210)", () => {
+  it("quietStretchCapMs uses the Estimated reading time pace, floored and ceilinged", () => {
+    // Two minutes of text at the shared pace.
+    expect(quietStretchCapMs(2 * READING_PACE_GRAPHEMES_PER_MINUTE)).toBe(120_000);
+    expect(quietStretchCapMs(100)).toBe(IDLE_CAP_MS); // a sparse page: the floor
+    expect(quietStretchCapMs(0)).toBe(IDLE_CAP_MS);
+    expect(quietStretchCapMs(Number.NaN)).toBe(IDLE_CAP_MS);
+    expect(quietStretchCapMs(1_000_000)).toBe(QUIET_CAP_CEILING_MS);
+  });
+
+  it("a dense page counts a quiet stretch as long as its text should take", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock, {
+      visibleGraphemes: () => 3 * READING_PACE_GRAPHEMES_PER_MINUTE, // 3 minutes of text
+    });
+
+    clock.advance(10_000);
+    rec.activity(10);
+    clock.advance(150_000); // a careful 2.5-minute read, no input
+    rec.creditToNow();
+    expect(rec.toRecord().activeSeconds).toBe(10 + 150);
+
+    clock.advance(600_000); // then left open
+    rec.creditToNow();
+    expect(rec.toRecord().activeSeconds).toBe(10 + 180);
+  });
+
+  it("a sparse page keeps the 60s floor", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock, { visibleGraphemes: () => 200 });
+
+    clock.advance(300_000);
+    rec.creditToNow();
+
+    expect(rec.toRecord().activeSeconds).toBe(IDLE_CAP_MS / 1000);
+  });
+
+  it("the visible-text measure is not read inside the floor (the per-scroll path stays cheap)", () => {
+    const clock = manualClock();
+    let reads = 0;
+    const rec = makeRecorder(clock, {
+      visibleGraphemes: () => {
+        reads += 1;
+        return 10_000;
+      },
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      clock.advance(1_000);
+      rec.activity(i);
+    }
+    rec.creditToNow();
+    expect(reads).toBe(0);
+
+    clock.advance(IDLE_CAP_MS + 1);
+    rec.creditToNow();
+    expect(reads).toBe(1);
+  });
+
+  it("a ceiling bounds even a very dense view", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock, { visibleGraphemes: () => 10_000_000 });
+
+    clock.advance(3_600_000); // an hour parked
+    rec.creditToNow();
+
+    expect(rec.toRecord().activeSeconds).toBe(QUIET_CAP_CEILING_MS / 1000);
+  });
+});
+
+describe("ReadingSessionRecorder — read-aloud keeps crediting (issue #210)", () => {
+  it("listening credits every moment regardless of input", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock);
+
+    clock.advance(10_000);
+    rec.setListening(true);
+    clock.advance(300_000); // five minutes of listening, no input
+    rec.creditToNow();
+    expect(rec.toRecord().activeSeconds).toBe(10 + 300);
+
+    clock.advance(30_000);
+    rec.creditToNow();
+    rec.creditToNow(); // repeated flushes never re-credit
+    expect(rec.toRecord().activeSeconds).toBe(10 + 330);
+  });
+
+  it("the end of listening re-arms the quiet window from that moment", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock);
+
+    rec.setListening(true);
+    clock.advance(120_000);
+    rec.setListening(false); // voice stops at t=120s
+    clock.advance(300_000); // parked afterwards
+    rec.creditToNow();
+
+    expect(rec.toRecord().activeSeconds).toBe(120 + IDLE_CAP_MS / 1000);
+  });
+
+  it("a hide during listening pauses, and the voice stopping keeps it paused", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock);
+
+    rec.setListening(true);
+    clock.advance(40_000);
+    rec.pause(); // tab hidden
+    rec.setListening(false); // the hide stops the voice
+    clock.advance(100_000);
+    rec.creditToNow();
+    expect(rec.toRecord().activeSeconds).toBe(40);
+
+    rec.activity(5); // return
+    clock.advance(5_000);
+    rec.creditToNow();
+    expect(rec.toRecord().activeSeconds).toBe(45);
+  });
+
+  it("starting to listen is not an input pulse — dormancy is unchanged", () => {
+    const clock = manualClock();
+    const rec = makeRecorder(clock);
+
+    rec.setListening(true);
+
+    expect(rec.isDormant()).toBe(true);
   });
 });

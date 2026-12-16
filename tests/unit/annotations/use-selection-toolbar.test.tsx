@@ -32,6 +32,7 @@ import type { CanonicalArticle } from "../../../src/content/types";
 import { defaultHighlightSlots } from "../../../src/content/schema";
 import type { Block } from "../../../src/content/types";
 import type { HighlightSlot } from "../../../src/content/schema";
+import type { BlockStepTarget } from "../../../src/reader/blockStepping";
 
 // ── jsdom shims ─────────────────────────────────────────────────────────────
 
@@ -108,6 +109,8 @@ const VALID_CAPTURE = {
 interface FakeApi extends HighlightOverlayValue {
   captureCalls: number;
   createCalls: number;
+  /** Issue #211 — whole-block creations (createHighlightAt). */
+  createAtCalls: number;
   /** isCollapsed of the LIVE selection at createHighlightFromSelection time. */
   collapsedAtCreate: boolean | null;
 }
@@ -119,6 +122,7 @@ function makeApi(overrides?: {
   const api: FakeApi = {
     captureCalls: 0,
     createCalls: 0,
+    createAtCalls: 0,
     collapsedAtCreate: null,
     article: makeArticle(),
     highlights: [],
@@ -148,6 +152,19 @@ function makeApi(overrides?: {
         );
       },
     ),
+    createHighlightAt: vi.fn(async (target: { blockIndex: number; start: number; end: number }) => {
+      api.createAtCalls += 1;
+      return {
+        ok: true as const,
+        highlightId: "hl-block",
+        position: { start: target.start, end: target.end },
+        capture: {
+          ok: true as const,
+          blockIndex: target.blockIndex,
+          position: { start: target.start, end: target.end },
+        },
+      };
+    }),
     deleteHighlight: vi.fn(async () => {}),
     updateNote: vi.fn(),
     flushNoteSave: vi.fn(),
@@ -179,8 +196,10 @@ function Harness({
   surfaceKey,
   highlightSlots,
   defaultHighlightSlotIndex,
+  blockTarget,
 }: {
   article: CanonicalArticle | null;
+  blockTarget?: BlockStepTarget | null;
   api: HighlightOverlayValue;
   extraBody?: ReactNode;
   surfaceKey?: number;
@@ -198,6 +217,8 @@ function Harness({
   }, []);
   const apiRef = useRef<HighlightOverlayValue | null>(api);
   apiRef.current = api;
+  const blockTargetRef = useRef<BlockStepTarget | null>(blockTarget ?? null);
+  blockTargetRef.current = blockTarget ?? null;
   const ctl = useSelectionToolbar({
     article,
     readingRootRef: ref,
@@ -206,6 +227,7 @@ function Harness({
     surfaceKey,
     highlightSlots,
     defaultHighlightSlotIndex,
+    blockTargetRef,
   });
   onController?.(ctl);
   return (
@@ -289,11 +311,13 @@ function renderHarness(
     extraBody?: ReactNode;
     highlightSlots?: HighlightSlot[];
     defaultHighlightSlotIndex?: number;
+    blockTarget?: BlockStepTarget | null;
   },
 ) {
   return render(
     <Harness
       article={opts?.article ?? makeArticle()}
+      blockTarget={opts?.blockTarget}
       api={api}
       extraBody={opts?.extraBody}
       highlightSlots={opts?.highlightSlots}
@@ -516,6 +540,95 @@ describe("useSelectionToolbar — H/N shortcuts", () => {
     // Not-ok → calm bail: the toolbar stays mounted, nothing announced.
     expect(queryToolbar()).not.toBeNull();
     expect(api.setOpenPopoverFor).not.toHaveBeenCalled();
+  });
+});
+
+describe("useSelectionToolbar — Block stepping's current block (issue #211)", () => {
+  const BLOCK = {
+    key: "0.0",
+    blockIndex: 0,
+    leaf: 0,
+    spoken: true,
+    start: 0,
+    end: 26,
+  };
+  /** A current block over the harness paragraph; selectText selects it. */
+  function blockTarget(current: typeof BLOCK | null = BLOCK): BlockStepTarget {
+    return {
+      current: () => current,
+      selectText: () => {
+        if (!current) return false;
+        selectInRoot(0, 26);
+        return true;
+      },
+    };
+  }
+  function tapDigit(key: string) {
+    pressKey(key);
+    fireEvent(window, new KeyboardEvent("keyup", { key, bubbles: true }));
+  }
+
+  it("a digit tap with nothing selected creates over the whole block with that slot and arms the grace", async () => {
+    const api = makeApi();
+    renderHarness(api, { blockTarget: blockTarget() });
+    tapDigit("2");
+    await waitFor(() => expect(api.createAtCalls).toBe(1));
+    expect(api.createHighlightAt).toHaveBeenCalledWith(
+      BLOCK,
+      expect.objectContaining({ color: defaultHighlightSlots()[1]!.color }),
+      true,
+    );
+    expect(api.createCalls).toBe(0);
+    await waitFor(() => {
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(api.deleteHighlight).toHaveBeenCalledWith("hl-block");
+    });
+  });
+
+  it("H uses the default slot and N opens the note, both over the whole block", async () => {
+    const api = makeApi();
+    renderHarness(api, { blockTarget: blockTarget(), defaultHighlightSlotIndex: 0 });
+    pressKey("h");
+    await waitFor(() => expect(api.createAtCalls).toBe(1));
+    pressKey("n");
+    await waitFor(() => expect(api.createAtCalls).toBe(2));
+    await waitFor(() => expect(api.setOpenPopoverFor).toHaveBeenCalledWith("hl-block"));
+  });
+
+  it("Enter with nothing selected selects the block's text and the toolbar shows", async () => {
+    const api = makeApi();
+    renderHarness(api, { blockTarget: blockTarget() });
+    const event = pressKey("Enter");
+    expect(event.defaultPrevented).toBe(true);
+    expect(window.getSelection()?.toString()).toBe("Hello highlightable world.");
+    fireSelectionChange();
+    flushRaf();
+    await waitFor(() => expect(queryToolbar()).not.toBeNull());
+    expect(api.createAtCalls).toBe(0);
+  });
+
+  it("a live selection wins: H highlights the selection, not the block", async () => {
+    const api = makeApi();
+    renderHarness(api, { blockTarget: blockTarget() });
+    selectInRoot(6, 19);
+    fireSelectionChange();
+    flushRaf();
+    await waitFor(() => expect(queryToolbar()).not.toBeNull());
+    pressKey("h");
+    await waitFor(() => expect(api.createCalls).toBe(1));
+    expect(api.createAtCalls).toBe(0);
+  });
+
+  it("with no current block the keys keep their ordinary no-selection behavior", async () => {
+    const api = makeApi();
+    renderHarness(api, { blockTarget: blockTarget(null) });
+    tapDigit("1");
+    pressKey("h");
+    const enter = pressKey("Enter");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.createAtCalls).toBe(0);
+    expect(api.createCalls).toBe(0);
+    expect(enter.defaultPrevented).toBe(false);
   });
 });
 

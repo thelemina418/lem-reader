@@ -113,6 +113,7 @@ async function wipe(page: Page): Promise<void> {
 }
 
 const header = (page: Page) => page.locator(".app-header");
+const readerBar = (page: Page) => page.locator(".reader-bar");
 const exitButton = (page: Page) => page.getByRole("button", { name: "Exit full page" });
 const fullPageOn = (page: Page) =>
   page.evaluate(() => document.documentElement.hasAttribute("data-full-page"));
@@ -126,13 +127,18 @@ async function readOn(page: Page, turns: number): Promise<void> {
   }
 }
 
-/** The passage at the scrolling reading line: the block that spans 8px
- * below the header's bottom edge (0 in full-page reading). */
+/** The passage at the scrolling reading line (app.css --reading-line):
+ * --ribbon-top + 8px below the reader bar's bottom edge. In full-page
+ * reading the bar floats over the page and leaves the budgets, so the line
+ * is measured from the viewport's top edge. */
 function readingLineBlock(page: Page): Promise<number | null> {
   return page.evaluate(() => {
-    const band = document.querySelector(".app-header");
-    const line =
-      (band && band.getClientRects().length ? band.getBoundingClientRect().bottom : 0) + 8;
+    const fullPage = document.documentElement.hasAttribute("data-full-page");
+    const band = fullPage ? null : document.querySelector(".reader-bar");
+    const ribbonTop = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue("--ribbon-top"),
+    );
+    const line = (band ? band.getBoundingClientRect().bottom : 0) + ribbonTop + 8;
     const blocks = document.querySelectorAll<HTMLElement>(
       ".article-body:not(.article-body-measurement) [data-block-index]",
     );
@@ -160,23 +166,24 @@ test.describe("Full-page reading (issue #195)", () => {
     const surface = page.locator(".article-body.paginated-surface");
     const before = (await surface.boundingBox())!.height;
 
-    // Enter from the header's article controls.
+    // Enter from the reader bar's tools.
     await markPaginationEpoch(page);
     await page.getByRole("button", { name: "Full page" }).click();
     await expect(header(page)).toBeHidden();
     const entered = await waitForRepagination(page);
     expect(await fullPageOn(page)).toBe(true);
     expect(entered.anchorOffset).toBe(start.anchorOffset);
-    // The header's 48px went to the page; the ribbon keeps the top edge.
-    // (Engines that grant real fullscreen headless also change the
-    // viewport — Firefox does — so the viewport's own change counts too.)
+    // The header's 48px and the reader bar's 48px (issue #212) went to the
+    // page; the ribbon keeps the top edge. (Engines that grant real
+    // fullscreen headless also change the viewport — Firefox does — so the
+    // viewport's own change counts too.)
     const grown = (await page.evaluate(() => window.innerHeight)) - 800;
-    expect((await surface.boundingBox())!.height).toBeCloseTo(before + 48 + grown, 0);
+    expect((await surface.boundingBox())!.height).toBeCloseTo(before + 96 + grown, 0);
     expect((await page.locator(".progress-hairline-viewport").boundingBox())!.y).toBe(0);
-    // Everything else in the band is gone.
-    await expect(page.getByRole("button", { name: "Reading settings" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "Table of contents" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "Paginated reading" })).toBeHidden();
+    // The reader bar and its tools rest hidden (they float over the page
+    // and show only on reveal).
+    await expect(readerBar(page)).toHaveCSS("opacity", "0");
+    await expect(readerBar(page)).toHaveCSS("pointer-events", "none");
 
     // F leaves; the header and the passage return.
     await markPaginationEpoch(page);
@@ -188,7 +195,7 @@ test.describe("Full-page reading (issue #195)", () => {
     expect(await fullPageOn(page)).toBe(false);
   });
 
-  test("paged: chevrons, page indicator and running head rest hidden; pointer movement reveals the page-turn controls", async ({
+  test("paged: the reader bar, chevrons and page indicator rest hidden; pointer movement reveals them together", async ({
     page,
   }) => {
     await installFullscreen(page, "refuse");
@@ -197,21 +204,20 @@ test.describe("Full-page reading (issue #195)", () => {
     await readOn(page, 1);
     const chevron = page.getByRole("button", { name: "Previous page" });
     const indicator = page.locator(".page-indicator");
-    const runningHead = page.locator(".article-body.paginated-surface > header");
-    const backLink = runningHead.locator(".back-to-library");
+    const bar = readerBar(page);
+    const backLink = bar.locator(".back-to-library");
     await expect(chevron).toHaveCSS("opacity", "1");
-    await expect(runningHead).toBeVisible();
+    await expect(bar).toHaveCSS("opacity", "1");
 
     await markPaginationEpoch(page);
     await page.keyboard.press("f");
     await expect(header(page)).toBeHidden();
     await waitForRepagination(page);
-    // At rest: the running head is visually gone (the back affordance
-    // removed outright) while its h1 stays the page's heading for assistive
-    // tech; the chevrons and indicator are transparent and take no pointer
-    // events.
-    await expect(backLink).toBeHidden();
-    await expect(runningHead).toHaveCSS("width", "1px");
+    // At rest: the reader bar is transparent and takes no pointer events
+    // while the article h1 stays the page's heading for assistive tech; the
+    // chevrons and indicator are transparent too.
+    await expect(bar).toHaveCSS("opacity", "0");
+    await expect(bar).toHaveCSS("pointer-events", "none");
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(chevron).toHaveCSS("opacity", "0");
     await expect(chevron).toHaveCSS("pointer-events", "none");
@@ -223,8 +229,8 @@ test.describe("Full-page reading (issue #195)", () => {
     await page.keyboard.press("ArrowRight");
     await waitForTurnAcknowledged(page, before, "next");
 
-    // Pointer movement reveals the ✕, the chevrons and the indicator
-    // together; revealing never repaginates.
+    // Pointer movement reveals the reader bar, the ✕, the chevrons and the
+    // indicator together; revealing never repaginates.
     const seq = (await readPagination(page))!.publicationSeq;
     await page.mouse.move(600, 400);
     await page.mouse.move(620, 410);
@@ -232,11 +238,15 @@ test.describe("Full-page reading (issue #195)", () => {
     await expect(chevron).toHaveCSS("pointer-events", "auto");
     await expect(indicator).toHaveCSS("opacity", "1");
     await expect(exitButton(page)).toHaveCSS("opacity", "1");
-    await expect(backLink).toBeHidden();
+    await expect(bar).toHaveCSS("opacity", "1");
+    await expect(backLink).toHaveCSS("pointer-events", "auto");
+    // The ✕ takes the Full page button's seat in the bar.
+    await expect(bar.getByRole("button", { name: "Full page", exact: true })).toBeHidden();
     expect((await readPagination(page))!.publicationSeq).toBe(seq);
     // ~2s idle: they fade again.
     await expect(chevron).toHaveCSS("opacity", "0", { timeout: 5_000 });
     await expect(indicator).toHaveCSS("opacity", "0");
+    await expect(bar).toHaveCSS("opacity", "0");
     // Keyboard focus on a chevron keeps them all shown.
     await page.evaluate(() =>
       document.querySelector<HTMLElement>(".page-turn-previous")!.focus({ preventScroll: true }),
@@ -244,12 +254,20 @@ test.describe("Full-page reading (issue #195)", () => {
     await expect(chevron).toHaveCSS("opacity", "1");
     await expect(indicator).toHaveCSS("opacity", "1");
     await expect(exitButton(page)).toHaveCSS("opacity", "1");
+    await expect(bar).toHaveCSS("opacity", "1");
+    // Keyboard focus inside the bar keeps everything shown too.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(bar).toHaveCSS("opacity", "0", { timeout: 5_000 });
+    await backLink.focus();
+    await expect(bar).toHaveCSS("opacity", "1");
+    await expect(chevron).toHaveCSS("opacity", "1");
 
-    // Leaving restores the running head.
+    // Leaving restores the bar in flow.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("f");
     await expect(header(page)).toBeVisible();
-    await expect(runningHead).toBeVisible();
+    await expect(bar).toHaveCSS("opacity", "1");
+    await expect(bar).toHaveCSS("position", "sticky");
     await expect(backLink).toBeVisible();
     await expect(chevron).toHaveCSS("opacity", "1");
   });

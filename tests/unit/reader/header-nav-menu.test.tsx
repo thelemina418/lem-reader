@@ -20,15 +20,6 @@ function renderHeader(
       <Header
         onOpenSettings={noop}
         settingsOpen={false}
-        onToggleMode={noop}
-        articleMounted={false}
-        annotationCount={0}
-        drawerOpen={false}
-        onToggleAnnotations={noop}
-        detailsOpen={false}
-        onToggleDetails={noop}
-        tocOpen={false}
-        onToggleToc={noop}
         destination={opts.destination ?? "library"}
         readTarget={opts.readTarget ?? null}
         openArticleId={null}

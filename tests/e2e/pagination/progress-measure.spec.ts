@@ -283,9 +283,16 @@ test.describe("progress measures (issue #206)", () => {
     await page.mouse.move(600, 400);
     await page.mouse.move(620, 410);
     await expect(button).toHaveCSS("opacity", "1");
+    // Issue #212 — the indicator floats just under the revealed reader bar
+    // (which holds the ✕ in its inline-end seat), so it clears both by
+    // sitting below them.
     const box = (await button.boundingBox())!;
     const exit = (await page.getByRole("button", { name: "Exit full page" }).boundingBox())!;
-    expect(box.x + box.width, "the indicator sits clear of the ✕").toBeLessThanOrEqual(exit.x);
+    const bar = (await page.getByRole("region", { name: "Reader bar" }).boundingBox())!;
+    expect(box.y, "the indicator sits clear of the ✕").toBeGreaterThanOrEqual(exit.y + exit.height);
+    expect(box.y, "the indicator sits clear of the reader bar").toBeGreaterThanOrEqual(
+      bar.y + bar.height,
+    );
     const before = (await readPagination(page))!.currentPageIdx;
     await button.click();
     await expect(button).toHaveText("Chapter 2 of 3");

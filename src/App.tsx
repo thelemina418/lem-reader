@@ -288,17 +288,6 @@ const VIEW_HREFS: Record<LibraryViewName, string> = {
 };
 
 /**
- * The D4-10 mode-toggle bridge. ArticleView registers its anchor-capturing
- * handler here on mount (so the passage is preserved across the mode swap);
- * on unmount the ref clears and the toggle falls back to a plain preference
- * flip (no article = no anchor to preserve). Held by AppInner (inside the
- * SettingsProvider) and threaded to BOTH Header (reader) and ArticleView
- * (writer). App itself lives outside the provider, so the bridge is created
- * in AppInner where useSettings() is reachable for the fallback path.
- */
-type ModeToggleHandler = () => void;
-
-/**
  * Reads `storageState` from the provider and renders the STATE-05 recovery
  * surfaces. Lives inside <SettingsProvider> so it can call useSettings().
  * Kept as its own component so App's top-level render tree stays readable.
@@ -358,10 +347,9 @@ function StorageRecoverySurfaces() {
 }
 
 /**
- * AppInner lives inside <SettingsProvider> so it can read useSettings() for
- * the mode-toggle fallback (when no article is mounted, the toggle flips the
- * preference directly). When ArticleView IS mounted it registers its anchor-
- * capturing handler on modeToggleHandlerRef, and the fallback is bypassed.
+ * AppInner lives inside <SettingsProvider> so it can read useSettings() (the
+ * Settings launch seam's onClosed callback reads the settings as the reader
+ * left them).
  */
 function AppInner() {
   const observedHashRef = useRef(window.location.hash);
@@ -383,27 +371,22 @@ function AppInner() {
     setSettingsOpen(true);
   }, []);
   // Phase 5 Plan 05-03 (D5-09): annotations drawer open state — same lifting
-  // pattern as settingsOpen. Header (the trigger) and ArticleView (which mounts
-  // the drawer + handles navigate-back close) share one source of truth.
+  // pattern as settingsOpen, so the drawer closes on every view swap (the
+  // [view] reset below). ArticleView's reader bar holds the trigger and the
+  // view mounts the drawer.
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Reading details open state (the drawerOpen pattern), lifted so Header
-  // (the details trigger) and ArticleView (which mounts the dialog) share
-  // one source of truth; Save, Cancel, and Esc route back through
-  // onCloseDetails.
+  // Reading details open state (the drawerOpen pattern): the reader bar's
+  // pencil toggles it and ArticleView mounts the dialog; Save, Cancel, and
+  // Esc route back through onCloseDetails.
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Phase 18 Plan 18-02 (D18-02 — the detailsOpen pattern): TOC panel open
-  // state, lifted so Header (the toc-trigger) and ArticleView (which mounts
-  // the TocPanel + owns the controlled popover seam) share one source of
-  // truth. Every close path — trigger toggle, manual Esc, entry activation,
+  // state, toggled by the reader bar's Contents trigger; ArticleView mounts
+  // the TocPanel and owns the controlled popover seam. Every close path — trigger toggle, manual Esc, entry activation,
   // narrow-sheet outside pointerdown, view swap — routes through the panel's
   // ONE toggle-event seam → onCloseToc, so App state never desyncs from the
   // top layer (rule 18: the panel never persists across destinations).
   const [tocOpen, setTocOpen] = useState(false);
-  // Phase 5 Plan 05-03: annotation count for the header badge. ArticleView
-  // pushes the resolved-highlight count up via onAnnotationCountChange so the
-  // Header badge stays in sync without Header needing to consume the provider.
-  const [annotationCount, setAnnotationCount] = useState(0);
-  const { settings, update } = useSettings();
+  const { settings } = useSettings();
   // Issue #198 — run a launch's one-time onClosed after Settings closes, with
   // the settings as the reader left them. Deferred one task: the slot
   // editor settles an in-flight color draft when it unmounts in this same
@@ -418,22 +401,6 @@ function AppInner() {
     settingsClosedRef.current = null;
     window.setTimeout(() => run(latestSettingsRef.current), 0);
   }, [settingsOpen]);
-  // D4-10 bridge — ArticleView registers its handler here; null on the list.
-  const modeToggleHandlerRef = useRef<ModeToggleHandler | null>(null);
-  // Spec #68 / issue #70 — the Correction view bridge (same pattern): the
-  // mounted ArticleView registers its enter/leave handler and reports the
-  // view state for the header toggle.
-  const correctionToggleHandlerRef = useRef<(() => void) | null>(null);
-  const [correctionViewActive, setCorrectionViewActive] = useState(false);
-  // The band's Read aloud tool bridge (same pattern): the mounted
-  // ArticleView registers start-or-stop and reports the entry state.
-  const readAloudToggleHandlerRef = useRef<(() => void) | null>(null);
-  const [readAloudEntry, setReadAloudEntry] = useState<"hidden" | "idle" | "active">("hidden");
-  // Issue #195 — the Full-page reading bridge (same pattern): the mounted
-  // ArticleView registers enter/leave for the header's Full page button.
-  // The state itself lives in the reader (it is never remembered), and the
-  // header hides through CSS on the root attribute the reader sets.
-  const fullPageToggleHandlerRef = useRef<(() => void) | null>(null);
   // Plan 13-04 (D13-15 / Pitfall 7): in-app navigation flag. Flips true on
   // the FIRST in-app hashchange AFTER initial mount and never flips back.
   // The initial load fires no hashchange — so a fresh deep-link tab AND a
@@ -605,24 +572,10 @@ function AppInner() {
   // they browse the list it names).
   useEffect(() => {
     setDrawerOpen(false);
-    setAnnotationCount(0);
     setDetailsOpen(false);
     setTocOpen(false);
     if (view.name !== "list") setAddSavedNotice(null);
   }, [view]);
-
-  // D4-09/D4-10: when ArticleView has registered an anchor-capturing handler,
-  // route the toggle through it (passage preserved across the mode swap). On
-  // the fixture list (no article) fall back to a plain preference flip.
-  const handleToggleMode = () => {
-    if (modeToggleHandlerRef.current) {
-      modeToggleHandlerRef.current();
-    } else {
-      update({
-        readingMode: settings.readingMode === "paginated" ? "scrolling" : "paginated",
-      });
-    }
-  };
 
   // Plan 14-02 (D14-13 / 14-RESEARCH Pitfall 2) — view switches are
   // state-within-destination: history.replaceState + a DIRECT router
@@ -706,26 +659,12 @@ function AppInner() {
       <Header
         onOpenSettings={() => openSettings()}
         settingsOpen={settingsOpen}
-        onToggleMode={handleToggleMode}
-        articleMounted={view.name === "article"}
-        annotationCount={annotationCount}
-        drawerOpen={drawerOpen}
-        onToggleAnnotations={() => setDrawerOpen((v) => !v)}
-        detailsOpen={detailsOpen}
-        onToggleDetails={() => setDetailsOpen((v) => !v)}
-        tocOpen={tocOpen}
-        onToggleToc={() => setTocOpen((v) => !v)}
         destination={destination}
         readTarget={readTarget ? { articleId: readTarget.articleId } : null}
         openArticleId={view.name === "article" ? view.id : null}
         // Issue #15 — a collection import is not the header trigger's session.
         addOpen={addOpen && addDestination === null}
         onOpenAdd={openAdd}
-        correctionViewActive={view.name === "article" && correctionViewActive}
-        onToggleCorrectionView={() => correctionToggleHandlerRef.current?.()}
-        readAloudEntry={view.name === "article" ? readAloudEntry : "hidden"}
-        onToggleReadAloud={() => readAloudToggleHandlerRef.current?.()}
-        onToggleFullPage={() => fullPageToggleHandlerRef.current?.()}
       />
       <SettingsPanel
         open={settingsOpen}
@@ -812,19 +751,17 @@ function AppInner() {
             chapterScope={view.chapterScope}
             collectionId={view.collectionId}
             collectionEntryId={view.entryId}
-            modeToggleHandlerRef={modeToggleHandlerRef}
-            correctionToggleHandlerRef={correctionToggleHandlerRef}
-            onCorrectionViewChange={setCorrectionViewActive}
-            readAloudToggleHandlerRef={readAloudToggleHandlerRef}
-            onReadAloudEntryChange={setReadAloudEntry}
-            fullPageToggleHandlerRef={fullPageToggleHandlerRef}
             drawerOpen={drawerOpen}
+            onToggleDrawer={() => setDrawerOpen((v) => !v)}
             onCloseDrawer={() => setDrawerOpen(false)}
             detailsOpen={detailsOpen}
+            onToggleDetails={() => setDetailsOpen((v) => !v)}
             onCloseDetails={() => setDetailsOpen(false)}
             tocOpen={tocOpen}
+            onToggleToc={() => setTocOpen((v) => !v)}
             onCloseToc={() => setTocOpen(false)}
-            onAnnotationCountChange={setAnnotationCount}
+            settingsOpen={settingsOpen}
+            onOpenSettings={() => openSettings()}
             hasAppHistory={hasAppHistory}
           />
         )}

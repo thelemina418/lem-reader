@@ -47,7 +47,7 @@ export async function clearAllRows(page: Page): Promise<void> {
  * reading tools" disclosure, so this locator is by class (it resolves
  * whether or not the panel is open — assert state via aria-pressed). */
 export function readAloudEntry(page: Page) {
-  return page.locator(".app-header .readaloud-trigger");
+  return page.locator(".reader-bar .readaloud-trigger");
 }
 
 /** Press the band's Read aloud tool, opening the phone overflow first when

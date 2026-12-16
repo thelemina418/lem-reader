@@ -80,7 +80,7 @@ async function pressPrimaryWithoutFocus(page: Page): Promise<void> {
     // Mid-session the primary is the bar's Pause/Play; idle it is the band's
     // Read aloud tool (the reader-band critique moved the entry off the page).
     const btn = (document.querySelector(".readaloud-cluster .readaloud-btn") ??
-      document.querySelector(".app-header .readaloud-trigger")) as HTMLButtonElement | null;
+      document.querySelector(".reader-bar .readaloud-trigger")) as HTMLButtonElement | null;
     btn?.click();
   });
 }
@@ -113,7 +113,9 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
 
     // Focus stays put on play (the app never moves focus; the click is
     // delivered programmatically so button-focus cannot mask a steal).
-    await page.getByRole("heading", { name: ARTICLE.provenance.title }).click();
+    // The h1 (tabindex -1) is visually hidden in paginated reading (issue
+    // #212 — the reader bar carries the title), so focus it directly.
+    await page.getByRole("heading", { name: ARTICLE.provenance.title }).focus();
     const focusedBefore = await page.evaluate(() => document.activeElement?.tagName ?? null);
     await pressPrimaryWithoutFocus(page);
     await expect(bar.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -144,7 +146,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     // sequential navigation skips buttons (the a11y.spec.ts 09-06 engine
     // divergence), so the Tab WALK runs on chromium + firefox; on webkit
     // the claim degrades to focusability + Enter activation.
-    const entrySel = ".app-header .readaloud-trigger";
+    const entrySel = ".reader-bar .readaloud-trigger";
     if (test.info().project.name !== "webkit") {
       expect(
         await tabWalkFrom(page, ".details-trigger", entrySel, 20),

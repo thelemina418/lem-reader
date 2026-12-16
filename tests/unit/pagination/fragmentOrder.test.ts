@@ -8,7 +8,7 @@
 //       every range on j in canonical (blockIndex, startGrapheme) order
 //
 //   PAGE-04 termination:
-//     - an atomic block at > 75% of page content-box height yields
+//     - an atomic block at > 85% of page content-box height yields
 //       status "fallback" + a dom-fallback diagnostic emit
 //
 // The orchestrator is pure: it reads DOM geometry via the articleEl stub
