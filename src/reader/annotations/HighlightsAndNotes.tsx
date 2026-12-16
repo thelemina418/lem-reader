@@ -309,7 +309,10 @@ const Entry = memo(function Entry({
           className="hn-jump drawer-entry"
           aria-label={ariaLabel}
           disabled={unplaced}
-          onClick={() => {
+          onClick={(event) => {
+            // WebKit does not focus a button on a mouse click; focus stays in
+            // the list either way (ADR 0025), so arrows continue from here.
+            event.currentTarget.focus({ preventScroll: true });
             if (!unplaced) actionsRef.current.onLocate(id);
           }}
         >
