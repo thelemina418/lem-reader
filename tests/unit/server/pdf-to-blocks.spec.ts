@@ -28,6 +28,7 @@ import { BlockSchema, type Block } from "../../../src/content/schema";
 import {
   buildContentStream,
   serializePdf,
+  type OutlineEntry,
   type TextLine,
 } from "../../fixtures/pdf/generate-synthetic-pdfs";
 
@@ -723,5 +724,141 @@ describe("saneInfoTitle — Info-dict wiring", () => {
     expect(saneInfoTitle({ Title: "Microsoft Word - x.docx" })).toBeUndefined();
     expect(saneInfoTitle({})).toBeUndefined();
     expect(saneInfoTitle({ Title: 42 })).toBeUndefined();
+  });
+});
+
+// ── Issue #187 — early bookmarks are corrected forward to the printed heading ─
+describe("pdfToBlocks — outline landings corrected to the printed heading (issue #187)", () => {
+  const body = (y: number, text: string): TextLine => ({ x: 60, y, font: "F1", size: 12, text });
+  const display = (y: number, text: string): TextLine => ({ x: 60, y, font: "F2", size: 18, text });
+  /** A chapter page in the LaTeX `\chapter*` shape: a display title at the
+   * top (or none), an opening paragraph, then a second paragraph lower down. */
+  const chapterPage = (title: string | null, words: string): string =>
+    buildContentStream([
+      ...(title === null ? [] : [display(740, title)]),
+      body(700, `${words} opens the chapter with ordinary prose for the reader.`),
+      body(684, `${words} continues on the next line of the same paragraph.`),
+      body(668, `${words} ends the opening paragraph with one more line.`),
+      body(560, `${words} starts a second paragraph further down the page.`),
+      body(544, `${words} finishes that second paragraph on this line.`),
+    ]);
+  const chaptersOf = async (pages: string[], outlines: OutlineEntry[]) => {
+    const { blocks, outlineChapters } = await pdfToBlocks(
+      new Uint8Array(serializePdf({ pages, outlines })),
+    );
+    return outlineChapters.map((c) => [c.title, textOf(blocks[c.blockIndex]!)]);
+  };
+  const FIRST_LETTER_SECOND_PARAGRAPH =
+    "The first letter starts a second paragraph further down the page. The first letter finishes that second paragraph on this line.";
+
+  it("lands each chapter on its printed heading when its bookmark points at the previous anchor", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("The War in the East", "The war essay"),
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    // Each bookmark targets the previous chapter's last paragraph.
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "The War in the East", pageIndex: 0, top: 560 },
+      { title: "A Reply to Critics", pageIndex: 1, top: 560 },
+    ]);
+    expect(chapters).toEqual([
+      ["The First Letter", "The First Letter"],
+      ["The War in the East", "The War in the East"],
+      ["A Reply to Critics", "A Reply to Critics"],
+    ]);
+  });
+
+  it("recovers an entry whose destination lands on no block, from the next page's printed heading", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("From a Scratch", "The scratch essay"),
+    ];
+    // The destination sits in the gap between the two paragraphs, too far
+    // from either line to land on one.
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "From a Scratch", pageIndex: 0, top: 614 },
+    ]);
+    expect(chapters).toEqual([
+      ["The First Letter", "The First Letter"],
+      ["From a Scratch", "From a Scratch"],
+    ]);
+  });
+
+  it("corrects a landing that is whole pages early, across a blank page", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage(null, "The first letter carries on"),
+      "", // \cleardoublepage — a blank verso before the next chapter
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "A Reply to Critics", pageIndex: 0, top: 560 },
+    ]);
+    expect(chapters[1]).toEqual(["A Reply to Critics", "A Reply to Critics"]);
+  });
+
+  it("keeps the positional landing when no later block reads as the entry's title", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("Replies, Collected", "The reply"),
+    ];
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "A Reply to Critics", pageIndex: 0, top: 560 },
+    ]);
+    expect(chapters[1]).toEqual(["A Reply to Critics", FIRST_LETTER_SECOND_PARAGRAPH]);
+  });
+
+  it("never corrects a landing past where the next entry landed", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    // The second entry lands on the printed title the first entry names; the
+    // first entry stays where its own destination put it.
+    const chapters = await chaptersOf(pages, [
+      { title: "A Reply to Critics", pageIndex: 0 },
+      { title: "The Reply Itself", pageIndex: 1 },
+    ]);
+    expect(chapters).toEqual([
+      ["A Reply to Critics", "The First Letter"],
+      ["The Reply Itself", "A Reply to Critics"],
+    ]);
+  });
+
+  it("never corrects an entry past a nested entry's landing, so entries keep outline order", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    const { blocks, outlineEntries } = await pdfToBlocks(
+      new Uint8Array(
+        serializePdf({
+          pages,
+          outlines: [
+            { title: "The First Letter", pageIndex: 0, top: 760 },
+            {
+              title: "A Reply to Critics",
+              pageIndex: 0,
+              top: 700,
+              // The section's destination lands between the parent's landing
+              // and the heading the parent names.
+              children: [{ title: "The Second Paragraph", pageIndex: 0, top: 560 }],
+            },
+          ],
+        }),
+      ),
+    );
+    expect(
+      outlineEntries.map((e) => [e.title, textOf(blocks[e.blockIndex]!).slice(0, 26)]),
+    ).toEqual([
+      ["The First Letter", "The First Letter"],
+      ["A Reply to Critics", "The first letter opens the"],
+      ["The Second Paragraph", "The first letter starts a "],
+    ]);
   });
 });
