@@ -89,7 +89,7 @@ test.describe("issue #76 — the per-article review scope", () => {
     await page.getByRole("button", { name: /^Highlights and notes/ }).click({ timeout: 10_000 });
     await expect(page.locator("dialog.annotations-drawer")).toBeVisible();
     await expect(
-      page.locator("dialog.annotations-drawer").getByRole("link", { name: "Review annotations" }),
+      page.locator("dialog.annotations-drawer").getByRole("link", { name: "Open in Notebook" }),
     ).toHaveCount(0);
     await page.getByRole("button", { name: "Close highlights and notes" }).click();
 
@@ -105,7 +105,7 @@ test.describe("issue #76 — the per-article review scope", () => {
     await page.getByRole("button", { name: /^Highlights and notes/ }).click();
     const reviewEntry = page
       .locator("dialog.annotations-drawer")
-      .getByRole("link", { name: "Review annotations" });
+      .getByRole("link", { name: "Open in Notebook" });
     await expect(reviewEntry).toBeVisible();
 
     await reviewEntry.click();

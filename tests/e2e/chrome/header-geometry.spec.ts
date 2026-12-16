@@ -104,7 +104,9 @@ test.describe("header geometry (13-04 — POLISH-03 / D13-13)", () => {
     expect(await page.locator(".article-top-meta button").count()).toBe(0);
     expect(await page.locator(".article-top-meta .tag-entry").count()).toBe(0);
     expect(await page.locator(".tag-entry").count()).toBe(0);
-    expect(await page.locator(".annotations-drawer .annotations-drawer-export").count()).toBe(1);
+    // Export lives inside Highlights and notes, whose body renders only
+    // while it is open (ADR 0025) — never in the page chrome.
+    expect(await page.locator(".annotations-drawer-export").count()).toBe(0);
 
     // (b) Option A geometry: spot + page-1 content coexist inside
     // .page-viewport without clipped text. The assertions mirror the

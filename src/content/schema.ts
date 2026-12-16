@@ -1403,6 +1403,11 @@ const ReaderSettingsObjectSchema = z.object({
   // the reviewContents mould — an ADDITIVE OPTIONAL with no hydration
   // default and no schemaVersion bump; absence READS as off. Kept LAST.
   blockStepping: z.boolean().optional(),
+  // ADR 0025 — whether Highlights and notes sits open in the margin
+  // (CONTEXT.md "Highlights and notes"). A device setting in the
+  // blockStepping mould — an ADDITIVE OPTIONAL with no hydration default and
+  // no schemaVersion bump; absence READS as closed. Kept LAST.
+  highlightsAndNotesDocked: z.boolean().optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in

@@ -17,6 +17,7 @@ import {
   findFirstBlockWithText,
   findDisjointBlockWalkingPages,
   drawerTrigger,
+  annotationAction,
 } from "./_fixtures";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
@@ -37,8 +38,7 @@ test.describe("ANNO-03 drawer view (05-05)", () => {
     // The drawer is a <dialog> with the title as its accessible name.
     const drawer = page.locator("dialog.annotations-drawer");
     await expect(drawer).toBeVisible();
-    await expect(drawer).toHaveAttribute("aria-labelledby", "annotations-drawer-title");
-    await expect(page.locator("#annotations-drawer-title")).toContainText(/Highlights and notes/i);
+    await expect(drawer).toHaveAccessibleName(/Highlights and notes/i);
   });
 
   test("empty-state: an article with no highlights shows the drawer-empty card + 'No highlights yet'", async ({
@@ -52,7 +52,7 @@ test.describe("ANNO-03 drawer view (05-05)", () => {
       /No highlights yet/i,
     );
     await expect(page.locator("dialog.annotations-drawer .drawer-empty p")).toContainText(
-      /Select any text in the article to highlight it/i,
+      /Select any text in the reading to highlight it/i,
     );
     // No list rendered in the empty state.
     await expect(page.locator("dialog.annotations-drawer .drawer-list")).toHaveCount(0);
@@ -106,13 +106,13 @@ test.describe("ANNO-03 drawer view (05-05)", () => {
     await drawerTrigger(page).click();
     const list = page.locator("dialog.annotations-drawer .drawer-list");
     await expect(list).toBeVisible();
-    const entries = list.locator("li");
+    const entries = list.locator("li.hn-entry");
     await expect(entries).toHaveCount(blocks.length);
     // Reading order = grapheme-start ascending (D5-09). The excerpts should
     // be non-empty + each entry carries the jump affordance.
     for (let i = 0; i < blocks.length; i++) {
       await expect(entries.nth(i).locator(".drawer-entry")).toBeVisible();
-      await expect(entries.nth(i).locator(".drawer-entry-excerpt")).not.toBeEmpty();
+      await expect(entries.nth(i).locator(".hn-quote")).not.toBeEmpty();
     }
     // The trigger's aria-label reflects the count.
     const triggerLabel = await drawerTrigger(page).getAttribute("aria-label");
@@ -176,7 +176,9 @@ test.describe("Drawer delete (issue #175 + #174)", () => {
     const drawer = page.locator("dialog.annotations-drawer");
     const row = drawer.locator(".drawer-item").filter({ hasText: /./ }).first();
     await expect(row).toBeVisible();
-    await row.locator(".drawer-entry-action-delete").click();
+    // ADR 0025 — Delete lives in the annotation panel, opened from the row.
+    await row.locator(".hn-open").click();
+    await (await annotationAction(page, "Delete")).click();
 
     // Immediate: no confirm dialog ever mounts; the row (and the mark) go.
     await expect(page.locator("#highlight-popover .highlight-popover-confirm")).toHaveCount(0);
@@ -202,8 +204,10 @@ test.describe("Drawer delete (issue #175 + #174)", () => {
     await drawerTrigger(page).click();
     const drawer = page.locator("dialog.annotations-drawer");
     const row = drawer.locator(".drawer-item").filter({ hasText: /./ }).first();
-    const deleteBtn = row.locator(".drawer-entry-action-delete");
-    await deleteBtn.click();
+    // ADR 0025 — the row's Open opens the annotation panel, which holds Delete.
+    const openBtn = row.locator(".hn-open");
+    await openBtn.click();
+    await (await annotationAction(page, "Delete")).click();
 
     // The annotation panel opens on its inline delete confirmation (stacked
     // over the drawer), cascade-honest + Keep the default focus.
@@ -212,14 +216,16 @@ test.describe("Drawer delete (issue #175 + #174)", () => {
     await expect(confirm).toContainText("Delete highlight and note?");
     await expect(page.locator("#highlight-popover [data-initial-focus]")).toBeFocused();
 
-    // Keep → the confirm closes, NOTHING is deleted, focus returns to the
-    // drawer's own Delete button (the trigger the handoff captured). WebKit
+    // Keep → the confirm closes, NOTHING is deleted, and the panel stays
+    // open on the highlight; closing it returns focus to the row's Open. WebKit
     // quirk (documented above): the <dialog>.close() lifecycle races the
     // ref-captured focus restore — assert the weaker "not trapped in the
     // closed dialog" contract there, the exact restore elsewhere.
     await page.locator("#highlight-popover [data-initial-focus]").click();
     await expect(confirm).toHaveCount(0);
     await expect(page.locator("mark.highlight")).toHaveCount(baseline);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog#highlight-popover")).not.toBeVisible();
     if (test.info().project.name === "webkit") {
       await expect(async () => {
         const inDialog = await page.evaluate(() => {
@@ -229,7 +235,7 @@ test.describe("Drawer delete (issue #175 + #174)", () => {
         expect(inDialog, "focus is not trapped in the closed confirm (webkit)").toBeFalsy();
       }).toPass({ timeout: 2000 });
     } else {
-      await expect(deleteBtn).toBeFocused();
+      await expect(openBtn).toBeFocused();
     }
   });
 });

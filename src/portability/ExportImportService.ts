@@ -714,6 +714,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // Issue #211 — Block stepping on/off: an additive optional, present
       // only when the export carried it.
       blockStepping: p.blockStepping,
+      // ADR 0025 — Highlights and notes docked: an additive optional,
+      // present only when the export carried it.
+      highlightsAndNotesDocked: p.highlightsAndNotesDocked,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

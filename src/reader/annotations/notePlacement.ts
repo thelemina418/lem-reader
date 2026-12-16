@@ -98,6 +98,10 @@ export function chooseNoteEditorPlacement(
    *  gutter editor opens there (in the note's place) instead of centering on
    *  the passage. */
   preferredTop?: number | null,
+  /** ADR 0025 — the highlight's entry in Highlights and notes while it sits
+   *  in the margin: the editor opens within that entry (the margin band is
+   *  the panel's), keeping the passage in view in the reading. */
+  dockedEntry?: { left: number; top: number; width: number } | null,
 ): NoteEditorPlacement {
   const edge = NOTE_EDITOR_EDGE_GUTTER;
   const vpRight = viewportRect.left + viewportRect.width;
@@ -119,6 +123,12 @@ export function chooseNoteEditorPlacement(
       top: Math.max(vpBottom - height - edge, viewportRect.top + edge),
       width: fullWidth,
     };
+  }
+
+  if (dockedEntry) {
+    const height = Math.min(editorSize.height, Math.max(viewportRect.height - 2 * edge, 0));
+    const top = clamp(dockedEntry.top, viewportRect.top + edge, vpBottom - edge - height);
+    return { mode: "gutter", left: dockedEntry.left, top, width: dockedEntry.width };
   }
 
   const noAnchor =

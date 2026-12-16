@@ -111,8 +111,8 @@ test.describe("ANNO-07 ambiguous/orphan surfacing (05-05)", () => {
     await expect(entry).toContainText(/Couldn't/i);
     // The jump button is disabled (never navigate to an uncertain spot).
     await expect(entry.locator(".drawer-entry")).toBeDisabled();
-    // The body explanation is present (D5-04).
-    await expect(entry.locator(".drawer-entry-body")).toBeVisible();
+    // The explanation is present (D5-04).
+    await expect(entry.locator(".hn-flag")).toContainText(/passage may have changed/i);
   });
 
   test("open-announce: '{N} highlight(s) couldn't be relocated.' fires once on open", async ({
@@ -154,9 +154,7 @@ test.describe("ANNO-07 ambiguous/orphan surfacing (05-05)", () => {
     await drawerTrigger(page).click();
     const entry = page.locator("dialog.annotations-drawer .drawer-list li").first();
     // The Delete action is present + enabled (D5-04 — delete always available).
-    const deleteBtn = entry.locator(".drawer-entry-actions .drawer-entry-action", {
-      hasText: /^Delete$/,
-    });
+    const deleteBtn = entry.locator(".drawer-entry-action-delete");
     await expect(deleteBtn).toBeVisible();
     await expect(deleteBtn).toBeEnabled();
   });

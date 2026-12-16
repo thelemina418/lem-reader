@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { loadArticleNotes, type ArticleNote } from "../../persistence/articleNotesStore";
 import { StatusRegion } from "../../ui/StatusRegion";
 // Issue #210 — the ONE article-note editing session (plain-text editor,
@@ -6,6 +6,13 @@ import { StatusRegion } from "../../ui/StatusRegion";
 // shared ArticleNoteEditor; this list host owns its entries, the Add
 // control, and focus return to the originating entry.
 import { ArticleNoteEditor } from "./ArticleNoteEditor";
+import {
+  entryMatches,
+  filtersActive,
+  matchRuns,
+  NO_FILTERS,
+  type EntryFilters,
+} from "./highlightsAndNotesModel";
 
 /** Article-level reflection list + editing host. No selectors, passage
  * navigation, or reading-location writes. The editing session itself is the
@@ -15,9 +22,17 @@ import { ArticleNoteEditor } from "./ArticleNoteEditor";
 export function ArticleNotes({
   articleId,
   onEditingChange,
+  filters = NO_FILTERS,
+  onNotesChange,
 }: {
   articleId: string;
   onEditingChange: (editing: boolean) => void;
+  /** Highlights and notes' search and filters: entries that don't match are
+   *  left out, and the group is absent while nothing matches a filter. */
+  filters?: EntryFilters;
+  /** Reports the listed notes (saved + recoverable drafts), so the host can
+   *  count them and offer their annotation tags as filters. */
+  onNotesChange?: (notes: readonly ArticleNote[]) => void;
 }) {
   const [notes, setNotes] = useState<ArticleNote[]>([]);
   const [drafts, setDrafts] = useState<ArticleNote[]>([]);
@@ -95,19 +110,65 @@ export function ArticleNotes({
       notes.some((n) => n.id === entry.id),
     );
   };
+  const listed = useMemo(
+    () =>
+      [...notes, ...drafts.filter((draft) => !notes.some((note) => note.id === draft.id))].sort(
+        (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
+      ),
+    [notes, drafts],
+  );
+  const notesChangeRef = useRef(onNotesChange);
+  notesChangeRef.current = onNotesChange;
+  useEffect(() => {
+    notesChangeRef.current?.(listed);
+  }, [listed]);
+  const filtering = filtersActive(filters);
+  const shown = listed.filter((note) =>
+    entryMatches(
+      { kind: "article-note", quote: "", note: note.text, tags: note.tags ?? [], unplaced: false },
+      filters,
+    ),
+  );
+  // Expanded in the Article notes view and while searching (a match is
+  // never clipped away); one calm line each in All.
+  const expanded = filters.type === "article-notes" || filters.query.trim().length > 0;
   const entryLabel = (note: ArticleNote): string =>
     // Issue #209 — a tag-only draft (no text yet) still identifies itself in
     // the list so the reader can reopen the recoverable draft; its tag names
     // stand in for the empty text.
     note.text.trim() ? note.text : note.tags?.length ? `Tags: ${note.tags.join(", ")}` : note.text;
+  // A filter that matches no article note leaves the group out entirely
+  // (while an editor session is open the group always stays).
+  if (session === null && filtering && shown.length === 0) {
+    return <StatusRegion className="visually-hidden">{status}</StatusRegion>;
+  }
   return (
-    <section ref={section} className="article-notes" aria-label="Article notes">
-      <h3>Article notes</h3>
-      {!session && (
-        <button ref={add} type="button" className="btn btn-quiet" onClick={() => open()}>
-          Add article note
-        </button>
-      )}
+    <section
+      ref={section}
+      className="article-notes"
+      aria-label="Article notes"
+      data-expanded={expanded ? "" : undefined}
+    >
+      <div className="article-notes-head">
+        <h3 id={`article-notes-title-${articleId}`}>
+          Article notes
+          {listed.length > 0 && (
+            <span className="hn-group-count" aria-hidden="true">
+              {new Intl.NumberFormat(navigator.language).format(listed.length)}
+            </span>
+          )}
+        </h3>
+        {!session && (
+          <button
+            ref={add}
+            type="button"
+            className="btn btn-quiet article-notes-add"
+            onClick={() => open()}
+          >
+            Add article note
+          </button>
+        )}
+      </div>
       {session ? (
         <ArticleNoteEditor
           key={session.initial.id}
@@ -126,24 +187,44 @@ export function ArticleNotes({
           }}
         />
       ) : (
-        <ol className="article-note-list">
-          {[...notes, ...drafts.filter((draft) => !notes.some((note) => note.id === draft.id))]
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
-            .map((note) => (
+        shown.length > 0 && (
+          <ol className="article-note-list">
+            {shown.map((note) => (
               <li key={note.id} data-article-note-id={note.id}>
                 <button
                   type="button"
-                  className="btn btn-quiet drawer-entry"
+                  className="drawer-entry article-note-entry"
+                  aria-label={entryLabel(note)}
                   onClick={(event) => {
                     event.currentTarget.focus();
                     openEntry(note);
                   }}
                 >
-                  {entryLabel(note)}
+                  <span className="article-note-text">
+                    {matchRuns(entryLabel(note), filters.query).map((run, i) =>
+                      run.match ? (
+                        <mark key={i} className="hn-match">
+                          {run.text}
+                        </mark>
+                      ) : (
+                        run.text
+                      ),
+                    )}
+                  </span>
+                  {(note.tags?.length ?? 0) > 0 && note.text.trim() && (
+                    <span className="hn-tags">
+                      {note.tags!.map((tag) => (
+                        <span key={tag} className="hn-tag">
+                          {tag}
+                        </span>
+                      ))}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}
-        </ol>
+          </ol>
+        )
       )}
       <StatusRegion>{status}</StatusRegion>
     </section>

@@ -181,14 +181,23 @@ import { CorrectionView, type CorrectionViewHandle } from "../reader/CorrectionV
 import { SelectionToolbarHost } from "../reader/annotations/SelectionToolbarHost";
 // Shared annotation panel for passage and drawer entry.
 import { HighlightControls } from "../reader/annotations/HighlightControls";
-import { AnnotationsDrawer } from "../reader/annotations/AnnotationsDrawer";
+// ADR 0025 — Highlights and notes: docked in the margin band where there is
+// room (a device setting), the modal sheet otherwise.
+import {
+  HighlightsAndNotes,
+  focusDockedPanel,
+  focusInDockedPanel,
+} from "../reader/annotations/HighlightsAndNotes";
+import { useDockBand } from "../reader/annotations/useDockBand";
+import { stepHighlight } from "../reader/annotations/highlightsAndNotesModel";
+import { visibleHighlightRect } from "../reader/annotations/notePlacement";
 import { MarginNotes } from "../reader/annotations/MarginNotes";
 // Issue #175 — the proportional drawer delete (issue #174 rules at the
 // drawer's Delete button) reads note presence + resolves the post-delete
 // focus target through the ONE shared helpers.
 import { hasNoteContent } from "../annotations/noteText";
 import { defaultSlotIndex } from "../annotations/highlightSlots";
-import { deleteHighlightNearPassage } from "../reader/annotations/highlightMarks";
+import { deleteHighlightNearPassage, visibleMarkForId } from "../reader/annotations/highlightMarks";
 // Reading details — tags and display details edited WHILE reading, in the
 // same dialog the library row opens.
 import { ReadingDetailsDialog } from "../ingestion/library/ReadingDetailsDialog";
@@ -3564,40 +3573,243 @@ export function ArticleView({
     };
   }, [fallbackFailure]);
 
+  // ── Highlights and notes (CONTEXT.md; ADR 0025) ─────────────────────────
+  // Docked: sits open in the margin band while there is room (a device
+  // setting); the band leaving hides it without turning it into a sheet.
+  // Sheet: App's drawerOpen, opened only when the reader asks.
+  const dockedSetting = settings.highlightsAndNotesDocked ?? false;
+  const annotationsAvailable = article !== null && correctionEntry === null;
+  const dockBandNow = useDockBand(annotationsAvailable);
+  const dockedVisible = annotationsAvailable && dockedSetting && dockBandNow !== null;
+  // The highlight the reader last moved to (a row, or highlight stepping).
+  const [currentHighlightId, setCurrentHighlightId] = useState<string | null>(null);
+  useEffect(() => {
+    setCurrentHighlightId(null);
+  }, [article?.id]);
+  // Where focus returns when the docked panel closes by Escape / ✕.
+  const dockOpenerRef = useRef<HTMLElement | null>(null);
+
+  /** Mark a just-located passage for a moment, without moving focus. */
+  const flashHighlight = useCallback((highlightId: string) => {
+    const marks = Array.from(
+      document.querySelectorAll<HTMLElement>("mark.highlight[data-highlight-id]"),
+    ).filter((m) => m.dataset.highlightId === highlightId);
+    for (const m of marks) m.setAttribute("data-located", "");
+    window.setTimeout(() => {
+      for (const m of marks) m.removeAttribute("data-located");
+    }, 1600);
+  }, []);
+
   /**
-   * Phase 5 Plan 05-03 (D5-11 navigate-back): drawer entry → passage.
-   *
-   * Closes the drawer, resolves the highlight's grapheme offset, then jumps
-   * through jumpToOffset (Issue #5 — the ONE mode-aware tail) and focuses
-   * the <mark> through its D4-07 settle guard (the reader navigated TO this
-   * highlight, so they expect to land on it).
-   *
-   * Ambiguous/orphan entries never call this (their jump button is disabled —
-   * the drawer component enforces ANNO-07's "never jump to an uncertain spot").
+   * Bring a highlight's passage into view through jumpToOffset (Issue #5 —
+   * the ONE mode-aware tail). `focusMark` lands keyboard focus on the
+   * <mark> (D4-07 settle guard); otherwise the passage is marked briefly
+   * and focus stays where it is (the docked list, ADR 0025).
    */
-  const handleNavigateBack = useCallback(
-    (highlightId: string) => {
+  const locateHighlight = useCallback(
+    (highlightId: string, focusMark: boolean, onLanded?: () => void) => {
       handoff.cancelPending();
       excursionRef.current = null; // issue #57 — a jump ends the excursion
-      onCloseDrawer();
       if (!article || !articleRef.current) return;
       const api = highlightApiRef.current;
       if (!api) return;
       const resolved = api.highlights.find((h) => h.record.id === highlightId);
       if (!resolved || !resolved.resolvedPosition) return;
-
+      setCurrentHighlightId(highlightId);
       jumpProgrammatically(article, resolved.resolvedPosition.start, {
         mode: isPaginated ? "paginated" : "scrolling",
         surface: surfaceRef.current,
         blocks: queryBlocks(articleRef.current),
         scrollAlignment: "center",
         onSettled: () => {
-          document.getElementById(`hl-${highlightId}`)?.focus();
+          if (focusMark) document.getElementById(`hl-${highlightId}`)?.focus();
+          else flashHighlight(highlightId);
+          onLanded?.();
         },
       });
     },
-    [article, isPaginated, onCloseDrawer, handoff, jumpProgrammatically],
+    [article, isPaginated, handoff, jumpProgrammatically, flashHighlight],
   );
+
+  /**
+   * Phase 5 Plan 05-03 (D5-11 navigate-back): an entry → its passage. The
+   * sheet closes and focus lands on the highlight; docked, the list stays
+   * and keeps focus (study entry after entry). Unplaced entries never call
+   * this (their row is disabled — ANNO-07).
+   */
+  const handleNavigateBack = useCallback(
+    (highlightId: string) => {
+      const fromSheet = drawerOpen;
+      if (fromSheet) onCloseDrawer();
+      locateHighlight(highlightId, fromSheet);
+    },
+    [drawerOpen, onCloseDrawer, locateHighlight],
+  );
+
+  /** Open the annotation panel on a highlight. Docked, the passage is
+   *  brought into view first and the panel opens within the entry. */
+  const handleOpenAnnotation = useCallback(
+    (highlightId: string) => {
+      const api = highlightApiRef.current;
+      if (!api) return;
+      if (dockedVisible && visibleHighlightRect(highlightId) === null) {
+        locateHighlight(highlightId, false, () => api.setOpenPopoverFor(highlightId));
+        return;
+      }
+      if (dockedVisible) setCurrentHighlightId(highlightId);
+      api.setOpenPopoverFor(highlightId);
+    },
+    [dockedVisible, locateHighlight],
+  );
+
+  /** Highlight stepping (CONTEXT.md): ] next, [ previous, in reading order;
+   *  filters never narrow it. From the reading, focus lands on the mark;
+   *  from the docked list, the list's entry takes focus instead. */
+  const stepToHighlight = useCallback(
+    (direction: "next" | "previous", fromPanel: boolean) => {
+      const api = highlightApiRef.current;
+      if (!api) return;
+      const focusedId =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.matches("mark.highlight[data-highlight-id]")
+          ? (document.activeElement.dataset.highlightId ?? null)
+          : null;
+      // The last current highlight anchors the step only while it is still
+      // on the reader's page — reading on from it starts fresh.
+      const anchoredId =
+        focusedId ??
+        (currentHighlightId !== null && visibleHighlightRect(currentHighlightId) !== null
+          ? currentHighlightId
+          : null);
+      const nextId = stepHighlight(
+        api.highlights.map((h) => ({
+          id: h.record.id,
+          start:
+            h.status === "ambiguous" || h.status === "orphan"
+              ? null
+              : (h.resolvedPosition?.start ?? null),
+        })),
+        direction,
+        { currentId: anchoredId, readingOffset: currentAnchorOffsetRef.current },
+      );
+      if (nextId === null) {
+        setAnnotationAnnouncement(
+          direction === "next" ? "No more highlights after this." : "No highlights before this.",
+        );
+        return;
+      }
+      locateHighlight(nextId, !fromPanel, () => {
+        if (!fromPanel) return;
+        const entry = Array.from(
+          document.querySelectorAll<HTMLElement>(".hn-panel .hn-entry"),
+        ).find((el) => el.dataset.highlightId === nextId);
+        entry?.querySelector<HTMLElement>(".hn-jump")?.focus();
+      });
+    },
+    [currentHighlightId, locateHighlight],
+  );
+  const stepRef = useRef(stepToHighlight);
+  stepRef.current = stepToHighlight;
+
+  /** The reader bar's Highlights and notes button (and the A key). */
+  const toggleAnnotations = useCallback(() => {
+    if (dockBandNow !== null && !drawerOpen) {
+      if (!dockedSetting) dockOpenerRef.current = document.activeElement as HTMLElement | null;
+      update({ highlightsAndNotesDocked: !dockedSetting });
+      return;
+    }
+    onToggleDrawer();
+  }, [dockBandNow, drawerOpen, dockedSetting, update, onToggleDrawer]);
+
+  const closeDockedPanel = useCallback(() => {
+    const hadFocus = focusInDockedPanel();
+    update({ highlightsAndNotesDocked: false });
+    if (!hadFocus) return;
+    requestAnimationFrame(() => {
+      const mark = currentHighlightId !== null ? visibleMarkForId(currentHighlightId) : null;
+      const opener = dockOpenerRef.current;
+      const target =
+        mark ??
+        (opener?.isConnected ? opener : null) ??
+        document.querySelector<HTMLElement>(".annotations-trigger");
+      target?.focus();
+    });
+  }, [update, currentHighlightId]);
+
+  // Keys from the reading: ] / [ step between highlights; A opens (or moves
+  // into) Highlights and notes; F6 moves between it and the reading.
+  const annotationKeysRef = useRef({
+    toggleAnnotations,
+    dockedVisible,
+    dockAvailable: dockBandNow !== null,
+    drawerOpen,
+    currentHighlightId,
+  });
+  annotationKeysRef.current = {
+    toggleAnnotations,
+    dockedVisible,
+    dockAvailable: dockBandNow !== null,
+    drawerOpen,
+    currentHighlightId,
+  };
+  useEffect(() => {
+    if (!article || !articleEl) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const keys = annotationKeysRef.current;
+      if (event.key === "F6" && keys.dockedVisible) {
+        event.preventDefault();
+        if (focusInDockedPanel()) {
+          // Back to the reading: the current highlight while it is in view,
+          // else the first block in view (focusable only programmatically).
+          const id = keys.currentHighlightId;
+          const mark =
+            id !== null && visibleHighlightRect(id) !== null ? visibleMarkForId(id) : null;
+          if (mark) {
+            mark.focus();
+          } else {
+            const top = articleRef.current?.getBoundingClientRect().top ?? 0;
+            const block = Array.from(
+              articleRef.current?.querySelectorAll<HTMLElement>("[data-block-index]") ?? [],
+            ).find((el) => {
+              if (el.closest(".article-body-measurement")) return false;
+              const r = el.getBoundingClientRect();
+              return r.height > 0 && r.top >= Math.max(top, 0) && r.top < window.innerHeight;
+            });
+            if (block) {
+              if (!block.hasAttribute("tabindex")) block.tabIndex = -1;
+              block.focus({ preventScroll: true });
+            }
+          }
+        } else {
+          dockOpenerRef.current = document.activeElement as HTMLElement | null;
+          focusDockedPanel();
+        }
+        return;
+      }
+      if (isFormField(event.target) || correctionActiveRef.current) return;
+      if (event.key === "]" || event.key === "[") {
+        event.preventDefault();
+        stepRef.current(event.key === "]" ? "next" : "previous", false);
+        return;
+      }
+      if (event.key === "a" || event.key === "A") {
+        event.preventDefault();
+        dockOpenerRef.current = document.activeElement as HTMLElement | null;
+        if (keys.dockedVisible) {
+          focusDockedPanel();
+        } else if (keys.dockAvailable) {
+          keys.toggleAnnotations();
+          // Focus follows once the panel has rendered.
+          requestAnimationFrame(() => requestAnimationFrame(() => focusDockedPanel()));
+        } else if (!keys.drawerOpen) {
+          keys.toggleAnnotations();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [article, articleEl]);
 
   // ── Phase 18 Plan 18-02: TOC entry activation (ORNT-01/03, D18-03) ──
 
@@ -4052,8 +4264,9 @@ export function ArticleView({
         onToggleDetails={onToggleDetails}
         tocOpen={tocOpen}
         onToggleToc={onToggleToc}
-        drawerOpen={drawerOpen}
-        onToggleAnnotations={onToggleDrawer}
+        drawerOpen={drawerOpen || dockedVisible}
+        annotationsDock={dockBandNow !== null}
+        onToggleAnnotations={toggleAnnotations}
         annotationCount={annotationCount}
         onToggleMode={handleToggleMode}
         correctionViewActive={correctionEntry !== null}
@@ -4807,7 +5020,7 @@ export function ArticleView({
                   (this branch), and hidden while the annotations drawer is
                   open. Position:fixed, outside the <article> — the measured
                   column is never touched. */}
-              {settings.showMarginNotes && !drawerOpen && (
+              {settings.showMarginNotes && !drawerOpen && !dockedVisible && (
                 <MarginNotes mode={isPaginated ? "paginated" : "scrolling"} />
               )}
             </>
@@ -4849,49 +5062,45 @@ export function ArticleView({
             book={tocBook}
             onActivate={handleTocJump}
           />
-          {/* Phase 5 Plan 05-03 Task 2: AnnotationsDrawer — native <dialog>
-            reading-order list + empty-state + navigate-back. Reads highlights
-            from useHighlightOverlay(); the onNavigate handler runs D5-11
-            (fragmentContainingOffset/commitTurn paginated OR findScrollTarget/
-            scrollIntoView scrolling → focus the <mark>). onEditNote opens the
-            unified annotation panel. Issue #175: the drawer's Delete no longer
-            detours through the editor — it applies the SAME #174
-            proportionality as the controls: a noted highlight opens the
-            panel's inline delete confirmation; a no-note highlight deletes immediately,
-            with focus restored near the passage (the shared mark helper). */}
-          <AnnotationsDrawer
-            articleId={article.id}
-            open={drawerOpen}
-            onClose={onCloseDrawer}
-            onNavigate={handleNavigateBack}
-            onEditNote={(id) => {
-              const api = highlightApiRef.current;
-              if (api) api.setOpenPopoverFor(id);
-            }}
-            onDelete={(id) => {
-              const api = highlightApiRef.current;
-              if (!api) return;
-              const target = api.highlights.find((h) => h.record.id === id);
-              if (hasNoteContent(target?.note?.text ?? "")) {
-                // Noted → the panel opens on its inline delete confirmation
-                // (Keep has the default focus). The trigger capture lands on
-                // this drawer button, so Keep restores here.
-                api.setConfirmDeleteFor(id);
-                return;
-              }
-              // No note (empty or whitespace-only) → delete immediately via
-              // the ONE shared routine (focus stays near the passage;
-              // best-effort behind the drawer modal — the block focus is
-              // honored once the drawer closes). The helper resolves false —
-              // never rejects — on a failed write (routed to StorageBanner +
-              // rolled back in memory; the row stays), so fire-and-forget is
-              // safe (the issue #174 undo-path discipline).
-              void deleteHighlightNearPassage(api.deleteHighlight, id);
-            }}
-            onExportHighlights={handleExportHighlights}
-            exportingHighlights={exportingHighlights}
-            reviewHref={`#/notebook?article=${article.id}`}
-          />
+          {/* Highlights and notes (CONTEXT.md; ADR 0025): docked in the
+            margin band while it sits open and there is room, else the modal
+            sheet on request. Rows locate their passage; Open opens the
+            annotation panel (docked: within the entry), which holds Delete.
+            An unplaced highlight keeps a direct Delete with the issue #174
+            proportionality (no passage to open a panel on). */}
+          {correctionEntry === null && (
+            <HighlightsAndNotes
+              key={article.id}
+              articleId={article.id}
+              placement={dockedVisible ? "docked" : "sheet"}
+              open={dockedVisible || drawerOpen}
+              band={dockBandNow}
+              currentId={currentHighlightId}
+              getReadingOffset={() => currentAnchorOffsetRef.current}
+              tintBases={highlightBasesMemo}
+              onClose={dockedVisible ? closeDockedPanel : onCloseDrawer}
+              onLocate={handleNavigateBack}
+              onOpen={handleOpenAnnotation}
+              onDelete={(id) => {
+                const api = highlightApiRef.current;
+                if (!api) return;
+                const target = api.highlights.find((h) => h.record.id === id);
+                if (hasNoteContent(target?.note?.text ?? "")) {
+                  // Noted → the panel opens on its inline delete
+                  // confirmation (Keep has the default focus).
+                  api.setConfirmDeleteFor(id);
+                  return;
+                }
+                // No note → delete at once via the ONE shared routine (it
+                // resolves false on a failed write, never rejects).
+                void deleteHighlightNearPassage(api.deleteHighlight, id);
+              }}
+              onStep={(direction) => stepRef.current(direction, true)}
+              onExportHighlights={handleExportHighlights}
+              exportingHighlights={exportingHighlights}
+              notebookHref={`#/notebook?article=${article.id}`}
+            />
+          )}
         </HighlightOverlayProvider>
         {/* Issue #40: the fixed compact transport bar — mounted in BOTH
             reading modes (manual turning/scrolling during playback is still

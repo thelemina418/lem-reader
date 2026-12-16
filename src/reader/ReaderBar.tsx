@@ -58,6 +58,9 @@ interface ReaderBarProps {
   /** Highlights and notes: the drawer's open state, its toggle, and the
    * count shown as a badge and spoken in the name. */
   drawerOpen: boolean;
+  /** ADR 0025 — true while Highlights and notes would dock in the margin
+   *  (a non-modal region, so the button announces no dialog). */
+  annotationsDock?: boolean;
   onToggleAnnotations: () => void;
   annotationCount: number;
   /** The reading-mode toggle (ArticleView's anchor-capturing path, shared
@@ -87,6 +90,7 @@ export function ReaderBar({
   tocOpen,
   onToggleToc,
   drawerOpen,
+  annotationsDock = false,
   onToggleAnnotations,
   annotationCount,
   onToggleMode,
@@ -190,7 +194,7 @@ export function ReaderBar({
           aria-label={
             annotationCount > 0 ? `Highlights and notes, ${formattedCount}` : "Highlights and notes"
           }
-          aria-haspopup="dialog"
+          aria-haspopup={annotationsDock ? undefined : "dialog"}
           aria-expanded={drawerOpen}
         >
           <BookmarkIcon />
