@@ -684,7 +684,8 @@ test.describe("TOC navigation (18-04 — corpus extension)", () => {
     // Scroll down past "Beta section": the current entry FOLLOWS the spy
     // (the panel stays open — the rail is a persistent companion at this
     // viewport, so the change is observable live). Block-start alignment
-    // puts the heading ABOVE the 48px sentinel the spy measures against.
+    // lands the heading on the reading line, inside the sentinel band the
+    // spy measures against (issue #215).
     const beta = articleHeading(page, "Beta section");
     await beta.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await expect.poll(currentEntryText, { timeout: 3_000 }).toContain("Beta section");
@@ -979,5 +980,127 @@ test.describe("TOC outside dismissal (every width)", () => {
     await page.getByRole("button", { name: "Reading settings" }).click();
     await expect(page.locator(".toc-panel")).toBeHidden();
     await expect(page.getByRole("heading", { name: "Reading settings" })).toBeVisible();
+  });
+});
+
+// Issue #215 — where a Contents jump lands (CONTEXT.md **Contents entry**):
+// scrolling brings the heading into view just below the sticky chrome, never
+// under it; pages turn to the page holding the heading and mark it there,
+// with no change to the page breaks.
+test.describe("Contents jump landing (#215)", () => {
+  test("scrolling: the heading lands below the sticky header and ribbon, and is the current entry", async ({
+    page,
+  }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+    await toggleMode(page); // paginated → scrolling
+
+    await openToc(page);
+    await page
+      .getByRole("navigation", { name: "Table of contents" })
+      .getByRole("link", { name: "Gamma section" })
+      .click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const landing = () =>
+      page.evaluate(() => {
+        const heading = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "[data-block-index]:not(.article-body-measurement [data-block-index])",
+          ),
+        ).find((el) => el.textContent?.includes("Gamma section"));
+        const header = document.querySelector(".app-header");
+        const ribbon = document.querySelector(".progress-hairline-viewport");
+        if (!heading || !header) return null;
+        const ribbonRect = ribbon?.getBoundingClientRect();
+        // The sticky chrome's bottom: the header, or the ribbon under it.
+        const chromeBottom = Math.max(
+          header.getBoundingClientRect().bottom,
+          ribbonRect && ribbonRect.top < window.innerHeight / 2 ? ribbonRect.bottom : 0,
+        );
+        return {
+          top: heading.getBoundingClientRect().top,
+          chromeBottom,
+          focused: document.activeElement === heading,
+        };
+      });
+
+    await expect.poll(async () => (await landing())?.focused ?? false).toBe(true);
+    const landed = await landing();
+    expect(landed).not.toBeNull();
+    expect(landed!.top, "the heading clears the sticky chrome").toBeGreaterThanOrEqual(
+      landed!.chromeBottom,
+    );
+    expect(landed!.top, "with only a small margin below it").toBeLessThanOrEqual(
+      landed!.chromeBottom + 24,
+    );
+
+    // The scroll save and the section spy read the same line: the landed
+    // heading is the reader's current place, not the section before it.
+    await openToc(page);
+    await expect
+      .poll(
+        () =>
+          page
+            .getByRole("navigation", { name: "Table of contents" })
+            .locator('[aria-current="true"]')
+            .textContent(),
+        { timeout: 3_000 },
+      )
+      .toContain("Gamma section");
+  });
+
+  test("pages: the destination heading is on the visible page and marked, and the page breaks hold", async ({
+    page,
+  }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+
+    await openToc(page);
+    await page
+      .getByRole("navigation", { name: "Table of contents" })
+      .getByRole("link", { name: "Nested under beta" })
+      .click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const destination = articleHeading(page, "Nested under beta");
+    await expect(destination).toBeVisible();
+    await expect(destination).toBeFocused();
+    await expect(destination).toHaveClass(/\bdestination-mark\b/);
+
+    const pageState = () =>
+      page.evaluate(() => {
+        const fragment = document.querySelector(".page-fragment");
+        return {
+          indicator: document.querySelector(".page-indicator")?.textContent ?? "",
+          blocks: Array.from(
+            fragment?.querySelectorAll<HTMLElement>("[data-block-index]") ?? [],
+            (el) => el.dataset.blockIndex,
+          ).join(","),
+        };
+      });
+    const marked = await pageState();
+
+    // On the visible page, and painted distinctly: a shape (the rule along
+    // its foot) as well as a tint — not colour alone.
+    const paint = await destination.evaluate((el) => {
+      const viewport = el.closest(".page-viewport")!.getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        inside: rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1,
+        boxShadow: style.boxShadow,
+        background: style.backgroundColor,
+      };
+    });
+    expect(paint.inside, "the heading sits on the visible page").toBe(true);
+    expect(paint.boxShadow).not.toBe("none");
+    expect(paint.background).not.toBe("rgba(0, 0, 0, 0)");
+
+    // The mark leaves with the jump's focus, and marking changed no page
+    // break: the same page holds the same blocks with and without it.
+    await destination.evaluate((el) => el.blur());
+    await expect(destination).not.toHaveClass(/\bdestination-mark\b/);
+    expect(await pageState()).toEqual(marked);
   });
 });

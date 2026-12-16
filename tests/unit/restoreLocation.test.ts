@@ -28,6 +28,7 @@ import {
   computeTopVisibleOffset,
   findScrollTarget,
   normalizeElText,
+  readingLinePx,
 } from "../../src/reader/restoreLocation";
 
 function parseArticle(raw: unknown): CanonicalArticle {
@@ -257,5 +258,23 @@ describe("findScrollTarget round-trips with normalizeText block boundaries", () 
     // blocks' canonical text with BLOCK_SEPARATOR.
     const bodyText = ["Title", "Body one.", "code\n  here"].join(BLOCK_SEPARATOR);
     expect(consumed).toBe(graphemeClusters(bodyText, article.lang).length);
+  });
+});
+
+describe("readingLinePx — the line a Contents jump lands on (issue #215)", () => {
+  it("reads the element's resolved scroll-margin-top", () => {
+    const el = document.createElement("p");
+    el.style.scrollMarginTop = "60px";
+    document.body.append(el);
+    expect(readingLinePx(el)).toBe(60);
+    el.remove();
+  });
+
+  it("falls back to the 48px header when no margin resolves", () => {
+    const el = document.createElement("p");
+    document.body.append(el);
+    expect(readingLinePx(el)).toBe(48);
+    expect(readingLinePx(undefined)).toBe(48);
+    el.remove();
   });
 });

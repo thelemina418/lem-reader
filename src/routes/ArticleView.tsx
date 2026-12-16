@@ -436,6 +436,20 @@ function focusBandControl(selector: string): void {
   document.querySelector<HTMLElement>(".header-overflow-toggle")?.focus({ preventScroll: true });
 }
 
+/**
+ * Issue #215 — the destination mark (CONTEXT.md **Contents entry**): a
+ * Contents heading jump marks its heading so, in pages, the reader sees which
+ * heading on the page they jumped to (app.css paints it on the paginated
+ * surface only). The mark lasts while the heading holds the jump's focus and
+ * leaves with it. Idempotent across the settle guard's double call: a marked
+ * heading already has its blur listener.
+ */
+function markDestination(el: HTMLElement): void {
+  if (el.classList.contains("destination-mark")) return;
+  el.classList.add("destination-mark");
+  el.addEventListener("blur", () => el.classList.remove("destination-mark"), { once: true });
+}
+
 function formatDate(iso: string): string {
   // The ONE date voice (formatIsoDate) — medium style.
   return formatIsoDate(iso, "medium");
@@ -3674,6 +3688,7 @@ export function ArticleView({
           if (!el) return;
           el.tabIndex = -1;
           el.classList.add("toc-destination"); // the :focus-visible ring hook
+          markDestination(el);
           el.focus();
         },
       });

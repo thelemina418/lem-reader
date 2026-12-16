@@ -78,13 +78,6 @@ export interface UseScrollSaveReturn {
   saveLocationNow: ScheduleLocationSave;
 }
 
-/**
- * Approximate header height in CSS pixels — used to identify the "topmost
- * visible block" as the last block whose top edge has scrolled past the
- * header line. Mirrors SectionAnnouncer's HEADER_PX.
- */
-const HEADER_PX = 48;
-
 interface UseScrollSaveOptions {
   /**
    * Invoked when a save fails (STATE-05). When provided, ArticleView wires
@@ -156,7 +149,11 @@ export function useScrollSave(
     const articleEl = articleElRef.current;
     if (!articleEl) return 0;
     const blocks = queryBlocks(articleEl);
-    return computeTopVisibleOffset(article, blocks, HEADER_PX);
+    // The "topmost visible block" is the last block whose top has crossed
+    // the reading line (computeTopVisibleOffset's default — issue #215: the
+    // line under the sticky chrome a Contents jump lands on, shared with
+    // the section spy).
+    return computeTopVisibleOffset(article, blocks);
   }
 
   /**

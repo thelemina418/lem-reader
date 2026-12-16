@@ -96,6 +96,14 @@
      offset and page budget that clears the header spends this, so the
      page fills the screen and the ribbon keeps its placement. */
   --header-h: 48px;
+  /* Issue #215 — the reading line: how far below the viewport top the
+     sticky chrome ends (the header's share + the ribbon's top share) plus a
+     small breath. A Contents jump in scrolling mode lands its heading here
+     (scroll-margin-top on the reading blocks, below), and the scroll save
+     and section spy read the same line back (readingLinePx), so a landed
+     heading is the reader's current place. When the reader bar replaces
+     the header's share, only this sum changes. */
+  --reading-line: calc(var(--header-h) + var(--ribbon-top) + var(--space-sm));
   --band-edge: var(--brass-bright);
   --lit-underline: var(--brass-bright);
   /* Warm paper (sepia) — the optional manila reading room, a deliberate
@@ -7019,6 +7027,36 @@ main:has(.readaloud-bar)
  * transparent border, 4px radius, --ink-soft rest, --accent on hover and
  * ONLY when [aria-expanded="true"] (the quiet-chrome open-state
  * discipline). NO aria-haspopup — the panel is not a dialog (Pitfall 3). */
+
+/* Issue #215 — scrolling mode: a block (or note) scrolled into view lands
+ * at the reading line, below the sticky chrome, never under it. Scoped to
+ * the scrolling reading surface: the paginated page viewport never scrolls
+ * (a margin there must not reach page geometry), and the correction view
+ * lands frames on its own line. */
+.article-body:not(.paginated-surface, .correction-view-body) :is([data-block-index], [id]) {
+  scroll-margin-top: var(--reading-line);
+}
+
+/* Issue #215 — the destination mark (CONTEXT.md **Contents entry**): in
+ * pages, a Contents jump turns to the page holding the heading and marks the
+ * heading there, since it need not sit at the page top. ArticleView adds
+ * .destination-mark on a Contents heading jump only (never a highlight jump
+ * or a chapter arrival) and drops it when the heading loses focus. Paint
+ * only — tint plus a rule along the heading's foot, no box change — so page
+ * breaks never move. A shape cue as well as a tint (not colour alone); no
+ * animation, so reduced motion has nothing to stop. */
+.paginated-surface .destination-mark {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 -3px 0 var(--accent);
+  border-radius: var(--radius-xs);
+}
+@media (forced-colors: active) {
+  /* Forced colours drop box-shadow and the tint; an underline survives. */
+  .paginated-surface .destination-mark {
+    text-decoration: underline 3px;
+    text-underline-offset: 0.2em;
+  }
+}
 
 /* .toc-destination — the jump destination heading/block element (the class
  * is applied imperatively by ArticleView's handleTocJump alongside
