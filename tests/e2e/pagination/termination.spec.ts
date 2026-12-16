@@ -1,6 +1,6 @@
 // tests/e2e/pagination/termination.spec.ts
 // PAGE-03c — Termination: finite pages[] with pages.length <= 300; bounded
-// wall-clock. The three termination guards (0.75 atomic-oversize threshold,
+// wall-clock. The three termination guards (0.85 atomic-oversize threshold,
 // 300-page ceiling, zero-progress / unsplittable-block-overflow) guarantee
 // the engine never loops.
 //
@@ -97,7 +97,7 @@ test.describe("PAGE-03c termination (04-05)", () => {
     page,
   }) => {
     // Crank the font size to the max (24) + reduce the viewport until an
-    // atomic block is likely to exceed 75% of page height. The engine must
+    // atomic block is likely to exceed 85% of page height. The engine must
     // emit dom-fallback (status "fallback") rather than hang or produce a
     // pathological page count.
     const pageErrors: string[] = [];

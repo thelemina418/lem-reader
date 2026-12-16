@@ -82,10 +82,12 @@ import { applyLineWidowOrphan, HEADING_WIDOW_LINES, SPLIT_WIDOW_LINES } from "./
  * PAGE-04 termination guard 1: an atomic block whose measured height
  * exceeds this fraction of the page content-box height triggers a
  * whole-article fallback (status "fallback" + dom-fallback diagnostic).
- * The 0.75 threshold leaves room for a heading + a few lines of the next
- * block, preserving spatial context before the engine gives up.
+ * The 0.85 threshold leaves room for a few lines of the next block,
+ * preserving spatial context before the engine gives up. It was 0.75 until
+ * the reader bar (issue #212) took ~32px from every page and pushed a
+ * laptop-sized video embed card (~392px of a 520px page) into fallback.
  */
-const OVERSIZE_THRESHOLD = 0.75;
+const OVERSIZE_THRESHOLD = 0.85;
 
 /**
  * PAGE-04 termination guard 2: the absolute page-count ceiling. If the

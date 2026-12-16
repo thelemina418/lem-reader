@@ -122,7 +122,7 @@ function itemsRawText(items: { content: Block[] }[]): string {
  *
  * The atomic set (figure, footnote-reference, unsupported) NEVER splits:
  * if the block does not fit on the current page, the orchestrator moves it
- * whole to the next page (subject to the 75% oversize fallback per PAGE-04).
+ * whole to the next page (subject to the 85% oversize fallback per PAGE-04).
  *
  * The splitting set (paragraph, heading, blockquote, bulleted-list,
  * numbered-list, code-block) carries a split decision; the orchestrator chooses the

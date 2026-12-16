@@ -2,7 +2,7 @@
 // PAGE-04 termination guard coverage: the engine MUST never infinite-loop on
 // adversarial input. Three guards (per UI-SPEC §23 + RESEARCH §Common Pitfalls 6):
 //
-//   1. Per-block oversize: an atomic block whose measured height > 75% of
+//   1. Per-block oversize: an atomic block whose measured height > 85% of
 //      the page content-box height → status "fallback" + dom-fallback.
 //   2. Page-count ceiling: > 300 pages for a single article revision →
 //      status "fallback" + dom-fallback.
@@ -87,7 +87,7 @@ function trackingBus(): { bus: DiagnosticBus; events: DiagnosticEvent[] } {
 
 // ─── Guard 1: per-block oversize ───────────────────────────────────────────
 
-describe("PAGE-04 termination guard 1 — atomic block oversize (>75% page)", () => {
+describe("PAGE-04 termination guard 1 — atomic block oversize (>85% page)", () => {
   it("atomic figure at 80% page height yields status 'fallback' + dom-fallback", () => {
     const article = parseArticle([
       {
@@ -97,12 +97,12 @@ describe("PAGE-04 termination guard 1 — atomic block oversize (>75% page)", ()
         caption: [{ text: "caption" }],
       },
     ]);
-    const measurement = measurementStub([{ kind: "figure", heightPx: 80, lineCount: 1 }]);
+    const measurement = measurementStub([{ kind: "figure", heightPx: 90, lineCount: 1 }]);
     const { bus, events } = trackingBus();
     const result = paginateDocument({
       article,
       measurement,
-      pageContentBoxHeightPx: 100, // 80/100 = 0.8 > 0.75
+      pageContentBoxHeightPx: 100, // 90/100 = 0.9 > 0.85
       diagnostics: bus,
       signal: new AbortController().signal,
     });
@@ -112,7 +112,7 @@ describe("PAGE-04 termination guard 1 — atomic block oversize (>75% page)", ()
     expect(events.filter((e) => e.kind === "dom-fallback")).toHaveLength(1);
   });
 
-  it("atomic block at exactly 75% page is ALLOWED (strictly-greater threshold)", () => {
+  it("atomic block at exactly 85% page is ALLOWED (strictly-greater threshold)", () => {
     const article = parseArticle([
       {
         kind: "figure",
@@ -121,7 +121,7 @@ describe("PAGE-04 termination guard 1 — atomic block oversize (>75% page)", ()
         caption: [{ text: "cap" }],
       },
     ]);
-    const measurement = measurementStub([{ kind: "figure", heightPx: 75, lineCount: 1 }]);
+    const measurement = measurementStub([{ kind: "figure", heightPx: 85, lineCount: 1 }]);
     const { bus } = trackingBus();
     const result = paginateDocument({
       article,

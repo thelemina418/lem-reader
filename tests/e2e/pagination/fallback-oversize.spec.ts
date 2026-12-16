@@ -2,14 +2,14 @@
 // PAGE-04 — Oversized or unsupported content produces an understandable
 // diagnostic and a usable scrolling fallback at the same passage.
 //
-// SCENARIO: An atomic block (e.g. a tall code-block) larger than 75% of the
+// SCENARIO: An atomic block (e.g. a tall code-block) larger than 85% of the
 // page height triggers the dom-fallback diagnostic + flips the session to
 // scrolling at the same D-05 offset. The persisted readingMode preference is
 // NOT overwritten (session-only flip). The fallback banner appears with the
 // UI-SPEC copy.
 //
 // Two trigger paths are exercised:
-//   (a) Crank font size + reduce viewport until an atomic block exceeds 75%
+//   (a) Crank font size + reduce viewport until an atomic block exceeds 85%
 //       page height (oversize guard 1).
 //   (b) A fixture with container blocks (blockquote/lists) trips the MVP
 //       block-element-mismatch fallback (engine guard) — proven here so the
@@ -54,7 +54,7 @@ test.describe("PAGE-04 fallback on oversize (04-05)", () => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(String(err)));
 
-    // Tiny viewport + max font (24) stresses the geometry toward the 75%
+    // Tiny viewport + max font (24) stresses the geometry toward the 85%
     // atomic-oversize threshold. technical-post has tall code blocks.
     await page.setViewportSize({ width: 320, height: 420 });
     await page.goto(`${BASE}/#/article/technical-post`);
