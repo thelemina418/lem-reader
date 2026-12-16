@@ -250,15 +250,19 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
   // fits within the row's content box, and the two groups never overlap
   // (start's right edge ≤ controls' left edge). Measured slack at the
   // tightest cell: 10px between groups on all three engines (15-04).
-  test("(5) 320×640 reader header: one row — no wrap, no horizontal overflow", async ({ page }) => {
+  //
+  // Issue #212 — the reading tools moved to the reader bar, so the Reader's
+  // tightest row is the bar now: the same one-row truths are pinned on it
+  // (its start group — back, title, pencil — against its tools).
+  test("(5) 320×640 reader bar: one row — no wrap, no horizontal overflow", async ({ page }) => {
     await page.goto(`${BASE}/#/article/${FIXTURES[0]}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.setViewportSize({ width: NARROW.width, height: NARROW.height });
 
     const geom = await page.evaluate(() => {
-      const header = document.querySelector<HTMLElement>(".app-header");
-      const start = document.querySelector<HTMLElement>(".header-start");
-      const controls = document.querySelector<HTMLElement>(".header-controls");
+      const header = document.querySelector<HTMLElement>(".reader-bar");
+      const start = document.querySelector<HTMLElement>(".reader-bar-start");
+      const controls = document.querySelector<HTMLElement>(".reader-bar-tools");
       if (!header || !start || !controls) return null;
       return {
         scrollHeight: header.scrollHeight,
@@ -272,7 +276,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
         controlsRight: controls.getBoundingClientRect().right,
       };
     });
-    expect(geom, ".app-header must be mounted").not.toBeNull();
+    expect(geom, ".reader-bar must be mounted").not.toBeNull();
     expect(
       geom!.scrollHeight,
       `header must not wrap at 320×640 (scrollHeight ${geom!.scrollHeight} vs clientHeight ${geom!.clientHeight})`,

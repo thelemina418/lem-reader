@@ -66,7 +66,7 @@ test.describe("READ-05 progress hairline", () => {
         }
         await page.evaluate(() => document.fonts.ready);
 
-        const header = await page.locator(".app-header").boundingBox();
+        const header = await page.locator(".reader-bar").boundingBox();
         const track = await page.locator(".progress-hairline-viewport").boundingBox();
         expect(header).not.toBeNull();
         expect(track).not.toBeNull();

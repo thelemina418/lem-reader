@@ -893,8 +893,8 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
         } else {
           // PAGE-04 fallback — Plan 04-05 wires the banner + session-mode flip
           // in ArticleView via the DiagnosticBus subscription (the engine
-          // already emitted dom-fallback). Render nothing here; the shared
-          // <article> header stays visible so the surface isn't blank chrome.
+          // already emitted dom-fallback). Render nothing here; the reader
+          // bar above the surface stays, so the view isn't blank chrome.
           publishDev(devPublication.current, null, 0, "fallback");
           commitPages(null, 0, "fallback");
         }

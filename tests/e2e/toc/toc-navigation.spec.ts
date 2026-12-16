@@ -1009,11 +1009,12 @@ test.describe("Contents jump landing (#215)", () => {
             "[data-block-index]:not(.article-body-measurement [data-block-index])",
           ),
         ).find((el) => el.textContent?.includes("Gamma section"));
-        const header = document.querySelector(".app-header");
+        // Issue #212 — the sticky chrome ends at the reader bar.
+        const header = document.querySelector(".reader-bar");
         const ribbon = document.querySelector(".progress-hairline-viewport");
         if (!heading || !header) return null;
         const ribbonRect = ribbon?.getBoundingClientRect();
-        // The sticky chrome's bottom: the header, or the ribbon under it.
+        // The sticky chrome's bottom: the reader bar, or the ribbon under it.
         const chromeBottom = Math.max(
           header.getBoundingClientRect().bottom,
           ribbonRect && ribbonRect.top < window.innerHeight / 2 ? ribbonRect.bottom : 0,

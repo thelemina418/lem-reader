@@ -2,8 +2,8 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Reading details (CONTEXT.md) — the one editor for an article's tags and
- * display details. ONE home for opening it from the reader's band and for
- * committing it, so specs never re-derive the overflow-disclosure dance.
+ * display details. ONE home for opening it from the reader bar and for
+ * committing it.
  * Tags typed into it are a draft until Save.
  */
 
@@ -17,14 +17,12 @@ export function readingDetailsTagInput(page: Page): Locator {
   return page.locator("input#reading-details-tags-input");
 }
 
-/** Open Reading details from the reader's header band (opening the phone
- *  band's "More reading tools" disclosure first when it is folded). */
+/** Open Reading details from the reader bar's pencil beside the title
+ *  (issue #212 — never folded, at every width). */
 export async function openReadingDetails(page: Page): Promise<Locator> {
-  const more = page.locator(".app-header .header-overflow-toggle");
-  if (await more.isVisible()) await more.click();
   await page
-    .locator(".app-header")
-    .getByRole("button", { name: "Reading details", exact: true })
+    .locator(".reader-bar")
+    .getByRole("button", { name: "Edit reading details", exact: true })
     .click();
   const dialog = readingDetailsDialog(page);
   await expect(dialog).toBeVisible();

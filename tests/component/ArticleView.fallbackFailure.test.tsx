@@ -14,7 +14,6 @@
 // (tests/component/ArticleView.test.tsx G4 note). The DEV __lemDiagnosticBus
 // hook is the ONE sanctioned injection seam (T-04-17).
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { createRef } from "react";
 import { render, screen, waitFor, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -68,14 +67,17 @@ async function renderPaginatedArticle(article?: CanonicalArticle): Promise<void>
     <SettingsProvider>
       <ArticleView
         articleId={full.id}
-        modeToggleHandlerRef={createRef()}
         drawerOpen={false}
+        onToggleDrawer={() => {}}
         onCloseDrawer={() => {}}
         detailsOpen={false}
+        onToggleDetails={() => {}}
         onCloseDetails={() => {}}
         tocOpen={false}
+        onToggleToc={() => {}}
         onCloseToc={() => {}}
-        onAnnotationCountChange={() => {}}
+        settingsOpen={false}
+        onOpenSettings={() => {}}
         hasAppHistory={false}
       />
     </SettingsProvider>,

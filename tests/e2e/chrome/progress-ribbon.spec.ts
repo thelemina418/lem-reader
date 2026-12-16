@@ -86,7 +86,7 @@ test.describe("progress ribbon (issue #168)", () => {
 
   test("4px is the default, directly under the header", async ({ page }) => {
     await openPaginated(page, FIXTURE, { width: 1280, height: 800 });
-    const header = await page.locator(".app-header").boundingBox();
+    const header = await page.locator(".reader-bar").boundingBox();
     const track = await ribbon(page).boundingBox();
     expect(track!.height).toBe(4);
     expect(track!.y).toBe(header!.y + header!.height);

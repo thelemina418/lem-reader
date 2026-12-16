@@ -252,7 +252,8 @@ test.describe("reading-control contrast (issue #192)", () => {
     const id = await seedLedger(page, "light");
     await openArticle(page, id);
 
-    const header = (await page.locator(".app-header").boundingBox())!;
+    // Issue #212 — the reading tools live in the reader bar.
+    const header = (await page.locator(".reader-bar").boundingBox())!;
     const toggle = (await modeToggle(page).boundingBox())!;
     const trigger = (await drawerTrigger(page).boundingBox())!;
     const badge = (await page.locator(".annotations-trigger-badge").boundingBox())!;

@@ -4,7 +4,6 @@
 // the body). The repository seam (openArticle) is mocked so the test asserts
 // COMPONENT behavior in isolation.
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { createRef } from "react";
 import { render, screen, waitFor, act } from "@testing-library/react";
 
 // vi.mock is hoisted above imports — the factory must not reference outer
@@ -43,42 +42,31 @@ const loadLocationMock = vi.mocked(loadLocation);
  * throws. DEFAULT_SETTINGS + an in-memory provider are sufficient: the
  * measurement engine runs but its commit lands in DEV-only debug state,
  * not in any element this test asserts on.
- *
- * Phase 4 Plan 04-04 cascade: ArticleView now requires a modeToggleHandlerRef
- * (the D4-10 bridge to the header ModeToggle). The test passes a fresh ref.
  */
 function renderWithProvider(ui: React.ReactElement) {
   return render(<SettingsProvider>{ui}</SettingsProvider>);
 }
 
-/** Build the required ArticleView props, including the D4-10 bridge ref +
- * Phase 5 Plan 05-03 drawer/annotation-count props + the Plan 13-04 back-
+/** Build the required ArticleView props: the reader bar's toggles (issue
+ * #212) + the Phase 5 Plan 05-03 drawer props + the Plan 13-04 back-
  * affordance flag (false = the "#/" fallback branch; the unit surface
  * doesn't exercise navigation) + the Plan 13-10 tag-popover props (closed —
  * the popover surface stays display:none in jsdom) + the Plan 18-02 TOC
  * props (closed — same jsdom popover-display discipline). */
-function withProps(articleId: string): {
-  articleId: string;
-  modeToggleHandlerRef: ArticleViewProps["modeToggleHandlerRef"];
-  drawerOpen: boolean;
-  onCloseDrawer: () => void;
-  detailsOpen: boolean;
-  onCloseDetails: () => void;
-  tocOpen: boolean;
-  onCloseToc: () => void;
-  onAnnotationCountChange: (n: number) => void;
-  hasAppHistory: boolean;
-} {
+function withProps(articleId: string): ArticleViewProps {
   return {
     articleId,
-    modeToggleHandlerRef: createRef(),
     drawerOpen: false,
+    onToggleDrawer: () => {},
     onCloseDrawer: () => {},
     detailsOpen: false,
+    onToggleDetails: () => {},
     onCloseDetails: () => {},
     tocOpen: false,
+    onToggleToc: () => {},
     onCloseToc: () => {},
-    onAnnotationCountChange: () => {},
+    settingsOpen: false,
+    onOpenSettings: () => {},
     hasAppHistory: false,
   };
 }

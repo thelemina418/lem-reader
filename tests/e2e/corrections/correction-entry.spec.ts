@@ -59,7 +59,7 @@ const PLAIN = {
 test.beforeEach(async ({ page }) => freshLibrary(page, [FLAGGED, PLAIN]));
 
 const toggle = (page: Page) =>
-  page.locator(".app-header").getByRole("button", { name: "Correct article layout" });
+  page.locator(".reader-bar").getByRole("button", { name: "Correct article layout" });
 const entryAction = (page: Page) => page.getByRole("button", { name: "Correct the layout" });
 
 test.describe("Correction view entry (reader-menu consolidation)", () => {
@@ -89,7 +89,7 @@ test.describe("Correction view entry (reader-menu consolidation)", () => {
     await page.keyboard.press("Escape");
 
     await showCorrectionButton(page);
-    const more = page.locator(".app-header .header-overflow-toggle");
+    const more = page.locator(".reader-bar .reader-bar-overflow-toggle");
     if (await more.isVisible()) await more.click();
     await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
     await toggle(page).click();
