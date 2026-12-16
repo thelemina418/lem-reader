@@ -35,7 +35,12 @@ import type { Book } from "../content/schema";
 import { ArticleBody } from "../content/render/BlockRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
 import { loadLocation } from "../persistence/locationStore";
-import { computeTopVisibleOffset, notesRegionTop, queryBlocks } from "../reader/restoreLocation";
+import {
+  computeTopVisibleOffset,
+  notesRegionTop,
+  queryBlocks,
+  visibleGraphemeCount,
+} from "../reader/restoreLocation";
 // Issue #98 (decision #96) — the ONE polite status-region primitive: this
 // route's load/error card and its three visually-hidden announcers render
 // through it (no raw aria-live trio outside the primitive). One disclosed
@@ -1271,10 +1276,20 @@ export function ArticleView({
   // records nothing; the hook registers its own scroll/presence/visibility
   // listeners and reads the continuously-fresh D4-10 anchor (below) for
   // pulse offsets. noteActivity is stable — callbacks below depend on it
-  // without churn.
-  const { noteActivity } = useReadingSession(
+  // without churn. Issue #210: the quiet-stretch cap scales with the text
+  // in view (both modes — the visible page's fragments / the blocks the
+  // window shows), measured only when a quiet stretch outlives the floor;
+  // setListening (wired after useReadAloud below) keeps time counting
+  // while the voice plays.
+  const { noteActivity, setListening: setSessionListening } = useReadingSession(
     article?.id ?? null,
     () => currentAnchorOffsetRef.current,
+    {
+      visibleGraphemes: () =>
+        article && articleRef.current
+          ? visibleGraphemeCount(article, queryBlocks(articleRef.current))
+          : 0,
+    },
   );
   // The ONE shared progress-recording step (issue #40 — listening is
   // reading): every position source (page turn, scroll anchor, listened
@@ -1641,6 +1656,11 @@ export function ArticleView({
     },
   );
   readAloudStateRef.current = readAloudState;
+  // Issue #210 — listening is reading: while the voice plays, Time read
+  // counts regardless of input.
+  useEffect(() => {
+    setSessionListening(readAloudState === "playing");
+  }, [readAloudState, setSessionListening]);
   cancelReadAloudContinuationRef.current = cancelReadAloudContinuation;
   useEffect(() => {
     if (!settings.showReadAloud) stopReadAloud();

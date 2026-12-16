@@ -11,6 +11,10 @@
 //     (no pulses) stops accruing at the idle cap
 //   - visibilitychange-hidden flushes without ending the visit
 //   - articleId null records nothing (loading/error states)
+//   - issue #210: hidden / window blur pause accrual immediately and the
+//     return resumes it without double credit; setListening keeps time
+//     counting while read-aloud plays (a blur does not pause it); the
+//     visibleGraphemes option scales the quiet-stretch cap
 //
 // Harness: fake-indexeddb via Dexie.dependencies at module top-level,
 // lazy hook import (its import chain pulls the db module), RTL renderHook,
@@ -305,6 +309,104 @@ describe("useReadingSession — flush discipline (issue #34 AC 5)", () => {
       // time and writes no row.
       await new Promise((r) => setTimeout(r, 40));
       expect(await loadRows()).toHaveLength(0);
+    });
+  });
+});
+
+describe("useReadingSession — Time read pauses and listening (issue #210)", () => {
+  it("window blur pauses accrual immediately; focus resumes without crediting the gap", async () => {
+    const { useReadingSession } = await loadHook();
+    const clock = makeClock();
+
+    const { unmount } = renderHook(() =>
+      useReadingSession("hook-blur-a", () => 0, {
+        now: clock.now,
+        flushIntervalMs: 3_600_000,
+      }),
+    );
+    clock.advance(10_000);
+    window.dispatchEvent(new Event("blur"));
+    clock.advance(45_000); // away — inside the old 60s cap
+    window.dispatchEvent(new Event("focus")); // return pulse
+    clock.advance(5_000);
+    unmount();
+
+    await waitFor(async () => {
+      const rows = await loadRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.activeSeconds).toBe(10 + 5);
+    });
+  });
+
+  it("visibilitychange-hidden pauses accrual immediately; visible resumes it", async () => {
+    const { useReadingSession } = await loadHook();
+    const clock = makeClock();
+
+    const { unmount } = renderHook(() =>
+      useReadingSession("hook-hidden-b", () => 0, {
+        now: clock.now,
+        flushIntervalMs: 3_600_000,
+      }),
+    );
+    clock.advance(20_000);
+    defineVisibility("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    clock.advance(30_000);
+    defineVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    clock.advance(4_000);
+    unmount();
+
+    await waitFor(async () => {
+      const rows = await loadRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.activeSeconds).toBe(20 + 4);
+    });
+  });
+
+  it("setListening keeps time counting with no input, even through a blur", async () => {
+    const { useReadingSession } = await loadHook();
+    const clock = makeClock();
+
+    const { result, unmount } = renderHook(() =>
+      useReadingSession("hook-listen-c", () => 0, {
+        now: clock.now,
+        flushIntervalMs: 3_600_000,
+      }),
+    );
+    result.current.setListening(true);
+    window.dispatchEvent(new Event("blur")); // the voice reads on in a blurred window
+    clock.advance(240_000);
+    result.current.setListening(false); // ends while blurred — pauses
+    clock.advance(30_000);
+    unmount();
+    window.dispatchEvent(new Event("focus")); // restore the shared blur state
+
+    await waitFor(async () => {
+      const rows = await loadRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.activeSeconds).toBe(240);
+    });
+  });
+
+  it("visibleGraphemes scales the quiet-stretch cap past the 60s floor", async () => {
+    const { useReadingSession } = await loadHook();
+    const clock = makeClock();
+
+    const { unmount } = renderHook(() =>
+      useReadingSession("hook-dense-d", () => 0, {
+        now: clock.now,
+        flushIntervalMs: 3_600_000,
+        visibleGraphemes: () => 1428 * 2, // two minutes of text in view
+      }),
+    );
+    clock.advance(600_000); // a quiet read, then left open
+    unmount();
+
+    await waitFor(async () => {
+      const rows = await loadRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.activeSeconds).toBe(120);
     });
   });
 });

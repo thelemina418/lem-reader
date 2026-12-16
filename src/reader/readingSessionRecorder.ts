@@ -4,14 +4,25 @@
 // of activity pulses into { startOffset, endOffset, activeSeconds } for the
 // append-only ReadingSessionRecord (decision #24).
 //
-// Accrual model (idle-capped active time):
+// Accrual model (idle-capped active time — CONTEXT.md "Time read"):
 //   - `begin` seeds the activity clock — the open itself is the first
 //     heartbeat, so the first idleCapMs of a visit accrue unconditionally
 //     (a reader who silently reads a short article is not punished for
 //     generating no events).
 //   - Every `activity` pulse credits elapsed time up to NOW bounded by the
-//     PREVIOUS pulse's idle cap, then re-arms the cap. Time beyond the cap
-//     (a parked tab) is skipped forward — never credited retroactively.
+//     PREVIOUS pulse's quiet-stretch cap, then re-arms the cap. Time beyond
+//     the cap (a parked tab) is skipped forward — never credited
+//     retroactively.
+//   - Issue #210 — the cap scales with the text in view: a quiet stretch
+//     counts no longer than the visible text should take to read at the
+//     Estimated reading time pace, never less than idleCapMs (the floor) and
+//     never more than QUIET_CAP_CEILING_MS. The visible-text provider is
+//     consulted only once a stretch outlives the floor, so pulses inside the
+//     floor (every scroll event) do no layout work.
+//   - Issue #210 — `pause` stops crediting the moment the reading leaves
+//     the front (hidden document, window blur); the next pulse resumes.
+//     `setListening(true)` credits every moment regardless of input while
+//     read-aloud plays (listening is reading — ADR 0001).
 //     The identical model runs in both reading modes because the mode layer
 //     (the hook) supplies the pulses: scroll in scrolling mode, page turns
 //     via onAnchorChange in paginated mode.
@@ -27,16 +38,39 @@
 // PURE domain logic — no DOM, no React, no Dexie. `now` and `uuid` are
 // injectable so truth-table tests are deterministic without fake timers.
 import type { ReadingSessionRecord } from "../content/schema";
+import { READING_PACE_GRAPHEMES_PER_MINUTE } from "../ingestion/library/readingStats";
 
-/** Idle cap (ms): activity-free time beyond this window stops accruing —
- * a parked tab never inflates activeSeconds (issue #34 AC 2). */
+/** Idle cap floor (ms): a quiet stretch always counts at least this long,
+ * and activity-free time beyond the (scaled) cap stops accruing — a parked
+ * tab never inflates activeSeconds (issue #34 AC 2). */
 export const IDLE_CAP_MS = 60_000;
+
+/** Issue #210 — the ceiling on a quiet stretch however much text is in view:
+ * a page that "should take" longer than this is still parked past it. */
+export const QUIET_CAP_CEILING_MS = 10 * 60_000;
+
+/**
+ * quietStretchCapMs — how long a quiet stretch may count with `graphemes`
+ * of text in view: their reading time at the Estimated reading time pace
+ * (READING_PACE_GRAPHEMES_PER_MINUTE — the one shared pace), clamped to
+ * [floorMs, QUIET_CAP_CEILING_MS]. Non-finite or negative input reads as no
+ * text (the floor).
+ */
+export function quietStretchCapMs(graphemes: number, floorMs: number = IDLE_CAP_MS): number {
+  const g = Number.isFinite(graphemes) && graphemes > 0 ? graphemes : 0;
+  const readMs = (g * 60_000) / READING_PACE_GRAPHEMES_PER_MINUTE;
+  return Math.min(Math.max(readMs, floorMs), Math.max(floorMs, QUIET_CAP_CEILING_MS));
+}
 
 export interface ReadingSessionRecorderDeps {
   /** Injectable clock (ms epoch). Defaults to Date.now. */
   now?: () => number;
-  /** Idle-cap override (tests). Defaults to IDLE_CAP_MS. */
+  /** Idle-cap floor override (tests). Defaults to IDLE_CAP_MS. */
   idleCapMs?: number;
+  /** Issue #210 — the grapheme count of the text currently in view (the
+   * visible page / the blocks intersecting the viewport). Read only when a
+   * quiet stretch outlives the floor. Absent: the cap stays at the floor. */
+  visibleGraphemes?: () => number;
   /** Injectable per-visit identity. Defaults to crypto.randomUUID with a
    * Math.random fallback for non-secure contexts. */
   uuid?: () => string;
@@ -69,6 +103,7 @@ export class ReadingSessionRecorder {
   private readonly now: () => number;
   private readonly idleCapMs: number;
   private readonly uuid: () => string;
+  private readonly visibleGraphemes: (() => number) | undefined;
   private readonly visitId: string;
 
   private startedAtMs = 0;
@@ -80,12 +115,17 @@ export class ReadingSessionRecorder {
   private lastOffset = 0;
   private activityCount = 0;
   private dirty = true;
+  /** Issue #210 — the reading is not in front: nothing credits until a pulse. */
+  private paused = false;
+  /** Issue #210 — read-aloud is playing: every moment credits. */
+  private listening = false;
 
   constructor(articleId: string, deps: ReadingSessionRecorderDeps = {}) {
     this.articleId = articleId;
     this.now = deps.now ?? Date.now;
     this.idleCapMs = deps.idleCapMs ?? IDLE_CAP_MS;
     this.uuid = deps.uuid ?? defaultUuid;
+    this.visibleGraphemes = deps.visibleGraphemes;
     // The visit identity is generated ONCE per recorder — every row
     // snapshot of this visit carries the same primary key (the append-only
     // upsert discipline: one row per visit, refined in place).
@@ -102,6 +142,8 @@ export class ReadingSessionRecorder {
     this.startOffsetConfirmed = false; // the first pulse supersedes this seed
     this.lastOffset = this.startOffset;
     this.activityCount = 0;
+    this.paused = false;
+    this.listening = false;
     this.dirty = true;
   }
 
@@ -118,6 +160,9 @@ export class ReadingSessionRecorder {
    */
   activity(offset?: number): void {
     this.creditToNow();
+    // A pulse is the reader in front again (issue #210): resume. The paused
+    // gap was already skipped forward by creditToNow — never credited.
+    this.paused = false;
     const t = this.now();
     this.lastActivityAtMs = t;
     this.creditedUntilMs = Math.max(this.creditedUntilMs, t);
@@ -142,13 +187,57 @@ export class ReadingSessionRecorder {
   creditToNow(): void {
     if (this.lastActivityAtMs === null) return;
     const t = this.now();
-    const capEnd = this.lastActivityAtMs + this.idleCapMs;
-    const bound = Math.min(t, capEnd);
+    let bound: number;
+    if (this.paused) {
+      bound = this.creditedUntilMs; // not in front — nothing accrues
+    } else if (this.listening) {
+      bound = t; // read-aloud plays — every moment is reading
+    } else {
+      const quietMs = t - this.lastActivityAtMs;
+      // Inside the floor the cap cannot bind — skip the provider (it reads
+      // layout) so the per-scroll pulse path stays cheap.
+      const capMs =
+        quietMs <= this.idleCapMs || !this.visibleGraphemes
+          ? this.idleCapMs
+          : quietStretchCapMs(this.visibleGraphemes(), this.idleCapMs);
+      bound = Math.min(t, this.lastActivityAtMs + capMs);
+    }
     if (bound > this.creditedUntilMs) {
       this.creditedMs += bound - this.creditedUntilMs;
       this.dirty = true;
     }
     this.creditedUntilMs = Math.max(this.creditedUntilMs, t);
+  }
+
+  /**
+   * Issue #210 — the reading left the front (document hidden, window blur):
+   * credit up to this moment, then nothing until the next pulse. Not a
+   * pulse itself — a pause never makes a dormant visit non-dormant.
+   */
+  pause(): void {
+    this.creditToNow();
+    this.paused = true;
+  }
+
+  /**
+   * Issue #210 — read-aloud started (true) or stopped (false). While
+   * listening every moment credits regardless of input; the switch itself
+   * credits the stretch before it under the old rule, and re-arms the quiet
+   * window at the switch (the end of listening is the last sign of reading).
+   * A stop while paused stays paused (the hide that stopped the voice wins).
+   * Not counted as an input pulse, so it never breaks dormant coalescing.
+   */
+  setListening(listening: boolean): void {
+    if (listening === this.listening) return;
+    this.creditToNow();
+    this.listening = listening;
+    if (listening) this.paused = false;
+    if (!this.paused) {
+      const t = this.now();
+      this.lastActivityAtMs = t;
+      this.creditedUntilMs = Math.max(this.creditedUntilMs, t);
+    }
+    this.dirty = true;
   }
 
   /**

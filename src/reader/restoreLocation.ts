@@ -109,6 +109,44 @@ function elementGraphemeLength(article: CanonicalArticle, el: HTMLElement): numb
 }
 
 /**
+ * Issue #210 — the grapheme count of the text currently in view: each
+ * rendered block's (cached) grapheme length, weighted by the share of its
+ * box inside the viewport. One pass of rect reads over the rendered blocks
+ * — the same work computeTopVisibleOffset does per scroll — and called
+ * only when a quiet stretch outlives the Time-read floor, never per scroll.
+ * Works for both modes: in pages, only the visible page's fragments
+ * intersect the viewport; in scrolling, the blocks the window shows. The
+ * hidden measurement projection is not the reader's document and never
+ * counts.
+ *
+ * @param article  The canonical article (lang drives segmentation).
+ * @param blocks   The rendered blocks (queryBlocks).
+ * @param viewport The viewport size in CSS px (defaults to the window).
+ */
+export function visibleGraphemeCount(
+  article: CanonicalArticle,
+  blocks: HTMLElement[],
+  viewport: { width: number; height: number } = {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  },
+): number {
+  let total = 0;
+  for (const el of blocks) {
+    const r = el.getBoundingClientRect();
+    const w = r.right - r.left;
+    const h = r.bottom - r.top;
+    if (w <= 0 || h <= 0) continue; // not rendered (display:none, hidden page)
+    const visW = Math.min(r.right, viewport.width) - Math.max(r.left, 0);
+    const visH = Math.min(r.bottom, viewport.height) - Math.max(r.top, 0);
+    if (visW <= 0 || visH <= 0) continue;
+    if (el.closest(".article-body-measurement")) continue;
+    total += elementGraphemeLength(article, el) * ((visW * visH) / (w * h));
+  }
+  return Math.round(total);
+}
+
+/**
  * Normalize a single rendered DOM element's text contribution, mirroring
  * normalizeText's per-block rules EXACTLY (D-05 contract):
  *
