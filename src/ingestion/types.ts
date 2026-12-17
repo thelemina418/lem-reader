@@ -313,6 +313,19 @@ export type PdfOutlineEntry = z.infer<typeof PdfOutlineEntrySchema>;
  * above any real book's bookmarks; the server never sends more). */
 export const MAX_PDF_OUTLINE_ENTRIES = 5000;
 
+/** Issue #188 — the PDF title chain's tiers, in order: Info /Title, XMP
+ * dc:title, a single-root outline's title, the title page's title, the
+ * filename, then the neutral "PDF document". */
+export const PDF_TITLE_SOURCES = [
+  "info",
+  "xmp",
+  "outline",
+  "title-page",
+  "filename",
+  "neutral",
+] as const;
+export type PdfTitleChainSource = (typeof PDF_TITLE_SOURCES)[number];
+
 /** Issue #208 — what the PDF ingest knows about the source that a PDF
  * added as a BOOK needs: every outline entry that landed (any depth) and
  * the page each block came from. Rides the single-article response for
@@ -321,6 +334,9 @@ export const MAX_PDF_OUTLINE_ENTRIES = 5000;
 export const PdfEvidenceSchema = z.object({
   outline: z.array(PdfOutlineEntrySchema).max(MAX_PDF_OUTLINE_ENTRIES),
   blockPages: z.array(z.number().int().min(1)),
+  /** Issue #188 — which tier of the title chain named the document, for
+   * debugging only (never shown; absent on older servers). */
+  titleSource: z.enum(PDF_TITLE_SOURCES).optional(),
 });
 export type PdfEvidence = z.infer<typeof PdfEvidenceSchema>;
 

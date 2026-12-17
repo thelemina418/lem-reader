@@ -42,7 +42,7 @@ import { parseFeedXml } from "./parseFeed";
 import { normalizeFeedUrl } from "../src/discover/feedUrl";
 import { extractAndNormalize, type ExtractAndNormalizeResult } from "./htmlToBlocks";
 import { markdownToBlocks, stripMarkdownExtension } from "./markdownToBlocks";
-import { pdfToBlocks } from "./pdfToBlocks";
+import { pdfToBlocks, type PdfTitleSource } from "./pdfToBlocks";
 import { epubToBooks } from "./epubToBooks";
 import { transcriptToBlocks } from "./transcriptToBlocks";
 import { pastedTranscriptToBlocks } from "./transcriptTextToBlocks";
@@ -783,6 +783,9 @@ export async function ingest(
     // pages: response-only evidence for adding the PDF as a book.
     let pdfOutlineEntries: PdfOutlineEntry[] = [];
     let pdfBlockPages: number[] = [];
+    // Issue #188 — the adapter tier that named the PDF (undefined: none did,
+    // and the filename or neutral tier below does).
+    let pdfTitleSource: PdfTitleSource | undefined;
     // transcriptMeta + transcriptWarnings — the #39 youtube branch's block-
     // keyed timing metadata (ingestionMeta.transcript) and its chapter
     // edge-rule disclosures (merged into extractionWarnings). Undefined/[]
@@ -967,14 +970,15 @@ export async function ingest(
       pdfOutlineChapters = extracted.outlineChapters;
       pdfOutlineEntries = extracted.outlineEntries;
       pdfBlockPages = extracted.blockPages;
+      pdfTitleSource = extracted.titleSource;
       // D7-07 immutability mirror — id = pdf-<shortHash(base64 channel)>.
       id = `pdf-${shortHash(b64)}`;
       source = "pdf";
       origin = "upload";
       fetchedAt = undefined;
       sourceBytes = b64;
-      // Stash filename on a closure variable the D11-07 title chain reads
-      // below (checked Info-title → filename → neutral).
+      // Stash filename on a closure variable the issue #188 title chain
+      // reads below (the adapter's tiers → filename → neutral).
       pdfFilenameHint = filename;
     } else {
       // MARKDOWN path — Phase 8 Plan 08-01 (D8-16 + D8-17 + D8-18). Since
@@ -1097,9 +1101,10 @@ export async function ingest(
     //   paste:   provenancePartial.title → "Pasted article"
     //   markdown (D8-17): front-matter title → stripMarkdownExtension(filename)
     //            → "Markdown document" (the neutral last-resort fallback)
-    //   pdf (D11-07): sane Info-title (the adapter sets provenancePartial.title
-    //            ONLY when isSanePdfTitle passed — checked-Info is PRIMARY)
-    //            → stripPdfExtension(filename) → "PDF document"
+    //   pdf (issue #188, superseding D11-07): the adapter's chain — Info
+    //            /Title → XMP dc:title → single-root outline title →
+    //            title-page title, each passing isSanePdfTitle — then
+    //            stripPdfExtension(filename) → "PDF document"
     const title =
       provenancePartial.title ??
       (hasMarkdown
@@ -1134,6 +1139,7 @@ export async function ingest(
             effectiveBlocks.length,
           ),
           blockPages: pdfBlockPages.slice(blocks.length - effectiveBlocks.length),
+          titleSource: pdfTitleSource ?? (pdfFilenameHint ? "filename" : "neutral"),
         }
       : undefined;
 

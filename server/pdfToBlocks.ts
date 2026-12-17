@@ -48,7 +48,7 @@
 // client bundle does not grow.
 import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } from "unpdf";
 import type { Block, InlineRun, OutlineChapter } from "../src/content/schema";
-import type { PdfOutlineEntry } from "../src/ingestion/types";
+import type { PdfOutlineEntry, PdfTitleChainSource } from "../src/ingestion/types";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
@@ -60,7 +60,7 @@ type PDFDocumentProxy = Awaited<ReturnType<typeof getDocumentProxy>>;
 
 /** ProvenancePartial — same shape as `server/markdownToBlocks.ts` L48-53. The
  * orchestrator merges this into a full Provenance + computes the hash of the
- * raw PDF bytes. The adapter is filename-agnostic (D8-17 / D11-07 mirror):
+ * raw PDF bytes. The adapter is filename-agnostic (D8-17 mirror; ADR 0026):
  * `filename` never enters this module; the orchestrator owns the title
  * fallback chain. */
 type ProvenancePartial = {
@@ -626,6 +626,15 @@ function destTopY(dest: Array<any>): number | null {
   return null;
 }
 
+/** The title of an outline whose one top-level entry wraps everything:
+ * that entry names the document (its children are the chapters). Undefined
+ * for any other outline shape. */
+export function singleRootTitle(outline: readonly OutlineEntryLike[] | null): string | undefined {
+  if (outline?.length !== 1) return undefined;
+  const root = outline[0]!;
+  return (root.items?.length ?? 0) > 0 ? root.title : undefined;
+}
+
 /** Resolve the outline into flat heading targets. url-bearing entries are
  * external links, not headings; null dests have no target; string dests
  * resolve through getDestination (named destinations — many LaTeX/Word
@@ -636,7 +645,7 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
   const targets: OutlineTarget[] = [];
   // One top-level entry wrapping everything names the document, not a
   // chapter: its children are the chapters.
-  const chapterDepth = outline.length === 1 && (outline[0]!.items?.length ?? 0) > 0 ? 1 : 0;
+  const chapterDepth = singleRootTitle(outline) !== undefined ? 1 : 0;
   for (const { entry, depth } of flattenOutline(outline)) {
     if (entry.url || !entry.dest) continue;
     const dest = typeof entry.dest === "string" ? await pdf.getDestination(entry.dest) : entry.dest;
@@ -1385,12 +1394,15 @@ function settleHeadings(drafts: DraftBlock[], ctx: SettleContext): DraftBlock[] 
   return out;
 }
 
-// ── Title sanity (D11-07 helper half) ─────────────────────────────────────────
+// ── Title sanity (every tier of the ADR 0026 title chain) ───────────────────
 /** Producer-garbage Info-title patterns (RESEARCH Example 2; A1 — corpus-
  * verified during calibration). Matches run against the TRIMMED title. */
 export const PDF_TITLE_GARBAGE: readonly RegExp[] = [
   /^\s*$/,
   /^(untitled|unknown|title|document|new document|presentation|slide 1|layout)\s*$/i,
+  // Issue #188 — Word's generated outline root, which wraps its bookmarks
+  // (docs/specs/pdf-structure-repair.md): it names no document.
+  /^word bookmarks$/i,
   /^microsoft (word|powerpoint|excel|office)\b/i,
   /^adobe (acrobat|illustrator)\b/i,
   /\.(docx?|pptx?|pdf|indd|qxd|pub|pages)$/i,
@@ -1411,8 +1423,68 @@ export function isSanePdfTitle(t: string): boolean {
  * against unpdf's getMeta info dict). Exported for unit testing the sane /
  * insane wiring without an Info-bearing fixture. */
 export function saneInfoTitle(info: Record<string, unknown>): string | undefined {
-  const t = info.Title;
-  return typeof t === "string" && isSanePdfTitle(t) ? t : undefined;
+  return saneTitle(info.Title);
+}
+
+/** A sane title, trimmed and with its whitespace collapsed; undefined for
+ * anything else. */
+function saneTitle(t: unknown): string | undefined {
+  return typeof t === "string" && isSanePdfTitle(t) ? t.trim().replace(/\s+/g, " ") : undefined;
+}
+
+// ── The document title chain (issue #188) ─────────────────────────────────────
+/** Which of the adapter's tiers named the document. The orchestrator's
+ * filename and "PDF document" tiers come after these. */
+export type PdfTitleSource = Exclude<PdfTitleChainSource, "filename" | "neutral">;
+
+/** A title-page title is a title, not a sentence: at most this many words.
+ * Not a detection threshold (it is not part of the calibrated
+ * PDF_THRESHOLDS snapshot); the title replay vouches for it. */
+export const TITLE_PAGE_MAX_WORDS = 15;
+/** Two lines within this fraction of each other's size are the same size. */
+const TITLE_PAGE_SIZE_TIE_RATIO = 0.005;
+
+/**
+ * The title printed on the title page: on the first page with text, the
+ * single largest line, set at least headingFontRatio × the body size, of at
+ * most TITLE_PAGE_MAX_WORDS words, and sane. A tie for the largest line names
+ * nothing. Only the first page is read: a larger line later in the document
+ * ("Contents") is never the title.
+ */
+function titlePageTitle(drafts: readonly DraftBlock[], bodyFontSize: number): string | undefined {
+  const lines = drafts.filter((d) => d.kind !== "unsupported" && (d.text ?? "").trim() !== "");
+  const firstPage = lines[0]?.pageIndex;
+  if (firstPage === undefined) return undefined;
+  const onPage = lines.filter((d) => d.pageIndex === firstPage);
+  const largestSize = Math.max(...onPage.map((d) => d.fontSize));
+  const largest = onPage.filter((d) => d.fontSize >= largestSize * (1 - TITLE_PAGE_SIZE_TIE_RATIO));
+  if (largest.length !== 1) return undefined;
+  if (largestSize < bodyFontSize * PDF_THRESHOLDS.headingFontRatio) return undefined;
+  const title = saneTitle(largest[0]!.text);
+  if (title === undefined || title.split(" ").length > TITLE_PAGE_MAX_WORDS) return undefined;
+  return title;
+}
+
+/** Info /Title → XMP dc:title → single-root outline title → title-page
+ * title: the first tier with a sane title wins. */
+function documentTitle(tiers: {
+  info: Record<string, unknown>;
+  xmpTitle: unknown;
+  outline: readonly OutlineEntryLike[] | null;
+  drafts: readonly DraftBlock[];
+  bodyFontSize: number;
+}): { title: string; source: PdfTitleSource } | undefined {
+  const candidates: Array<[PdfTitleSource, () => string | undefined]> = [
+    ["info", () => saneInfoTitle(tiers.info)],
+    ["xmp", () => saneTitle(tiers.xmpTitle)],
+    ["outline", () => saneTitle(singleRootTitle(tiers.outline))],
+    ["title-page", () => titlePageTitle(tiers.drafts, tiers.bodyFontSize)],
+  ];
+  for (const [source, read] of candidates) {
+    const title = read();
+    if (title !== undefined) return { title, source };
+  }
+  return undefined;
 }
 
 // ── Public adapter shape (identical to MarkdownToBlocksResult — locked) ───────
@@ -1443,6 +1515,10 @@ export interface PdfToBlocksResult {
    * so a chapter of a PDF book keeps the reading-order flags of its own
    * pages. Rides the ingest response only. */
   blockPages: number[];
+  /** Issue #188 — the tier that produced `provenancePartial.title`, for the
+   * ingestion evidence; undefined when no tier did (the orchestrator then
+   * falls back to the filename). */
+  titleSource: PdfTitleSource | undefined;
 }
 
 /**
@@ -1460,11 +1536,13 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
   return withPdfDocument(pdfBytes, async (pdf) => {
     let meta: Awaited<ReturnType<typeof getMeta>>;
     let text: Awaited<ReturnType<typeof extractTextItems>>;
+    let outline: OutlineEntryLike[] | null;
     let outlineTargets: OutlineTarget[];
     let pageGeometries: PageGeometry[];
     try {
       meta = await getMeta(pdf);
       text = await extractTextItems(pdf);
+      outline = await pdf.getOutline();
       outlineTargets = await outlineHeadingTargets(pdf);
       pageGeometries = await pageSizes(pdf);
     } catch (err) {
@@ -1729,6 +1807,15 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       isLiveLanding(blockIndex) ? [{ blockIndex, title, depth: target.depth }] : [],
     );
     const blockPages = drafts.map((draft) => draft.pageIndex + 1);
+    // Without XMP, unpdf hands back a plain {} in place of pdfjs's Metadata.
+    const xmp = meta.metadata as { get?: (name: string) => unknown } | null | undefined;
+    const chosenTitle = documentTitle({
+      info: meta.info,
+      xmpTitle: typeof xmp?.get === "function" ? xmp.get("dc:title") : undefined,
+      outline,
+      drafts,
+      bodyFontSize,
+    });
 
     return {
       blocks,
@@ -1737,8 +1824,8 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       blockPages,
       footnotes: [], // PDF footnotes are body text in Phase 11 (Pattern 1)
       lang: "en", // English-only corpus per Pitfall 5 scope note
-      provenancePartial:
-        saneInfoTitle(meta.info) !== undefined ? { title: saneInfoTitle(meta.info) } : {},
+      provenancePartial: chosenTitle !== undefined ? { title: chosenTitle.title } : {},
+      titleSource: chosenTitle?.source,
       // Admission algebra (11-07 gap closure): admit when blocks.length >= 3
       // AND (at least one text-bearing page OR no near-empty page at all).
       // WHY: legitimately sparse structured documents (outline/title-page

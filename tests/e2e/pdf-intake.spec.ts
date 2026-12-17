@@ -28,12 +28,11 @@
 // Plan 11-03/11-04 contracts exercised:
 //   - id = pdf-<shortHash(b64)> — identical bytes → identical id → the
 //     D7-07 dedupe-refuse mirrors D8-18's md-<hash> precedent.
-//   - D11-07 title chain: the synthetic fixtures carry NO /Info /Title (the
-//     generator's trailer has only /Size /Root), so the chain falls through
-//     saneInfoTitle → stripPdfExtension(filename) → "calm-report" for
-//     "calm-report.pdf". D11-09 consume does NOT fire (the page-1 heading
-//     "A Study of Calm Reading" ≠ "calm-report"), so the heading stays in
-//     the body — proving both channels in one flow.
+//   - Issue #188 title chain: the synthetic fixtures carry no Info, XMP or
+//     single-root outline title, so the chain reaches the title page: the
+//     page-1 18pt line "A Study of Calm Reading" names the document ahead of
+//     the filename, and D11-09 consumes it from the body — the title shows
+//     once, in the provenance h1.
 //   - mapReasonToCopy calm strings (byte-pinned in pdf-copy.test.ts) are
 //     asserted here at the live .status surface with their distinguishing
 //     substrings: "looks like scanned images" / "couldn't be opened" /
@@ -200,20 +199,17 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     // pdf- prefix asserts the content-hash id shape).
     await awaitAutoOpened(page, /#\/article\/pdf-/);
 
-    // D11-07 filename channel: no /Info title in the fixture, so the
-    // provenance h1 renders stripPdfExtension("calm-report.pdf"). PDF body
-    // headings start at h2 (one-h1-per-page), so the level-1 heading is the
-    // provenance title alone.
-    await expect(page.getByRole("heading", { level: 1, name: "calm-report" })).toBeVisible({
-      timeout: 10_000,
-    });
+    // Issue #188 title-page tier: the page-1 title beats the filename. PDF
+    // body headings start at h2 (one-h1-per-page), so the level-1 heading is
+    // the provenance title alone.
+    await expect(
+      page.getByRole("heading", { level: 1, name: "A Study of Calm Reading" }),
+    ).toBeVisible({ timeout: 10_000 });
 
-    // The page-1 large text ("A Study of Calm Reading") did NOT match the
-    // filename title, so D11-09 consume left it as the body's first heading
-    // (font-size fallback → h2). Structure survived extraction.
+    // D11-09 consumed the matching body heading: the title shows once.
     await expect(
       page.getByRole("heading", { name: "A Study of Calm Reading", exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(1);
 
     // Fixture body text is visibly rendered on the standard reading surface
     // (page-1 first paragraph, verbatim from the generator's constants).
@@ -250,13 +246,9 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.goto(`${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
 
-    // Same D11-09 filename discipline as the ingest regression: the
-    // synthetic fixtures carry no /Info title, so the title chain lands on
-    // stripPdfExtension("outline-notes.pdf") = "outline-notes" — and
-    // "outline notes" fuzzy-matches NEITHER section heading in either
-    // containment direction, so BOTH h2 headings reaching the DOM is part
-    // of the proof (a filename like "outlined-doc" would consume the first
-    // heading via consumeDuplicatedTitle).
+    // Issue #188: the fixture's two-root outline names no document, so the
+    // title page does ("Outlined Document"), and D11-09 consumes that
+    // heading from the body; the second bookmark's h2 section remains.
     await uploadPdf(page, "outline-notes.pdf", OUTLINE_PDF);
 
     // Issue #112 — "Open article" on the result screen navigates (the
@@ -265,9 +257,8 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await awaitAutoOpened(page, /#\/article\/pdf-/);
     await waitForOpenedArticle(page);
 
-    // D11-07 filename title chain — no Info title on the fixture, so the
-    // level-1 heading is the filename-derived provenance title alone.
-    await expect(page.getByRole("heading", { level: 1, name: "outline-notes" })).toBeVisible();
+    // The level-1 heading is the title-page title alone.
+    await expect(page.getByRole("heading", { level: 1, name: "Outlined Document" })).toBeVisible();
 
     // UAT Test 2 expectation — the outline bookmarks reach the real reading
     // surface as structured h2 section headings, not one undifferentiated
@@ -276,10 +267,10 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     // longer fits page 1 whole — WALK PAGES until the SECOND section
     // heading is on the visible fragment (the D13-09 walk-pages precedent;
     // only the current page fragment is mounted in paginated mode). The
-    // first section heading asserts on page 1 as before.
-    await expect(
-      page.getByRole("heading", { name: "Outlined Document", exact: true }),
-    ).toBeVisible();
+    // title shows once: the body's duplicate heading was consumed.
+    await expect(page.getByRole("heading", { name: "Outlined Document", exact: true })).toHaveCount(
+      1,
+    );
     const total = await totalPages(page);
     let secondSectionFound = false;
     for (let target = 0; target < total; target++) {

@@ -144,6 +144,13 @@ export function PdfRepairPanel({
                   ))}
                 </ul>
               )}
+              {preview.titleChange && (
+                <p>
+                  The PDF&rsquo;s title becomes &ldquo;{preview.titleChange.after}&rdquo; (was
+                  &ldquo;{preview.titleChange.before}&rdquo;).
+                  {article.readerTitle !== undefined && " Your own title still shows."}
+                </p>
+              )}
               <details>
                 <summary>Chapters before repair ({preview.chaptersBefore.length})</summary>
                 {preview.chaptersBefore.length > 0 ? (

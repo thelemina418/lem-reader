@@ -453,4 +453,92 @@ describe("explicit PDF structural repair", () => {
     await recoverPdfRepair(issue.id);
     expect(ArticleSchema.parse(await db.articles.get(issue.id))).toEqual(issue);
   });
+
+  // Issue #188 — reprocessing a PDF applies the current title chain.
+  describe("the title chain (issue #188)", () => {
+    const titled = (title: string, blocks = original.blocks) =>
+      ArticleSchema.parse({ ...original, provenance: { ...original.provenance, title }, blocks });
+
+    it("adopts the chain's title when the reader set none, and a reader's title still shows", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { previewPdfRepair, applyPdfRepair } =
+        await import("../../../src/persistence/pdfRepairStore");
+      const { effectiveTitle } = await import("../../../src/ingestion/library/effectiveMetadata");
+      await db.articles.put(original);
+      await applyPdfRepair(await previewPdfRepair(original.id, titled("A Study of Calm Reading")));
+      const untitled = ArticleSchema.parse(await db.articles.get(original.id));
+      expect(effectiveTitle(untitled)).toBe("A Study of Calm Reading");
+
+      await db.delete();
+      await db.open();
+      await db.articles.put({ ...original, readerTitle: "My own title" });
+      await applyPdfRepair(await previewPdfRepair(original.id, titled("A Study of Calm Reading")));
+      const kept = ArticleSchema.parse(await db.articles.get(original.id));
+      expect(kept.readerTitle).toBe("My own title");
+      expect(effectiveTitle(kept)).toBe("My own title");
+    });
+
+    it("keeps a saved title heading the new chain would consume, so no text moves", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { previewPdfRepair, applyPdfRepair } =
+        await import("../../../src/persistence/pdfRepairStore");
+      const saved = ArticleSchema.parse({
+        ...original,
+        provenance: { ...original.provenance, title: "trotsky" },
+        blocks: [
+          { kind: "heading", level: 2, content: [{ text: "In Defense of Marxism", marks: [] }] },
+          ...original.blocks,
+        ],
+      });
+      await db.articles.put(saved);
+      // The fresh ingest named the work from its title page and so dropped
+      // the duplicate heading; the repair also corrects block 1's kind.
+      const candidate = titled("In Defense of Marxism", corrected.blocks);
+      const preview = await previewPdfRepair(saved.id, candidate);
+      expect(preview.changes).toEqual([{ blockIndex: 1, before: "heading", after: "paragraph" }]);
+      await applyPdfRepair(preview);
+      const repaired = ArticleSchema.parse(await db.articles.get(saved.id));
+      expect(repaired.provenance.title).toBe("In Defense of Marxism");
+      const textOf = (blocks: typeof saved.blocks) =>
+        blocks.map((b) => ("content" in b ? b.content : null));
+      expect(textOf(repaired.blocks)).toEqual(textOf(saved.blocks));
+      expect(repaired.blocks[0]!.kind).toBe("heading");
+    });
+
+    it("lands outline chapters back on the restored block order", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { previewPdfRepair } = await import("../../../src/persistence/pdfRepairStore");
+      const meta = {
+        source: "pdf" as const,
+        originalHtmlHash: "same-source-bytes",
+        extractionConfidence: "high" as const,
+      };
+      const saved = ArticleSchema.parse({
+        ...original,
+        ingestionMeta: meta,
+        blocks: [
+          { kind: "heading", level: 2, content: [{ text: "In Defense of Marxism", marks: [] }] },
+          ...original.blocks,
+        ],
+      });
+      await db.articles.put(saved);
+      // Ingest moved the opening chapter's landing off the consumed title
+      // onto block 0, and the next chapter sits on block 1.
+      const candidate = ArticleSchema.parse({
+        ...titled("In Defense of Marxism", original.blocks),
+        ingestionMeta: {
+          ...meta,
+          outlineChapters: [
+            { blockIndex: 0, title: "Opening" },
+            { blockIndex: 1, title: "Rest" },
+          ],
+        },
+      });
+      const preview = await previewPdfRepair(saved.id, candidate);
+      expect(preview.proposed.ingestionMeta?.outlineChapters).toEqual([
+        { blockIndex: 0, title: "Opening" },
+        { blockIndex: 2, title: "Rest" },
+      ]);
+    });
+  });
 });
