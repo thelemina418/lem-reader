@@ -80,7 +80,7 @@ import { LibrarySortSelect } from "./LibrarySortSelect";
 // context lives at the app root (AppInner is inside SettingsProvider), so
 // the choice survives visits and rides the export/import bundle (D9-12).
 import { useSettings } from "../../settings/SettingsContext";
-import { effectiveTitle } from "./effectiveMetadata";
+import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
 import {
   articleReadingState,
   bookReadingState,
@@ -376,6 +376,9 @@ export function LibraryView({
   // it and invalidates the library snapshot (the removeTarget onConfirm
   // precedent) so the list re-derives the row with the effective values.
   const [editTarget, setEditTarget] = useState<CanonicalArticle | null>(null);
+  // Issue #221 — the book whose Reading details are open (the book row's
+  // details button or the shelf tile's book actions). The same dialog.
+  const [editBook, setEditBook] = useState<Book | null>(null);
   // The row button that opened Reading details (focus returns there).
   const [editOpener, setEditOpener] = useState<HTMLElement | null>(null);
   // Plan 12-05 — book-level Remove trigger state. BookRemoveConfirm consumes
@@ -412,11 +415,9 @@ export function LibraryView({
       collectionsCheckFailed: !found.ok,
     });
   };
-  const openBookRemoveConfirm = async (book: {
-    id: string;
-    title: string;
-    chapterArticleIds: string[];
-  }): Promise<void> => {
+  const openBookRemoveConfirm = async (
+    book: Pick<Book, "id" | "title" | "readerTitle" | "chapterArticleIds">,
+  ): Promise<void> => {
     // The live-truth chapter set (declared TOC ∪ live bookId carriers) —
     // the same shape removeBook deletes, so the disclosure covers chapter
     // entries even under a partial import.
@@ -424,7 +425,7 @@ export function LibraryView({
     const found = await findCollectionsReferencingWork(deleted);
     setBookRemoveTarget({
       id: book.id,
-      title: book.title,
+      title: effectiveBookTitle(book),
       chapterCount: book.chapterArticleIds.length,
       chapterIds: book.chapterArticleIds,
       affectedCollections: found.ok ? sortedCollectionNames(found.collections) : [],
@@ -1007,12 +1008,12 @@ export function LibraryView({
                   books={shelfBooks}
                   snapshot={snapshot}
                   onReprocess={(book) => setReprocessBook(book)}
+                  onEdit={(book, opener) => {
+                    setEditOpener(opener);
+                    setEditBook(book);
+                  }}
                   onRemove={(book) => {
-                    void openBookRemoveConfirm({
-                      id: book.id,
-                      title: book.title,
-                      chapterArticleIds: book.chapterArticleIds,
-                    });
+                    void openBookRemoveConfirm(book);
                   }}
                 />
               </div>
@@ -1060,8 +1061,9 @@ export function LibraryView({
                     // Plan 17-02 (D17-01) — the edit affordance is gated to
                     // Dexie-persisted rows ONLY (the SourceBadge fixture
                     // inference: bundled Sample rows have nowhere to persist an
-                    // override — OQ1 resolved via gate). Book rows, chapter
-                    // sub-rows, and fixture rows get NO onEdit (D17-05/D17-06).
+                    // override — OQ1 resolved via gate). Chapter sub-rows and
+                    // fixture rows get NO onEdit (D17-05/D17-06); book rows
+                    // open the book's own Reading details (issue #221).
                     onEdit={
                       entry.article.ingestionMeta !== undefined
                         ? (opener) => {
@@ -1083,11 +1085,13 @@ export function LibraryView({
                     // destructive onClick (Pitfall 8).
                     onReprocess={() => setReprocessBook(entry.book)}
                     onRemove={() => {
-                      void openBookRemoveConfirm({
-                        id: entry.book.id,
-                        title: entry.book.title,
-                        chapterArticleIds: entry.book.chapterArticleIds,
-                      });
+                      void openBookRemoveConfirm(entry.book);
+                    }}
+                    // Issue #221 — the book's Reading details (its tags,
+                    // title, author and date), the article rows' twin.
+                    onEdit={(opener) => {
+                      setEditOpener(opener);
+                      setEditBook(entry.book);
                     }}
                   />
                 ),
@@ -1219,15 +1223,20 @@ export function LibraryView({
           with the effective values (the removeTarget onConfirm precedent);
           every calm close path (Cancel, Esc) routes through onCancel. */}
       <ReadingDetailsDialog
-        open={editTarget !== null}
+        open={editTarget !== null || editBook !== null}
         article={editTarget}
+        book={editBook}
         opener={editOpener}
         sourceTools
         onSaved={() => {
           setEditTarget(null);
+          setEditBook(null);
           invalidateLibrarySnapshot();
         }}
-        onCancel={() => setEditTarget(null)}
+        onCancel={() => {
+          setEditTarget(null);
+          setEditBook(null);
+        }}
       />
       {/* Issue #64 — whole-book Reprocessing (spec #66 story 59). Apply is
           the dialog's only write; onSaved closes it and re-derives the list. */}

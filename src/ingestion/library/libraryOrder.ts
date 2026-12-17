@@ -52,7 +52,7 @@
 // (articles before books, input order within a kind — the resumeTarget
 // discipline).
 import type { Book, CanonicalArticle, LocationRecord, ReaderSettings } from "../../content/schema";
-import { effectiveTitle } from "./effectiveMetadata";
+import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
 
 /**
  * The Library sort vocabulary (issue #115) — DERIVED from the persisted
@@ -174,7 +174,7 @@ function orderByRecentlyAdded(
 /** The reader-visible sort key of a list entry (D17-09 — the override IS
  * the title; a book has exactly one). */
 function entryTitle(entry: LibraryListEntry): string {
-  return entry.kind === "article" ? effectiveTitle(entry.article) : entry.book.title;
+  return entry.kind === "article" ? effectiveTitle(entry.article) : effectiveBookTitle(entry.book);
 }
 
 /** The entry's addedAt (articles optional; books REQUIRED by BookSchema). */

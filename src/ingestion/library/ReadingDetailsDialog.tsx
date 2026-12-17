@@ -8,8 +8,21 @@
 // Cancel and Esc discard both (the tags are a DRAFT until Save — TagEntry
 // writes through its saveTags override into dialog state, never to disk).
 // A book chapter edits only its tags: the display fields belong to the book
-// and show read-only. The source tools (PDF repair, Reprocessing) appear
-// only where the library opens it — never under the reader's own page.
+// and show read-only (the book's EFFECTIVE values), with a way to open the
+// book's own Reading details in place. The source tools (PDF repair,
+// Reprocessing) appear only where the library opens it — never under the
+// reader's own page.
+//
+// Issue #221 (#180) — a BOOK target: the same dialog edits a book's tags
+// and its display title, author (one free-text line, pre-filled with the
+// ingested authors joined) and published date. No source link (books come
+// from files) and no publisher. The ingested title/authors/publishedDate
+// are never overwritten: the reader's values ride the readerTitle /
+// readerAuthor / readerPublishedAt overrides, and a value equal to the
+// ingested one (or blank) stores no override. Opened from the library book
+// row, the book page, "Review details after adding" on a book save, and a
+// chapter's own Reading details. Its write is the ONE books-table put in
+// Save, the articles-table put's twin.
 //
 // Lineage: Plan 17-02 Task 2 — EditMetadataDialog (D17-01, D17-02, D17-03, D17-04,
 // D17-08, META-01/META-03). Native <dialog> hosting the reader-owned title/
@@ -61,7 +74,10 @@
 // session's error (the D16-08 discipline).
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CanonicalArticle } from "../../content/types";
+import type { Book } from "../../content/schema";
 import { db } from "../../persistence/db";
+import { getBook } from "../../persistence/booksStore";
+import { effectiveBookAuthor, effectiveBookTitle, joinBookAuthors } from "./effectiveMetadata";
 import { formatIsoDate } from "./formatDate";
 // Issue #98 — the ONE polite status-region primitive + the shared
 // BusyButton in-flight register.
@@ -92,6 +108,21 @@ function dateInputToIso(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+/** The ingested book date (a raw OPF dc:date string — "1999", "2001-05",
+ * "2001-05-03", or a full datetime) as a date input value: only a full
+ * calendar date fits the input; anything coarser leaves it empty. */
+function bookDateToDateInput(raw: string | undefined): string {
+  return raw !== undefined && /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : "";
+}
+
+/** The ingested book date for the quiet hint: a full calendar date in the
+ * one localized date voice (read at UTC noon, so it never slips a day), any
+ * coarser value (a bare year) exactly as the file gives it. */
+function formatBookDate(raw: string): string {
+  const day = bookDateToDateInput(raw);
+  return day !== "" ? formatCanonicalDate(`${day}T12:00:00Z`) : raw;
+}
+
 /** isValidHttpUrl — the httpUrl mirror of the schema's canonical guard.
  * The field is a native type=url input (constraint validation refuses an
  * invalid value before Save can pass), so this is defense-in-depth — but a
@@ -107,12 +138,30 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+/** Cross-engine focus management (Pitfall 1 + WebKit quirk — the 02-01
+ * lesson): explicitly focus [data-initial-focus] — the Cancel button (the
+ * non-destructive control; an accidental Enter must not commit a write). */
+function focusInitial(dlg: HTMLDialogElement) {
+  const initial =
+    dlg.querySelector<HTMLElement>("[data-initial-focus]") ??
+    dlg.querySelector<HTMLElement>(
+      "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+    ) ??
+    dlg;
+  initial.focus();
+}
+
 interface ReadingDetailsDialogProps {
   /** When true, the dialog is open via showModal (focus-trapped). */
   open: boolean;
-  /** The article whose details are being edited (null while closed). */
+  /** The article whose details are being edited (null while closed, or
+   *  when the target is a book). */
   article: CanonicalArticle | null;
-  /** Invoked after the put resolves, with the row as saved. */
+  /** Issue #221 — a book target: the dialog edits the book's tags, title,
+   *  author and published date. Wins over `article` when both are given. */
+  book?: Book | null;
+  /** Invoked after the put resolves, with the article row as saved (no
+   *  argument when the save was a book's). */
   onSaved: (saved?: CanonicalArticle) => void;
   /** Invoked by the cancel button (or Esc). */
   onCancel: () => void;
@@ -130,6 +179,7 @@ interface ReadingDetailsDialogProps {
 export function ReadingDetailsDialog({
   open,
   article,
+  book = null,
   onSaved,
   onCancel,
   sourceTools = false,
@@ -166,19 +216,51 @@ export function ReadingDetailsDialog({
   const submittingRef = useRef(false);
   submittingRef.current = saving;
 
+  // Issue #221 — the book a chapter's dialog switched to in place ("Open
+  // the book's Reading details"). Cleared on every fresh open.
+  const [switchedBook, setSwitchedBook] = useState<Book | null>(null);
+  // The book being edited, when the target is a book: the host's book, or
+  // the chapter's book the reader switched to.
+  const bookTarget: Book | null = switchedBook ?? book;
+  // The article being edited, when the target is an article or chapter.
+  const articleTarget: CanonicalArticle | null = bookTarget === null ? article : null;
   // A book chapter's title, author, date and source belong to the book
-  // (chapters and books are not overridable): they show read-only, and the
+  // (a chapter is not overridable; the book's own overrides live on the Book
+  // record, issue #220): they show read-only, and the
   // save carries them through untouched.
-  const displayLocked = article?.ingestionMeta?.bookId !== undefined;
+  const chapterBookId = articleTarget?.ingestionMeta?.bookId;
+  const displayLocked = chapterBookId !== undefined;
+  // The chapter's book, read on open: its read-only fields show the book's
+  // EFFECTIVE values (the one name the book has everywhere), and it is the
+  // target "Open the book's Reading details" switches to. Null until the
+  // read lands, or when the book is gone (the fields then show the
+  // chapter's own values and the switch stays hidden).
+  const [chapterBook, setChapterBook] = useState<Book | null>(null);
+  useEffect(() => {
+    if (!open || chapterBookId === undefined || switchedBook !== null) return;
+    let cancelled = false;
+    setChapterBook(null);
+    Promise.resolve()
+      .then(() => getBook(chapterBookId))
+      .then((found) => {
+        if (!cancelled) setChapterBook(found);
+      })
+      .catch(() => {
+        // An unreadable book leaves the chapter's own read-only values.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, chapterBookId, switchedBook]);
   // A built-in article (a bundled fixture such as the starter article) has
   // no stored row to carry the reader's details. Writing would mint a
   // library row out of thin air, so the dialog says so plainly and offers
   // only Close. Asked of the store itself on open (older saved rows carry
   // no ingestionMeta, so that field cannot decide it); until the answer
-  // lands the form shows — the ordinary case.
+  // lands the form shows — the ordinary case. A book is always stored.
   const [persisted, setPersisted] = useState(true);
   useEffect(() => {
-    if (!open || !article) return;
+    if (!open || !article || book !== null) return;
     let cancelled = false;
     setPersisted(true);
     Promise.resolve(db.articles.get(article.id))
@@ -192,27 +274,63 @@ export function ReadingDetailsDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, article]);
+  }, [open, article, book]);
+  const showForm = persisted || bookTarget !== null;
 
   // The pinned validity rules: clearing an EXISTING title override needs
   // Reset title (the explicit clear affordance) — a blank field there is
   // ambiguous, while a blank field on an article with no override is simply
   // "no override" (so a tags-only edit saves). A nonempty but invalid
   // source URL blocks Save with the calm explanation (honesty — the row
-  // never saves with that value silently discarded).
+  // never saves with that value silently discarded). A book follows the
+  // same title rule; it has no source link.
   const titleBlocked =
     !displayLocked &&
     titleValue.trim().length === 0 &&
     !titleReset &&
-    article?.readerTitle !== undefined;
+    (bookTarget ?? articleTarget)?.readerTitle !== undefined;
   const sourceUrlInvalid =
-    !displayLocked && sourceUrlValue.trim().length > 0 && !isValidHttpUrl(sourceUrlValue.trim());
+    articleTarget !== null &&
+    !displayLocked &&
+    sourceUrlValue.trim().length > 0 &&
+    !isValidHttpUrl(sourceUrlValue.trim());
   const saveBlocked = titleBlocked || sourceUrlInvalid;
+
+  /** seedFields — fresh field state from the target's CURRENT override
+   * state (every open, and the in-place switch to a chapter's book). A
+   * book's author line starts filled with the ingested authors joined (or
+   * its override); every other empty field is the no-override state. */
+  function seedFields(nextBook: Book | null, nextArticle: CanonicalArticle | null) {
+    if (nextBook !== null) {
+      setTitleValue(nextBook.readerTitle ?? "");
+      setAuthorValue(nextBook.readerAuthor ?? joinBookAuthors(nextBook.authors) ?? "");
+      setPublishedValue(
+        nextBook.readerPublishedAt !== undefined ? isoToDateInput(nextBook.readerPublishedAt) : "",
+      );
+      setSourceUrlValue("");
+      setTagsValue(nextBook.tags ?? []);
+    } else {
+      setTitleValue(nextArticle?.readerTitle ?? "");
+      setAuthorValue(nextArticle?.readerAuthor ?? "");
+      setPublishedValue(
+        nextArticle?.readerPublishedAt !== undefined
+          ? isoToDateInput(nextArticle.readerPublishedAt)
+          : "",
+      );
+      setSourceUrlValue(nextArticle?.readerSourceUrl ?? "");
+      setTagsValue(nextArticle?.tags ?? []);
+    }
+    setTitleReset(false);
+    setSession((n) => n + 1);
+    setSaving(false);
+    // Issue #98 — a prior session's failed-save error never leaks.
+    setSaveError(false);
+  }
 
   // ── Dialog shell — RemoveConfirm clone + the AddDialog D16-08 reset ────
   // Sync the `open` prop with the underlying <dialog> state (idempotent
   // guards). On EVERY false→true transition the field state RESETS from
-  // the captured article's current override state — a prior canceled edit
+  // the captured target's current override state — a prior canceled edit
   // never leaks into the next one, and a fresh open after a save shows the
   // persisted override.
   useEffect(() => {
@@ -223,35 +341,30 @@ export function ReadingDetailsDialog({
       // caller names over whatever happens to hold focus.
       triggerRef.current = opener ?? (document.activeElement as HTMLElement | null);
       dlg.showModal(); // browser: focus trap, inert backdrop, Esc fires cancel
-      // Fresh field state from the article's CURRENT override state.
-      setTitleValue(article?.readerTitle ?? "");
-      setAuthorValue(article?.readerAuthor ?? "");
-      setPublishedValue(
-        article?.readerPublishedAt !== undefined ? isoToDateInput(article.readerPublishedAt) : "",
-      );
-      setSourceUrlValue(article?.readerSourceUrl ?? "");
-      setTitleReset(false);
-      setTagsValue(article?.tags ?? []);
-      setSession((n) => n + 1);
-      setSaving(false);
-      // Issue #98 — a prior session's failed-save error never leaks.
-      setSaveError(false);
-      // Cross-engine focus management (Pitfall 1 + WebKit quirk — the
-      // 02-01 lesson): explicitly focus [data-initial-focus] — the Cancel
-      // button (the non-destructive control; an accidental Enter must not
-      // commit a write).
-      const initial =
-        dlg.querySelector<HTMLElement>("[data-initial-focus]") ??
-        dlg.querySelector<HTMLElement>(
-          "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
-        ) ??
-        dlg;
-      initial.focus();
+      setSwitchedBook(null);
+      setChapterBook(null);
+      seedFields(book, book === null ? article : null);
+      focusInitial(dlg);
     } else if (!open && dlg.open) {
       dlg.close();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- open transition only; `article` is read solely for the fresh-open reset
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open transition only; `article`/`book` are read solely for the fresh-open reset
   }, [open]);
+
+  // Issue #221 — the in-place switch from a chapter to its book: the form
+  // re-seeds from the book and focus lands on the same initial control a
+  // fresh open would (the switch button itself is gone). The dialog stays
+  // open, so focus still returns to the original opener on close.
+  function openChapterBook() {
+    if (chapterBook === null || saving) return;
+    setSwitchedBook(chapterBook);
+    seedFields(chapterBook, null);
+  }
+  useEffect(() => {
+    const dlg = ref.current;
+    if (switchedBook === null || !dlg?.open) return;
+    focusInitial(dlg);
+  }, [switchedBook]);
 
   // Register the `close` + `cancel` listeners (with cleanup) — the
   // RemoveConfirm focus-restore clone + the AddDialog D16-10 in-flight gate.
@@ -300,18 +413,20 @@ export function ReadingDetailsDialog({
   }, [onCancel]);
 
   // ── PITFALL 8 LOAD-BEARING HANDLER ──────────────────────────────────────
-  // The ONLY override write site (the Dexie articles-table put) for
-  // reader-owned overrides. It fires
+  // The ONLY override write site for reader-owned overrides: ONE put — the
+  // Dexie articles-table put for an article or chapter, the books-table put
+  // for a book (issue #221). It fires
   // ONLY from the prevented-submit form's Save path — never in a catch
-  // block or effect. The row is a spread of the captured article plus
+  // block or effect. The row is a spread of the captured record plus
   // conditionally-spread override keys present ONLY when the trimmed input
   // is non-empty: a whole-row put replaces the stored row, so omitting a
   // key deletes it (META-03 — never assign an empty-string value to an
   // override key; min(1) would drop the entire row on the next safeParse
   // read). Provenance, id, revision, and blocks are carried untouched by
-  // the spread (META-01).
+  // the spread (META-01); a book's ingested title, authors and
+  // publishedDate likewise.
   async function handleSave() {
-    if (!article || saving) return;
+    if ((!articleTarget && !bookTarget) || saving) return;
     const trimmedTitle = titleValue.trim();
     const trimmedAuthor = authorValue.trim();
     const trimmedSourceUrl = sourceUrlValue.trim();
@@ -319,38 +434,64 @@ export function ReadingDetailsDialog({
     if (sourceUrlInvalid) return; // invalid-URL block, defensively — never a silent drop
     setSaving(true);
     setSaveError(false); // issue #98 — a retry clears the prior failure line
-    let saved: CanonicalArticle;
+    let saved: CanonicalArticle | undefined;
     try {
-      // Rule 1 fix: the captured article may ALREADY carry override keys
-      // (this dialog reopens on overridden rows) — destructure them OUT of
-      // the base spread first, or `...article` would re-carry them and the
-      // conditional spreads below could never omit a cleared field. Only
-      // the freshly-trimmed values re-enter the row.
-      const {
-        readerTitle: _previousTitle,
-        readerAuthor: _previousAuthor,
-        readerPublishedAt: _previousPublishedAt,
-        readerSourceUrl: _previousSourceUrl,
-        ...base
-      } = article;
       const publishedIso = dateInputToIso(publishedValue);
       // The tags ride the same put: trimmed, deduped, and routed to the
       // library's stored casing (the setArticleTags discipline).
       const tags = await routeToStoredCasing(tagsValue);
-      const row: CanonicalArticle = displayLocked
-        ? { ...article, tags }
-        : {
-            ...base,
-            tags,
-            ...(trimmedTitle ? { readerTitle: trimmedTitle } : {}),
-            ...(trimmedAuthor ? { readerAuthor: trimmedAuthor } : {}),
-            ...(publishedIso ? { readerPublishedAt: publishedIso } : {}),
-            ...(trimmedSourceUrl.length > 0 && isValidHttpUrl(trimmedSourceUrl)
-              ? { readerSourceUrl: trimmedSourceUrl }
-              : {}),
-          };
-      await db.articles.put(row);
-      saved = row;
+      if (bookTarget !== null) {
+        // The same Rule 1 destructure as the article's below. A value equal
+        // to the ingested one is no override: the author line starts filled
+        // with the joined ingested authors, so saving it unchanged (or
+        // typing the ingested title back) stores nothing of the reader's.
+        const {
+          readerTitle: _previousTitle,
+          readerAuthor: _previousAuthor,
+          readerPublishedAt: _previousPublishedAt,
+          ...base
+        } = bookTarget;
+        const ingestedAuthor = joinBookAuthors(bookTarget.authors) ?? "";
+        const row: Book = {
+          ...base,
+          tags,
+          ...(trimmedTitle && trimmedTitle !== bookTarget.title
+            ? { readerTitle: trimmedTitle }
+            : {}),
+          ...(trimmedAuthor && trimmedAuthor !== ingestedAuthor
+            ? { readerAuthor: trimmedAuthor }
+            : {}),
+          ...(publishedIso ? { readerPublishedAt: publishedIso } : {}),
+        };
+        await db.books.put(row);
+      } else if (articleTarget !== null) {
+        // Rule 1 fix: the captured article may ALREADY carry override keys
+        // (this dialog reopens on overridden rows) — destructure them OUT of
+        // the base spread first, or `...article` would re-carry them and the
+        // conditional spreads below could never omit a cleared field. Only
+        // the freshly-trimmed values re-enter the row.
+        const {
+          readerTitle: _previousTitle,
+          readerAuthor: _previousAuthor,
+          readerPublishedAt: _previousPublishedAt,
+          readerSourceUrl: _previousSourceUrl,
+          ...base
+        } = articleTarget;
+        const row: CanonicalArticle = displayLocked
+          ? { ...articleTarget, tags }
+          : {
+              ...base,
+              tags,
+              ...(trimmedTitle ? { readerTitle: trimmedTitle } : {}),
+              ...(trimmedAuthor ? { readerAuthor: trimmedAuthor } : {}),
+              ...(publishedIso ? { readerPublishedAt: publishedIso } : {}),
+              ...(trimmedSourceUrl.length > 0 && isValidHttpUrl(trimmedSourceUrl)
+                ? { readerSourceUrl: trimmedSourceUrl }
+                : {}),
+            };
+        await db.articles.put(row);
+        saved = row;
+      }
     } catch {
       // Issue #98 — honest failure: the dialog stays OPEN with the calm
       // error line; onSaved (close + snapshot invalidation) never fires,
@@ -384,6 +525,34 @@ export function ReadingDetailsDialog({
     setTitleReset(false); // any title input change un-flags Reset
   }
 
+  // What the fields show. A chapter's read-only fields show its book's
+  // EFFECTIVE values once the book has been read (issue #221); everything
+  // else shows the editable draft.
+  const lockedBook = displayLocked ? chapterBook : null;
+  const shownTitle = lockedBook !== null ? effectiveBookTitle(lockedBook) : titleValue;
+  const shownAuthor = lockedBook !== null ? (effectiveBookAuthor(lockedBook) ?? "") : authorValue;
+  const shownPublished =
+    lockedBook !== null
+      ? lockedBook.readerPublishedAt !== undefined
+        ? isoToDateInput(lockedBook.readerPublishedAt)
+        : bookDateToDateInput(lockedBook.publishedDate)
+      : publishedValue;
+  // The ingested values, visible ONLY as placeholders/hints (D17-03).
+  const titlePlaceholder = bookTarget?.title ?? articleTarget?.provenance.title ?? "";
+  const ingestedBookAuthor = bookTarget !== null ? joinBookAuthors(bookTarget.authors) : undefined;
+  const authorPlaceholder =
+    (bookTarget !== null ? ingestedBookAuthor : articleTarget?.provenance.author) ?? "No author";
+  const dateBook = bookTarget ?? lockedBook;
+  const dateHint =
+    dateBook !== null
+      ? dateBook.publishedDate !== undefined
+        ? formatBookDate(dateBook.publishedDate)
+        : undefined
+      : articleTarget?.provenance.publishedAt !== undefined
+        ? formatCanonicalDate(articleTarget.provenance.publishedAt)
+        : undefined;
+  const tagRecord = bookTarget ?? articleTarget;
+
   return (
     <dialog ref={ref} className="edit-metadata" aria-labelledby="edit-metadata-heading">
       <div className="edit-metadata-inner">
@@ -392,28 +561,28 @@ export function ReadingDetailsDialog({
             (Reprocess book), never as a whole PDF of its own. */}
         {sourceTools &&
           open &&
-          article?.ingestionMeta?.source === "pdf" &&
-          article.ingestionMeta.bookId === undefined && (
+          articleTarget?.ingestionMeta?.source === "pdf" &&
+          articleTarget.ingestionMeta.bookId === undefined && (
             <PdfRepairPanel
-              key={article.id}
-              article={article}
+              key={articleTarget.id}
+              article={articleTarget}
               onSaved={onSaved}
               onBusy={setSaving}
             />
           )}
         {sourceTools &&
           open &&
-          article &&
-          ((article.ingestionMeta?.source === "url" && article.provenance.sourceUrl) ||
-            isUploadSource(article.ingestionMeta?.source)) && (
+          articleTarget &&
+          ((articleTarget.ingestionMeta?.source === "url" && articleTarget.provenance.sourceUrl) ||
+            isUploadSource(articleTarget.ingestionMeta?.source)) && (
             <ReprocessPanel
-              key={article.id}
-              article={article}
+              key={articleTarget.id}
+              article={articleTarget}
               onSaved={onSaved}
               onBusy={setSaving}
             />
           )}
-        {!persisted && (
+        {!showForm && (
           <>
             <p className="edit-metadata-hint">
               This article comes with Keepbook, so its tags and details can't be changed.
@@ -430,16 +599,16 @@ export function ReadingDetailsDialog({
             </div>
           </>
         )}
-        {persisted && (
+        {showForm && (
           <form onSubmit={handleFormSubmit} className="edit-metadata-form">
-            {/* Article tags first — the detail readers change most. A draft:
+            {/* Tags first — the detail readers change most. A draft:
               commits land in dialog state; Save writes them with the rest. */}
-            {open && article && (
+            {open && tagRecord && (
               <div className="edit-metadata-field reading-details-tags">
                 <TagEntry
-                  key={`${article.id}-${session}`}
-                  recordId={article.id}
-                  tags={article.tags ?? []}
+                  key={`${tagRecord.id}-${session}`}
+                  recordId={tagRecord.id}
+                  tags={tagRecord.tags ?? []}
                   saveTags={async (next) => setTagsValue(next)}
                   inputId="reading-details-tags-input"
                   dismissSuggestionsOnEscape
@@ -447,10 +616,30 @@ export function ReadingDetailsDialog({
                 />
               </div>
             )}
-            {displayLocked && (
+            {bookTarget !== null && (
               <p className="edit-metadata-hint">
-                This is a chapter: its title, author, date, and source belong to the book.
+                This is a book: its title, author, and date name it everywhere it appears.
               </p>
+            )}
+            {displayLocked && (
+              <>
+                <p className="edit-metadata-hint">
+                  This is a chapter: its title, author, date, and source belong to the book.
+                </p>
+                {/* Issue #221 — the way to the book's own Reading details:
+                  the dialog switches to the book in place (the chapter's
+                  unsaved tag draft is let go, as Cancel would). */}
+                {chapterBook !== null && (
+                  <button
+                    type="button"
+                    className="btn btn-quiet edit-metadata-open-book"
+                    disabled={saving}
+                    onClick={openChapterBook}
+                  >
+                    Open the book's Reading details
+                  </button>
+                )}
+              </>
             )}
             {/* Title field — placeholder carries the CANONICAL title
               (D17-03/D17-08: the canonical value is visible ONLY here,
@@ -462,8 +651,8 @@ export function ReadingDetailsDialog({
                 name="title"
                 type="text"
                 autoComplete="off"
-                placeholder={article?.provenance.title ?? ""}
-                value={titleValue}
+                placeholder={titlePlaceholder}
+                value={shownTitle}
                 readOnly={displayLocked}
                 disabled={saving}
                 onChange={(e) => handleTitleChange(e.target.value)}
@@ -487,7 +676,10 @@ export function ReadingDetailsDialog({
             {/* Author field — placeholder carries the canonical author, or
               "No author" when canonical is absent (D17-03/D17-08). An empty
               author field IS the no-override state (D17-04) — Reset author
-              just empties the field; no flag needed. */}
+              just empties the field; no flag needed. A book's author line
+              is ONE free-text line that starts filled with the ingested
+              authors joined; its Reset puts that joined list back (equal
+              to the ingested value, so it saves as no override). */}
             <div className="edit-metadata-field">
               <label htmlFor="edit-metadata-author">Author</label>
               <input
@@ -495,8 +687,8 @@ export function ReadingDetailsDialog({
                 name="author"
                 type="text"
                 autoComplete="off"
-                placeholder={article?.provenance.author ?? "No author"}
-                value={authorValue}
+                placeholder={authorPlaceholder}
+                value={shownAuthor}
                 readOnly={displayLocked}
                 disabled={saving}
                 onChange={(e) => setAuthorValue(e.target.value)}
@@ -505,7 +697,7 @@ export function ReadingDetailsDialog({
                 type="button"
                 className="btn btn-quiet edit-metadata-reset"
                 disabled={saving || displayLocked}
-                onClick={() => setAuthorValue("")}
+                onClick={() => setAuthorValue(ingestedBookAuthor ?? "")}
               >
                 Reset author
               </button>
@@ -514,22 +706,23 @@ export function ReadingDetailsDialog({
               UTC-noon ISO on save (the canonical publishedAt shape). The
               canonical date shows as quiet hint text (display-only, never
               persisted — the D17-03 placeholder discipline; date inputs
-              cannot carry placeholders). */}
+              cannot carry placeholders). A book's ingested date is the raw
+              string its file gives ("1999"), shown as it is unless it is a
+              full calendar date; the field stays empty until the reader
+              picks a date, so saving untouched stores no override. */}
             <div className="edit-metadata-field">
               <label htmlFor="edit-metadata-published">Published date</label>
               <input
                 id="edit-metadata-published"
                 name="published"
                 type="date"
-                value={publishedValue}
+                value={shownPublished}
                 readOnly={displayLocked}
                 disabled={saving}
                 onChange={(e) => setPublishedValue(e.target.value)}
               />
-              {article?.provenance.publishedAt !== undefined && (
-                <p className="edit-metadata-hint">
-                  Publication metadata: {formatCanonicalDate(article.provenance.publishedAt)}
-                </p>
+              {dateHint !== undefined && (
+                <p className="edit-metadata-hint">Publication metadata: {dateHint}</p>
               )}
               <button
                 type="button"
@@ -543,30 +736,32 @@ export function ReadingDetailsDialog({
             {/* Source-URL field — corrects the "Originally published at
               {domain}" link. The canonical URL shows as the placeholder
               (D17-03); "No source link" mirrors the author placeholder's
-              absent-canonical voice. */}
-            <div className="edit-metadata-field">
-              <label htmlFor="edit-metadata-source">Source URL</label>
-              <input
-                id="edit-metadata-source"
-                name="sourceUrl"
-                type="url"
-                inputMode="url"
-                autoComplete="off"
-                placeholder={article?.provenance.sourceUrl ?? "No source link"}
-                value={sourceUrlValue}
-                readOnly={displayLocked}
-                disabled={saving}
-                onChange={(e) => setSourceUrlValue(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-quiet edit-metadata-reset"
-                disabled={saving || displayLocked}
-                onClick={() => setSourceUrlValue("")}
-              >
-                Reset source
-              </button>
-            </div>
+              absent-canonical voice. A book has none: it came from a file. */}
+            {bookTarget === null && (
+              <div className="edit-metadata-field">
+                <label htmlFor="edit-metadata-source">Source URL</label>
+                <input
+                  id="edit-metadata-source"
+                  name="sourceUrl"
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  placeholder={articleTarget?.provenance.sourceUrl ?? "No source link"}
+                  value={sourceUrlValue}
+                  readOnly={displayLocked}
+                  disabled={saving}
+                  onChange={(e) => setSourceUrlValue(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-quiet edit-metadata-reset"
+                  disabled={saving || displayLocked}
+                  onClick={() => setSourceUrlValue("")}
+                >
+                  Reset source
+                </button>
+              </div>
+            )}
             {/* Calm inline explanations — visible exactly while Save is
               blocked: the blank-and-not-reset title rule (D17-04), or a
               nonempty-but-invalid source URL (honesty — refuse calmly,

@@ -177,6 +177,18 @@ const READER_OWNED = [
   "addedAt",
 ] as const;
 
+/** Issue #220 — a book's reader-owned display overrides, present keys only
+ * (an absent override stays absent: no `undefined` key is introduced). */
+function readerBookOverrides(
+  book: Book,
+): Partial<Pick<Book, "readerTitle" | "readerAuthor" | "readerPublishedAt">> {
+  return {
+    ...(book.readerTitle !== undefined ? { readerTitle: book.readerTitle } : {}),
+    ...(book.readerAuthor !== undefined ? { readerAuthor: book.readerAuthor } : {}),
+    ...(book.readerPublishedAt !== undefined ? { readerPublishedAt: book.readerPublishedAt } : {}),
+  };
+}
+
 /** Bounded copy for the preview list; the article itself is never truncated. */
 const PASSAGE_PREVIEW_LIMIT = 280;
 
@@ -784,6 +796,9 @@ export async function previewBookReprocess(
       chapterArticleIds: finalChapters.map((c) => c.id),
       tags: savedBook.tags,
       addedAt: savedBook.addedAt,
+      // Issue #220 — the reader's display overrides are the reader's, never
+      // ingestion's to decide: carried like tags and the chapter choice.
+      ...readerBookOverrides(savedBook),
     }),
     kept,
     added,

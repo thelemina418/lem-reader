@@ -187,6 +187,9 @@ test.describe("the shelf (issue #207)", () => {
     await page.keyboard.press("Tab");
     await expect(continueReading).toBeFocused();
     await page.keyboard.press("Tab");
+    // Issue #221 — the book's Reading details sit among its actions.
+    await expect(page.getByRole("button", { name: "Reading details" })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Reprocess" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Remove book" })).toBeFocused();

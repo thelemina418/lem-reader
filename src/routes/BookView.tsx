@@ -5,8 +5,8 @@
 // chapters (each with its own progress — the library's chapter rows, which
 // resume at the reader's place in that chapter), and the book's actions.
 // Reading resumes from the cover on the shelf; this page is where the
-// reader looks after the book as a whole (and the future home of Reading
-// details for books, #180).
+// reader looks after the book as a whole — its Reading details (issue
+// #221: tags, title, author, date) open from the book's actions here.
 //
 // Honest page states through the ONE StatusRegion: loading, a book that is
 // not (or no longer) in the library — with a way back — and a failed load.
@@ -19,18 +19,18 @@ import { BookCover, type CoverKind } from "../ingestion/library/BookCover";
 import { BookRemoveConfirm } from "../ingestion/library/BookRemoveConfirm";
 import { LibraryRow } from "../ingestion/library/LibraryRow";
 import { ReprocessBookDialog } from "../ingestion/library/ReprocessBookDialog";
-import { RowProgress } from "../ingestion/library/RowAnatomy";
+import { ReadingDetailsDialog } from "../ingestion/library/ReadingDetailsDialog";
+import { RowProgress, RowTags } from "../ingestion/library/RowAnatomy";
 import { summarizeBook } from "../ingestion/library/bookSummary";
+import { effectiveBookAuthor, effectiveBookTitle } from "../ingestion/library/effectiveMetadata";
 import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshot";
 import { setDocumentTitle } from "../ingestion/library/pageMeta";
-import { setBookTags } from "../ingestion/library/tagsStore";
 import { useLibrarySnapshot } from "../ingestion/library/useLibrarySnapshot";
 import { skippedChaptersCopy } from "../ingestion/ingestCopy";
 import {
   deletedBookWork,
   findCollectionsReferencingWork,
 } from "../persistence/collectionReferenceCleanup";
-import { TagEntry } from "../reader/TagEntry";
 import { StatusRegion } from "../ui/StatusRegion";
 
 interface BookViewProps {
@@ -52,6 +52,8 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
   const missing = status === "ready" && book === undefined;
   const [coverKind, setCoverKind] = useState<CoverKind>("pending");
   const [reprocessOpen, setReprocessOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsButtonRef = useRef<HTMLButtonElement>(null);
   const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
   // Set while the confirmed removal navigates away, so the page never
   // flashes its not-found state for the book the reader just removed.
@@ -60,7 +62,7 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
   const h1Ref = useRef<HTMLHeadingElement>(null);
   const focusedRef = useRef(false);
   useEffect(() => {
-    setDocumentTitle(book !== undefined ? book.title : "Book");
+    setDocumentTitle(book !== undefined ? effectiveBookTitle(book) : "Book");
     if (hasAppHistory && !focusedRef.current && status !== "loading") {
       focusedRef.current = true;
       h1Ref.current?.focus();
@@ -88,7 +90,9 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
     });
   };
 
-  const heading = book !== undefined ? book.title : missing ? "Book not found" : "Book";
+  const heading =
+    book !== undefined ? effectiveBookTitle(book) : missing ? "Book not found" : "Book";
+  const author = book !== undefined ? effectiveBookAuthor(book) : undefined;
 
   return (
     <main id="main" className="book-main">
@@ -122,11 +126,9 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
             </div>
             <div className="book-page-details">
               <h1 id="book-title" ref={h1Ref} tabIndex={-1}>
-                {book.title}
+                {heading}
               </h1>
-              {book.authors.length > 0 && (
-                <p className="book-page-author">{book.authors.join(", ")}</p>
-              )}
+              {author !== undefined && <p className="book-page-author">{author}</p>}
               <div className="library-card-meta book-page-facts">
                 <p className="meta">
                   {summary.chapterCount} {summary.chapterCount === 1 ? "chapter" : "chapters"}
@@ -147,6 +149,15 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
                     {summary.started ? "Continue reading" : "Start reading"}
                   </a>
                 )}
+                <button
+                  ref={detailsButtonRef}
+                  type="button"
+                  className="btn btn-quiet book-page-details-action"
+                  aria-haspopup="dialog"
+                  onClick={() => setDetailsOpen(true)}
+                >
+                  Reading details
+                </button>
                 <button
                   type="button"
                   className="btn btn-quiet"
@@ -169,11 +180,9 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
                   Reprocess with the original file to show its cover.
                 </p>
               )}
-              <TagEntry
-                recordId={book.id}
-                tags={book.tags ?? []}
-                saveTags={(tags) => setBookTags(book.id, tags)}
-              />
+              {/* The book's tags, read-only: they are edited in its Reading
+                  details (issue #221), like every reading's. */}
+              <RowTags tags={book.tags ?? []} />
             </div>
           </article>
           <section className="book-page-chapters" aria-labelledby="book-chapters-heading">
@@ -199,6 +208,17 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
               </p>
             )}
           </section>
+          <ReadingDetailsDialog
+            open={detailsOpen}
+            article={null}
+            book={detailsOpen ? book : null}
+            opener={detailsOpen ? detailsButtonRef.current : null}
+            onSaved={() => {
+              setDetailsOpen(false);
+              invalidateLibrarySnapshot();
+            }}
+            onCancel={() => setDetailsOpen(false)}
+          />
           <ReprocessBookDialog
             open={reprocessOpen}
             book={reprocessOpen ? book : null}
@@ -211,7 +231,7 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
           <BookRemoveConfirm
             open={removeTarget !== null}
             bookId={book.id}
-            bookTitle={book.title}
+            bookTitle={heading}
             chapterCount={book.chapterArticleIds.length}
             affectedCollectionNames={removeTarget?.affectedCollections ?? []}
             collectionsCheckFailed={removeTarget?.collectionsCheckFailed ?? false}

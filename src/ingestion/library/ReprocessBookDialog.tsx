@@ -12,6 +12,7 @@ import {
   type BookReprocessPreview,
 } from "../../persistence/reprocessStore";
 import { StatusRegion } from "../../ui/StatusRegion";
+import { effectiveBookTitle } from "./effectiveMetadata";
 import { ConsequenceChecklist } from "../../ui/ConsequenceChecklist";
 import {
   CardChanges,
@@ -93,9 +94,9 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
         {open && book && (
           <>
             <p>
-              Process {book.title} again with current ingestion, as a whole book. Keepbook does not
-              keep original files, so choose the {fileKind} you added; it is checked against the
-              fingerprint saved then. Previewing does not change this book.
+              Process {effectiveBookTitle(book)} again with current ingestion, as a whole book.
+              Keepbook does not keep original files, so choose the {fileKind} you added; it is
+              checked against the fingerprint saved then. Previewing does not change this book.
             </p>
             <label htmlFor={inputId}>Original {fileKind}</label>
             <input

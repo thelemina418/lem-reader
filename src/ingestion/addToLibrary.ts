@@ -57,6 +57,7 @@ import { hasBook, saveBook } from "../persistence/booksStore";
 import type { BookAsset } from "../persistence/booksStore";
 import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
+import { effectiveBookTitle } from "./library/effectiveMetadata";
 import type { IngestionFailureReason } from "./types";
 import type { Block, CanonicalArticle } from "../content/types";
 import type { Correction } from "../content/schema";
@@ -132,7 +133,8 @@ export type SavedArticleResult = {
 export type SavedBookResult = {
   outcome: "saved-book";
   bookId: string;
-  /** The saved book's canonical title (book.title). */
+  /** The saved book's display name (effectiveBookTitle — a fresh save has
+   * no override, so this is the ingested title). */
   title: string;
   /** The D12-11 skip-disclosure count (0 when every chapter admitted). */
   skippedChapterCount: number;
@@ -420,7 +422,7 @@ async function addEpubBook(file: File, tags: readonly string[]): Promise<AddToLi
   return {
     outcome: "saved-book",
     bookId: result.book.id,
-    title: result.book.title,
+    title: effectiveBookTitle(result.book),
     skippedChapterCount: result.skippedCount,
     firstChapterArticleId:
       result.book.chapterArticleIds.find((id) => liveIds.has(id)) ?? result.articles[0]?.id,
@@ -551,7 +553,7 @@ async function savePrepared(
   return {
     outcome: "saved-book",
     bookId: book.id,
-    title: book.title,
+    title: effectiveBookTitle(book),
     skippedChapterCount: prepared.skippedCount ?? save.skippedCount,
     firstChapterArticleId:
       book.chapterArticleIds.find((id) => liveIds.has(id)) ?? save.articles[0]?.id,

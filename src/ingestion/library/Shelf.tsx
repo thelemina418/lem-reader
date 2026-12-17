@@ -8,12 +8,13 @@
 // reading (the last-read chapter, else the first — the book row's resume
 // rule), with the title, author and book progress always set as text below
 // the cover, and the book actions button (Chapters → the book page,
-// Reprocess, Remove). The grid wraps and never scrolls sideways: covers
+// Reading details, Reprocess, Remove). The grid wraps and never scrolls sideways: covers
 // shrink to a minimum size, then the shelf drops to two columns, then one
 // (container queries in app.css).
 import type { Book } from "../../content/schema";
 import { BookActions } from "./BookActions";
 import { BookCover } from "./BookCover";
+import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { summarizeBook } from "./bookSummary";
 import type { LibrarySnapshot } from "./librarySnapshot";
 import { RowProgress } from "./RowAnatomy";
@@ -23,9 +24,12 @@ interface ShelfProps {
   snapshot: LibrarySnapshot;
   onReprocess: (book: Book) => void;
   onRemove: (book: Book) => void;
+  /** Issue #221 — open the book's Reading details; the opener gets focus
+   *  back on close. */
+  onEdit?: (book: Book, opener: HTMLElement) => void;
 }
 
-export function Shelf({ books, snapshot, onReprocess, onRemove }: ShelfProps) {
+export function Shelf({ books, snapshot, onReprocess, onRemove, onEdit }: ShelfProps) {
   if (books.length === 0) return null;
   return (
     <section className="shelf" aria-labelledby="shelf-heading">
@@ -40,6 +44,7 @@ export function Shelf({ books, snapshot, onReprocess, onRemove }: ShelfProps) {
             snapshot={snapshot}
             onReprocess={() => onReprocess(book)}
             onRemove={() => onRemove(book)}
+            onEdit={onEdit ? (opener) => onEdit(book, opener) : undefined}
           />
         ))}
       </ul>
@@ -52,16 +57,19 @@ interface ShelfTileProps {
   snapshot: LibrarySnapshot;
   onReprocess?: () => void;
   onRemove: () => void;
+  onEdit?: (opener: HTMLElement) => void;
 }
 
-export function ShelfTile({ book, snapshot, onReprocess, onRemove }: ShelfTileProps) {
+export function ShelfTile({ book, snapshot, onReprocess, onRemove, onEdit }: ShelfTileProps) {
   const summary = summarizeBook(book, snapshot.chaptersByBook.get(book.id) ?? [], snapshot);
   const titleId = `shelf-title-${book.id}`;
+  const title = effectiveBookTitle(book);
+  const author = effectiveBookAuthor(book);
   const face = (
     <>
       <BookCover book={book} />
       <h3 id={titleId} className="shelf-title">
-        {book.title}
+        {title}
       </h3>
     </>
   );
@@ -78,16 +86,15 @@ export function ShelfTile({ book, snapshot, onReprocess, onRemove }: ShelfTilePr
         )}
         <div className="shelf-meta">
           <div className="shelf-meta-text">
-            {book.authors.length > 0 && (
-              <p className="meta shelf-author">{book.authors.join(", ")}</p>
-            )}
+            {author !== undefined && <p className="meta shelf-author">{author}</p>}
             <RowProgress finished={summary.isFinished} progress={summary.progress} />
           </div>
           <BookActions
             bookId={book.id}
-            title={book.title}
+            title={title}
             onReprocess={onReprocess}
             onRemove={onRemove}
+            onEdit={onEdit}
           />
         </div>
       </article>

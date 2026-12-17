@@ -722,6 +722,18 @@ export const BookSchema = z.object({
   // (Pitfall 9): books added before #208, and books added without review
   // changes, may omit it.
   chapterChoice: ChapterChoiceSchema.optional(),
+  // Issue #220 (#180) — reader-owned display overrides for the book, the
+  // article readerTitle/readerAuthor/readerPublishedAt mechanism mirrored:
+  // additive-optional (Pitfall 9 — older rows parse unchanged), layered OVER
+  // the ingested title/authors/publishedDate, which are never overwritten.
+  // min(1) makes a blank override unrepresentable: an absent key means the
+  // ingested value. readerAuthor is ONE free-text line (the ingested
+  // authors[] stays the list). readerPublishedAt is ISO datetime like the
+  // article's; the ingested publishedDate stays the raw OPF string. Read
+  // them only through effectiveMetadata's effectiveBook* derivation.
+  readerTitle: z.string().min(1).optional(),
+  readerAuthor: z.string().min(1).optional(),
+  readerPublishedAt: z.string().datetime().optional(),
 });
 export type Book = z.infer<typeof BookSchema>;
 

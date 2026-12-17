@@ -49,13 +49,12 @@ interface TagEntryProps {
   /** The current tag array on the record. */
   tags: string[];
   /**
-   * Optional persistence override (Plan 12-05 — D12-04 book tags). When
-   * present, commitTags writes through THIS callback instead of
-   * setArticleTags; BookRow passes `(tags) => setBookTags(book.id, tags)`
-   * so tags persist on the BOOK record (db.articles.update(bookId, …)
-   * would be a silent no-op — no article carries a book id). Default
-   * callers (ArticleView) are unaffected: the prop is absent and the
-   * setArticleTags path runs exactly as before.
+   * Optional persistence override. When present, commitTags writes
+   * through THIS callback instead of setArticleTags; Reading details passes
+   * a draft setter (its Save writes the article or book row), the
+   * annotation hosts their own record seams. Default callers are
+   * unaffected: the prop is absent and the setArticleTags path runs exactly
+   * as before.
    */
   saveTags?: (tags: string[]) => Promise<void>;
   /**
@@ -160,9 +159,9 @@ export function TagEntry({
     setErrorCopy(null);
     setLocalTags(next);
     try {
-      // Plan 12-05 — the optional override routes BOOK tag commits to
-      // setBookTags (D12-04); the default path is byte-identical to the
-      // Phase 8 article-tag write.
+      // The optional override routes commits to the host's own write (or
+      // draft); the default path is byte-identical to the Phase 8
+      // article-tag write.
       if (saveTags) {
         await saveTags(next);
       } else {

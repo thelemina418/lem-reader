@@ -30,6 +30,7 @@
 //     D17-04).
 //   - META-01: the canonical record is NEVER touched by derivation — the
 //     override is layered ON TOP of it.
+import type { Book } from "../../content/schema";
 import type { CanonicalArticle } from "../../content/types";
 import { formatDuration } from "./readingStats";
 
@@ -91,4 +92,47 @@ export function effectiveSourceUrl(article: CanonicalArticle): string | undefine
 export function videoDuration(article: CanonicalArticle): string | undefined {
   const transcript = article.ingestionMeta?.transcript;
   return transcript ? formatDuration(transcript.durationSeconds) : undefined;
+}
+
+// ── Books (issue #220, #180) ─────────────────────────────────────────────────
+// The same one-derivation-point discipline for the Book record: every
+// surface that names a book (shelf, book row, cover — typeset included —,
+// book page, the reader's book line, library search and sort, collections,
+// the continue strip, dialogs naming the book) reads through these, never
+// `book.title` / `book.authors` directly. The override wins; the ingested
+// value is the fallback; an absent override means the ingested value (the
+// schema has no blank-override state). The ingested record is never touched.
+
+/** The ingested authors joined into one readable line ("A", "A and B",
+ * "A, B, and C"), or undefined when the book declares none. This is also
+ * the line a book's Reading details author field starts from (#221). */
+export function joinBookAuthors(authors: readonly string[]): string | undefined {
+  const named = authors.map((a) => a.trim()).filter((a) => a.length > 0);
+  if (named.length === 0) return undefined;
+  return new Intl.ListFormat("en", { style: "long", type: "conjunction" }).format(named);
+}
+
+/** effectiveBookTitle — the ONE display-title derivation for a book. Always
+ * a string: the ingested title is min(1). */
+export function effectiveBookTitle(book: Pick<Book, "title" | "readerTitle">): string {
+  return book.readerTitle ?? book.title;
+}
+
+/** effectiveBookAuthor — the ONE display-author derivation for a book: the
+ * reader's one-line override, else the ingested authors joined into a
+ * readable list, else undefined (consumers' truthy guards render nothing). */
+export function effectiveBookAuthor(
+  book: Pick<Book, "authors" | "readerAuthor">,
+): string | undefined {
+  return book.readerAuthor ?? joinBookAuthors(book.authors);
+}
+
+/** effectiveBookPublishedDate — the ONE display-date derivation for a book.
+ * The override is ISO datetime (the article readerPublishedAt shape); the
+ * ingested fallback is the raw OPF dc:date string, so a consumer formats it
+ * tolerantly. Undefined when neither is present. */
+export function effectiveBookPublishedDate(
+  book: Pick<Book, "publishedDate" | "readerPublishedAt">,
+): string | undefined {
+  return book.readerPublishedAt ?? book.publishedDate;
 }

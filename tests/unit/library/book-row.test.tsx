@@ -3,7 +3,8 @@
 // + D12-06 + D12-11 + T-12-15). The persistence seams are mocked per-test
 // (the AddDialog.test.tsx discipline) so the assertions exercise the
 // disclosure semantics, resume targeting, skip disclosure, heading order,
-// and the book TagEntry — never Dexie itself.
+// and the book's read-only tags + Reading details action — never Dexie
+// itself.
 //
 // Contracts pinned (12-05-PLAN Task 1 <action> item 7, as amended by the
 // issue #67 locked IA — the title IS the resume affordance):
@@ -18,7 +19,8 @@
 //      note — and ABSENT at 0;
 //   5. chapter sub-rows render h3 headings (the book title stays h2 —
 //      heading order preserved inside the group);
-//   6. the book TagEntry is present in the expanded region;
+//   6. the book's tags show read-only (issue #221 — edited only in the
+//      book's Reading details, which the row's details action opens);
 //   7. the remove trigger is the row action cluster's trash icon (the
 //      .library-row-remove aria-label template), not an in-region text
 //      button (issue #67 — one arrangement for every row).
@@ -27,16 +29,12 @@
 // latest-location fold + the grapheme-total fold); the render helper builds
 // one directly from the same schema-validated rows (no Dexie here).
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // Mock the persistence seams — no Dexie in a component test.
-vi.mock("../../../src/persistence/booksStore", () => ({
-  setBookTags: vi.fn().mockResolvedValue(undefined),
-}));
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { BookRow } from "../../../src/ingestion/library/BookRow";
@@ -400,7 +398,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
     }
   });
 
-  it("the book TagEntry is present in the expanded region", async () => {
+  it("book tags show read-only — no tag editor on the row, collapsed or expanded (issue #221)", async () => {
     const user = userEvent.setup();
     render(
       <BookRow
@@ -408,15 +406,33 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         chapters={sampleChapters()}
         snapshot={snapshotFor(sampleChapters(), [])}
         onRemove={() => {}}
+        onEdit={() => {}}
       />,
     );
+    const chip = screen.getByText("essays");
+    expect(chip).toHaveClass("tag-chip-readonly");
+    expect(screen.queryByRole("group", { name: /tags/i })).toBeNull();
     await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
-    // TagEntry renders the fieldset + legend + existing-tag chips. The chip
-    // is asserted WITHIN the fieldset — the collapsed row's readonly tag
-    // chips (issue #67 anatomy) also render the tag text outside it.
-    const fieldset = screen.getByRole("group", { name: /tags/i });
-    expect(fieldset).toBeInTheDocument();
-    expect(within(fieldset).getByText("essays")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /tags/i })).toBeNull();
+    expect(screen.queryByLabelText("Add or search a tag")).toBeNull();
+  });
+
+  it("the details action opens the book's Reading details, naming the book (issue #221)", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    render(
+      <BookRow
+        book={makeBook({ readerTitle: "My Synthetic Book" })}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+        onEdit={onEdit}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Reading details for My Synthetic Book" });
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    await user.click(button);
+    expect(onEdit).toHaveBeenCalledWith(button);
   });
 
   it("chapters render in the book's declared TOC order", async () => {
@@ -495,5 +511,43 @@ describe("BookRow — the estimated reading time (issue #40)", () => {
       />,
     );
     expect(screen.getByText("about 8 min read")).toBeInTheDocument();
+  });
+});
+
+describe("BookRow — reader-owned book details (issue #220)", () => {
+  it("names the book by its override in the heading, toggle, byline and actions", () => {
+    render(
+      <BookRow
+        book={makeBook({ readerTitle: "My Synthetic Book", readerAuthor: "The Editors" })}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+        onReprocess={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("My Synthetic Book");
+    expect(
+      screen.getByRole("button", { name: "Book · 3 chapters of My Synthetic Book" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The Editors")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reprocess My Synthetic Book" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove My Synthetic Book from library" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The Synthetic Book/)).toBeNull();
+    expect(screen.queryByText(/Bob Builder/)).toBeNull();
+  });
+
+  it("without overrides shows the ingested title and authors as one readable list", () => {
+    render(
+      <BookRow
+        book={makeBook()}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("The Synthetic Book");
+    expect(screen.getByText("Ada Author and Bob Builder")).toBeInTheDocument();
   });
 });

@@ -37,7 +37,7 @@ import type { Book, CollectionEntry, CompletionRecord, LocationRecord } from "..
 import type { LibrarySnapshot } from "../../ingestion/library/librarySnapshot";
 import { resolveBookChapterTarget, resolveWorkChapterTarget } from "../../content/chapterTargets";
 import { entryFinished } from "../../content/completion";
-import { effectiveTitle } from "../../ingestion/library/effectiveMetadata";
+import { effectiveBookTitle, effectiveTitle } from "../../ingestion/library/effectiveMetadata";
 import { orderedLiveChapters, resolveResumeChapterId } from "../../ingestion/library/bookProgress";
 
 /** The snapshot pieces an entry resolution needs (plain maps — the view
@@ -132,7 +132,7 @@ export function resolveCollectionEntry(
     const targetId = resume ?? ordered[0]?.id ?? null;
     return {
       href: targetId !== null ? `#/article/${targetId}` : null,
-      title: book.title,
+      title: effectiveBookTitle(book),
       kindLine: targetId !== null ? "Book" : "No longer in your library",
       finished,
     };
@@ -150,7 +150,7 @@ export function resolveCollectionEntry(
     return {
       href: `#/article/${target.articleId}/c/chapter`,
       title: effectiveTitle(chapter!),
-      kindLine: `Chapter · ${book!.title}`,
+      kindLine: `Chapter · ${effectiveBookTitle(book!)}`,
       finished,
     };
   }

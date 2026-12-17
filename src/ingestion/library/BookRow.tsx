@@ -16,7 +16,8 @@
 // Issue #67 (locked IA, variant A) — the book row adopts the ONE row
 // anatomy (LibraryRow's): a MAIN column (title → metaline → tags →
 // progress/Finished → disclosure) plus the right-aligned ICON action
-// cluster (trash only — books carry no editable overrides). The TITLE is
+// cluster (Reading details · Reprocess · trash — issue #221: the book's
+// Reading details edit its tags, title, author and date). The TITLE is
 // the resume affordance: it links to the D12-07 last-read chapter while
 // one exists, else to the first declared chapter (an unread book's title
 // opens the book at its start; D12-06 numbering shows in the metaline).
@@ -26,8 +27,10 @@
 // wires the dialog; BookRow itself only fires the onRemove callback).
 //
 // Expanded region: the chapter sub-list (LibraryRow anatomy at headingLevel
-// 3), the D12-11 skip disclosure when skippedChapterCount > 0, and the book
-// TagEntry (D12-04 — tags persist on the BOOK record via setBookTags).
+// 3) and the D12-11 skip disclosure when skippedChapterCount > 0. The book's
+// tags (D12-04 — they live on the BOOK record) show read-only on the row,
+// as article rows' do; they are edited in the book's Reading details
+// (issue #221).
 //
 // Chapter ordering is the planner's partial-import-tolerant resolution:
 // chapterArticleIds order first (rows missing from the record simply don't
@@ -41,8 +44,6 @@
 // copies remain.
 import { useMemo, useState } from "react";
 import type { Book, CanonicalArticle } from "../../content/schema";
-import { TagEntry } from "../../reader/TagEntry";
-import { setBookTags } from "./tagsStore";
 import {
   bookGraphemeTotal,
   chapterOrdinal,
@@ -53,9 +54,10 @@ import {
 import { bookReadingState } from "./readingState";
 import { completionTargetKey } from "../../content/completion";
 import { LibraryRow } from "./LibraryRow";
+import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { RowProgress, RowTags } from "./RowAnatomy";
 import type { LibrarySnapshot } from "./librarySnapshot";
-import { ReprocessIcon, TrashIcon } from "../../ui/icons";
+import { DetailsIcon, ReprocessIcon, TrashIcon } from "../../ui/icons";
 import { estimatedReadingTimeLabel } from "./readingStats";
 // Issue #163 — the D12-11 skip sentence's ONE copy home (the quiet-save
 // confirmation appends the SAME pair this row renders durably).
@@ -74,9 +76,12 @@ interface BookRowProps {
   /** Reprocess-book trigger (#64) — LibraryView routes it to
    * ReprocessBookDialog. */
   onReprocess?: () => void;
+  /** Issue #221 — open the book's Reading details; the button is the
+   *  opener focus returns to. */
+  onEdit?: (opener: HTMLElement) => void;
 }
 
-export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: BookRowProps) {
+export function BookRow({ book, chapters, snapshot, onRemove, onReprocess, onEdit }: BookRowProps) {
   const [open, setOpen] = useState(false);
 
   // D12-03 book progress + D12-07 resume target — pure derivations, zero
@@ -140,6 +145,9 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
   const ordinal: number | null =
     inProgress && resumeChapterId !== null ? chapterOrdinal(book, resumeChapterId) : null;
 
+  const title = effectiveBookTitle(book);
+  const author = effectiveBookAuthor(book);
+
   return (
     <li className="book-row">
       <article className="book-card">
@@ -150,10 +158,10 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
           <h2 id={`title-${book.id}`}>
             {titleTarget !== null ? (
               <a className="library-card-link" href={`#/article/${titleTarget}`}>
-                {book.title}
+                {title}
               </a>
             ) : (
-              book.title
+              title
             )}
           </h2>
           {/* Issue #67 — ONE metaline: kind+TOC size · authors · position.
@@ -173,7 +181,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               // The name STARTS with the visible label (label-in-name) and
               // the book title completes it, so a list of books never
               // reads as a run of identical buttons.
-              aria-label={`${chapterCountLabel} of ${book.title}`}
+              aria-label={`${chapterCountLabel} of ${title}`}
               onClick={() => setOpen((prev) => !prev)}
             >
               <span className="book-chevron" aria-hidden="true">
@@ -182,7 +190,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               <span>{chapterCountLabel}</span>
             </button>
             <div className="library-card-meta">
-              {book.authors.length > 0 && <p className="meta">{book.authors.join(", ")}</p>}
+              {author !== undefined && <p className="meta">{author}</p>}
               {estimatedReadingTime && (
                 <p className="meta library-row-estimate">{estimatedReadingTime}</p>
               )}
@@ -193,8 +201,9 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               )}
             </div>
           </div>
-          {/* D12-04 — book tags display on the row (editing stays in the
-              expanded region's TagEntry) — the shared RowAnatomy piece. */}
+          {/* D12-04 — book tags display on the row, read-only (issue #221:
+              they are edited in the book's Reading details, as article
+              rows' are) — the shared RowAnatomy piece. */}
           <RowTags tags={book.tags ?? []} />
           {/* D12-03 book progress block (issue #206: text read) — the
               shared RowAnatomy piece: hairline + % while in progress, the
@@ -228,24 +237,29 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
                 {skippedChaptersCopy(book.skippedChapterCount)}
               </p>
             )}
-            {/* D12-04 — tags live on the BOOK record. TagEntry's saveTags
-                override routes commits to setBookTags (tags on chapters are
-                out of scope per the D12-04 decision). */}
-            <TagEntry
-              recordId={book.id}
-              tags={book.tags ?? []}
-              saveTags={(tags) => setBookTags(book.id, tags)}
-            />
           </div>
         </div>
-        {/* Issue #67 — the icon action cluster (trash only). The BookRemoveConfirm
+        {/* Issue #67 — the icon action cluster. The BookRemoveConfirm
             gating stays: this trigger fires the same onRemove callback. */}
         <div className="library-row-actions">
+          {/* Issue #221 — the book's Reading details, the article row's
+              edit action twin (same icon, same name pattern). */}
+          {onEdit && (
+            <button
+              type="button"
+              className="btn btn-icon library-row-edit"
+              aria-label={`Reading details for ${title}`}
+              aria-haspopup="dialog"
+              onClick={(event) => onEdit(event.currentTarget)}
+            >
+              <DetailsIcon />
+            </button>
+          )}
           {onReprocess && (
             <button
               type="button"
               className="btn btn-icon library-row-reprocess"
-              aria-label={`Reprocess ${book.title}`}
+              aria-label={`Reprocess ${title}`}
               onClick={onReprocess}
             >
               <ReprocessIcon />
@@ -254,7 +268,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
           <button
             type="button"
             className="btn btn-icon library-row-remove"
-            aria-label={`Remove ${book.title} from library`}
+            aria-label={`Remove ${title} from library`}
             onClick={onRemove}
           >
             <TrashIcon />

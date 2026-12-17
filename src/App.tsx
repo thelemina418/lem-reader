@@ -36,6 +36,8 @@ import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
 import type { ReviewDetailsRequest } from "./ingestion/AddDialog";
 import type { CanonicalArticle } from "./content/types";
+import type { Book } from "./content/schema";
+import { getBook } from "./persistence/booksStore";
 // Already in the entry chunk through ArticleView — static costs nothing.
 import { ReadingDetailsDialog } from "./ingestion/library/ReadingDetailsDialog";
 import { dexieLibrarySource } from "./ingestion/LibrarySource";
@@ -459,18 +461,20 @@ function AppInner() {
     },
     [view],
   );
-  // "Review details after adding" — Reading details on the article the
-  // Add dialog just saved, then the landing the dialog handed over (open
-  // the article, or the quiet confirmation). The dialog stays mounted once
-  // used (the issue #112 discipline: its own close path restores focus).
+  // "Review details after adding" — Reading details on the article or book
+  // (issue #221) the Add dialog just saved, then the landing the dialog
+  // handed over (open the article or the book's first chapter, or the quiet
+  // confirmation). The dialog stays mounted once used (the issue #112
+  // discipline: its own close path restores focus).
   const [reviewDetails, setReviewDetails] = useState<{
     request: ReviewDetailsRequest;
-    article: CanonicalArticle;
+    article: CanonicalArticle | null;
+    book: Book | null;
   } | null>(null);
   const [reviewDetailsReady, setReviewDetailsReady] = useState(false);
   const landAfterAdd = useCallback(
     (request: ReviewDetailsRequest) => {
-      if (request.openAfter) {
+      if (request.openAfter && request.articleId !== undefined) {
         window.location.hash = `#/article/${request.articleId}`;
       } else if (request.notice !== null) {
         handleQuietSave(request.notice);
@@ -480,14 +484,21 @@ function AppInner() {
   );
   const handleReviewDetails = useCallback(
     (request: ReviewDetailsRequest) => {
-      void dexieLibrarySource.open(request.articleId).then(
-        (article) => {
-          if (article === null) {
+      const { target } = request;
+      const read: Promise<{ article: CanonicalArticle | null; book: Book | null } | null> =
+        target.kind === "article"
+          ? dexieLibrarySource
+              .open(target.articleId)
+              .then((article) => (article === null ? null : { article, book: null }))
+          : getBook(target.bookId).then((book) => (book === null ? null : { article: null, book }));
+      void read.then(
+        (found) => {
+          if (found === null) {
             landAfterAdd(request);
             return;
           }
           setReviewDetailsReady(true);
-          setReviewDetails({ request, article });
+          setReviewDetails({ request, ...found });
         },
         () => landAfterAdd(request),
       );
@@ -704,6 +715,7 @@ function AppInner() {
         <ReadingDetailsDialog
           open={reviewDetails !== null}
           article={reviewDetails?.article ?? null}
+          book={reviewDetails?.book ?? null}
           onSaved={() => {
             invalidateLibrarySnapshot();
             finishReviewDetails();

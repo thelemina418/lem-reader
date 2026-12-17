@@ -49,7 +49,7 @@ import { validateWorkStructure } from "../content/structure";
 import { resolveQuoteSelectorInText } from "../annotations/resolution";
 import { completionTargetKey } from "../content/completion";
 import { resolveBookChapterTarget, resolveWorkChapterTarget } from "../content/chapterTargets";
-import { effectiveTitle } from "../ingestion/library/effectiveMetadata";
+import { effectiveBookTitle, effectiveTitle } from "../ingestion/library/effectiveMetadata";
 import type {
   ArticleNote,
   Book,
@@ -601,6 +601,34 @@ export function metadataDiffers(a: CanonicalArticle, local: CanonicalArticle): b
   );
 }
 
+/**
+ * bookMetadataDiffers (issue #220): the metadataDiffers rule on a Book's
+ * reader-override keys (readerTitle, readerAuthor, readerPublishedAt) —
+ * strict inequality, so a one-side-only override counts as differing and
+ * an identical-hash book with a different name is an explicit
+ * article-metadata-override conflict, never a silent no-op.
+ */
+export function bookMetadataDiffers(b: Book, local: Book): boolean {
+  return (
+    b.readerTitle !== local.readerTitle ||
+    b.readerAuthor !== local.readerAuthor ||
+    b.readerPublishedAt !== local.readerPublishedAt
+  );
+}
+
+/** The override keys of `from` laid over `onto`: present keys copied, absent
+ * keys REMOVED (a key-less side means "no override" — never an `undefined`
+ * key left on the row). */
+function withBookOverridesOf(onto: Book, from: Book): Book {
+  const { readerTitle: _t, readerAuthor: _a, readerPublishedAt: _p, ...rest } = onto;
+  return {
+    ...rest,
+    ...(from.readerTitle !== undefined ? { readerTitle: from.readerTitle } : {}),
+    ...(from.readerAuthor !== undefined ? { readerAuthor: from.readerAuthor } : {}),
+    ...(from.readerPublishedAt !== undefined ? { readerPublishedAt: from.readerPublishedAt } : {}),
+  };
+}
+
 type ArticleLookupEntry = {
   article: CanonicalArticle;
   source: ArticleLookupSource;
@@ -768,9 +796,24 @@ export async function detectImportPreview(
       added.books++;
     } else if (b.originalFileHash !== local.originalFileHash) {
       bookConflicts.push(b.id);
+    } else if (bookMetadataDiffers(b, local)) {
+      // Issue #220 — the same book under a different reader-given name: the
+      // article metadata-override conflict, one per-item choice row (the
+      // D17-11 rule; keep-mine by default).
+      metadataConflicts.push(b.id);
+      metadataConflictDetails.push({
+        id: b.id,
+        localName: effectiveBookTitle(local),
+        incomingName: effectiveBookTitle(b),
+        ...(local.readerTitle !== undefined ? { localReaderTitle: local.readerTitle } : {}),
+        ...(b.readerTitle !== undefined ? { incomingReaderTitle: b.readerTitle } : {}),
+        ...(local.readerAuthor !== undefined ? { localReaderAuthor: local.readerAuthor } : {}),
+        ...(b.readerAuthor !== undefined ? { incomingReaderAuthor: b.readerAuthor } : {}),
+      });
     }
-    // else: identical-hash duplicate book — no decision for the reader to
-    // make: not a conflict, not added (a calm no-op).
+    // else: identical-hash duplicate book (override state included) — no
+    // decision for the reader to make: not a conflict, not added (a calm
+    // no-op).
   }
 
   // ── Phase 20 (20-05): the no-broken-refs gate's skip set. A dangling
@@ -1315,18 +1358,35 @@ export async function resolveImportPlan(
     plan.preferences = bundle.preferences;
   }
 
-  // ── Books: same-id different-hash conflict / overwrite / no-op duplicate ──
+  // The metadata take-incoming predicate: the per-item "Use imported" choice
+  // (D17-11) OR the per-kind overwrite as the honest bulk take-incoming.
+  // Shared by books (issue #220) and articles — one rule for both.
+  const metadataTakeIncoming = itemChoices?.metadataTakeIncoming ?? EMPTY_ITEM_CHOICE_SET;
+  const takeIncomingMetadata = (id: string): boolean =>
+    overrides["article-metadata-override"] === "overwrite" || metadataTakeIncoming.has(id);
+
+  // ── Books: same-id different-hash conflict / overwrite / metadata choice /
+  //    no-op duplicate — with the articles' merge-on-win override rule ──
   for (const b of bundle.books ?? []) {
     const local = localBookById.get(b.id);
     if (!local) {
-      plan.booksToWrite.push(b); // new — always written
-    } else if (b.originalFileHash !== local.originalFileHash) {
+      plan.booksToWrite.push(b); // new — always written (overrides ride)
+      continue;
+    }
+    if (b.originalFileHash !== local.originalFileHash) {
       if (overrides["book"] === "overwrite") {
-        plan.booksToWrite.push(b); // incoming wins (same id — put over the local row)
+        // Incoming wins (same id — put over the local row); the reader's
+        // LOCAL name survives unless take-incoming (D17-10 merge-on-win,
+        // issue #220).
+        plan.booksToWrite.push(takeIncomingMetadata(b.id) ? b : withBookOverridesOf(b, local));
       } else {
         plan.skipped.books++; // skip | keep-both (behaves as skip — no minted book ids)
       }
-    } else if (
+      continue;
+    }
+    let row: Book = local;
+    let changed = false;
+    if (
       b.coverAssetId !== undefined &&
       local.coverAssetId === undefined &&
       importAssets.some((a) => a.articleId === b.id && a.assetId === b.coverAssetId)
@@ -1334,19 +1394,22 @@ export async function resolveImportPlan(
       // Issue #207 — the same book, reprocessed on another device to gain
       // its cover: adopt the cover (and only the cover); every local field
       // stays as this device has it.
-      plan.booksToWrite.push({ ...local, coverAssetId: b.coverAssetId });
-    } else {
-      plan.skipped.books++; // identical-hash duplicate — calm no-op
+      row = { ...row, coverAssetId: b.coverAssetId };
+      changed = true;
     }
+    if (bookMetadataDiffers(b, local) && takeIncomingMetadata(b.id)) {
+      // Issue #220 — a metadata-only book conflict resolved take-incoming:
+      // the incoming overrides replace the local ones (a key-less incoming
+      // side removes the local override — the explicit reader choice).
+      row = withBookOverridesOf(row, b);
+      changed = true;
+    }
+    if (changed) plan.booksToWrite.push(row);
+    else plan.skipped.books++; // identical duplicate, or a metadata conflict kept local
   }
 
   // ── Articles: keep-higher-revision / content overwrite / metadata choice /
   //    no-op duplicate — with merge-on-win override protection (D17-10) ──
-  // The metadata take-incoming predicate: the per-item "Use imported" choice
-  // (D17-11) OR the per-kind overwrite as the honest bulk take-incoming.
-  const metadataTakeIncoming = itemChoices?.metadataTakeIncoming ?? EMPTY_ITEM_CHOICE_SET;
-  const takeIncomingMetadata = (id: string): boolean =>
-    overrides["article-metadata-override"] === "overwrite" || metadataTakeIncoming.has(id);
   // Phase 20 (20-05): the no-broken-refs gate — re-derived exactly as the
   // preview derived it (the determinism note above covers the window). A
   // dangling article skips BEFORE any conflict classification: no honest

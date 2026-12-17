@@ -101,11 +101,7 @@ vi.mock("../../src/settings/SettingsContext", () => ({
   useSettings: () => useSettingsTestDouble(),
 }));
 
-import {
-  AddDialog,
-  BOOK_DETAILS_UNAVAILABLE,
-  type ReviewDetailsRequest,
-} from "../../src/ingestion/AddDialog";
+import { AddDialog, type ReviewDetailsRequest } from "../../src/ingestion/AddDialog";
 import {
   ingestUrl,
   ingestHtml,
@@ -1307,7 +1303,7 @@ describe("AddDialog — Review details after adding", () => {
     const user = userEvent.setup();
     settingsHolder.settings = { ...DEFAULT_SETTINGS, reviewDetailsAfterAdd: true };
     const onReviewDetails = vi.fn((r: ReviewDetailsRequest) =>
-      navEvents.push(`review:${r.articleId}`),
+      navEvents.push(`review:${r.articleId ?? ""}`),
     );
     renderDialog({ onReviewDetails });
     await addUrl(user);
@@ -1315,6 +1311,7 @@ describe("AddDialog — Review details after adding", () => {
       expect(navEvents).toEqual(["saved", "cancel", "review:ingested-id"]);
     });
     expect(onReviewDetails).toHaveBeenCalledWith({
+      target: { kind: "article", articleId: "ingested-id" },
       articleId: "ingested-id",
       openAfter: true,
       notice: "Saved to your library.",
@@ -1338,14 +1335,16 @@ describe("AddDialog — Review details after adding", () => {
     expect(navEvents.some((e) => e.startsWith("quiet:") || e.startsWith("hash:"))).toBe(false);
   });
 
-  it("a book save skips Reading details and says book details can't be edited yet", async () => {
+  it("a book save hands the host the BOOK for its Reading details (issue #221)", async () => {
     const user = userEvent.setup();
     settingsHolder.settings = {
       ...DEFAULT_SETTINGS,
       openAfterAdd: false,
       reviewDetailsAfterAdd: true,
     };
-    const onReviewDetails = vi.fn();
+    const onReviewDetails = vi.fn((r: ReviewDetailsRequest) =>
+      navEvents.push(`review:${r.target.kind}`),
+    );
     ingestEpubMock.mockResolvedValue(sampleBookResult());
     renderDialog({ onReviewDetails });
     await user.click(screen.getByRole("radio", { name: "Upload file" }));
@@ -1355,12 +1354,14 @@ describe("AddDialog — Review details after adding", () => {
     );
     await user.click(screen.getByRole("button", { name: "Add file" }));
     await waitFor(() => {
-      expect(navEvents).toEqual([
-        "saved",
-        `quiet:Saved to your library. 2 chapters could not be read. ${BOOK_DETAILS_UNAVAILABLE}`,
-        "cancel",
-      ]);
+      expect(navEvents).toEqual(["saved", "cancel", "review:book"]);
     });
-    expect(onReviewDetails).not.toHaveBeenCalled();
+    expect(onReviewDetails).toHaveBeenCalledWith({
+      target: { kind: "book", bookId: "book-id" },
+      articleId: "epub-c01",
+      openAfter: false,
+      // The old "Book details can't be edited yet." sentence is gone.
+      notice: "Saved to your library. 2 chapters could not be read.",
+    });
   });
 });

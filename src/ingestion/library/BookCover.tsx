@@ -12,6 +12,7 @@
 // link wrapping a cover is named by its title alone.
 import { useEffect, useState } from "react";
 import type { Book } from "../../content/schema";
+import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { bulkGetAssets } from "../../persistence/assetsStore";
 
 /** What a cover shows: the stored image, the typeset cover, or (briefly,
@@ -61,21 +62,19 @@ export function useBookCoverUrl(bookId: string, coverAssetId: string | undefined
 }
 
 /** The typeset cover: title and author on a plain surface. */
-export function TypesetCover({ title, authors }: { title: string; authors: readonly string[] }) {
+export function TypesetCover({ title, author }: { title: string; author: string | undefined }) {
   return (
     <span className="book-cover book-cover-typeset" aria-hidden="true">
       <span className="book-cover-typeset-frame">
         <span className="book-cover-typeset-title">{title}</span>
-        {authors.length > 0 && (
-          <span className="book-cover-typeset-author">{authors.join(", ")}</span>
-        )}
+        {author !== undefined && <span className="book-cover-typeset-author">{author}</span>}
       </span>
     </span>
   );
 }
 
 export interface BookCoverProps {
-  book: Pick<Book, "id" | "title" | "authors" | "coverAssetId">;
+  book: Pick<Book, "id" | "title" | "authors" | "coverAssetId" | "readerTitle" | "readerAuthor">;
   /** "tile" on the shelf, "large" on the book page. */
   size?: "tile" | "large";
   /** Told what the cover shows whenever that changes (the book page shows
@@ -109,7 +108,7 @@ export function BookCover({ book, size = "tile", onKindChange }: BookCoverProps)
       </span>
     );
   } else {
-    body = <TypesetCover title={book.title} authors={book.authors} />;
+    body = <TypesetCover title={effectiveBookTitle(book)} author={effectiveBookAuthor(book)} />;
   }
   return (
     <span className={`book-cover-box ${sizeClass}`} data-cover={kind}>
