@@ -173,6 +173,30 @@ describe("splitPdfBook", () => {
   });
 });
 
+describe("unplaced outline entries of a PDF book (issue #225)", () => {
+  const UNPLACED = [
+    { title: "Plates", depth: 0 },
+    { title: "Plate 3: the ford at dusk", depth: 1 },
+  ];
+
+  it("records the PDF's unplaced outline entries on the book, in outline order", () => {
+    const split = splitPdfBook({
+      article: pdfArticle(undefined, { unplacedOutlineEntries: UNPLACED }),
+      evidence: evidence(),
+      plan: PLAN,
+    });
+    expect(split.book.unplacedOutlineEntries).toEqual(UNPLACED);
+    expect(BookSchema.parse(split.book)).toEqual(split.book);
+    for (const chapter of split.articles)
+      expect(Object.keys(chapter.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
+  });
+
+  it("leaves the key off the book when every outline entry landed", () => {
+    const split = splitPdfBook({ article: pdfArticle(), evidence: evidence(), plan: PLAN });
+    expect(Object.keys(split.book)).not.toContain("unplacedOutlineEntries");
+  });
+});
+
 describe("the chapter choice across Reprocessing", () => {
   const article = pdfArticle();
 

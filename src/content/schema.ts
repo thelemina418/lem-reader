@@ -734,6 +734,17 @@ export const BookSchema = z.object({
   readerTitle: z.string().min(1).optional(),
   readerAuthor: z.string().min(1).optional(),
   readerPublishedAt: z.string().datetime().optional(),
+  // Issue #225 (#191) — a PDF book's unplaced outline entries: the outline
+  // entries (any depth) whose destination landed on no block, in outline
+  // order, as the PDF's ingest recorded them. Ingest evidence about the
+  // whole source file, so it lives on the book row, not on a chapter; book
+  // Reprocessing re-derives it from the fresh ingest and never carries a
+  // saved value over. Additive-optional (Pitfall 9): absent = every entry
+  // landed, no outline, every EPUB book, and PDF books added before #225.
+  unplacedOutlineEntries: z
+    .array(UnplacedOutlineEntrySchema)
+    .max(MAX_UNPLACED_OUTLINE_ENTRIES)
+    .optional(),
 });
 export type Book = z.infer<typeof BookSchema>;
 

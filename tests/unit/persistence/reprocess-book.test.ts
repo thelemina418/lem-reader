@@ -6,7 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
 import { Dexie } from "dexie";
-import { ArticleSchema, BookSchema, type CanonicalArticle } from "../../../src/content/schema";
+import {
+  ArticleSchema,
+  BookSchema,
+  type CanonicalArticle,
+  type UnplacedOutlineEntry,
+} from "../../../src/content/schema";
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
 import type { EpubIngestionSuccess } from "../../../src/ingestion/IngestionClient";
 
@@ -411,5 +416,61 @@ describe("reprocessing a PDF book (issue #208)", () => {
     await applyBookReprocess(preview);
     const after = BookSchema.parse(await db.books.get(saved.book.id));
     expect(after.chapterArticleIds).toEqual(saved.book.chapterArticleIds);
+  });
+
+  async function addPdfBook(unplaced?: UnplacedOutlineEntry[]) {
+    const { saveBook } = await import("../../../src/persistence/booksStore");
+    const { buildReviewSave, NO_EDITS } =
+      await import("../../../src/ingestion/contents/contentsReviewModel");
+    const { evidence, pdfArticle } = await import("../ingestion/pdfBookFixture");
+    const saved = buildReviewSave(
+      {
+        kind: "pdf",
+        article: pdfArticle(undefined, unplaced ? { unplacedOutlineEntries: unplaced } : {}),
+        evidence: evidence(),
+        asBook: true,
+      },
+      NO_EDITS,
+      { createdAt: stamp, newId: () => "c1" },
+    );
+    if (saved.kind !== "book") throw new Error("expected a book");
+    await saveBook(saved.book, saved.articles);
+    return saved.book;
+  }
+
+  async function reprocessWith(bookId: string, unplaced?: UnplacedOutlineEntry[]) {
+    const { carryPdfChoice } = await import("../../../src/ingestion/contents/chapterChoiceCarry");
+    const { pdfArticle } = await import("../ingestion/pdfBookFixture");
+    const { previewBookReprocess } = await import("../../../src/persistence/reprocessStore");
+    return previewBookReprocess(bookId, new File(["%PDF"], "calm.pdf"), async (_f, book) => {
+      const split = carryPdfChoice({
+        article: pdfArticle(undefined, unplaced ? { unplacedOutlineEntries: unplaced } : {}),
+        choice: book.chapterChoice,
+      });
+      return { book: split.book, articles: split.articles, assets: [] };
+    });
+  }
+
+  it("puts the fresh ingest's unplaced outline entries on the proposed book (issue #225)", async () => {
+    const { db } = await import("../../../src/persistence/db");
+    const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+    const book = await addPdfBook();
+    expect(Object.keys(book)).not.toContain("unplacedOutlineEntries");
+
+    const unplaced = [{ title: "Plates", depth: 0 }];
+    const preview = await reprocessWith(book.id, unplaced);
+    expect(preview.proposedBook.unplacedOutlineEntries).toEqual(unplaced);
+    for (const plan of preview.kept)
+      expect(Object.keys(plan.proposed.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
+    await applyBookReprocess(preview);
+    expect(BookSchema.parse(await db.books.get(book.id)).unplacedOutlineEntries).toEqual(unplaced);
+  });
+
+  it("never carries saved unplaced outline entries the fresh ingest no longer has (issue #225)", async () => {
+    const book = await addPdfBook([{ title: "A stale entry", depth: 0 }]);
+    expect(book.unplacedOutlineEntries).toEqual([{ title: "A stale entry", depth: 0 }]);
+
+    const preview = await reprocessWith(book.id);
+    expect(Object.keys(preview.proposedBook)).not.toContain("unplacedOutlineEntries");
   });
 });
