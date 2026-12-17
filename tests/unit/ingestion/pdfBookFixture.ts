@@ -1,6 +1,11 @@
 // Issue #208 — a PDF ingested as one article, built in code for the PDF book
 // split and Contents review suites (the shape server/ingest.ts produces).
-import { ArticleSchema, type Block, type CanonicalArticle } from "../../../src/content/schema";
+import {
+  ArticleSchema,
+  type Block,
+  type CanonicalArticle,
+  type UnplacedOutlineEntry,
+} from "../../../src/content/schema";
 import type { PdfEvidence } from "../../../src/ingestion/types";
 
 export const h = (level: 2 | 3 | 4, text: string): Block => ({
@@ -31,7 +36,11 @@ export const BOOK: { block: Block; page: number }[] = [
 
 export function pdfArticle(
   blocks: readonly Block[] = BOOK.map((b) => b.block),
-  meta: { readingOrderUncertainPages?: number[]; extractionConfidence?: "high" | "low" } = {},
+  meta: {
+    readingOrderUncertainPages?: number[];
+    extractionConfidence?: "high" | "low";
+    unplacedOutlineEntries?: UnplacedOutlineEntry[];
+  } = {},
 ): CanonicalArticle {
   return ArticleSchema.parse({
     id: "pdf-0123456789ab",
@@ -53,6 +62,9 @@ export function pdfArticle(
       extractionWarnings: ["1 part of the original could not be displayed"],
       ...(meta.readingOrderUncertainPages
         ? { readingOrderUncertainPages: meta.readingOrderUncertainPages }
+        : {}),
+      ...(meta.unplacedOutlineEntries
+        ? { unplacedOutlineEntries: meta.unplacedOutlineEntries }
         : {}),
     },
   });

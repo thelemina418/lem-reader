@@ -233,6 +233,7 @@ export function splitPdfBook(input: {
   const planned = plannedChapters(article, plan);
   const keys = sourceKeys(article, planned);
   const uncertain = meta?.readingOrderUncertainPages ?? [];
+  const unplaced = meta?.unplacedOutlineEntries;
   const articles: CanonicalArticle[] = [];
   const chapters: (PlannedChapter & { articleId: string | null; offset: number })[] = [];
   let skippedCount = 0;
@@ -313,6 +314,9 @@ export function splitPdfBook(input: {
     tags: [],
     addedAt: input.addedAt ?? new Date().toISOString(),
     chapterChoice: choiceFromPlan(article, plan),
+    // Issue #225 — evidence about the whole PDF, so it lands on the book;
+    // chapters rebuild their ingestionMeta field by field and leave it out.
+    ...(unplaced !== undefined && unplaced.length > 0 ? { unplacedOutlineEntries: unplaced } : {}),
   });
   return { book, articles, skippedCount, chapters };
 }
