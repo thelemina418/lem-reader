@@ -13,17 +13,18 @@ describe("paginated mobile viewport geometry", () => {
     // engines). Issue #168: the progress ribbon's height (--ribbon-height, 0
     // when hidden) is part of the budget. Issue #195: the header's share is
     // --header-h (48px, 0px in Full-page reading). Issue #212: the reader
-    // bar's share joins it in --top-chrome-h, and main's top inset (a small
-    // breath + the 44px orientation row) is spent in the same budget.
+    // bar's share joins it in --top-chrome-h. The page footer: main's top
+    // inset is a breath under the bar (the indicator and the section name
+    // moved to the footer in the bottom inset), spent in the same budget.
     const flat = css.replace(/\s+/g, " ");
     expect(flat).toContain(
-      "--paginated-budget: max( 1px, calc( 100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-2xl) ) );",
+      "--paginated-budget: max( 1px, calc(100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)) );",
     );
     expect(flat).toContain(
-      "--paginated-budget: max( 1px, calc( 100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) - var(--space-2xl) ) );",
+      "--paginated-budget: max( 1px, calc(100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)) );",
     );
     expect(flat).toContain(
-      "padding-block: calc(var(--space-sm) + var(--ribbon-top) + var(--touch)) calc(var(--space-2xl) + var(--ribbon-bottom));",
+      "padding-block: calc(var(--space-lg) + var(--ribbon-top)) calc(var(--space-2xl) + var(--ribbon-bottom));",
     );
     expect(flat).toContain("--header-h: 48px;");
     expect(flat).toContain("--reader-bar-size: 48px;");
