@@ -262,6 +262,37 @@ describe("reprocessing an EPUB book", () => {
     expect(row?.byteLength).toBe(bytes.byteLength);
   });
 
+  // Issue #220 — the reader's display overrides are the reader's: a
+  // reprocess carries them over like tags and the chapter choice, and the
+  // freshly ingested title/authors land underneath, untouched.
+  it("keeps the book's reader-owned title, author and date", async () => {
+    const db = await seed();
+    const overrides = {
+      readerTitle: "My name for it",
+      readerAuthor: "The Editors",
+      readerPublishedAt: "2001-05-04T12:00:00.000Z",
+    };
+    await db.books.put({ ...book, ...overrides });
+    const { previewBookReprocess, applyBookReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+    const preview = await previewBookReprocess(BOOK, epub(), async () => reingested());
+    expect(preview.proposedBook).toMatchObject(overrides);
+    await applyBookReprocess(preview, { acceptConsequences: true });
+    const after = BookSchema.parse(await db.books.get(BOOK));
+    expect(after).toMatchObject(overrides);
+    expect(after.title).toBe("A book");
+    expect(after.authors).toEqual(["An author"]);
+  });
+
+  it("introduces no override on a book that had none", async () => {
+    await seed();
+    const { previewBookReprocess } = await import("../../../src/persistence/reprocessStore");
+    const preview = await previewBookReprocess(BOOK, epub(), async () => reingested());
+    expect("readerTitle" in preview.proposedBook).toBe(false);
+    expect("readerAuthor" in preview.proposedBook).toBe(false);
+    expect("readerPublishedAt" in preview.proposedBook).toBe(false);
+  });
+
   it("refuses a preview made against an older state", async () => {
     const db = await seed();
     const { previewBookReprocess, applyBookReprocess } =
