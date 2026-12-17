@@ -34,6 +34,7 @@ async function wipeDatabase(): Promise<void> {
 const loadService = () => import("../../../src/portability/ExportImportService");
 const loadConflicts = () => import("../../../src/portability/conflicts");
 const loadBooks = () => import("../../../src/persistence/booksStore");
+const loadDb = () => import("../../../src/persistence/db");
 
 const BOOK_ID = "epub-0220b00c0001";
 const CHAPTER_ID = `${BOOK_ID}-c00`;
@@ -200,6 +201,42 @@ describe("book reader-owned details through export/import (issue #220)", () => {
       readerPublishedAt: undefined,
     });
     expect("readerAuthor" in after).toBe(false);
+  });
+
+  // A reader-chosen cover follows the same override rule: a different one
+  // is a metadata conflict (named as a different cover — the names may
+  // match), kept local by default; take-incoming adopts the incoming
+  // picture and lets this device's go.
+  it("a different reader-chosen cover is a metadata conflict; take-incoming adopts the picture", async () => {
+    const { saveBook } = await loadBooks();
+    const { db } = await loadDb();
+    const putPicture = (assetId: string, fill: number) =>
+      db.assets.put({
+        articleId: BOOK_ID,
+        assetId,
+        contentType: "image/webp",
+        byteLength: 4,
+        data: new Blob([new Uint8Array([fill, fill, fill, fill])], { type: "image/webp" }),
+        createdAt: "2026-12-01T00:00:00.000Z",
+      });
+    await saveBook(book({ readerCoverAssetId: "img-7e1270000001" }), [chapter()]);
+    await putPicture("img-7e1270000001", 1);
+    const bytes = await exportBundle();
+    await wipeDatabase();
+    await saveBook(book({ readerCoverAssetId: "img-a10ca1000002" }), [chapter()]);
+    await putPicture("img-a10ca1000002", 2);
+
+    const kept = await importBundle(bytes);
+    expect(kept.preview.metadataConflicts).toContainEqual(
+      expect.objectContaining({ id: BOOK_ID, coverDiffers: true }),
+    );
+    expect((await storedBook()).readerCoverAssetId).toBe("img-a10ca1000002");
+    expect(await db.assets.get([BOOK_ID, "img-a10ca1000002"])).toBeDefined();
+
+    await importBundle(bytes, ALL_SKIP, [BOOK_ID]);
+    expect((await storedBook()).readerCoverAssetId).toBe("img-7e1270000001");
+    expect(await db.assets.get([BOOK_ID, "img-7e1270000001"])).toBeDefined();
+    expect(await db.assets.get([BOOK_ID, "img-a10ca1000002"])).toBeUndefined();
   });
 
   it("an identical book with identical overrides is a calm no-op", async () => {

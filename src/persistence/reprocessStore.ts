@@ -178,14 +178,21 @@ const READER_OWNED = [
 ] as const;
 
 /** Issue #220 — a book's reader-owned display overrides, present keys only
- * (an absent override stays absent: no `undefined` key is introduced). */
+ * (an absent override stays absent: no `undefined` key is introduced). The
+ * reader's chosen cover is one of them: its asset row is kept by
+ * applyBookReprocess. */
 function readerBookOverrides(
   book: Book,
-): Partial<Pick<Book, "readerTitle" | "readerAuthor" | "readerPublishedAt">> {
+): Partial<
+  Pick<Book, "readerTitle" | "readerAuthor" | "readerPublishedAt" | "readerCoverAssetId">
+> {
   return {
     ...(book.readerTitle !== undefined ? { readerTitle: book.readerTitle } : {}),
     ...(book.readerAuthor !== undefined ? { readerAuthor: book.readerAuthor } : {}),
     ...(book.readerPublishedAt !== undefined ? { readerPublishedAt: book.readerPublishedAt } : {}),
+    ...(book.readerCoverAssetId !== undefined
+      ? { readerCoverAssetId: book.readerCoverAssetId }
+      : {}),
   };
 }
 
@@ -906,9 +913,14 @@ export async function applyBookReprocess(
         );
       await db.books.put(preview.proposedBook);
       // Issue #207 — the book's own asset rows (its cover) are replaced
-      // with the reprocessed book's.
+      // with the reprocessed book's. The reader's chosen cover is theirs,
+      // not ingestion's: its row is kept.
+      const readerCover = preview.proposedBook.readerCoverAssetId;
+      const keptReaderCover =
+        readerCover !== undefined ? await db.assets.get([preview.bookId, readerCover]) : undefined;
       await db.assets.where("articleId").equals(preview.bookId).delete();
       for (const row of coverRows) await db.assets.put(row);
+      if (keptReaderCover !== undefined) await db.assets.put(keptReaderCover);
     },
   );
 }

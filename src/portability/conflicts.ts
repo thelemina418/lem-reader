@@ -49,7 +49,11 @@ import { validateWorkStructure } from "../content/structure";
 import { resolveQuoteSelectorInText } from "../annotations/resolution";
 import { completionTargetKey } from "../content/completion";
 import { resolveBookChapterTarget, resolveWorkChapterTarget } from "../content/chapterTargets";
-import { effectiveBookTitle, effectiveTitle } from "../ingestion/library/effectiveMetadata";
+import {
+  bookCoverAssetIds,
+  effectiveBookTitle,
+  effectiveTitle,
+} from "../ingestion/library/effectiveMetadata";
 import type {
   ArticleNote,
   Book,
@@ -310,6 +314,9 @@ export interface MetadataConflictDetail {
   incomingReaderAuthor?: string;
   localName: string;
   incomingName: string;
+  /** A book whose reader-chosen covers differ between the two sides (the
+   * names may be the same). */
+  coverDiffers?: true;
 }
 
 /** One per-collection conflict detail (issue #249 — the
@@ -612,7 +619,8 @@ export function bookMetadataDiffers(b: Book, local: Book): boolean {
   return (
     b.readerTitle !== local.readerTitle ||
     b.readerAuthor !== local.readerAuthor ||
-    b.readerPublishedAt !== local.readerPublishedAt
+    b.readerPublishedAt !== local.readerPublishedAt ||
+    b.readerCoverAssetId !== local.readerCoverAssetId
   );
 }
 
@@ -620,12 +628,21 @@ export function bookMetadataDiffers(b: Book, local: Book): boolean {
  * keys REMOVED (a key-less side means "no override" — never an `undefined`
  * key left on the row). */
 function withBookOverridesOf(onto: Book, from: Book): Book {
-  const { readerTitle: _t, readerAuthor: _a, readerPublishedAt: _p, ...rest } = onto;
+  const {
+    readerTitle: _t,
+    readerAuthor: _a,
+    readerPublishedAt: _p,
+    readerCoverAssetId: _c,
+    ...rest
+  } = onto;
   return {
     ...rest,
     ...(from.readerTitle !== undefined ? { readerTitle: from.readerTitle } : {}),
     ...(from.readerAuthor !== undefined ? { readerAuthor: from.readerAuthor } : {}),
     ...(from.readerPublishedAt !== undefined ? { readerPublishedAt: from.readerPublishedAt } : {}),
+    ...(from.readerCoverAssetId !== undefined
+      ? { readerCoverAssetId: from.readerCoverAssetId }
+      : {}),
   };
 }
 
@@ -809,6 +826,9 @@ export async function detectImportPreview(
         ...(b.readerTitle !== undefined ? { incomingReaderTitle: b.readerTitle } : {}),
         ...(local.readerAuthor !== undefined ? { localReaderAuthor: local.readerAuthor } : {}),
         ...(b.readerAuthor !== undefined ? { incomingReaderAuthor: b.readerAuthor } : {}),
+        ...(b.readerCoverAssetId !== local.readerCoverAssetId
+          ? { coverDiffers: true as const }
+          : {}),
       });
     }
     // else: identical-hash duplicate book (override state included) — no
@@ -1587,10 +1607,11 @@ export async function resolveImportPlan(
   // puts-only transaction (the 20-03 upsert-replacement discipline).
   const ridingArticleIds = new Set(plan.articlesToWrite.map((a) => a.id));
   // Issue #207 — a written book's cover rides with it (the asset row is
-  // owned by the book id). Only the cover the written row names attaches.
+  // owned by the book id). Only the covers the written row names attach:
+  // the book's own and the reader's chosen one.
   const ridingCoverKeys = new Set(
     plan.booksToWrite.flatMap((b) =>
-      b.coverAssetId !== undefined ? [`${b.id}\u0000${b.coverAssetId}`] : [],
+      bookCoverAssetIds(b).map((assetId) => `${b.id}\u0000${assetId}`),
     ),
   );
   for (const asset of importAssets) {

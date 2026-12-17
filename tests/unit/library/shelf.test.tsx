@@ -271,7 +271,7 @@ describe("ShelfTile — one resume link, named actions, honest covers", () => {
     const withCover = { ...BOOK, coverAssetId: "img-0123456789ab" };
     bulkGetAssets.mockResolvedValue({
       ok: true,
-      assets: [{ data: new Blob(["png"], { type: "image/png" }) }],
+      assets: [{ assetId: "img-0123456789ab", data: new Blob(["png"], { type: "image/png" }) }],
     });
     const { container } = render(
       <ShelfTile
@@ -291,6 +291,43 @@ describe("ShelfTile — one resume link, named actions, honest covers", () => {
     fireEvent.error(img);
     expect(box).toHaveAttribute("data-cover", "typeset");
     expect(box.querySelector("img")).toBeNull();
+  });
+
+  it("shows the reader's chosen cover over the book's own, and the book's own when the chosen one is missing", async () => {
+    const both = {
+      ...BOOK,
+      coverAssetId: "img-0123456789ab",
+      readerCoverAssetId: "img-ba9876543210",
+    };
+    const own = new Blob(["own"], { type: "image/png" });
+    const mine = new Blob(["mine"], { type: "image/webp" });
+    bulkGetAssets.mockResolvedValue({
+      ok: true,
+      assets: [
+        { assetId: "img-0123456789ab", data: own },
+        { assetId: "img-ba9876543210", data: mine },
+      ],
+    });
+    const lastObjectUrlBlob = () => vi.mocked(URL.createObjectURL).mock.calls.at(-1)?.[0];
+    const first = render(
+      <ShelfTile book={both} snapshot={snapshotFor(both, CHAPTERS)} onRemove={() => {}} />,
+    );
+    const box = first.container.querySelector(".book-cover-box")!;
+    await waitFor(() => expect(box).toHaveAttribute("data-cover", "image"));
+    expect(bulkGetAssets).toHaveBeenCalledWith(BOOK.id, ["img-ba9876543210", "img-0123456789ab"]);
+    expect(lastObjectUrlBlob()).toBe(mine);
+    first.unmount();
+
+    bulkGetAssets.mockResolvedValue({
+      ok: true,
+      assets: [{ assetId: "img-0123456789ab", data: own }],
+    });
+    const second = render(
+      <ShelfTile book={both} snapshot={snapshotFor(both, CHAPTERS)} onRemove={() => {}} />,
+    );
+    const box2 = second.container.querySelector(".book-cover-box")!;
+    await waitFor(() => expect(box2).toHaveAttribute("data-cover", "image"));
+    expect(lastObjectUrlBlob()).toBe(own);
   });
 
   it("falls back to the typeset cover when the stored cover is missing", async () => {

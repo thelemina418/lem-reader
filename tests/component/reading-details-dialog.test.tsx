@@ -25,7 +25,16 @@ vi.mock("../../src/persistence/db", () => ({
   db: {
     articles: { put: vi.fn().mockResolvedValue("ok"), get: vi.fn().mockResolvedValue({}) },
     books: { put: vi.fn().mockResolvedValue("ok"), get: vi.fn().mockResolvedValue(undefined) },
+    assets: { put: vi.fn().mockResolvedValue("ok"), delete: vi.fn().mockResolvedValue(undefined) },
+    transaction: vi.fn(async (...args: unknown[]) => (args.at(-1) as () => Promise<unknown>)()),
   },
+}));
+// The cover picker's file decode and canvas drawing are browser work: stub
+// them here (the real crop is proven in a real browser, e2e).
+vi.mock("../../src/ingestion/library/coverCrop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/ingestion/library/coverCrop")>()),
+  openCoverPicture: vi.fn(),
+  renderCoverCrop: vi.fn(),
 }));
 vi.mock("../../src/ingestion/library/tagsStore", () => ({
   setArticleTags: vi.fn(),
@@ -42,6 +51,7 @@ vi.mock("../../src/ingestion/library/ReprocessPanel", () => ({
 import { ReadingDetailsDialog } from "../../src/ingestion/library/ReadingDetailsDialog";
 import { db } from "../../src/persistence/db";
 import { setArticleTags } from "../../src/ingestion/library/tagsStore";
+import { openCoverPicture, renderCoverCrop } from "../../src/ingestion/library/coverCrop";
 import type { CanonicalArticle } from "../../src/content/types";
 import type { Book } from "../../src/content/schema";
 
@@ -424,5 +434,179 @@ describe("ReadingDetailsDialog — a chapter and its book (issue #221)", () => {
     );
     await waitFor(() => expect(bookGetMock).toHaveBeenCalledWith("book-1"));
     expect(screen.queryByRole("button", { name: "Open the book's Reading details" })).toBeNull();
+  });
+});
+
+describe("ReadingDetailsDialog — a book's cover", () => {
+  const picture = () => ({ width: 1200, height: 600, close: vi.fn() }) as unknown as ImageBitmap;
+  const drawn = {
+    assetId: "img-0c0ffee0c0de",
+    contentType: "image/webp" as const,
+    byteLength: 3,
+    bytes: new Uint8Array([1, 2, 3]),
+  };
+  const assetPut = () => vi.mocked(db.assets.put);
+  const assetDelete = () => vi.mocked(db.assets.delete);
+
+  beforeEach(() => {
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as never;
+  });
+
+  async function choosePicture(user: ReturnType<typeof userEvent.setup>) {
+    const file = new File([new Uint8Array([1])], "cover.png", { type: "image/png" });
+    await user.upload(screen.getByLabelText("Choose a picture"), file);
+    await screen.findByLabelText("Zoom");
+  }
+
+  it("a chosen, cropped picture saves as the reader's cover with the book row, in one transaction", async () => {
+    vi.mocked(openCoverPicture).mockResolvedValue({ ok: true, picture: picture() });
+    vi.mocked(renderCoverCrop).mockResolvedValue(drawn);
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book({ coverAssetId: "img-000000000001" })}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />,
+    );
+    await choosePicture(user);
+    // A wide picture: room to move left and right, none up and down.
+    expect(screen.getByLabelText("Left to right")).toBeEnabled();
+    expect(screen.getByLabelText("Top to bottom")).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(db.transaction).toHaveBeenCalledTimes(1);
+    expect(assetPut()).toHaveBeenCalledWith(
+      expect.objectContaining({
+        articleId: "book-1",
+        assetId: drawn.assetId,
+        contentType: "image/webp",
+      }),
+    );
+    const row = bookPutMock.mock.calls[0]![0] as Book;
+    expect(row.readerCoverAssetId).toBe(drawn.assetId);
+    // The book's own cover is never replaced or deleted.
+    expect(row.coverAssetId).toBe("img-000000000001");
+    expect(assetDelete()).not.toHaveBeenCalled();
+  });
+
+  it("replacing a reader cover deletes the earlier picture with the same save", async () => {
+    vi.mocked(openCoverPicture).mockResolvedValue({ ok: true, picture: picture() });
+    vi.mocked(renderCoverCrop).mockResolvedValue(drawn);
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book({ readerCoverAssetId: "img-0000000000aa" })}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />,
+    );
+    await choosePicture(user);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(assetDelete()).toHaveBeenCalledWith(["book-1", "img-0000000000aa"]);
+    expect((bookPutMock.mock.calls[0]![0] as Book).readerCoverAssetId).toBe(drawn.assetId);
+  });
+
+  it("Use the book's own cover drops the reader's cover and its picture", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book({ coverAssetId: "img-000000000001", readerCoverAssetId: "img-0000000000aa" })}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Use the book's own cover" }));
+    expect(screen.getByText("The book's own cover shows after you save.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const row = bookPutMock.mock.calls[0]![0] as Book;
+    expect("readerCoverAssetId" in row).toBe(false);
+    expect(row.coverAssetId).toBe("img-000000000001");
+    expect(assetDelete()).toHaveBeenCalledWith(["book-1", "img-0000000000aa"]);
+  });
+
+  it("Cancel writes nothing and lets the picture go", async () => {
+    const chosen = picture();
+    vi.mocked(openCoverPicture).mockResolvedValue({ ok: true, picture: chosen });
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    const { rerender } = render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book()}
+        onSaved={vi.fn()}
+        onCancel={onCancel}
+      />,
+    );
+    await choosePicture(user);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    rerender(
+      <ReadingDetailsDialog
+        open={false}
+        article={null}
+        book={book()}
+        onSaved={vi.fn()}
+        onCancel={onCancel}
+      />,
+    );
+    await waitFor(() => expect(chosen.close).toHaveBeenCalled());
+    expect(bookPutMock).not.toHaveBeenCalled();
+    expect(assetPut()).not.toHaveBeenCalled();
+  });
+
+  it("a file that isn't a picture is refused calmly, and nothing changes", async () => {
+    vi.mocked(openCoverPicture).mockResolvedValue({ ok: false, reason: "not-a-picture" });
+    const user = userEvent.setup();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book()}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.upload(
+      screen.getByLabelText("Choose a picture"),
+      new File(["x"], "notes.png", { type: "image/png" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Keepbook couldn't read that file as a picture.",
+    );
+    expect(screen.queryByLabelText("Zoom")).toBeNull();
+  });
+
+  it("a picture the browser can't draw keeps the dialog open with a calm line, writing nothing", async () => {
+    vi.mocked(openCoverPicture).mockResolvedValue({ ok: true, picture: picture() });
+    vi.mocked(renderCoverCrop).mockResolvedValue(null);
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book()}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />,
+    );
+    await choosePicture(user);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Couldn't make a cover from that picture/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(bookPutMock).not.toHaveBeenCalled();
   });
 });
