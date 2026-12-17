@@ -2,8 +2,9 @@
 // Issue #211 — the Block stepping model (CONTEXT.md "Block stepping"): the
 // stop list and each stop's exact text range, hidden blocks skipped, the
 // rendered-page alignment (split blocks and continuations), and stepping
-// across a page edge (a split block's rest is a landing — issue #218). Layout truth (focus, scrolling, the marker) lives in
-// tests/e2e/reader/block-stepping.spec.ts.
+// across a page edge (a split block's rest is a landing — issue #218).
+// Layout truth (focus, scrolling, the marker) lives in
+// tests/e2e/block-stepping.spec.ts.
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { Block, CanonicalArticle } from "../../../src/content/types";

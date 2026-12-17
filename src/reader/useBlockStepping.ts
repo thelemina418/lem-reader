@@ -165,7 +165,9 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     [band, isPaginated],
   );
 
-  /** "The first block fully in view" (pages: the page's first stop). */
+  /** "The first block fully in view" (pages: the page's first stop — the
+   * rest of a split block when the page opens with it, as a forward turn
+   * lands). */
   const pickUp = useCallback(
     (list: readonly RenderedStop[], root: HTMLElement): RenderedStop | null => {
       if (list.length === 0) return null;
@@ -195,8 +197,8 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
   );
 
   /** The current block as rendered on this surface, or null. One page is
-   * mounted, so a stop shows at most once — its start or its rest; the
-   * start is preferred should both ever be present. */
+   * mounted, so a stop shows at most once — its start or its rest (the
+   * split-block rule); the start-first pick is only a defensive fallback. */
   const locateCurrent = useCallback((): RenderedStop | null => {
     const o = optionsRef.current;
     const key = currentKeyRef.current;
@@ -503,6 +505,10 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     },
   };
 
+  // Play from the rest of a split block starts at the block's START (on
+  // the previous page): the current block is the whole block, as for the
+  // highlight keys. Only a step or click DURING a session must never seek
+  // speech back — and steps pass over the rest while speech is on.
   const playStartOffset = useCallback((): number | null => {
     const o = optionsRef.current;
     const root = o.articleEl;

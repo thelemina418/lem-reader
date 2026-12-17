@@ -89,6 +89,28 @@ async function readSetting(page: Page): Promise<boolean | undefined> {
   });
 }
 
+/** The stored text of the reading's first highlight. */
+async function firstHighlightExact(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const req = indexedDB.open("lem-reader");
+        req.onsuccess = () => {
+          const getAll = req.result
+            .transaction("highlights", "readonly")
+            .objectStore("highlights")
+            .getAll();
+          getAll.onsuccess = () => {
+            resolve((getAll.result as Array<{ quote: { exact: string } }>)[0]!.quote.exact);
+            req.result.close();
+          };
+          getAll.onerror = () => reject(getAll.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+  );
+}
+
 /** The reading line (where the sticky chrome ends) in scrolling mode. */
 async function readingLine(page: Page): Promise<number> {
   return page.evaluate(() => {
@@ -168,19 +190,15 @@ test.describe("Block stepping (issue #211)", () => {
     if (landed.count !== 1 || lastOnStartPage.count !== 1) throw new Error("no marker");
     expect(landed.focused).toBe(true);
     expect(landed.inPage).toBe(true);
-    // The new page's first block: when the page opens with the rest of the
-    // block just left, that rest (issue #218); otherwise the first block.
-    const firstHere = await page.evaluate(() => {
-      const fragment = document.querySelector(".page-fragment")!;
-      const block = fragment.querySelector<HTMLElement>("[data-block-index]");
-      return {
-        blockIndex: Number(block?.getAttribute("data-block-index")),
-        sliceStart: Number(block?.getAttribute("data-block-grapheme-start") ?? 0),
-      };
+    // The new page's first block — the rest of the block just left when the
+    // page opens with it (issue #218), otherwise the first block that starts.
+    const firstLeafIsMarked = await page.evaluate(() => {
+      const first = document.querySelector<HTMLElement>(
+        ".page-fragment :is(p, h1, h2, h3, h4, h5, h6, pre, li, figcaption)",
+      );
+      return first !== null && first.closest("[data-block-current]") !== null;
     });
-    if (firstHere.sliceStart > 0 && firstHere.blockIndex === lastOnStartPage.blockIndex) {
-      expect(landed.blockIndex).toBe(lastOnStartPage.blockIndex);
-    }
+    expect(firstLeafIsMarked).toBe(true);
 
     // Back across the edge: the previous page's last block.
     await page.keyboard.press("ArrowUp");
@@ -246,24 +264,7 @@ test.describe("Block stepping (issue #211)", () => {
     // A slot digit here highlights the WHOLE paragraph, not only the rest.
     await page.keyboard.press("1");
     await expect.poll(() => countHighlightsInDexie(page, FIXTURE)).toBe(1);
-    const exact = await page.evaluate(
-      () =>
-        new Promise<string>((resolve, reject) => {
-          const req = indexedDB.open("lem-reader");
-          req.onsuccess = () => {
-            const getAll = req.result
-              .transaction("highlights", "readonly")
-              .objectStore("highlights")
-              .getAll();
-            getAll.onsuccess = () => {
-              resolve((getAll.result as Array<{ quote: { exact: string } }>)[0]!.quote.exact);
-              req.result.close();
-            };
-            getAll.onerror = () => reject(getAll.error);
-          };
-          req.onerror = () => reject(req.error);
-        }),
-    );
+    const exact = await firstHighlightExact(page);
     expect(squash(exact)).toBe(squash(whole));
 
     // The next step moves on to the block after the paragraph.
@@ -345,24 +346,7 @@ test.describe("Block stepping (issue #211)", () => {
 
     await page.keyboard.press("2");
     await expect.poll(() => countHighlightsInDexie(page, FIXTURE)).toBe(1);
-    const exact = await page.evaluate(
-      () =>
-        new Promise<string>((resolve, reject) => {
-          const req = indexedDB.open("lem-reader");
-          req.onsuccess = () => {
-            const getAll = req.result
-              .transaction("highlights", "readonly")
-              .objectStore("highlights")
-              .getAll();
-            getAll.onsuccess = () => {
-              resolve((getAll.result as Array<{ quote: { exact: string } }>)[0]!.quote.exact);
-              req.result.close();
-            };
-            getAll.onerror = () => reject(getAll.error);
-          };
-          req.onerror = () => reject(req.error);
-        }),
-    );
+    const exact = await firstHighlightExact(page);
     expect(squash(exact)).toBe(squash(c.text));
     // The marks cover the whole block, and the block stays current.
     await expect
