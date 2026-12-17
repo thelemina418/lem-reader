@@ -159,22 +159,49 @@ export function coverOutputSize(win: CropWindow): { width: number; height: numbe
 }
 
 /**
+ * A chosen picture, decoded and ready to draw: an image element over a local
+ * object URL (never a network URL). An image element is the drawing source
+ * every engine supports with a source rectangle; WebKit drew nothing from
+ * an ImageBitmap made from the chosen File. `close` lets the URL go.
+ */
+export interface CoverPicture {
+  source: HTMLImageElement;
+  width: number;
+  height: number;
+  close: () => void;
+}
+
+/**
  * renderCoverCrop — draw the crop of `picture` as a stored cover asset (WebP,
  * or JPEG where there is no WebP encoder). The bytes are the canvas's own
  * output, never the uploaded file's. Null when the browser cannot draw or
  * encode.
  */
 export async function renderCoverCrop(
-  picture: ImageBitmap,
+  picture: CoverPicture,
   crop: CoverCrop,
 ): Promise<ValidatedAsset | null> {
-  const size = { width: picture.width, height: picture.height };
-  const win = cropWindow(size, crop);
-  const out = coverOutputSize(win);
-  const surface = makeCoverCanvas(out.width, out.height);
-  if (!surface) return null;
-  surface.ctx.drawImage(picture, win.x, win.y, win.width, win.height, 0, 0, out.width, out.height);
-  return encodeCover(surface);
+  try {
+    const size = { width: picture.width, height: picture.height };
+    const win = cropWindow(size, crop);
+    const out = coverOutputSize(win);
+    const surface = makeCoverCanvas(out.width, out.height);
+    if (!surface) return null;
+    surface.ctx.drawImage(
+      picture.source,
+      win.x,
+      win.y,
+      win.width,
+      win.height,
+      0,
+      0,
+      out.width,
+      out.height,
+    );
+    return await encodeCover(surface);
+  } catch {
+    return null;
+  }
 }
 
 /** The largest picture file the cover picker accepts. */
@@ -196,19 +223,24 @@ export type CoverPictureRefusal = "too-large" | "not-a-picture";
  */
 export async function openCoverPicture(
   file: File,
-): Promise<{ ok: true; picture: ImageBitmap } | { ok: false; reason: CoverPictureRefusal }> {
+): Promise<{ ok: true; picture: CoverPicture } | { ok: false; reason: CoverPictureRefusal }> {
   if (file.size > COVER_UPLOAD_MAX_BYTES) return { ok: false, reason: "too-large" };
   if (file.type !== "" && !ACCEPTED_TYPES.has(file.type))
     return { ok: false, reason: "not-a-picture" };
-  if (typeof createImageBitmap !== "function") return { ok: false, reason: "not-a-picture" };
+  if (typeof Image === "undefined" || typeof URL.createObjectURL !== "function")
+    return { ok: false, reason: "not-a-picture" };
+  const url = URL.createObjectURL(file);
   try {
-    const picture = await createImageBitmap(file);
-    if (picture.width < 1 || picture.height < 1) {
-      picture.close();
-      return { ok: false, reason: "not-a-picture" };
-    }
-    return { ok: true, picture };
+    const source = new Image();
+    source.decoding = "async";
+    source.src = url;
+    await source.decode();
+    const width = source.naturalWidth;
+    const height = source.naturalHeight;
+    if (width < 1 || height < 1) throw new Error("empty picture");
+    return { ok: true, picture: { source, width, height, close: () => URL.revokeObjectURL(url) } };
   } catch {
+    URL.revokeObjectURL(url);
     return { ok: false, reason: "not-a-picture" };
   }
 }

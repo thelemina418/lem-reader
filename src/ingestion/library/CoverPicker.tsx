@@ -27,6 +27,7 @@ import {
   zoomCrop,
   INITIAL_CROP,
   type CoverCrop,
+  type CoverPicture,
   type CoverPictureRefusal,
 } from "./coverCrop";
 
@@ -43,11 +44,11 @@ const REFUSALS: Record<CoverPictureRefusal, string> = {
 export interface CoverPickerProps {
   book: Book;
   /** The chosen picture being cropped, or null. */
-  picture: ImageBitmap | null;
+  picture: CoverPicture | null;
   crop: CoverCrop;
   /** The reader asked to drop their cover and show the book's own. */
   useOriginal: boolean;
-  onPicture: (picture: ImageBitmap | null) => void;
+  onPicture: (picture: CoverPicture | null) => void;
   onCrop: (crop: CoverCrop) => void;
   onUseOriginal: (useOriginal: boolean) => void;
   disabled?: boolean;
@@ -153,7 +154,7 @@ export function CoverPicker({
 }
 
 interface CoverCropEditorProps {
-  picture: ImageBitmap;
+  picture: CoverPicture;
   crop: CoverCrop;
   onCrop: (crop: CoverCrop) => void;
   idBase: string;
@@ -175,7 +176,17 @@ function CoverCropEditor({ picture, crop, onCrop, idBase }: CoverCropEditorProps
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(picture, win.x, win.y, win.width, win.height, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(
+      picture.source,
+      win.x,
+      win.y,
+      win.width,
+      win.height,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
   }, [picture, win.x, win.y, win.width, win.height]);
 
   function onPointerDown(e: PointerEvent<HTMLCanvasElement>) {

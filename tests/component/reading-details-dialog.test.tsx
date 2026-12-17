@@ -51,7 +51,11 @@ vi.mock("../../src/ingestion/library/ReprocessPanel", () => ({
 import { ReadingDetailsDialog } from "../../src/ingestion/library/ReadingDetailsDialog";
 import { db } from "../../src/persistence/db";
 import { setArticleTags } from "../../src/ingestion/library/tagsStore";
-import { openCoverPicture, renderCoverCrop } from "../../src/ingestion/library/coverCrop";
+import {
+  openCoverPicture,
+  renderCoverCrop,
+  type CoverPicture,
+} from "../../src/ingestion/library/coverCrop";
 import type { CanonicalArticle } from "../../src/content/types";
 import type { Book } from "../../src/content/schema";
 
@@ -438,7 +442,12 @@ describe("ReadingDetailsDialog — a chapter and its book (issue #221)", () => {
 });
 
 describe("ReadingDetailsDialog — a book's cover", () => {
-  const picture = () => ({ width: 1200, height: 600, close: vi.fn() }) as unknown as ImageBitmap;
+  const picture = (): CoverPicture => ({
+    source: document.createElement("img"),
+    width: 1200,
+    height: 600,
+    close: vi.fn(),
+  });
   const drawn = {
     assetId: "img-0c0ffee0c0de",
     contentType: "image/webp" as const,

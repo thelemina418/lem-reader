@@ -134,6 +134,17 @@ test("choose a picture, crop it by keyboard, save it as the cover, then go back 
     await across.focus();
     await page.keyboard.press("Home");
     await expect(across).toHaveValue("0");
+    // The frame shows the picture (the red left side), not an empty canvas.
+    await expect
+      .poll(() =>
+        dialog.locator(".cover-crop-frame canvas").evaluate((c: HTMLCanvasElement) => {
+          const [r, , b, a] = c
+            .getContext("2d")!
+            .getImageData(c.width / 2, c.height / 2, 1, 1).data;
+          return a! > 0 && r! > 200 && b! < 60;
+        }),
+      )
+      .toBe(true);
     // The crop editor is axe-clean, and fits a 320px-wide dialog.
     const results = await new AxeBuilder({ page })
       .include("dialog.edit-metadata")

@@ -85,7 +85,7 @@ import type { Book } from "../../content/schema";
 import { db } from "../../persistence/db";
 import type { AssetRecordRow } from "../../persistence/db";
 import { CoverPicker } from "./CoverPicker";
-import { INITIAL_CROP, renderCoverCrop, type CoverCrop } from "./coverCrop";
+import { INITIAL_CROP, renderCoverCrop, type CoverCrop, type CoverPicture } from "./coverCrop";
 import { getBook } from "../../persistence/booksStore";
 import { effectiveBookAuthor, effectiveBookTitle, joinBookAuthors } from "./effectiveMetadata";
 import { formatIsoDate } from "./formatDate";
@@ -223,7 +223,7 @@ export function ReadingDetailsDialog({
   // A book's cover draft (CoverPicker): the chosen picture and its crop, or
   // the reader's ask to show the book's own cover again. `coverError` is a
   // picture the browser could not draw into a cover at Save.
-  const [coverPicture, setCoverPicture] = useState<ImageBitmap | null>(null);
+  const [coverPicture, setCoverPicture] = useState<CoverPicture | null>(null);
   const [coverCrop, setCoverCrop] = useState<CoverCrop>(INITIAL_CROP);
   const [useOriginalCover, setUseOriginalCover] = useState(false);
   const [coverError, setCoverError] = useState(false);
