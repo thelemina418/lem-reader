@@ -3026,13 +3026,16 @@ dialog.add-dialog {
   display: none;
 }
 @media (min-width: 640px) {
-  /* The centered control's box spans the band; only its link takes the
-     pointer, so the indicator at the column's end stays pressable. */
+  /* The centered control's box spans the band; only its own controls (the
+     chapter links, the assignment end card's buttons) take the pointer, so
+     the indicator at the column's end stays pressable. */
   .article-body .chapter-nav-page {
     pointer-events: none;
   }
-  .article-body .chapter-nav-page a {
+  .article-body .chapter-nav-page :is(a, button) {
     pointer-events: auto;
+  }
+  .article-body .chapter-nav-page a {
     max-width: calc(var(--text-column) - 2 * 8rem);
     overflow: hidden;
     text-overflow: ellipsis;
