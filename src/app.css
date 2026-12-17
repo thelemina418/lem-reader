@@ -931,12 +931,12 @@ main#main.paginated-main {
   /* Issue #168 — the ribbon's height joins the inset on its edge (issue
      #196: top under the chrome, or bottom at the viewport's edge), so the
      page clears it and the surface (budgeted with the same --ribbon-height)
-     fills main exactly. Issue #212 — the top inset is a small breath plus
-     the 44px orientation row: the page indicator and the orientation label
-     sit at its inline end, directly under the reader bar, so they never
-     cover the page at any width. The row is the same on every page, so the
-     page budget never changes with the page index. */
-  padding-block: calc(var(--space-sm) + var(--ribbon-top) + var(--touch))
+     fills main exactly. The top inset is a breath under the reader bar;
+     the page indicator and the orientation label are the page's footer,
+     seated in the 48px bottom inset (the page footer section), so the top
+     of the page is the bar and then text. Both insets are the same on
+     every page, so the page budget never changes with the page index. */
+  padding-block: calc(var(--space-lg) + var(--ribbon-top))
     calc(var(--space-2xl) + var(--ribbon-bottom));
   overflow: hidden;
   overscroll-behavior: none;
@@ -2573,7 +2573,7 @@ dialog.add-dialog {
 /* ── Paginated article-body modifier (page content-box geometry) ─────────── */
 /* Page content-box geometry — viewport-bounding per UI-SPEC §Layout. The
    top chrome (the 48px header + the 48px reader bar, issue #212), the
-   progress ribbon (--ribbon-height, issue #168), the orientation row and
+   progress ribbon (--ribbon-height, issue #168), the breath under the bar and
    the insets reserve calm whitespace; the reader never scrolls inside the
    article body.
    touch-action keeps pinch-zoom available; vertical gestures have no scroll
@@ -2584,8 +2584,8 @@ dialog.add-dialog {
   /* The ONE pinned page budget — this height and the read-aloud
      expanded-band rules all spend it through var(--paginated-budget) so the
      viewport formulas cannot drift apart. It is main's content box: main's
-     top inset (the small breath + the ribbon's top share + the 44px
-     orientation row, below) and its bottom inset are spent here exactly.
+     top inset (the breath + the ribbon's top share, below) and its bottom
+     inset (the footer's band) are spent here exactly.
      Legacy fallback for browsers without dynamic viewport units; the
      @supports override below re-points it at 100dvh. A custom-property
      value is never parse-invalid, so the dvh re-point must be
@@ -2597,10 +2597,7 @@ dialog.add-dialog {
      reaches its honest fallback instead of waiting forever for geometry. */
   --paginated-budget: max(
     1px,
-    calc(
-      100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) -
-        var(--space-2xl)
-    )
+    calc(100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl))
   );
   height: var(--paginated-budget);
   /* Mobile browser chrome changes the visible page height without changing
@@ -2640,10 +2637,7 @@ dialog.add-dialog {
   .article-body.paginated-surface {
     --paginated-budget: max(
       1px,
-      calc(
-        100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-sm) - var(--touch) -
-          var(--space-2xl)
-      )
+      calc(100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl))
     );
   }
 }
@@ -2901,31 +2895,70 @@ dialog.add-dialog {
   visibility: hidden;
 }
 
-/* ── Page indicator (D4-08 — decorative "N of M") ────────────────────────── */
-/* Fixed to the top-end corner, in the orientation row just under the reader
-   bar (issue #212). aria-hidden in
-   the markup (PageIndicator.tsx) — the SectionAnnouncer live region
-   conveys structural progress to AT. pointer-events:none so it never
-   intercepts chevron clicks. */
-.page-indicator {
+/* ── The page footer: orientation label + page indicator ──────────────────
+   Paginated mode's footer (CONTEXT.md "Page footer"), like a book's foot
+   line: the orientation label (issue #236 — the section you are in) at the
+   text column's start edge, the page indicator (D4-08, issue #206 — "N of
+   M", or the chosen progress measure) at its end edge. It is fixed chrome
+   seated in main's 48px bottom inset — the band no prose enters — so it
+   never takes page height and never changes with the page.
+   The row repeats the text column's geometry: its width is --text-column
+   (below), centered as the text is. The children speak the chrome voice (PT Sans
+   14px, ink-soft). The label is decorative (aria-hidden — structural
+   progress reaches AT through the turn announce and the page-start
+   heading); spare-chrome silence: no label, no element. */
+/* The paginated text column's width as an absolute length: the reader's
+   --measure resolved HERE, in the surface's body font (so its ch is the
+   text's ch), capped by the window less main's paginated inset on both
+   sides. Registered so it computes to px once and inherits as px: the
+   footer and the centered end-of-chapter controls (which speak the 14px
+   chrome face) read the text's width, not a ch of their own font. */
+@property --text-column {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.article-body.paginated-surface {
+  --text-column: min(
+    var(--measure),
+    100vw - 2 * max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs)))
+  );
+}
+.page-orientation-row {
   position: fixed;
-  top: calc(var(--top-chrome-h) + var(--ribbon-top) + var(--space-sm));
-  right: var(--space-sm);
+  left: 0;
+  right: 0;
+  bottom: calc(var(--ribbon-bottom) + (var(--space-2xl) - var(--touch)) / 2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  box-sizing: border-box;
+  width: var(--text-column);
+  height: var(--touch);
+  margin-inline: auto;
+  z-index: var(--z-chrome); /* the chevrons' layer */
+  pointer-events: none;
+}
+
+.page-indicator {
+  position: relative; /* the button's 44px hit area anchors here */
+  order: 1;
+  flex: 0 0 auto;
   /* The chrome voice (PT Sans), the running head's and the orientation
      label's face: "Chapter 3 of 12" (issue #206) reads in the same type
      whether the indicator or the label says it. */
   font: 400 14px/1.45 var(--font-ui);
   color: var(--ink-soft);
-  z-index: var(--z-chrome); /* same layer as the hairline; below the header (10) */
   pointer-events: none;
 }
 
 /* Issue #206 — the indicator is a button that steps through the progress
    measures (CONTEXT.md "Progress measure"). It keeps the quiet 14px
-   register and its exact box (so every seat above holds); the 44px target
-   comes from an invisible hit area around the text, not a bigger chip.
-   Hover and keyboard focus take the accent, like the chevrons; focus draws
-   the global brass ring around the text. */
+   register and its exact box; the 44px target comes from an invisible hit
+   area around the text, not a bigger chip. Hover and keyboard focus take
+   the accent, like the chevrons; focus draws the global ring around the
+   text. */
 .page-indicator-button {
   margin: 0;
   padding: 0;
@@ -2947,29 +2980,83 @@ dialog.add-dialog {
   color: var(--accent);
 }
 
-/* ── Reading orientation (issue #236) ──────────────────────────────────── */
-/* The orientation row is a LAYOUT-INVISIBLE wrapper: both children are
-   position:fixed chrome (the page indicator above; the orientation label
-   below it), so the wrapper must not create flow boxes — display:contents
-   keeps the fixed positioning contract untouched. The label itself is
-   decorative (aria-hidden in the surface): structural progress reaches AT
-   through the turn announce + the page-start heading, fed from this same
-   label. Spare-chrome silence: no label, no element (the surface renders
-   the span conditionally). */
-.page-orientation-row {
-  display: contents;
+/* The indicator holds the column's end edge on every page, with or without
+   the label beside it (the button's margin reset must not pull it to the
+   start when the label steps aside). */
+.page-orientation-row > .page-indicator {
+  margin-inline-start: auto;
 }
 
 .reading-orientation {
-  position: fixed;
-  top: calc(var(--top-chrome-h) + var(--ribbon-top) + var(--space-sm) + 1.6em);
-  right: var(--space-sm);
-  max-width: min(60vw, 24em);
+  order: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font: 400 14px/1.45 var(--font-ui);
   color: var(--ink-soft);
-  text-align: right;
-  z-index: var(--z-chrome);
   pointer-events: none;
+}
+
+/* Phones (below 640px): the page-turn chevrons hold the footer band's
+   corners, so the footer is the page indicator alone, centered between
+   them (the reader bar's title still names the work; the label's section
+   still reaches AT through the turn announce). */
+@media (max-width: 639px) {
+  .page-orientation-row {
+    justify-content: center;
+  }
+  .reading-orientation {
+    display: none;
+  }
+  .page-orientation-row > .page-indicator {
+    margin-inline-start: 0;
+  }
+}
+
+/* The chapter links and Mark read and close are centered in the same band
+   on the pages that carry them (a chapter's first and last pages). There
+   the footer keeps the page indicator at the column's end and drops the
+   section name, and the centered control keeps to the middle: its text
+   stops (with an ellipsis) a measure's-end clearance short of the
+   indicator. On phones the indicator is the centered one, so it steps
+   aside for the control. */
+.article-body:has(.chapter-nav-page, .mark-read-close-page) .reading-orientation {
+  display: none;
+}
+@media (min-width: 640px) {
+  /* The centered control's box spans the band; only its own controls (the
+     chapter links, the assignment end card's buttons) take the pointer, so
+     the indicator at the column's end stays pressable. */
+  .article-body .chapter-nav-page {
+    pointer-events: none;
+  }
+  .article-body .chapter-nav-page :is(a, button) {
+    pointer-events: auto;
+  }
+  .article-body .chapter-nav-page a {
+    max-width: calc(var(--text-column) - 2 * 8rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+}
+@media (max-width: 639px) {
+  .article-body:has(.chapter-nav-page, .mark-read-close-page) .page-orientation-row {
+    display: none;
+  }
+}
+/* The read-aloud transport owns the bottom edge while it is up: the footer
+   rides just above it as one compact line, and the page (the expanded-band
+   rule in the read-aloud section) ends above the footer. */
+body:has(.readaloud-bar--expanded) .page-orientation-row {
+  bottom: calc(var(--ribbon-bottom) + var(--space-xs) + var(--readaloud-h, 0px));
+  height: var(--page-footer-compact-h);
+}
+:root {
+  --page-footer-compact-h: 24px;
 }
 
 /* ── Quiet chevron buttons (D4-06 pointer path) ──────────────────────────── */
@@ -6759,7 +6846,12 @@ body:has(.readaloud-bar--expanded) main#main:not(.paginated-main) {
  * it. The rule spends the ONE --paginated-budget from the base surface
  * rule — no duplicated viewport formulas to keep in sync. */
 body:has(.readaloud-bar--expanded) .article-body.paginated-surface {
-  --readaloud-intrusion: max(0px, var(--readaloud-h, 0px) + var(--space-xs) - var(--space-2xl));
+  /* The footer's compact line rides above the transport (the page footer
+     section), so the page ends above it too. */
+  --readaloud-intrusion: max(
+    0px,
+    var(--readaloud-h, 0px) + var(--space-xs) + var(--page-footer-compact-h) - var(--space-2xl)
+  );
   height: max(1px, calc(var(--paginated-budget) - var(--readaloud-intrusion)));
 }
 /* Bottom-band coexistence: when the transport bar is mounted, the final-page
@@ -6918,32 +7010,6 @@ main:has(.readaloud-bar)
   padding-inline-start: var(--space-md, 18px);
 }
 
-/* Narrow paginated chrome (issue #212): the orientation row under the
- * reader bar is the page indicator's home. On narrow widths the indicator's
- * one line centers on the 44px row and the orientation label hangs ~11px
- * below it at the inline end; page 1's title page starts clear of it. From
- * 640px up the indicator and the label stack inside the row (the base
- * rules), with the indicator centered when there is no label (below). */
-@media (max-width: 639px) {
-  .page-indicator {
-    top: calc(
-      var(--top-chrome-h) + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2
-    );
-  }
-
-  /* (Inside the measured page-1 reserve, so the engine budgets it.) */
-  .article-body.paginated-surface .article-top-meta {
-    margin-block-start: var(--space-md);
-  }
-
-  .reading-orientation {
-    top: calc(
-      var(--top-chrome-h) + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2 +
-        1.6em
-    );
-  }
-}
-
 /* ── Short viewports keep the page (landscape phones, high zoom) ──────────
    Below 500px of height every line of page budget counts: a 168px phone
    page (375×320) cannot pay for the title page's Literata title and its
@@ -6958,16 +7024,6 @@ main:has(.readaloud-bar)
   }
   .article-body.paginated-surface .article-top-meta {
     margin-block-start: var(--space-xs);
-  }
-}
-/* From 640px up the indicator (1.45em) and the label (1.6em below it) are a
-   ~43px stack seated at the orientation row's top (the base rules); without
-   a label the indicator's one line centers on the row alone. */
-@media (min-width: 640px) {
-  .page-orientation-row:not(:has(.reading-orientation)) .page-indicator {
-    top: calc(
-      var(--top-chrome-h) + var(--ribbon-top) + var(--space-sm) + (var(--touch) - 1.45em) / 2
-    );
   }
 }
 
@@ -7093,14 +7149,28 @@ main:has(.readaloud-bar)
   z-index: var(--z-reader-bar);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
+  gap: var(--space-xs);
   box-sizing: border-box;
   height: var(--reader-bar-size);
   padding-inline: var(--space-lg);
   background: var(--board);
   border-bottom: 1px solid var(--band-edge);
   color: var(--board-text);
+}
+/* The way back, then the column: the title with the pencil (start) and the
+   tools (end). On a band the column fills the rest of the row, so the tools
+   stand at the window's inline end. */
+.reader-bar-way-back {
+  display: flex;
+  flex: 0 0 auto;
+}
+.reader-bar-column {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .reader-bar-start {
   display: flex;
@@ -7182,10 +7252,105 @@ main:has(.readaloud-bar)
 }
 @media (max-width: 359px) {
   .reader-bar,
+  .reader-bar-column,
   .reader-bar-start,
   .reader-bar-tools {
     gap: 0;
   }
+}
+
+/* Settings has one seat on every surface: the app header's gear. The bar's
+   own gear shows only in Full-page reading, where the header has left. */
+.reader-bar .reader-bar-settings {
+  display: none;
+}
+:root[data-full-page] .reader-bar .reader-bar-settings {
+  display: inline-flex;
+}
+
+/* ── The reader bar on the page (Settings → Appearance → Reader bar) ──────
+   The default look. The bar keeps its seat and its 48px (every reader
+   budget is unchanged) but leaves the board: it takes the reading area's
+   own ground, drops the brass edge, and speaks the paper voice — ink-soft
+   glyphs, ink on engagement, the accent for a pressed or open tool, the
+   paper focus ring (inherited from the page instead of the board's lit
+   metal). "On a bar" ([data-look="band"]) is the rules above.
+   From 640px up the bar is a three-track grid that repeats the text
+   column's geometry: the middle track is the reader's --measure, resolved
+   in the same inherited body font as .article-body's (so its ch is the
+   text's ch), and the bar's inline padding is main's inset in each mode, so
+   the title starts on the text's start edge and the tools end on its end
+   edge. The side tracks are equal, so the column is centered exactly as the
+   text is; each is at least one touch target, so the way back always has
+   its arrow — and its label folds away when the margin cannot hold it
+   (the container query below). Below 640px the text column is the window
+   less main's inset, so the flex row already ends on the text's edge. */
+.reader-bar[data-look="page"] {
+  --focus-ring: inherit;
+  justify-content: flex-start;
+  background: var(--surface);
+  border-bottom-color: transparent;
+  color: var(--ink);
+}
+@media (min-width: 640px) {
+  .reader-bar[data-look="page"] {
+    display: grid;
+    grid-template-columns: minmax(var(--touch), 1fr) minmax(0, var(--measure)) minmax(
+        var(--touch),
+        1fr
+      );
+    column-gap: 0;
+    padding-inline: var(--space-md);
+  }
+  /* Paginated mode's inset (main#main.paginated-main at 640px+). */
+  :root:has(main.paginated-main) .reader-bar[data-look="page"] {
+    padding-inline: max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs)));
+  }
+  /* Full-page reading keeps the ✕'s seat at the end; the start mirrors it
+     so the column stays centered on the text. */
+  :root[data-full-page] .reader-bar[data-look="page"] {
+    padding-inline: calc(var(--space-xs) + var(--touch) + var(--space-sm));
+  }
+  .reader-bar[data-look="page"] .reader-bar-way-back {
+    container: reader-bar-way-back / inline-size;
+    min-width: 0;
+  }
+  .reader-bar[data-look="page"] .reader-bar-column {
+    grid-column: 2;
+  }
+  /* Optical edge: the last tool's 20px glyph, not its 44px target, ends on
+     the text's edge (the target's air reaches into the margin). */
+  .reader-bar[data-look="page"] .reader-bar-tools {
+    margin-inline-end: calc((20px - var(--touch)) / 2);
+  }
+}
+@container reader-bar-way-back (max-width: 9.5rem) {
+  .reader-bar[data-look="page"] .back-to-library-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .reader-bar[data-look="page"] .back-to-library {
+    width: var(--touch);
+    padding-inline: 0;
+  }
+}
+.reader-bar[data-look="page"] .reader-bar-title {
+  color: var(--ink);
+}
+.reader-bar[data-look="page"] :is(.btn-icon, .mode-toggle, .back-to-library) {
+  color: var(--ink-soft);
+}
+.reader-bar[data-look="page"]
+  :is(.btn-icon, .mode-toggle, .back-to-library):is(:hover, :focus-visible) {
+  color: var(--ink);
+}
+.reader-bar[data-look="page"]
+  :is(.btn-icon, .mode-toggle):is([aria-expanded="true"], [aria-pressed="true"]) {
+  color: var(--accent);
 }
 
 /* ── The reader bar's overflow tools (reader-band critique, issue #212) ──
@@ -7247,6 +7412,11 @@ main:has(.readaloud-bar)
     border: 1px solid var(--band-edge);
     border-block-start: 0;
     border-end-start-radius: var(--radius-sm);
+  }
+  /* On the page, the folded tools drop on the raised paper with a hairline. */
+  .reader-bar[data-look="page"] .reader-bar-overflow[data-open="true"] .reader-bar-overflow-panel {
+    background: var(--surface-raised);
+    border-color: var(--hairline);
   }
   .reader-bar-overflow[data-open="true"] .reader-bar-overflow-panel > button {
     justify-content: flex-start;
@@ -10371,23 +10541,6 @@ dialog.reprocess-book {
   )
   :is(.reader-bar, .full-page-exit, .page-turn, .page-indicator-button) {
   pointer-events: auto;
-}
-/* Issue #206 — the indicator is a control, so it must never sit under the
-   ✕ or the bar: in full-page reading the indicator and its label float
-   just under the revealed reader bar at the inline end. */
-:root[data-full-page] .page-indicator,
-:root[data-full-page] .reading-orientation {
-  /* They float over the page here (no orientation row to sit in): the
-     page's own ground behind the text keeps them legible over prose. */
-  padding-inline: var(--space-xs);
-  border-radius: var(--radius-xs);
-  background: var(--surface);
-}
-:root[data-full-page] .page-indicator {
-  top: calc(var(--ribbon-top) + var(--reader-bar-size) + var(--space-xs));
-}
-:root[data-full-page] .reading-orientation {
-  top: calc(var(--ribbon-top) + var(--reader-bar-size) + var(--space-xs) + 1.6em);
 }
 /* A boundary chevron keeps its muted register when shown. */
 :root[data-full-page][data-full-page-revealed] .page-turn[aria-disabled="true"],

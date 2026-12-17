@@ -203,7 +203,6 @@ const READER_CONTROLS = [
   ".annotations-trigger",
   ".correction-toggle",
   ".mode-toggle:not(.correction-toggle)",
-  ".gear-button",
 ] as const;
 
 function headerGeometry(page: Page) {
@@ -226,6 +225,13 @@ function headerGeometry(page: Page) {
       }
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.left < 0 || r.right > vw + 0.5) offscreen.push(sel);
+    }
+    // Settings keeps its one seat in the app header on the Reader too.
+    const gear = document.querySelector<HTMLElement>(".app-header .gear-button");
+    if (!gear) missing.push("header .gear-button");
+    else {
+      const r = gear.getBoundingClientRect();
+      if (r.width === 0 || r.left < 0 || r.right > vw + 0.5) offscreen.push("header .gear-button");
     }
     return {
       vw,

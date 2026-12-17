@@ -87,6 +87,13 @@ export interface UseSectionSpyOptions {
   onNone?: () => void;
 }
 
+/**
+ * Set by the reader on the element a Contents jump lands on (ArticleView's
+ * handleTocJump). In paginated reading the spy treats it as the current
+ * section while it is on the visible page (see detectPaginated).
+ */
+export const JUMP_DESTINATION_ATTRIBUTE = "data-jump-destination";
+
 /** Debounce window for the on-change notify (Pitfall 6 — anti-flood). */
 const NOTIFY_DEBOUNCE_MS = 250;
 
@@ -186,6 +193,18 @@ export function useSectionSpy({
       const detectPaginated = () => {
         const fragment = articleEl.querySelector(".page-fragment");
         if (!fragment) return;
+        // A Contents jump's landing (JUMP_DESTINATION_ATTRIBUTE) is the
+        // reader's place on the page it landed on, even when an earlier
+        // section starts higher up the same page: the reader chose it. It
+        // lives on the visible fragment's element, so it leaves with the
+        // page — a turn (or a repagination) returns to the rule below.
+        const jumped = fragment.querySelector<HTMLHeadingElement>(
+          `[${JUMP_DESTINATION_ATTRIBUTE}]`,
+        );
+        if (jumped?.isConnected && jumped.matches(selector)) {
+          notify(jumped);
+          return;
+        }
         const first = Array.from(fragment.querySelectorAll<HTMLHeadingElement>(selector)).find(
           (h) => h.isConnected,
         );
@@ -234,8 +253,15 @@ export function useSectionSpy({
       // .page-fragment is mounted at a time). The observer re-runs detection
       // on every swap — IO cannot (removal callbacks only fire for elements
       // that were intersecting the band).
+      // A jump's landing is marked after the swap settles, so the marking
+      // re-runs detection too.
       const mo = new MutationObserver(detectPaginated);
-      mo.observe(articleEl, { childList: true, subtree: true });
+      mo.observe(articleEl, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: [JUMP_DESTINATION_ATTRIBUTE],
+      });
       return () => {
         mo.disconnect();
         if (timer !== null) {

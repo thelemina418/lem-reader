@@ -160,6 +160,9 @@ test.describe("progress measures (issue #206)", () => {
   test("pressing the indicator steps through the measures without turning the page", async ({
     page,
   }) => {
+    // The page footer: from 640px up the indicator shares a chapter's first
+    // page with the centered chapter link (phones drop it there — below).
+    await page.setViewportSize({ width: 800, height: 640 });
     await openChapter(page, C2);
     const total = (await readPagination(page))!.pagesLength;
     expect(total, "the chapter spans several pages").toBeGreaterThan(2);
@@ -167,7 +170,10 @@ test.describe("progress measures (issue #206)", () => {
 
     await expect(button).toHaveText(`1 of ${total}`);
     await expect(button).toHaveAccessibleName(`Page 1 of ${total}. Show chapter number.`);
+    // The orientation label is in the DOM (the turn announce reads it) but
+    // the footer drops it beside the centered chapter link.
     await expect(page.locator(".reading-orientation")).toHaveText("Chapter 2 of 3");
+    await expect(page.locator(".reading-orientation")).toBeHidden();
     // A 44px target around the quiet 14px text: points 21px above and below
     // its middle still land on the button.
     const hits = await button.evaluate((el) => {
@@ -181,8 +187,9 @@ test.describe("progress measures (issue #206)", () => {
     await button.click();
     await expect(button).toHaveText("Chapter 2 of 3");
     await expect(button).toHaveAccessibleName("Chapter 2 of 3. Show book progress.");
-    // Said once: the orientation label steps aside while the indicator
-    // names the chapter.
+    // Said once: the orientation label is not shown while the indicator
+    // names the chapter (here, on a chapter's first page, the footer drops
+    // it anyway for the centered chapter link).
     await expect(page.locator(".reading-orientation")).toHaveCount(0);
 
     await button.click();
@@ -217,6 +224,7 @@ test.describe("progress measures (issue #206)", () => {
   test("book progress follows the page, matches the library, persists, and shows in Settings", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 800, height: 640 });
     await openChapter(page, C2);
     const button = indicator(page);
     // Choose book progress: page → chapter → book.
@@ -283,15 +291,14 @@ test.describe("progress measures (issue #206)", () => {
     await page.mouse.move(600, 400);
     await page.mouse.move(620, 410);
     await expect(button).toHaveCSS("opacity", "1");
-    // Issue #212 — the indicator floats just under the revealed reader bar
-    // (which holds the ✕ in its inline-end seat), so it clears both by
-    // sitting below them.
+    // The page footer: the indicator sits in the band under the page, far
+    // from the ✕ and the reader bar at the top, and clear of the page.
     const box = (await button.boundingBox())!;
     const exit = (await page.getByRole("button", { name: "Exit full page" }).boundingBox())!;
-    const bar = (await page.getByRole("region", { name: "Reader bar" }).boundingBox())!;
+    const surface = (await page.locator(".article-body.paginated-surface").boundingBox())!;
     expect(box.y, "the indicator sits clear of the ✕").toBeGreaterThanOrEqual(exit.y + exit.height);
-    expect(box.y, "the indicator sits clear of the reader bar").toBeGreaterThanOrEqual(
-      bar.y + bar.height,
+    expect(box.y, "the indicator sits under the page").toBeGreaterThanOrEqual(
+      surface.y + surface.height,
     );
     const before = (await readPagination(page))!.currentPageIdx;
     await button.click();
@@ -318,5 +325,48 @@ test.describe("progress measures (issue #206)", () => {
     await expect(button).toHaveText(`${total - 1} pages left`);
     await button.click();
     await expect(button).toHaveText(`1 of ${total}`);
+  });
+
+  test("the indicator keeps its seat at the text column's end on every page, chapter openers included", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openChapter(page, C2);
+    const seat = () =>
+      page.evaluate(() => {
+        const ind = document.querySelector(".page-indicator")!.getBoundingClientRect();
+        const text = document
+          .querySelector(".article-body.paginated-surface")!
+          .getBoundingClientRect();
+        return { right: Math.round(ind.right), textRight: Math.round(text.right) };
+      });
+    // A chapter's first page: the centered chapter link takes the middle and
+    // the section name steps out; the indicator stays at the end edge.
+    await expect(page.getByRole("link", { name: /^Previous chapter/ })).toBeVisible();
+    const opener = await seat();
+    expect(opener.right).toBe(opener.textRight);
+    const before = (await readPagination(page))!;
+    await page.keyboard.press("ArrowRight");
+    await waitForTurnAcknowledged(page, before, "next");
+    await expect(page.locator(".reading-orientation")).toBeVisible();
+    expect(await seat()).toEqual(opener);
+  });
+
+  test("phones: a chapter's first page gives the footer band to the chapter link; the next page shows the indicator", async ({
+    page,
+  }) => {
+    await openChapter(page, C2); // 360×640 (beforeEach)
+    await expect(page.getByRole("link", { name: /^Previous chapter/ })).toBeVisible();
+    await expect(indicator(page)).toBeHidden();
+    const before = (await readPagination(page))!;
+    await page.keyboard.press("ArrowRight");
+    await waitForTurnAcknowledged(page, before, "next");
+    await expect(indicator(page)).toBeVisible();
+    await expect(indicator(page)).toHaveText(`2 of ${before.pagesLength}`);
+    // Centered between the page-turn arrows, under the page.
+    const box = (await indicator(page).boundingBox())!;
+    const surface = (await page.locator(".article-body.paginated-surface").boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - 180)).toBeLessThanOrEqual(1);
+    expect(box.y).toBeGreaterThanOrEqual(surface.y + surface.height);
   });
 });

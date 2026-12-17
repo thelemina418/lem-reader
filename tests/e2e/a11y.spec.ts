@@ -1241,7 +1241,7 @@ test.describe("a11y 12-06 — chapter reading (both modes)", () => {
     await waitForReadingSurface(page);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect(page.locator("a.chapter-next")).toBeVisible();
-    // The settings gear is the reader bar's LAST focusable (issue #212 —
+    // The reading-mode toggle is the reader bar's LAST focusable (issue #212 —
     // Back to library now leads the bar); the flow order is reader bar →
     // prev nav → body → next nav, so a short
     // walk reaches it. (Originally the header export button; the export
@@ -1256,7 +1256,12 @@ test.describe("a11y 12-06 — chapter reading (both modes)", () => {
     // body's own focusables).
     if (tabOrderFollowsDom()) {
       expect(
-        await tabWalkFrom(page, ".reader-bar .gear-button", "a.chapter-next", 6),
+        await tabWalkFrom(
+          page,
+          ".reader-bar .mode-toggle:not(.correction-toggle)",
+          "a.chapter-next",
+          6,
+        ),
         "Tab must reach the Next chapter link in scrolling mode",
       ).toBe(true);
     } else {
@@ -1291,7 +1296,12 @@ test.describe("a11y 12-06 — chapter reading (both modes)", () => {
     await expect(page.locator("a.chapter-prev")).toBeVisible();
     if (tabOrderFollowsDom()) {
       expect(
-        await tabWalkFrom(page, ".reader-bar .gear-button", "a.chapter-prev", 4),
+        await tabWalkFrom(
+          page,
+          ".reader-bar .mode-toggle:not(.correction-toggle)",
+          "a.chapter-prev",
+          4,
+        ),
         "Tab must reach the Previous chapter link in scrolling mode",
       ).toBe(true);
     } else {

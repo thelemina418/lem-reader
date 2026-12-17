@@ -61,15 +61,16 @@ for (const width of [320, 360] as const) {
     expect(fresh.indicator).not.toBeNull();
     expect(fresh.meta).not.toBeNull();
     // Issue #212 — the way back sits in the reader bar under the header, a
-    // full 44px target; the page indicator sits in the orientation row
-    // below the bar, and page 1's metadata starts below the indicator.
+    // full 44px target; page 1's metadata starts below the bar, and the
+    // page indicator is the page footer, in the band under the page.
     expect(fresh.readerBar!.top).toBeGreaterThanOrEqual(fresh.appHeader!.bottom - 0.5);
     expect(fresh.readerBar!.height).toBe(48);
     expect(fresh.back!.height).toBeGreaterThanOrEqual(44);
     expect(fresh.back!.top).toBeGreaterThanOrEqual(fresh.readerBar!.top);
     expect(fresh.back!.bottom).toBeLessThanOrEqual(fresh.readerBar!.bottom);
-    expect(fresh.indicator!.top).toBeGreaterThanOrEqual(fresh.readerBar!.bottom);
-    expect(fresh.indicator!.bottom).toBeLessThanOrEqual(fresh.meta!.top);
+    expect(fresh.meta!.top).toBeGreaterThanOrEqual(fresh.readerBar!.bottom);
+    expect(fresh.indicator!.top).toBeGreaterThanOrEqual(fresh.article!.bottom);
+    expect(fresh.indicator!.bottom).toBeLessThanOrEqual(fresh.main!.bottom);
 
     await page.evaluate(async () => {
       await new Promise<void>((resolve, reject) => {

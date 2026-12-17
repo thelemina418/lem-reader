@@ -1,17 +1,19 @@
 // src/reader/Header.tsx
 // The app's persistent chrome (D2-02, READ-04). Slim (~48px) top band across
 // every destination, hosting the brand link + the shell destination nav
-// (inline-start — D15-01) and, off the Reader, the Add icon and the settings
-// gear (inline-end). The wordmark is an <a href="#/"> brand link (Plan 15-02
+// (inline-start — D15-01) and the settings gear (inline-end), with the Add
+// icon beside it off the Library and the Reader. The wordmark is an <a href="#/"> brand link (Plan 15-02
 // / D15-05: brand always points to #/, the All view — same target as the
 // cold fallback and BackToLibrary's fallback; one predictable home, no
 // view-tracking href).
 //
 // Issue #212 (CONTEXT.md "Reader bar"): the header carries only the app's
 // destinations. While reading, the reading tools — Contents, Highlights and
-// notes, read-aloud, the reading-mode toggle, Full page and Settings — live
-// in the reader bar at the top of the reading view (src/reader/ReaderBar.tsx),
-// so on the Reader the band holds the brand and the nav (or its Menu) alone.
+// notes, read-aloud, the reading-mode toggle and Full page — live in the
+// reader bar at the top of the reading view (src/reader/ReaderBar.tsx). The
+// gear stays here on the Reader too: Settings has one seat on every surface
+// and never moves (the bar shows its own only in Full-page reading, where
+// this band has left).
 //
 // Header geometry (READ-04 / D15-01): the row stays 48px — at ≤639px the
 // wordmark visually collapses (the .visually-hidden clip — D15-17) while
@@ -28,7 +30,7 @@ import { currentChannel } from "../channel/channel";
 import { GearIcon, PlusIcon, MenuIcon } from "../ui/icons";
 
 interface HeaderProps {
-  /** Opens Settings (the gear, off the Reader — the reader bar has its own). */
+  /** Opens Settings (the gear — on every destination, the Reader included). */
   onOpenSettings: () => void;
   settingsOpen: boolean;
   /**
@@ -283,13 +285,11 @@ export function Header({
       </div>
       {/*
         The inline-end controls share a .header-controls group: the Add icon
-        and the gear. The Reader renders neither — its gear and every
-        reading tool live in the reader bar (issue #212) — so its band is
-        the brand and the nav alone.
+        and the gear. The Reader keeps the gear (Settings never moves) but not
+        the Add icon; its reading tools live in the reader bar (issue #212).
       */}
-      {destination !== "reader" && (
-        <div className="header-controls">
-          {/*
+      <div className="header-controls">
+        {/*
             Issue #84 (decision #70 — Add-to-Library placement): the quiet
             44×44 header Add icon, FIRST in .header-controls. Hidden on
             Library (the h1-row primary button stays Library's ONE Add
@@ -298,33 +298,31 @@ export function Header({
             anatomy: .btn-icon geometry, aria-haspopup="dialog" +
             aria-expanded, accent tint only while expanded.
           */}
-          {destination !== "library" && (
-            <button
-              type="button"
-              className="btn btn-icon add-trigger"
-              onClick={onOpenAdd}
-              aria-label="Add to Library"
-              aria-haspopup="dialog"
-              aria-expanded={addOpen}
-            >
-              <PlusIcon />
-            </button>
-          )}
-          {/* D15-16: the settings panel is THE global-prefs mechanism,
-              reachable on every surface (the Reader's gear is in the
-              reader bar). */}
+        {destination !== "library" && destination !== "reader" && (
           <button
             type="button"
-            className="btn btn-icon gear-button"
-            onClick={onOpenSettings}
-            aria-label="Reading settings"
+            className="btn btn-icon add-trigger"
+            onClick={onOpenAdd}
+            aria-label="Add to Library"
             aria-haspopup="dialog"
-            aria-expanded={settingsOpen}
+            aria-expanded={addOpen}
           >
-            <GearIcon />
+            <PlusIcon />
           </button>
-        </div>
-      )}
+        )}
+        {/* D15-16: the settings panel is THE global-prefs mechanism,
+              reachable on every surface from this one seat. */}
+        <button
+          type="button"
+          className="btn btn-icon gear-button"
+          onClick={onOpenSettings}
+          aria-label="Reading settings"
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+        >
+          <GearIcon />
+        </button>
+      </div>
     </header>
   );
 }
