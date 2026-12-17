@@ -44,6 +44,7 @@ import { ProgressRibbonSettings } from "./ProgressRibbonSettings";
 import { SpokenMarkerSettings } from "./SpokenMarkerSettings";
 import { DEFAULT_PROGRESS_MEASURE, PROGRESS_MEASURE_OPTIONS } from "./progressMeasure";
 import { BOOKS_SHOWN_AS_OPTIONS, booksShownAs } from "../ingestion/library/booksShownAs";
+import { READER_BAR_LOOK_OPTIONS, readerBarLook } from "./readerBarLook";
 import {
   REVIEW_CONTENTS_OPTIONS,
   reviewContentsChoice,
@@ -947,6 +948,29 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               </label>
               <p id="page-turn-motion-help" className="settings-help">
                 A gentle fade between pages. Follows your device's reduced-motion setting.
+              </p>
+            </fieldset>
+            {/* The reader bar's look (CONTEXT.md "Reader bar"), a device
+                setting stored with the other reader preferences: the reading
+                tools on the page beside the title, or on a band under the
+                header. */}
+            <fieldset className="settings-section" aria-describedby="reader-bar-look-help">
+              <legend>Reader bar</legend>
+              {READER_BAR_LOOK_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="reader-bar-look"
+                    value={option.id}
+                    checked={readerBarLook(settings.readerBarLook) === option.id}
+                    onChange={() => update({ readerBarLook: option.id })}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+              <p id="reader-bar-look-help" className="settings-help">
+                On the page lines the title and reading tools up with the text, on the same
+                background as the text. On a bar puts them on a bar that matches the header.
               </p>
             </fieldset>
             {/* Issue #207 — how the library shows books (CONTEXT.md "Shelf"),

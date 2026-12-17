@@ -717,6 +717,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // ADR 0025 — Highlights and notes docked: an additive optional,
       // present only when the export carried it.
       highlightsAndNotesDocked: p.highlightsAndNotesDocked,
+      // The reader bar's look: an additive optional, present only when the
+      // export carried it.
+      readerBarLook: p.readerBarLook,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

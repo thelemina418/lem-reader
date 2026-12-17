@@ -1098,6 +1098,8 @@ export const PROGRESS_MEASURES = [
 /** Issue #207 — how the library shows books (CONTEXT.md "Shelf"): as
  * covers on the shelf, or as rows among the articles. */
 export const BOOKS_SHOWN_AS = ["covers", "rows"] as const;
+/** The reader bar's look (CONTEXT.md "Reader bar"): on the page, or on a band. */
+export const READER_BAR_LOOKS = ["page", "band"] as const;
 /** Issue #208 — when the Add dialog opens Contents review for a PDF or
  * EPUB before saving it: every time, when its headings are uncertain, or
  * never (it stays offered). */
@@ -1429,6 +1431,14 @@ const ReaderSettingsObjectSchema = z.object({
   // blockStepping mould — an ADDITIVE OPTIONAL with no hydration default and
   // no schemaVersion bump; absence READS as closed. Kept LAST.
   highlightsAndNotesDocked: z.boolean().optional(),
+  // The reader bar's look (CONTEXT.md "Reader bar"): "page" sets the way
+  // back, the title and the reading tools on the reading area's own ground;
+  // "band" ("On a bar") keeps them on an enamel board under the header. A device setting
+  // in the blockStepping mould — an ADDITIVE OPTIONAL with no hydration
+  // default and no schemaVersion bump; absence READS as "page"
+  // (src/reader/readerBarLook.ts is the one place absence is interpreted).
+  // Kept LAST.
+  readerBarLook: z.enum(READER_BAR_LOOKS).optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1440,6 +1450,8 @@ export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number
 export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
 /** Issue #207 — the library's book display ("covers" or "rows"). */
 export type BooksShownAs = (typeof BOOKS_SHOWN_AS)[number];
+/** The reader bar's look ("page" or "band"). */
+export type ReaderBarLook = (typeof READER_BAR_LOOKS)[number];
 /** Issue #208 — when Contents review opens before adding. */
 export type ReviewContentsChoice = (typeof REVIEW_CONTENTS_CHOICES)[number];
 /** Issue #168 — the ribbon's color source ("theme", a highlight color, or

@@ -388,7 +388,8 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
           // behind "More reading tools".
           more: buttonBox(".reader-bar-overflow-toggle"),
           mode: buttonBox(".reader-bar .mode-toggle:not(.correction-toggle)"),
-          gear: buttonBox(".reader-bar .gear-button"),
+          // Settings stays in the app header on the Reader too.
+          gear: buttonBox(".app-header .gear-button"),
         },
       };
     });
@@ -435,15 +436,16 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(nav.getByRole("link", { name: "Library" })).toBeHidden();
 
-    // KEYBOARD-REACHABLE: the Menu is the app header's last control and the
-    // DOM-order predecessor of the reader bar's first — Back to library
-    // (issue #212) — so one Shift+Tab from it lands on the Menu (WebKit's
+    // KEYBOARD-REACHABLE: the Menu is the DOM-order predecessor of the app
+    // header's Settings gear (the band's last control, before the reader
+    // bar's Back to library — issue #212), so one Shift+Tab from the gear
+    // lands on the Menu (WebKit's
     // sequential navigation is engine-divergent — the back-nav precedent:
     // programmatic focus carries the claim there).
     if (test.info().project.name === "webkit") {
       await menu.focus();
     } else {
-      await page.locator(".reader-bar .back-to-library").focus();
+      await page.locator(".app-header .gear-button").focus();
       await page.keyboard.press("Shift+Tab");
     }
     await expect(menu).toBeFocused();

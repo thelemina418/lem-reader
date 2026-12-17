@@ -459,15 +459,19 @@ test("highlights span a list seam and a fresh highlight stores original coordina
     await turnForward(page);
   }
   // A fresh highlight on a projected list page stores the ORIGINAL stream's
-  // coordinates: select the first 24 characters of the first list item —
+  // coordinates: select the first 24 characters of the page's first list
+  // item that holds them (the page may open on a short split tail) —
   // capture must offset by the slice origin so the stored position
   // addresses the canonical substrate, not the projection.
   await page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>('.page-fragment [data-block-index="1"] li p');
-    if (!el) throw new Error("no projected list paragraph");
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const first = walker.nextNode() as Text | null;
-    if (!first || (first.nodeValue?.length ?? 0) < 24) throw new Error("short text node");
+    const paragraphs = [
+      ...document.querySelectorAll<HTMLElement>('.page-fragment [data-block-index="1"] li p'),
+    ];
+    if (paragraphs.length === 0) throw new Error("no projected list paragraph");
+    const first = paragraphs
+      .map((el) => document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text | null)
+      .find((node) => (node?.nodeValue?.length ?? 0) >= 24);
+    if (!first) throw new Error("short text node");
     const range = document.createRange();
     range.setStart(first, 0);
     range.setEnd(first, 24);

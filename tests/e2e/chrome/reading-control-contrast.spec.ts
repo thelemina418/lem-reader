@@ -6,10 +6,13 @@ import { expandSettingsGroup, showCorrectionButton } from "../settings";
 // polices the palette pairs + the rule source; THIS spec closes the loop:
 //
 //   RC-01 — the highlight-count badge and the mode toggle RESOLVE to the
-//           board-voice tokens in every preset room (computed styles), the
-//           toggle's pressed state is the lit brass, and the flip to
-//           scrolling keeps the state multi-encoded (aria-pressed + label,
-//           never color alone).
+//           board-voice tokens in every preset room (computed styles) when
+//           the reader bar sits on a band, the toggle's pressed state is the
+//           lit brass, and the flip to scrolling keeps the state
+//           multi-encoded (aria-pressed + label, never color alone). On the
+//           page (the default look) they resolve to the paper voice instead
+//           — ink-soft at rest, ink on hover, the accent pressed, the paper
+//           focus ring — each ≥ 3:1 on the page's ground in every room.
 //   RC-02 — keyboard operation + the visible :focus-visible ring (a real
 //           Tab-originated focus — the a11y.spec discipline).
 //   RC-03 — reflow: both controls hold their boxes inside the band at the
@@ -142,8 +145,13 @@ async function seedLedger(page: Page, literal: string): Promise<string> {
   return id;
 }
 
-/** Pick a preset room through the real settings path on the article page. */
-async function pickRoom(page: Page, room: (typeof ROOMS)[number]): Promise<void> {
+/** Pick a preset room (and the reader bar's look) through the real settings
+ * path on the article page. */
+async function pickRoom(
+  page: Page,
+  room: (typeof ROOMS)[number],
+  look: "On a bar" | "On the page" = "On a bar",
+): Promise<void> {
   await page.getByRole("button", { name: "Reading settings" }).click();
   await expandSettingsGroup(page, "Appearance");
   await expect(page.locator("dialog.settings-panel")).toBeVisible();
@@ -157,6 +165,10 @@ async function pickRoom(page: Page, room: (typeof ROOMS)[number]): Promise<void>
     .getByRole("radio", { name: room.appearance, exact: true })
     .click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", room.literal);
+  await panel
+    .getByRole("group", { name: /^Reader bar/ })
+    .getByRole("radio", { name: look, exact: true })
+    .check();
   await page.keyboard.press("Escape"); // close the panel; the dialog never carries state
 }
 
@@ -166,7 +178,7 @@ test.describe("reading-control contrast (issue #192)", () => {
   });
 
   for (const room of ROOMS) {
-    test(`RC-01 ${room.name} (${room.literal}): badge + toggle resolve to the board voice`, async ({
+    test(`RC-01 ${room.name} (${room.literal}): on a band, badge + toggle resolve to the board voice`, async ({
       page,
     }) => {
       const id = await seedLedger(page, room.literal);
@@ -206,6 +218,80 @@ test.describe("reading-control contrast (issue #192)", () => {
         await page.keyboard.press("Tab");
         await expect(toggle).toBeFocused();
         await expect(toggle).toHaveCSS("outline-color", room.brassBright);
+      }
+    });
+
+    test(`RC-01 ${room.name} (${room.literal}): on the page, the toggle speaks the paper voice`, async ({
+      page,
+    }) => {
+      const id = await seedLedger(page, room.literal);
+      await openArticle(page, id);
+      await showCorrectionButton(page); // the focus walk starts on it
+      await pickRoom(page, room, "On the page");
+      await expect(page.locator(".reader-bar")).toHaveAttribute("data-look", "page");
+
+      // The room's paper tokens, resolved by the engine (the presets'
+      // literals live in app.css; the contract is the voice, not the hex).
+      const paper = await page.evaluate(() => {
+        const resolve = (prop: string, token: string) => {
+          const probe = document.createElement("div");
+          probe.style.setProperty(prop, `var(${token})`);
+          document.body.append(probe);
+          const value = getComputedStyle(probe).getPropertyValue(prop);
+          probe.remove();
+          return value;
+        };
+        return {
+          surface: resolve("background-color", "--surface"),
+          ink: resolve("color", "--ink"),
+          inkSoft: resolve("color", "--ink-soft"),
+          accent: resolve("color", "--accent"),
+          ring: resolve("color", "--focus-ring"),
+        };
+      });
+      const luminance = (rgb: string) => {
+        const [r, g, b] = rgb
+          .match(/\d+(\.\d+)?/g)!
+          .slice(0, 3)
+          .map(Number)
+          .map((c) => {
+            const v = c / 255;
+            return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+          });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const contrast = (a: string, b: string) => {
+        const hi = Math.max(luminance(a), luminance(b));
+        const lo = Math.min(luminance(a), luminance(b));
+        return (hi + 0.05) / (lo + 0.05);
+      };
+      await expect(page.locator(".reader-bar")).toHaveCSS("background-color", paper.surface);
+      for (const [label, color] of [
+        ["ink-soft", paper.inkSoft],
+        ["accent", paper.accent],
+        ["focus ring", paper.ring],
+      ] as const) {
+        expect(contrast(color, paper.surface), `${label} on the page`).toBeGreaterThanOrEqual(3);
+      }
+
+      // Paginated default → the pressed toggle carries the accent.
+      const toggle = modeToggle(page);
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await expect(toggle).toHaveCSS("color", paper.accent);
+      // Scrolling: ink-soft at rest, ink on hover.
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+      await page.mouse.move(0, headerClearY);
+      await expect(toggle).toHaveCSS("color", paper.inkSoft);
+      await toggle.hover();
+      await expect(toggle).toHaveCSS("color", paper.ink);
+
+      // Focus on the page draws the paper ring, not the board's lit metal.
+      if (test.info().project.name !== "webkit") {
+        await page.getByRole("button", { name: "Full page", exact: true }).focus();
+        await page.keyboard.press("Tab");
+        await expect(toggle).toBeFocused();
+        await expect(toggle).toHaveCSS("outline-color", paper.ring);
       }
     });
   }

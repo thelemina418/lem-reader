@@ -6,20 +6,26 @@
 //
 // CONTRACT CLAUSES:
 //   1. Wide (1280×800), both reading modes: every reading tool is in the
-//      reader bar and none is in the app header; the bar is one 48px row
-//      directly under the header, and the progress ribbon sits directly
-//      under the bar.
+//      reader bar and none is in the app header; Settings stays in the app
+//      header (its one seat on every surface — it never moves into the bar);
+//      the bar is one 48px row directly under the header, and the progress
+//      ribbon sits directly under the bar.
 //   2. The pencil ("Edit reading details") opens Reading details and focus
 //      returns to it on close.
 //   3. Narrow (375×667): the bar keeps the back arrow (a real 44px target
 //      still named "Back to library"), the pencil, Contents, Highlights and
-//      notes, the reading mode and Settings in the row (the title steps out
+//      notes and the reading mode in the row (the title steps out
 //      below 480px and returns once there is room); read aloud, the
 //      Correction view and Full page fold behind "More reading tools".
 //   4. axe (WCAG tags) is clean on the reader in both modes.
+//   5. The bar's look (Settings → Appearance → Reader bar): "On the page"
+//      (the default) paints the reading area's own ground, the title on the
+//      text column's start edge and the tools ending on its end edge; "On a bar" paints the header's board
+//      with the tools at the inline end.
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { BASE } from "../_base";
+import { expandSettingsGroup, openSettingsPanel } from "../settings";
 
 const FIXTURE = "essay-long-form";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
@@ -29,7 +35,6 @@ const READING_TOOLS = [
   "Highlights and notes",
   "Paginated reading",
   "Full page",
-  "Reading settings",
 ] as const;
 
 async function openReader(page: Page, viewport: { width: number; height: number }) {
@@ -78,10 +83,17 @@ test.describe("Reader bar (issue #212)", () => {
       await expect(
         bar(page).getByRole("button", { name: "Back to library", exact: true }),
       ).toBeVisible();
-      // The app header holds the app's destinations only.
+      // The app header holds the app's destinations and the Settings gear
+      // (its seat on every surface); the bar carries no gear of its own.
       await expect(appHeader(page).getByRole("navigation", { name: "Primary" })).toBeVisible();
+      await expect(
+        appHeader(page).getByRole("button", { name: "Reading settings", exact: true }),
+      ).toBeVisible();
+      await expect(
+        bar(page).getByRole("button", { name: "Reading settings", exact: true }),
+      ).toHaveCount(0);
       await expect(appHeader(page).getByRole("button")).toHaveCount(
-        await appHeader(page).getByRole("button", { name: "Menu" }).count(),
+        1 + (await appHeader(page).getByRole("button", { name: "Menu" }).count()),
       );
       // The title shows in the bar; the h1 stays the one heading.
       const h1 = (await page.getByRole("heading", { level: 1 }).textContent())!.trim();
@@ -137,7 +149,6 @@ test.describe("Reader bar (issue #212)", () => {
       "Table of contents",
       "Highlights and notes",
       "Paginated reading",
-      "Reading settings",
     ]) {
       await expect(bar(page).getByRole("button", { name, exact: true })).toBeVisible();
     }
@@ -190,4 +201,69 @@ test.describe("Reader bar (issue #212)", () => {
       ).toEqual([]);
     });
   }
+
+  test("the bar's look: on the page, aligned with the text column, by default; on a bar by choice", async ({
+    page,
+  }) => {
+    await openReader(page, { width: 1280, height: 800 });
+    // Resolve a theme token to the computed rgb() the bar would paint.
+    const token = (name: string) =>
+      page.evaluate((n) => {
+        const probe = document.createElement("div");
+        probe.style.background = `var(${n})`;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      }, name);
+    const look = async () =>
+      page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>(".reader-bar")!;
+        const box = bar.getBoundingClientRect();
+        const text = document
+          .querySelector(".article-body:not(.article-body-measurement)")!
+          .getBoundingClientRect();
+        const title = bar.querySelector(".reader-bar-title")!.getBoundingClientRect();
+        const glyphs = [...bar.querySelectorAll(".reader-bar-tools svg")]
+          .map((g) => g.getBoundingClientRect())
+          .filter((r) => r.width > 0);
+        return {
+          background: getComputedStyle(bar).backgroundColor,
+          height: box.height,
+          titleStart: title.left - text.left,
+          glyphEnd: Math.max(...glyphs.map((r) => r.right)) - text.right,
+          barEnd: box.right - Math.max(...glyphs.map((r) => r.right)),
+        };
+      });
+
+    // On the page (no choice stored): the reading area's ground; the title
+    // starts on the text column's start edge and the last tool's glyph ends
+    // on its end edge, in both reading modes.
+    await expect(bar(page)).toHaveAttribute("data-look", "page");
+    expect((await look()).background).toBe(await token("--surface"));
+    for (const mode of ["paginated", "scrolling"] as const) {
+      if (mode === "scrolling") await switchToScrolling(page);
+      const onPage = await look();
+      expect(
+        Math.abs(onPage.titleStart),
+        `${mode}: title on the text's start edge`,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(onPage.glyphEnd),
+        `${mode}: tools end on the text's end edge`,
+      ).toBeLessThanOrEqual(1);
+      expect(onPage.height).toBe(48);
+    }
+
+    // On a bar: the header's board, the tools at the window's inline end.
+    const settings = await openSettingsPanel(page);
+    await expandSettingsGroup(page, "Appearance");
+    await settings.getByRole("radio", { name: "On a bar" }).check();
+    await page.keyboard.press("Escape");
+    await expect(bar(page)).toHaveAttribute("data-look", "band");
+    const onBand = await look();
+    expect(onBand.background).toBe(await token("--board"));
+    expect(onBand.barEnd).toBeLessThanOrEqual(48);
+    expect(onBand.height).toBe(48);
+  });
 });
