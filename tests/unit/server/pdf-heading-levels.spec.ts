@@ -114,6 +114,41 @@ describe("pdfToBlocks — heading levels from font tiers (#190)", () => {
     ]);
   });
 
+  it("never lets a title page's repeated display size outrank the chapters", async () => {
+    // Without an outline, nothing demotes a title page: two lines set at
+    // one large size, far apart, would be a recurring tier above the
+    // chapters. A size that recurs on one page only is no level of the
+    // work's structure.
+    const headings = await headingsOf([
+      [
+        { text: "In Praise of Calm", size: 24 },
+        ...prose("front"),
+        { text: "Collected Essays", size: 24, gap: 120 },
+        ...prose("colophon"),
+      ],
+      [
+        chapter("The First Chapter"),
+        ...prose("opening"),
+        section("A Section Within"),
+        ...prose("second"),
+      ],
+      [
+        chapter("The Second Chapter"),
+        ...prose("fifth"),
+        section("A Later Section"),
+        ...prose("sixth"),
+      ],
+    ]);
+    expect(headings).toEqual([
+      { text: "In Praise of Calm", level: 2 },
+      { text: "Collected Essays", level: 2 },
+      { text: "The First Chapter", level: 2 },
+      { text: "A Section Within", level: 3 },
+      { text: "The Second Chapter", level: 2 },
+      { text: "A Later Section", level: 3 },
+    ]);
+  });
+
   it("sets unbookmarked sections below the chapters an outline levels", async () => {
     const headings = await headingsOf(
       [
@@ -204,9 +239,11 @@ describe("pdfToBlocks — heading levels from font tiers (#190)", () => {
         ...prose("e"),
         tier("Another Section", 13.5),
         ...prose("f"),
+        tier("A Last Subsection", 11.5),
+        ...prose("g"),
       ],
     ]);
-    expect(headings.map((h) => h.level)).toEqual([2, 3, 4, 4, 4, 2, 3, 4]);
+    expect(headings.map((h) => h.level)).toEqual([2, 3, 4, 4, 4, 2, 3, 4, 4]);
   });
 
   it("keeps body-size section titles at h2 under a lone display name", async () => {

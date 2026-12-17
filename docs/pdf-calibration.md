@@ -161,12 +161,18 @@ anchored to the outline where one levels headings) cannot show in
 `pdf-evidence.json`. Its evidence is a before/after report instead:
 
 ```sh
-# after: the change under review
+# after: the change under review (from its checkout)
 PDF_HEADING_LEVELS_OUT=/tmp/after.json npm run calibrate:pdf:headings
-# before: the base branch's server code, same report spec
-git checkout origin/main -- server/
-PDF_HEADING_LEVELS_OUT=/tmp/before.json npm run calibrate:pdf:headings
-git checkout HEAD -- server/
+# before: the base branch in its own worktree, with this report spec,
+# the corpus and node_modules borrowed from the checkout above
+git worktree add /tmp/keepbook-base origin/main
+cp tests/unit/server/pdf-calibration/heading-levels.spec.ts \
+  /tmp/keepbook-base/tests/unit/server/pdf-calibration/
+rm -rf /tmp/keepbook-base/corpus/pdf
+ln -s "$PWD/corpus/pdf" /tmp/keepbook-base/corpus/pdf
+ln -s "$PWD/node_modules" /tmp/keepbook-base/node_modules
+(cd /tmp/keepbook-base && PDF_HEADING_LEVELS_OUT=/tmp/before.json npm run calibrate:pdf:headings)
+git worktree remove --force /tmp/keepbook-base
 diff /tmp/before.json /tmp/after.json
 ```
 
