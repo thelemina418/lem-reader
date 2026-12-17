@@ -43,11 +43,10 @@ function para(text: string): Block {
 
 // ── Task 1 — happy path through the real orchestrator ────────────────────────
 describe("ingest — pdf fourth branch happy path", () => {
-  it("admits synthetic-single-column.pdf with a pdf-<hash> id, upload origin, and the filename title chain", async () => {
-    // The synthetic fixtures carry NO Info-dictionary title (the generator
-    // writes no /Info object), so provenancePartial.title is undefined and
-    // the D11-07 chain resolves through the filename: "calm-report.pdf" →
-    // "calm-report".
+  it("admits synthetic-single-column.pdf with a pdf-<hash> id, upload origin, and its title page's title", async () => {
+    // The synthetic fixtures carry no Info, XMP or outline title, so the
+    // issue #188 chain reaches the title page: its single 18pt line names the
+    // document, ahead of the filename.
     const response = await ingest({
       pdf: fixtureB64("synthetic-single-column.pdf"),
       filename: "calm-report.pdf",
@@ -66,8 +65,14 @@ describe("ingest — pdf fourth branch happy path", () => {
     expect(article.ingestionMeta?.source).toBe("pdf");
     expect(article.ingestionMeta?.origin).toBe("upload");
     expect(article.ingestionMeta?.sourceUrl).toBeUndefined();
-    // D11-07 chain — filename minus .pdf (no sane Info title on the fixture).
-    expect(article.provenance.title).toBe("calm-report");
+    // Issue #188 chain — the title-page tier beats the filename.
+    expect(article.provenance.title).toBe("A Study of Calm Reading");
+    expect(response.pdf?.titleSource).toBe("title-page");
+    // D11-09 — the title is not repeated as the body's first heading.
+    const headingTexts = article.blocks
+      .filter((b): b is Extract<Block, { kind: "heading" }> => b.kind === "heading")
+      .map((b) => b.content.map((run) => run.text).join(""));
+    expect(headingTexts).not.toContain("A Study of Calm Reading");
     // ING-06 — admitted articles are confidently or low-flagged, never
     // "unsupported" (that state is refused upstream).
     expect(["high", "low"]).toContain(article.ingestionMeta?.extractionConfidence);
@@ -78,12 +83,48 @@ describe("ingest — pdf fourth branch happy path", () => {
     expect(article.blocks.some((b) => b.kind === "paragraph")).toBe(true);
   });
 
-  it("falls back to the neutral 'PDF document' title when no filename is given", async () => {
-    const response = await ingest({ pdf: fixtureB64("synthetic-single-column.pdf") });
+  it("falls back to the filename when the first page has no qualifying line", async () => {
+    const response = await ingest({
+      pdf: fixtureB64("synthetic-two-column.pdf"),
+      filename: "calm-columns.pdf",
+    });
     expect(response.ok).toBe(true);
-    if (response.ok && "article" in response) {
-      expect(response.article.provenance.title).toBe("PDF document");
-    }
+    if (!response.ok || !("article" in response)) throw new Error("expected an article");
+    expect(response.article.provenance.title).toBe("calm-columns");
+    expect(response.pdf?.titleSource).toBe("filename");
+  });
+
+  it("falls back to the neutral 'PDF document' title when no tier and no filename names it", async () => {
+    const response = await ingest({ pdf: fixtureB64("synthetic-two-column.pdf") });
+    expect(response.ok).toBe(true);
+    if (!response.ok || !("article" in response)) throw new Error("expected an article");
+    expect(response.article.provenance.title).toBe("PDF document");
+    expect(response.pdf?.titleSource).toBe("neutral");
+  });
+});
+
+// ── Issue #188 — the metadata tiers reach the article through ingest ────────
+describe("ingest — pdf title chain metadata tiers (issue #188)", () => {
+  it("an XMP title names the document ahead of the title page and filename", async () => {
+    const page = buildContentStream([
+      { x: 60, y: 740, font: "F2", size: 18, text: "A Study of Calm Reading" },
+      { x: 60, y: 700, font: "F1", size: 12, text: "Long-form reading asks for steady attention." },
+      {
+        x: 60,
+        y: 684,
+        font: "F1",
+        size: 12,
+        text: "A page that keeps its place lets readers stay.",
+      },
+      { x: 60, y: 652, font: "F1", size: 12, text: "A second paragraph follows the first calmly." },
+    ]);
+    const response = await ingest({
+      pdf: serializePdf({ pages: [page], xmpTitle: "Calm Reading, Collected" }).toString("base64"),
+      filename: "calm-report.pdf",
+    });
+    if (!response.ok || !("article" in response)) throw new Error("expected an article");
+    expect(response.article.provenance.title).toBe("Calm Reading, Collected");
+    expect(response.pdf?.titleSource).toBe("xmp");
   });
 });
 
@@ -109,17 +150,11 @@ describe("ingest — pdf id stability", () => {
 
 // ── 11-07 — outline-fixture full-pipeline admission (UAT Test 2 gap) ──────────
 describe("ingest — outline-fixture admission (11-07)", () => {
-  it("admits synthetic-outline.pdf with both outline-coerced h2 headings surviving", async () => {
+  it("admits synthetic-outline.pdf titled by its title page, the duplicate heading consumed", async () => {
     // The UAT Test 2 regression this gap closure pins: the outline
     // fixture's sparse pages (6/4 real items — under scannedItemFloor)
     // previously false-refused extraction-unsupported at the !isReaderable
-    // gate. FILENAME IS LOAD-BEARING — do not change it to "outlined-doc"
-    // or similar: consumeDuplicatedTitle normalizes [-_\s]+ to whitespace
-    // (D11-09), so "outlined-doc" → "outlined doc" IS contained in the
-    // first heading's "outlined document" and the heading would be
-    // (correctly) consumed. "outline notes" matches NEITHER heading in
-    // either containment direction, so BOTH headings surviving the D11-09
-    // consume is itself part of the proof.
+    // gate.
     const response = await ingest({
       pdf: fixtureB64("synthetic-outline.pdf"),
       filename: "outline-notes.pdf",
@@ -140,16 +175,16 @@ describe("ingest — outline-fixture admission (11-07)", () => {
     // ING-06 — admitted articles are high|low confidence, never
     // "unsupported" (that state is refused upstream).
     expect(["high", "low"]).toContain(article.ingestionMeta?.extractionConfidence);
-    // D11-07 chain — the fixture carries no Info title, so the filename
-    // channel resolves: stripPdfExtension("outline-notes.pdf").
-    expect(article.provenance.title).toBe("outline-notes");
-    // BOTH outline-coerced section headings survive into the article body.
+    // Issue #188 — a two-root outline names no document, so the title page
+    // does: its 18pt line, ahead of the filename.
+    expect(article.provenance.title).toBe("Outlined Document");
+    // D11-09 consumes the title page's heading; the second section survives.
     const headingTexts = article.blocks
       .filter((b): b is Extract<Block, { kind: "heading" }> => b.kind === "heading")
       .map((b) => b.content.map((run) => run.text).join(""));
-    expect(headingTexts).toContain("Outlined Document");
+    expect(headingTexts).not.toContain("Outlined Document");
     expect(headingTexts).toContain("Second Section");
-    expect(article.blocks.length).toBeGreaterThanOrEqual(3);
+    expect(article.blocks.length).toBeGreaterThanOrEqual(2);
   });
 });
 

@@ -196,6 +196,10 @@ _Avoid_: re-import (that is library import), refresh, sync
 What ingestion recorded about an article's source to support later derivations — the PDF outline's chapter entries, the pages whose reading order is uncertain. Belongs to the source, not the reader: reprocessing re-derives it from the fresh ingest and never carries the saved copy over, while the reader's own choices (tags, display title, added date) are carried over.
 _Avoid_: metadata (that is what the reader sees and can override), cache (it is not re-derivable without the source)
 
+**PDF title**:
+The title ingestion gives a PDF: the first of its declared title (the document information, then the XMP metadata), the one outline entry that wraps the whole outline, the title printed on its first page with text (the single largest line, set clearly larger than the body and short enough to be a title, never the largest text later in the document), its filename, and finally "PDF document". Each candidate must read as a title, not producer filler. When the body's first heading repeats it, that heading is dropped. A PDF book takes its title the same way. Decided at ingest and on reprocessing only; a display title the reader set always wins.
+_Avoid_: Info title (that is only the first tier), filename title
+
 **Reading order**:
 The sequence in which a document's text is meant to be read — down each column, then on to the next column or the next full-width element, then the next page. For a laid-out document such as a PDF, ingest works it out from where the text sits on the page, never from the order the file happens to store it in; text is never presented woven across columns.
 _Avoid_: content order, stream order (that is how the file stores text), layout order

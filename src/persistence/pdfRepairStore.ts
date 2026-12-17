@@ -22,6 +22,7 @@ import { carryOffset } from "../content/corrections/positions";
 import { reapplyCorrections, type NotAppliedCorrection } from "../content/corrections/reapply";
 import { isSameText, repairStampOf, textStamp, type TextStamp } from "../content/sameText";
 import type { Correction } from "../content/schema";
+import { namesTitle } from "../content/titleMatch";
 import { db } from "./db";
 import { chapterConsequences, type ChapterConsequence } from "./chapterConsequences";
 import { loadCorrections } from "./correctionsStore";
@@ -62,6 +63,9 @@ export interface PdfRepairPreview {
   /** Issue #121 — the repair brings different PDF outline chapter evidence
    * (a repair worth applying even with no block-kind change). */
   outlineChanged: boolean;
+  /** Issue #188 — the PDF's own title the current title chain gives, when it
+   * differs from the saved one. A title the reader set still shows. */
+  titleChange?: { before: string; after: string };
   /** The reader's corrections re-applied to the repaired original (#78). */
   corrections: {
     reapplied: readonly Correction[];
@@ -69,6 +73,35 @@ export interface PdfRepairPreview {
   };
   /** Snapshot of the reader data apply re-stamps (corrections, positions). */
   readerData: string;
+}
+
+/** Issue #188 — a fresh ingest drops a leading heading that repeats the
+ * title its chain chose (D11-09). When the saved work still has that heading,
+ * the repair keeps it: dropping it would move every text coordinate. The
+ * candidate's outline landings move back onto the restored block order. */
+function keepSavedTitleHeading(
+  article: CanonicalArticle,
+  corrected: CanonicalArticle,
+): CanonicalArticle {
+  const first = article.blocks[0];
+  if (corrected.blocks.length !== article.blocks.length - 1 || first?.kind !== "heading")
+    return corrected;
+  const text = first.content.map((run) => run.text).join("");
+  if (!namesTitle(text, corrected.provenance.title)) return corrected;
+  const meta = corrected.ingestionMeta;
+  const chapters = meta?.outlineChapters;
+  return {
+    ...corrected,
+    blocks: [first, ...corrected.blocks],
+    ...(meta !== undefined && chapters !== undefined
+      ? {
+          ingestionMeta: {
+            ...meta,
+            outlineChapters: chapters.map((c) => ({ ...c, blockIndex: c.blockIndex + 1 })),
+          },
+        }
+      : {}),
+  };
 }
 
 const outlineOf = (article: { ingestionMeta?: CanonicalArticle["ingestionMeta"] }) =>
@@ -140,7 +173,7 @@ export async function previewPdfRepair(
 ): Promise<PdfRepairPreview> {
   const row = await db.articles.get(articleId);
   const article = ArticleSchema.parse(row);
-  const corrected = ArticleSchema.parse(candidate);
+  const corrected = keepSavedTitleHeading(article, ArticleSchema.parse(candidate));
   if (article.provenance.originalHtmlHash !== corrected.provenance.originalHtmlHash) {
     throw new PdfRepairRefusal(
       "Choose the original PDF. Its source fingerprint does not match this saved work.",
@@ -192,8 +225,13 @@ export async function previewPdfRepair(
     article.ingestionMeta === undefined
       ? undefined
       : { ...savedMeta, ...(outlineChapters !== undefined ? { outlineChapters } : {}) };
+  const titleChange =
+    corrected.provenance.title !== article.provenance.title
+      ? { before: article.provenance.title, after: corrected.provenance.title }
+      : undefined;
   const proposed = ArticleSchema.parse({
     ...article,
+    provenance: { ...article.provenance, title: corrected.provenance.title },
     blocks,
     ingestionMeta,
     structure: undefined,
@@ -216,6 +254,7 @@ export async function previewPdfRepair(
     chaptersBefore: chapterTitles(oldStructure),
     chaptersAfter: chapterTitles(newStructure),
     outlineChanged: outlineOf(proposed) !== outlineOf(article),
+    ...(titleChange !== undefined ? { titleChange } : {}),
     corrections: { reapplied: carry.reapplied, notApplied: carry.notApplied },
     readerData,
   };
@@ -258,10 +297,11 @@ export async function applyPdfRepair(
         );
       if (fresh.consequences.length > 0 && options.acceptConsequences !== true)
         throw new PdfRepairRefusal(ACCEPTANCE_REQUIRED);
-      if (fresh.changes.length === 0 && !fresh.outlineChanged)
+      if (fresh.changes.length === 0 && !fresh.outlineChanged && fresh.titleChange === undefined)
         throw new PdfRepairRefusal("No heading changes were found; nothing was changed.");
       const repaired = {
         ...row!,
+        provenance: fresh.proposed.provenance,
         blocks: fresh.proposed.blocks,
         ...(fresh.proposed.ingestionMeta !== undefined
           ? { ingestionMeta: fresh.proposed.ingestionMeta }

@@ -265,6 +265,7 @@ describe("pdfToBlocks — six-field adapter contract (single-column fixture)", (
       "outlineEntries",
       "provenancePartial",
       "readingOrderUncertainPages",
+      "titleSource",
     ]);
     expect(result.readingOrderUncertainPages).toEqual([]);
     expect(result.outlineChapters).toEqual([]); // no outline
@@ -288,9 +289,16 @@ describe("pdfToBlocks — six-field adapter contract (single-column fixture)", (
     }
   });
 
-  it("provenancePartial.title is undefined (fixtures carry no Info titles)", async () => {
+  it("provenancePartial.title is the title page's title (fixtures carry no Info titles — issue #188)", async () => {
     const result = await pdfToBlocks(fixtureBytes("synthetic-single-column.pdf"));
+    expect(result.provenancePartial.title).toBe("A Study of Calm Reading");
+    expect(result.titleSource).toBe("title-page");
+  });
+
+  it("names nothing when the first page has no qualifying line (two-column fixture)", async () => {
+    const result = await pdfToBlocks(fixtureBytes("synthetic-two-column.pdf"));
     expect(result.provenancePartial.title).toBeUndefined();
+    expect(result.titleSource).toBeUndefined();
   });
 });
 
@@ -709,6 +717,8 @@ describe("isSanePdfTitle — producer-garbage table", () => {
     expect(isSanePdfTitle("0123456789abcdef0123456789abcdef01234567")).toBe(false);
     expect(isSanePdfTitle("123e4567-e89b-12d3-a456-426614174000")).toBe(false);
     expect(isSanePdfTitle("A".repeat(201))).toBe(false);
+    // Issue #188 — Word's generated outline root names no document.
+    expect(isSanePdfTitle("Word Bookmarks")).toBe(false);
   });
 
   it("accepts real titles", () => {
@@ -860,5 +870,139 @@ describe("pdfToBlocks — outline landings corrected to the printed heading (iss
       ["A Reply to Critics", "The first letter opens the"],
       ["The Second Paragraph", "The first letter starts a "],
     ]);
+  });
+});
+
+// ── Issue #188 — the document title chain ─────────────────────────────────────
+// Info /Title → XMP dc:title → single-root outline title → title-page title,
+// each passing isSanePdfTitle. The filename and "PDF document" tiers live in
+// the orchestrator (ingest-pdf.spec.ts).
+describe("pdfToBlocks — the document title chain (issue #188)", () => {
+  const body = (y: number, text: string): TextLine => ({ x: 60, y, font: "F1", size: 12, text });
+  const sized = (y: number, size: number, text: string): TextLine => ({
+    x: 60,
+    y,
+    font: "F2",
+    size,
+    text,
+  });
+  const prose = (top: number, lead: string): TextLine[] => [
+    body(top, `${lead} opens with an ordinary sentence of steady prose for the reader.`),
+    body(top - 16, `${lead} continues the same paragraph on its second printed line.`),
+    body(top - 32, `${lead} closes the paragraph with a third line of plain words.`),
+  ];
+  /** A page with an optional display line over three lines of body prose. */
+  const page = (display: TextLine[] = [], lead = "The page"): string =>
+    buildContentStream([...display, ...prose(680, lead)]);
+  const titleOf = async (spec: Parameters<typeof serializePdf>[0]) => {
+    const result = await pdfToBlocks(new Uint8Array(serializePdf(spec)));
+    return { title: result.provenancePartial.title, source: result.titleSource };
+  };
+  const titlePage = page([sized(740, 18, "A Study of Calm Reading")]);
+
+  it("a sane Info title wins over every later tier", async () => {
+    expect(
+      await titleOf({
+        pages: [titlePage],
+        infoTitle: "Annual Report 2025",
+        xmpTitle: "The XMP Title",
+        outlines: [
+          { title: "Whole Book", pageIndex: 0, children: [{ title: "One", pageIndex: 0 }] },
+        ],
+      }),
+    ).toEqual({ title: "Annual Report 2025", source: "info" });
+  });
+
+  it("an empty or insane Info title falls through to the XMP title", async () => {
+    expect(await titleOf({ pages: [titlePage], infoTitle: "", xmpTitle: "The XMP Title" })).toEqual(
+      { title: "The XMP Title", source: "xmp" },
+    );
+    expect(
+      await titleOf({ pages: [titlePage], infoTitle: "untitled", xmpTitle: "The XMP Title" }),
+    ).toEqual({ title: "The XMP Title", source: "xmp" });
+  });
+
+  it("an insane XMP title falls through to a single-root outline's title", async () => {
+    expect(
+      await titleOf({
+        pages: [titlePage],
+        xmpTitle: "Microsoft Word - draft.docx",
+        outlines: [
+          {
+            title: "In Defense of Marxism",
+            pageIndex: 0,
+            children: [{ title: "A Petty-Bourgeois Opposition", pageIndex: 0 }],
+          },
+        ],
+      }),
+    ).toEqual({ title: "In Defense of Marxism", source: "outline" });
+  });
+
+  it("a multi-root outline does not name the document: the title page does", async () => {
+    expect(
+      await titleOf({
+        pages: [titlePage, page([], "The second page")],
+        outlines: [
+          { title: "Opening Notes", pageIndex: 0 },
+          { title: "Second Section", pageIndex: 1 },
+        ],
+      }),
+    ).toEqual({ title: "A Study of Calm Reading", source: "title-page" });
+  });
+
+  it("an insane single-root outline title falls through to the title page", async () => {
+    expect(
+      await titleOf({
+        pages: [titlePage],
+        outlines: [{ title: "Untitled", pageIndex: 0, children: [{ title: "One", pageIndex: 0 }] }],
+      }),
+    ).toEqual({ title: "A Study of Calm Reading", source: "title-page" });
+  });
+
+  it("the title page's single largest line is the title, on the first page with text", async () => {
+    expect(
+      await titleOf({
+        pages: [
+          "",
+          page([sized(760, 17.2, "In Defense of Marxism"), sized(730, 13, "Leon Trotsky")]),
+        ],
+      }),
+    ).toEqual({ title: "In Defense of Marxism", source: "title-page" });
+  });
+
+  it("a tie for the largest title-page line produces no title-page title", async () => {
+    expect(
+      await titleOf({
+        pages: [page([sized(760, 18, "Calm Reading"), sized(730, 18, "Steady Places")])],
+      }),
+    ).toEqual({ title: undefined, source: undefined });
+  });
+
+  it("a title page whose largest line is too long produces no title-page title", async () => {
+    // Short words, so the 18pt line stays inside the page's width.
+    const sixteenWords = "We set out to read one long page at a time and keep our place in";
+    expect(await titleOf({ pages: [page([sized(740, 18, sixteenWords)])] })).toEqual({
+      title: undefined,
+      source: undefined,
+    });
+  });
+
+  it("a largest line under the heading ratio or failing the sanity check produces no title", async () => {
+    expect(await titleOf({ pages: [page([sized(740, 12.5, "Barely Larger")])] })).toEqual({
+      title: undefined,
+      source: undefined,
+    });
+    expect(await titleOf({ pages: [page([sized(740, 18, "Untitled")])] })).toEqual({
+      title: undefined,
+      source: undefined,
+    });
+  });
+
+  it("never uses the document-wide maximum from a later page", async () => {
+    expect(
+      await titleOf({
+        pages: [page([], "The first page"), page([sized(740, 24.8, "Contents")], "The next")],
+      }),
+    ).toEqual({ title: undefined, source: undefined });
   });
 });

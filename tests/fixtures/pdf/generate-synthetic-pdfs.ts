@@ -96,6 +96,11 @@ export interface FixtureSpec {
   /** One content-stream string per page (empty string = zero text items). */
   pages: string[];
   outlines?: OutlineEntry[];
+  /** Issue #188 — an Info dictionary /Title (none by default). */
+  infoTitle?: string;
+  /** Issue #188 — an XMP metadata stream carrying this dc:title (none by
+   * default). */
+  xmpTitle?: string;
 }
 
 // ── Content-stream construction ─────────────────────────────────────────────
@@ -242,6 +247,26 @@ export function serializePdf(spec: FixtureSpec): Buffer {
     }
   }
 
+  // Issue #188 — optional title metadata, numbered after every other object
+  // so a spec without it serializes byte-identically to before.
+  let infoNum: number | undefined;
+  if (spec.xmpTitle !== undefined) {
+    const metadataNum = objects.length;
+    const xmp =
+      `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>` +
+      `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">` +
+      `<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">` +
+      `<dc:title><rdf:Alt><rdf:li xml:lang="x-default">${spec.xmpTitle}</rdf:li></rdf:Alt></dc:title>` +
+      `</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+    objects[metadataNum] =
+      `<< /Type /Metadata /Subtype /XML /Length ${Buffer.byteLength(xmp, "latin1")} >>\nstream\n${xmp}\nendstream`;
+    objects[1] = objects[1]!.replace(/ >>$/, ` /Metadata ${metadataNum} 0 R >>`);
+  }
+  if (spec.infoTitle !== undefined) {
+    infoNum = objects.length;
+    objects[infoNum] = `<< /Title (${escapePdfText(spec.infoTitle)}) >>`;
+  }
+
   // Serialize body, recording each object's byte offset for the xref table.
   let out = PDF_VERSION + "\n";
   const offsets: number[] = [];
@@ -258,7 +283,7 @@ export function serializePdf(spec: FixtureSpec): Buffer {
   for (let num = 1; num < objectCount; num++) {
     out += `${String(offsets[num]).padStart(10, "0")} 00000 n \n`;
   }
-  out += `trailer\n<< /Size ${objectCount} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  out += `trailer\n<< /Size ${objectCount} /Root 1 0 R${infoNum !== undefined ? ` /Info ${infoNum} 0 R` : ""} >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
 
   return Buffer.from(out, "latin1");
 }
