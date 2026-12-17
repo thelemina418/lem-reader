@@ -153,6 +153,27 @@ tests/unit/server/pdf-reading-order.spec.ts` stays green (synthetic
 6. **Commit derived evidence only** — manifest, ground truth,
    `pdf-evidence.json`, and any `PDF_THRESHOLDS` change. Never the PDFs.
 
+## Heading levels (issue #190)
+
+Agreement matches kind and prefix, never heading level, so a change to how
+levels are assigned (`server/pdfHeadingTiers.ts`: font tiers → h2, h3, …,
+anchored to the outline where one levels headings) cannot show in
+`pdf-evidence.json`. Its evidence is a before/after report instead:
+
+```sh
+# after: the change under review
+PDF_HEADING_LEVELS_OUT=/tmp/after.json npm run calibrate:pdf:headings
+# before: the base branch's server code, same report spec
+git checkout origin/main -- server/
+PDF_HEADING_LEVELS_OUT=/tmp/before.json npm run calibrate:pdf:headings
+git checkout HEAD -- server/
+diff /tmp/before.json /tmp/after.json
+```
+
+The report lists each admitted corpus PDF's headings as `h<level> <title>`.
+Paste the diff into the PR. `PDF_HEADING_TIERS` stays outside
+`PDF_THRESHOLDS` because it never changes which blocks are headings.
+
 ## CI replay contract
 
 - `replay.spec.ts` runs in the normal vitest `server` project (always-on,

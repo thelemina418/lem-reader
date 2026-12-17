@@ -51,6 +51,7 @@ import type { Block, InlineRun, OutlineChapter, UnplacedOutlineEntry } from "../
 import type { PdfOutlineEntry } from "../src/ingestion/types";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
+import { levelsFromFontTiers } from "./pdfHeadingTiers";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
 
 /** The pdfjs document proxy type without importing pdfjs internals — derived
@@ -1690,6 +1691,22 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       outlineCoerced,
       outlineTitles: outlineTargets.map((target) => target.title),
       mergedInto,
+    });
+
+    // Issue #190 — the level of every heading the outline did not level,
+    // from its font tier (the size rules above set them all at h2). The
+    // outline's headings take part in the tiering, so the levels agree
+    // with the outline's; they keep their own.
+    const headingDrafts = drafts.filter((d) => d.kind === "heading");
+    const tierLevels = levelsFromFontTiers(
+      headingDrafts.map((d) =>
+        outlineCoerced.has(d) && d.level !== undefined
+          ? { fontSize: d.fontSize, outlineLevel: d.level }
+          : { fontSize: d.fontSize },
+      ),
+    );
+    headingDrafts.forEach((draft, i) => {
+      if (!outlineCoerced.has(draft)) draft.level = tierLevels[i];
     });
 
     const blocks: Block[] = drafts.map((draft): Block => {
