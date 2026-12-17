@@ -69,8 +69,10 @@ import {
   type Block,
   type Book,
   type CanonicalArticle,
+  MAX_UNPLACED_OUTLINE_ENTRIES,
   type OutlineChapter,
   type TranscriptMeta,
+  type UnplacedOutlineEntry,
 } from "../src/content/schema";
 import { probeRoundTripAnchor } from "../src/content/anchorProbe";
 import { unsupportedPartsWarning } from "../src/content/ingestWarnings";
@@ -782,6 +784,9 @@ export async function ingest(
     // Issue #208 — the pdf branch's full outline landings and per-block
     // pages: response-only evidence for adding the PDF as a book.
     let pdfOutlineEntries: PdfOutlineEntry[] = [];
+    // Issue #191 — the pdf branch's outline entries that landed on no block,
+    // stored as ingest evidence. [] for every other path.
+    let pdfUnplacedOutlineEntries: UnplacedOutlineEntry[] = [];
     let pdfBlockPages: number[] = [];
     // transcriptMeta + transcriptWarnings — the #39 youtube branch's block-
     // keyed timing metadata (ingestionMeta.transcript) and its chapter
@@ -966,6 +971,10 @@ export async function ingest(
       outlineEvidence = [];
       pdfOutlineChapters = extracted.outlineChapters;
       pdfOutlineEntries = extracted.outlineEntries;
+      pdfUnplacedOutlineEntries = extracted.unplacedOutlineEntries.slice(
+        0,
+        MAX_UNPLACED_OUTLINE_ENTRIES,
+      );
       pdfBlockPages = extracted.blockPages;
       // D7-07 immutability mirror — id = pdf-<shortHash(base64 channel)>.
       id = `pdf-${shortHash(b64)}`;
@@ -1201,6 +1210,12 @@ export async function ingest(
         // Issue #121 — the outline's chapter landings, stored so every later
         // re-derivation finds the same chapters. Absent without an outline.
         ...(outlineChapters.length > 0 ? { outlineChapters } : {}),
+        // Issue #191 — outline entries that landed on no block: recorded, so
+        // the publisher's entry is never dropped without trace. Absent when
+        // every entry landed.
+        ...(pdfUnplacedOutlineEntries.length > 0
+          ? { unplacedOutlineEntries: pdfUnplacedOutlineEntries }
+          : {}),
         // Issue #39 — the youtube branch's block-keyed timing metadata.
         // Absent for every other source (Pitfall 9 additive-optional).
         ...(transcriptMeta !== undefined ? { transcript: transcriptMeta } : {}),

@@ -185,13 +185,25 @@ export async function previewPdfRepair(
   // Issue #121 — the candidate's PDF outline chapter landings come with the
   // repair. Block counts and text match, so its block indices are this
   // work's. A chapter change they cause is previewed like any other.
+  // Issue #191 — the entries that placed nowhere are the same source's
+  // evidence, so they come from the candidate too.
   const outlineChapters = corrected.ingestionMeta?.outlineChapters;
-  const { outlineChapters: _stale, ...savedMeta } = article.ingestionMeta ?? {};
+  const unplacedOutlineEntries = corrected.ingestionMeta?.unplacedOutlineEntries;
+  const {
+    outlineChapters: _stale,
+    unplacedOutlineEntries: _staleUnplaced,
+    ...savedMeta
+  } = article.ingestionMeta ?? {};
   void _stale;
+  void _staleUnplaced;
   const ingestionMeta =
     article.ingestionMeta === undefined
       ? undefined
-      : { ...savedMeta, ...(outlineChapters !== undefined ? { outlineChapters } : {}) };
+      : {
+          ...savedMeta,
+          ...(outlineChapters !== undefined ? { outlineChapters } : {}),
+          ...(unplacedOutlineEntries !== undefined ? { unplacedOutlineEntries } : {}),
+        };
   const proposed = ArticleSchema.parse({
     ...article,
     blocks,

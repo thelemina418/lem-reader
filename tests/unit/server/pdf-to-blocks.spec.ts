@@ -265,8 +265,10 @@ describe("pdfToBlocks — six-field adapter contract (single-column fixture)", (
       "outlineEntries",
       "provenancePartial",
       "readingOrderUncertainPages",
+      "unplacedOutlineEntries",
     ]);
     expect(result.readingOrderUncertainPages).toEqual([]);
+    expect(result.unplacedOutlineEntries).toEqual([]); // no outline
     expect(result.outlineChapters).toEqual([]); // no outline
     // Issue #208 — the book evidence: no outline, one page per block.
     expect(result.outlineEntries).toEqual([]);
@@ -784,6 +786,36 @@ describe("pdfToBlocks — outline landings corrected to the printed heading (iss
     expect(chapters).toEqual([
       ["The First Letter", "The First Letter"],
       ["From a Scratch", "From a Scratch"],
+    ]);
+  });
+
+  it("records an entry that lands nowhere as unplaced evidence, never dropping it (issue #191)", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      "", // a blank page: nothing for the destination to land on
+      chapterPage("Replies, Collected", "The reply"),
+    ];
+    const { outlineEntries, unplacedOutlineEntries } = await pdfToBlocks(
+      new Uint8Array(
+        serializePdf({
+          pages,
+          outlines: [
+            { title: "The First Letter", pageIndex: 0 },
+            // No block on its page, and its title is printed nowhere after.
+            {
+              title: "A Lost Interlude",
+              pageIndex: 1,
+              children: [{ title: "Its Section", pageIndex: 1 }],
+            },
+            { title: "Replies, Collected", pageIndex: 2 },
+          ],
+        }),
+      ),
+    );
+    expect(outlineEntries.map((e) => e.title)).toEqual(["The First Letter", "Replies, Collected"]);
+    expect(unplacedOutlineEntries).toEqual([
+      { title: "A Lost Interlude", depth: 0 },
+      { title: "Its Section", depth: 1 },
     ]);
   });
 
