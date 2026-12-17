@@ -245,6 +245,41 @@ function headingText(
   return normalizeTitle(block.content.map((r) => r.text).join(""));
 }
 
+function headingTextAt(article: CanonicalArticle, index: number): string | null {
+  const block = article.blocks[index];
+  if (block?.kind !== "heading") return null;
+  return normalizeRunText(block.content.map((r) => r.text).join(""));
+}
+
+/** The block that opens `chapter`. Past the first chapter that is its range
+ * start. The first chapter's range also owns the work's leading text, so its
+ * opening block may sit deeper in: the PDF outline entry that names it
+ * (issue #121), else its heading by title. Shared by the correction
+ * replay and the Contents chapter rows (issue #189). */
+export function chapterOpeningBlock(
+  article: CanonicalArticle,
+  chapter: StructureDestination,
+): number | null {
+  if (chapter.startBlock > 0 || chapter.startGrapheme !== undefined) return chapter.startBlock;
+  for (const entry of article.ingestionMeta?.outlineChapters ?? []) {
+    if (entry.blockIndex < chapter.startBlock || entry.blockIndex >= chapter.endBlock) continue;
+    const heading = headingTextAt(article, entry.blockIndex);
+    if (normalizeRunText(entry.title) === chapter.title || heading === chapter.title)
+      return entry.blockIndex;
+  }
+  for (let i = chapter.startBlock; i < chapter.endBlock; i++) {
+    const text = headingTextAt(article, i);
+    if (text === null) continue;
+    if (
+      text === normalizeRunText(chapter.title) ||
+      publisherEntryMatchesHeading(chapter.title, text)
+    ) {
+      return i;
+    }
+  }
+  return null;
+}
+
 /**
  * Chapter boundaries from PDF outline position evidence (issue #121): each
  * entry starts a chapter at the block its destination landed on, whatever

@@ -3911,6 +3911,8 @@ export function ArticleView({
     },
     [article, handoff, hasAppHistory, collectionRouteContext, flushChapterDeparture],
   );
+  // The open article is a chapter: of a book, or by a chapter assignment.
+  const tocIsChapter = assignment !== null || article?.ingestionMeta?.bookId !== undefined;
   const tocBook = useMemo(
     () =>
       chapterContext !== null && article !== null
@@ -5058,8 +5060,11 @@ export function ArticleView({
             articleEl={articleEl}
             open={tocOpen}
             mode={isPaginated ? "paginated" : "scrolling"}
-            isChapter={assignment !== null || article.ingestionMeta?.bookId !== undefined}
+            isChapter={tocIsChapter}
             book={tocBook}
+            // Issue #189: an article's own chapters. A book's chapter and a
+            // chapter assignment keep their own Contents.
+            structure={tocIsChapter ? null : workStructure.structure}
             onActivate={handleTocJump}
           />
           {/* Highlights and notes (CONTEXT.md; ADR 0025): docked in the

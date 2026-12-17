@@ -44,7 +44,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { CanonicalArticle } from "../content/types";
-import { deriveToc, TOP_OF_CHAPTER_TEXT } from "../content/toc";
+import type { WorkStructure } from "../content/schema";
+import {
+  currentTocRowKey,
+  deriveToc,
+  TOP_OF_CHAPTER_TEXT,
+  TOP_ROW_KEY,
+  tocRowKey,
+} from "../content/toc";
 import type { TocEntry } from "../content/toc";
 import { useSectionSpy } from "./sectionSpy";
 
@@ -90,6 +97,14 @@ export interface TocPanelProps {
     onChooseChapter: (chapterId: string) => void;
   };
   /**
+   * Issue #189: the open article's resolved work structure. When the author
+   * named its chapters (a PDF outline or the publisher's index), Contents
+   * lists them, each with its headings nested beneath it. Leave it out for
+   * a book's chapter and for a chapter assignment: those keep their own
+   * Contents.
+   */
+  structure?: WorkStructure | null;
+  /**
    * Entry activation (click or Enter). The parent closes the panel through
    * its seam and runs the mode-aware D5-11 jump — the panel itself never
    * navigates.
@@ -127,7 +142,8 @@ function buildTocTree(entries: TocEntry[]): TocNode[] {
 }
 
 /**
- * The current entry's key (an entry's blockIndex; -1 is Top), held outside
+ * The current row's key (tocRowKey — a chapter row by its chapter, every
+ * other row by its block; "b:-1" is Top), held outside
  * React state. Issue #182: a current-entry change used to be panel state, so
  * every change rebuilt the whole list's elements and reconciled every row
  * (~70 ms on a 1,000-entry work in a dev build — a long task in the middle
@@ -135,12 +151,12 @@ function buildTocTree(entries: TocEntry[]): TocNode[] {
  * current, so a change renders exactly the two rows that flipped.
  */
 interface CurrentEntryStore {
-  get: () => number;
-  set: (key: number) => void;
+  get: () => string;
+  set: (key: string) => void;
   subscribe: (listener: () => void) => () => void;
 }
 
-function createCurrentEntryStore(initial: number): CurrentEntryStore {
+function createCurrentEntryStore(initial: string): CurrentEntryStore {
   let key = initial;
   const listeners = new Set<() => void>();
   return {
@@ -176,7 +192,7 @@ const TocEntryLink = memo(function TocEntryLink({
   store: CurrentEntryStore;
   onActivate: (entry: TocEntry) => void;
 }) {
-  const current = useSyncExternalStore(store.subscribe, () => store.get() === entry.blockIndex);
+  const current = useSyncExternalStore(store.subscribe, () => store.get() === tocRowKey(entry));
   return (
     <a
       href={`#toc-${entry.blockIndex}`}
@@ -242,44 +258,60 @@ const TocChapterLink = memo(function TocChapterLink({
  * side re-renders the other.
  */
 const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel(
-  { article, articleEl, open, mode = "scrolling", isChapter = false, book, onActivate },
+  {
+    article,
+    articleEl,
+    open,
+    mode = "scrolling",
+    isChapter = false,
+    book,
+    structure = null,
+    onActivate,
+  },
   ref,
 ) {
   // Derived entries are computed, never persisted (Pitfall 9 — zero
   // Dexie/schema involvement; the D-05 substrate read is render-time).
-  const entries = useMemo(() => deriveToc(article), [article]);
+  const entries = useMemo(() => deriveToc(article, structure), [article, structure]);
   const tree = useMemo(() => buildTocTree(entries), [entries]);
 
   // aria-current mapping (D18-12): the shared spy (the SAME detection the
   // announcer consumes — selector-parameterized, never forked) reports the
-  // current heading ELEMENT; its data-block-index maps to the matching
-  // entry. Before any heading passes the sentinel (and on headingless
-  // articles), the Top entry carries aria-current.
+  // current heading ELEMENT (issue #189: or a chapter's opening block); its
+  // data-block-index maps to the row that marks the reader's place
+  // (currentTocRowKey). Before any heading passes the sentinel (and on
+  // headingless articles), the Top entry carries aria-current.
   //
   // Issue #182: the spy writes the current-entry store, never panel state —
   // a section change while reading (or while the panel scrolls) renders
   // only the two rows whose aria-current flipped (see CurrentEntryStore).
   const currentBlockIndex = useRef<number | null>(null);
-  const [store] = useState(() => createCurrentEntryStore(-1));
+  const [store] = useState(() => createCurrentEntryStore(TOP_ROW_KEY));
   const resolve = useCallback(
-    // Above the first heading (or no heading passed yet, or an index with no
-    // entry): Top is current.
-    () =>
-      store.set(
-        entries.some((e) => e.blockIndex === currentBlockIndex.current)
-          ? (currentBlockIndex.current as number)
-          : -1,
-      ),
+    // Above the first heading (no heading passed yet): Top is current.
+    // Issue #189: inside a chapter before its first heading, its row is.
+    () => store.set(currentTocRowKey(entries, currentBlockIndex.current)),
     [entries, store],
   );
+  // Issue #189: the spy also watches where each chapter row starts, so the
+  // chapter's row is the reader's place from its start — including a
+  // chapter that opens on prose rather than on a printed heading.
+  const spySelector = useMemo(() => {
+    const starts = entries
+      .filter((e) => e.chapterId !== undefined)
+      .map((e) => `[data-block-index="${e.blockIndex}"]`);
+    return ["h2, h3, h4, h5, h6", ...starts].join(", ");
+  }, [entries]);
   // A new article's entries re-resolve the key before paint.
   useLayoutEffect(resolve, [resolve]);
   useSectionSpy({
     articleEl,
-    selector: "h2, h3, h4, h5, h6",
+    selector: spySelector,
     mode,
-    onCurrent: (heading) => {
-      const idx = Number(heading.dataset.blockIndex);
+    // The reported element is a heading or, issue #189, a chapter's
+    // opening block (see spySelector).
+    onCurrent: (reached) => {
+      const idx = Number(reached.dataset.blockIndex);
       if (!Number.isFinite(idx)) return;
       currentBlockIndex.current = idx;
       resolve();
@@ -370,7 +402,7 @@ const TocPanelImpl = forwardRef<HTMLDivElement, TocPanelProps>(function TocPanel
     const renderList = (nodes: TocNode[]): React.ReactNode => (
       <ul className="toc-list">
         {nodes.map((node) => (
-          <li key={node.entry.blockIndex} data-depth={node.entry.depth}>
+          <li key={tocRowKey(node.entry)} data-depth={node.entry.depth}>
             <TocEntryLink
               entry={node.entry}
               label={
