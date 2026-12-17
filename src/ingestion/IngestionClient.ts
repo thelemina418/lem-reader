@@ -217,7 +217,7 @@ export async function ingestMarkdown(
  * String.fromCharCode call-stack limit) and posts base64-in-JSON so the
  * middleware body path stays byte-identical (locked decision). The optional
  * `filename` mirrors the markdown variant: a title-fallback hint only
- * (D11-07), NEVER part of the article id — the id is pdf-<content-hash>
+ * (the PDF title chain's filename tier, ADR 0026), NEVER part of the article id — the id is pdf-<content-hash>
  * (D11 id invariant), so identical bytes dedupe-refuse (D7-07).
  *
  * Everything below the ingest() call site (JSON parse, typed refusal throw,

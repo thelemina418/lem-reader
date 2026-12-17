@@ -48,7 +48,7 @@
 // client bundle does not grow.
 import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } from "unpdf";
 import type { Block, InlineRun, OutlineChapter } from "../src/content/schema";
-import type { PdfOutlineEntry } from "../src/ingestion/types";
+import type { PdfOutlineEntry, PdfTitleChainSource } from "../src/ingestion/types";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
@@ -60,7 +60,7 @@ type PDFDocumentProxy = Awaited<ReturnType<typeof getDocumentProxy>>;
 
 /** ProvenancePartial — same shape as `server/markdownToBlocks.ts` L48-53. The
  * orchestrator merges this into a full Provenance + computes the hash of the
- * raw PDF bytes. The adapter is filename-agnostic (D8-17 / D11-07 mirror):
+ * raw PDF bytes. The adapter is filename-agnostic (D8-17 mirror; ADR 0026):
  * `filename` never enters this module; the orchestrator owns the title
  * fallback chain. */
 type ProvenancePartial = {
@@ -626,10 +626,6 @@ function destTopY(dest: Array<any>): number | null {
   return null;
 }
 
-/** Resolve the outline into flat heading targets. url-bearing entries are
- * external links, not headings; null dests have no target; string dests
- * resolve through getDestination (named destinations — many LaTeX/Word
- * exporters use them); explicit arrays pass through as-is (Pitfall 10). */
 /** The title of an outline whose one top-level entry wraps everything:
  * that entry names the document (its children are the chapters). Undefined
  * for any other outline shape. */
@@ -639,6 +635,10 @@ export function singleRootTitle(outline: readonly OutlineEntryLike[] | null): st
   return (root.items?.length ?? 0) > 0 ? root.title : undefined;
 }
 
+/** Resolve the outline into flat heading targets. url-bearing entries are
+ * external links, not headings; null dests have no target; string dests
+ * resolve through getDestination (named destinations — many LaTeX/Word
+ * exporters use them); explicit arrays pass through as-is (Pitfall 10). */
 export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<OutlineTarget[]> {
   const outline = await pdf.getOutline();
   if (!outline || outline.length === 0) return [];
@@ -1394,7 +1394,7 @@ function settleHeadings(drafts: DraftBlock[], ctx: SettleContext): DraftBlock[] 
   return out;
 }
 
-// ── Title sanity (D11-07 helper half) ─────────────────────────────────────────
+// ── Title sanity (every tier of the ADR 0026 title chain) ───────────────────
 /** Producer-garbage Info-title patterns (RESEARCH Example 2; A1 — corpus-
  * verified during calibration). Matches run against the TRIMMED title. */
 export const PDF_TITLE_GARBAGE: readonly RegExp[] = [
@@ -1423,14 +1423,19 @@ export function isSanePdfTitle(t: string): boolean {
  * against unpdf's getMeta info dict). Exported for unit testing the sane /
  * insane wiring without an Info-bearing fixture. */
 export function saneInfoTitle(info: Record<string, unknown>): string | undefined {
-  const t = info.Title;
-  return typeof t === "string" && isSanePdfTitle(t) ? t : undefined;
+  return saneTitle(info.Title);
+}
+
+/** A sane title, trimmed and with its whitespace collapsed; undefined for
+ * anything else. */
+function saneTitle(t: unknown): string | undefined {
+  return typeof t === "string" && isSanePdfTitle(t) ? t.trim().replace(/\s+/g, " ") : undefined;
 }
 
 // ── The document title chain (issue #188) ─────────────────────────────────────
-/** Which tier of the chain named the document. The orchestrator's filename
- * and "PDF document" tiers come after these. */
-export type PdfTitleSource = "info" | "xmp" | "outline" | "title-page";
+/** Which of the adapter's tiers named the document. The orchestrator's
+ * filename and "PDF document" tiers come after these. */
+export type PdfTitleSource = Exclude<PdfTitleChainSource, "filename" | "neutral">;
 
 /** A title-page title is a title, not a sentence: at most this many words.
  * Not a detection threshold (it is not part of the calibrated
@@ -1438,10 +1443,6 @@ export type PdfTitleSource = "info" | "xmp" | "outline" | "title-page";
 export const TITLE_PAGE_MAX_WORDS = 15;
 /** Two lines within this fraction of each other's size are the same size. */
 const TITLE_PAGE_SIZE_TIE_RATIO = 0.005;
-
-function saneTitle(t: unknown): string | undefined {
-  return typeof t === "string" && isSanePdfTitle(t) ? t.trim().replace(/\s+/g, " ") : undefined;
-}
 
 /**
  * The title printed on the title page: on the first page with text, the
@@ -1808,7 +1809,7 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     const blockPages = drafts.map((draft) => draft.pageIndex + 1);
     // Without XMP, unpdf hands back a plain {} in place of pdfjs's Metadata.
     const xmp = meta.metadata as { get?: (name: string) => unknown } | null | undefined;
-    const named = documentTitle({
+    const chosenTitle = documentTitle({
       info: meta.info,
       xmpTitle: typeof xmp?.get === "function" ? xmp.get("dc:title") : undefined,
       outline,
@@ -1823,8 +1824,8 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       blockPages,
       footnotes: [], // PDF footnotes are body text in Phase 11 (Pattern 1)
       lang: "en", // English-only corpus per Pitfall 5 scope note
-      provenancePartial: named !== undefined ? { title: named.title } : {},
-      titleSource: named?.source,
+      provenancePartial: chosenTitle !== undefined ? { title: chosenTitle.title } : {},
+      titleSource: chosenTitle?.source,
       // Admission algebra (11-07 gap closure): admit when blocks.length >= 3
       // AND (at least one text-bearing page OR no near-empty page at all).
       // WHY: legitimately sparse structured documents (outline/title-page

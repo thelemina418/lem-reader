@@ -504,5 +504,41 @@ describe("explicit PDF structural repair", () => {
       expect(textOf(repaired.blocks)).toEqual(textOf(saved.blocks));
       expect(repaired.blocks[0]!.kind).toBe("heading");
     });
+
+    it("lands outline chapters back on the restored block order", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { previewPdfRepair } = await import("../../../src/persistence/pdfRepairStore");
+      const meta = {
+        source: "pdf" as const,
+        originalHtmlHash: "same-source-bytes",
+        extractionConfidence: "high" as const,
+      };
+      const saved = ArticleSchema.parse({
+        ...original,
+        ingestionMeta: meta,
+        blocks: [
+          { kind: "heading", level: 2, content: [{ text: "In Defense of Marxism", marks: [] }] },
+          ...original.blocks,
+        ],
+      });
+      await db.articles.put(saved);
+      // Ingest moved the opening chapter's landing off the consumed title
+      // onto block 0, and the next chapter sits on block 1.
+      const candidate = ArticleSchema.parse({
+        ...titled("In Defense of Marxism", original.blocks),
+        ingestionMeta: {
+          ...meta,
+          outlineChapters: [
+            { blockIndex: 0, title: "Opening" },
+            { blockIndex: 1, title: "Rest" },
+          ],
+        },
+      });
+      const preview = await previewPdfRepair(saved.id, candidate);
+      expect(preview.proposed.ingestionMeta?.outlineChapters).toEqual([
+        { blockIndex: 0, title: "Opening" },
+        { blockIndex: 2, title: "Rest" },
+      ]);
+    });
   });
 });

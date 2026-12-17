@@ -77,8 +77,11 @@ export interface PdfRepairPreview {
 
 /** Issue #188 — a fresh ingest drops a leading heading that repeats the
  * title its chain chose (D11-09). When the saved work still has that heading,
- * the repair keeps it: dropping it would move every text coordinate. The
- * candidate's outline landings move back onto the restored block order. */
+ * the repair keeps it: dropping it would move every text coordinate, so this
+ * work shows the title twice until it is added afresh. The candidate's
+ * outline landings move back onto the restored block order; a landing on the
+ * work's opening block lands on the restored heading, where the chapter
+ * starts (the inverse of shiftOutlineChapters). */
 function keepSavedTitleHeading(
   article: CanonicalArticle,
   corrected: CanonicalArticle,
@@ -97,7 +100,10 @@ function keepSavedTitleHeading(
       ? {
           ingestionMeta: {
             ...meta,
-            outlineChapters: chapters.map((c) => ({ ...c, blockIndex: c.blockIndex + 1 })),
+            outlineChapters: chapters.map((c) => ({
+              ...c,
+              blockIndex: c.blockIndex === 0 ? 0 : c.blockIndex + 1,
+            })),
           },
         }
       : {}),
