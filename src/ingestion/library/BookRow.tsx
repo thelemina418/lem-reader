@@ -53,6 +53,7 @@ import {
 import { bookReadingState } from "./readingState";
 import { completionTargetKey } from "../../content/completion";
 import { LibraryRow } from "./LibraryRow";
+import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { RowProgress, RowTags } from "./RowAnatomy";
 import type { LibrarySnapshot } from "./librarySnapshot";
 import { ReprocessIcon, TrashIcon } from "../../ui/icons";
@@ -140,6 +141,9 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
   const ordinal: number | null =
     inProgress && resumeChapterId !== null ? chapterOrdinal(book, resumeChapterId) : null;
 
+  const title = effectiveBookTitle(book);
+  const author = effectiveBookAuthor(book);
+
   return (
     <li className="book-row">
       <article className="book-card">
@@ -150,10 +154,10 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
           <h2 id={`title-${book.id}`}>
             {titleTarget !== null ? (
               <a className="library-card-link" href={`#/article/${titleTarget}`}>
-                {book.title}
+                {title}
               </a>
             ) : (
-              book.title
+              title
             )}
           </h2>
           {/* Issue #67 — ONE metaline: kind+TOC size · authors · position.
@@ -173,7 +177,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               // The name STARTS with the visible label (label-in-name) and
               // the book title completes it, so a list of books never
               // reads as a run of identical buttons.
-              aria-label={`${chapterCountLabel} of ${book.title}`}
+              aria-label={`${chapterCountLabel} of ${title}`}
               onClick={() => setOpen((prev) => !prev)}
             >
               <span className="book-chevron" aria-hidden="true">
@@ -182,7 +186,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
               <span>{chapterCountLabel}</span>
             </button>
             <div className="library-card-meta">
-              {book.authors.length > 0 && <p className="meta">{book.authors.join(", ")}</p>}
+              {author !== undefined && <p className="meta">{author}</p>}
               {estimatedReadingTime && (
                 <p className="meta library-row-estimate">{estimatedReadingTime}</p>
               )}
@@ -245,7 +249,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
             <button
               type="button"
               className="btn btn-icon library-row-reprocess"
-              aria-label={`Reprocess ${book.title}`}
+              aria-label={`Reprocess ${title}`}
               onClick={onReprocess}
             >
               <ReprocessIcon />
@@ -254,7 +258,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess }: Boo
           <button
             type="button"
             className="btn btn-icon library-row-remove"
-            aria-label={`Remove ${book.title} from library`}
+            aria-label={`Remove ${title} from library`}
             onClick={onRemove}
           >
             <TrashIcon />

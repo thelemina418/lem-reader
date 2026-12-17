@@ -167,7 +167,8 @@ export function ReadingDetailsDialog({
   submittingRef.current = saving;
 
   // A book chapter's title, author, date and source belong to the book
-  // (chapters and books are not overridable): they show read-only, and the
+  // (a chapter is not overridable; the book's own overrides live on the Book
+  // record, issue #220): they show read-only, and the
   // save carries them through untouched.
   const displayLocked = article?.ingestionMeta?.bookId !== undefined;
   // A built-in article (a bundled fixture such as the starter article) has

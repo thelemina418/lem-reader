@@ -241,9 +241,11 @@ import { setDocumentTitle } from "../ingestion/library/pageMeta";
 // derivation feeds every article-owned reader display site: document.title
 // (standalone + the ARTICLE half of the chapter combo), byline, h1, and the
 // per-article export filename (OQ5 pinned effective). The chapter-nav
-// NEIGHBOR titles and the chapter-combo's BOOK half stay canonical
-// (D17-06/D17-05 — chapters and books are not overridable this phase).
+// NEIGHBOR titles stay canonical (D17-06); the BOOK name (the chapter
+// combo's book half, the book line, the assignment work name) reads the
+// book's own derivation (issue #220).
 import {
+  effectiveBookTitle,
   effectiveTitle,
   effectiveAuthor,
   effectivePublishedAt,
@@ -2681,10 +2683,11 @@ export function ArticleView({
       // D14-07 — the combined content portion; the helper truncates the
       // COMBINED chapter—book string at 64 chars and appends the suffix
       // (mirrors the D12-08 reader context line's shape). Plan 17-03: the
-      // ARTICLE half is the effective (reader-owned) title; the BOOK half
-      // stays chapterContext.book.title byte-identical (books are not
-      // overridable — D17-05).
-      setDocumentTitle(`${effectiveTitle(shown ?? article)} — ${chapterContext.book.title}`);
+      // ARTICLE half is the effective (reader-owned) title; the BOOK half is
+      // the book's effective title (issue #220 — books gained overrides).
+      setDocumentTitle(
+        `${effectiveTitle(shown ?? article)} — ${effectiveBookTitle(chapterContext.book)}`,
+      );
     } else {
       // Standalone article OR missing/corrupt book row (the tolerant
       // lookup returned null) — the effective title (Plan 17-03: the
@@ -3074,7 +3077,9 @@ export function ArticleView({
     assignment === null
       ? null
       : assignment.kind === "whole"
-        ? (chapterContext?.book.title ?? null)
+        ? chapterContext !== null
+          ? effectiveBookTitle(chapterContext.book)
+          : null
         : article !== null
           ? effectiveTitle(shown ?? article)
           : null;
@@ -4224,7 +4229,7 @@ export function ArticleView({
           row). */}
       {chapterContext && (
         <p className="meta book-context">
-          {chapterContext.book.title}
+          {effectiveBookTitle(chapterContext.book)}
           {chapterOrdinal(chapterContext.book, article.id) > 0 &&
             ` · Chapter ${chapterOrdinal(chapterContext.book, article.id)} of ${chapterContext.book.chapterArticleIds.length}`}
         </p>

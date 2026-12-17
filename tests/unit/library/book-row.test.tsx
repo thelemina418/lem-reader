@@ -497,3 +497,41 @@ describe("BookRow — the estimated reading time (issue #40)", () => {
     expect(screen.getByText("about 8 min read")).toBeInTheDocument();
   });
 });
+
+describe("BookRow — reader-owned book details (issue #220)", () => {
+  it("names the book by its override in the heading, toggle, byline and actions", () => {
+    render(
+      <BookRow
+        book={makeBook({ readerTitle: "My Synthetic Book", readerAuthor: "The Editors" })}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+        onReprocess={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("My Synthetic Book");
+    expect(
+      screen.getByRole("button", { name: "Book · 3 chapters of My Synthetic Book" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The Editors")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reprocess My Synthetic Book" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove My Synthetic Book from library" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The Synthetic Book/)).toBeNull();
+    expect(screen.queryByText(/Bob Builder/)).toBeNull();
+  });
+
+  it("without overrides shows the ingested title and authors as one readable list", () => {
+    render(
+      <BookRow
+        book={makeBook()}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("The Synthetic Book");
+    expect(screen.getByText("Ada Author and Bob Builder")).toBeInTheDocument();
+  });
+});

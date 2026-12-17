@@ -19,6 +19,7 @@ import {
   type ReviewEdits,
 } from "./contentsReviewModel";
 import type { ChapterLevel } from "./chapterLevels";
+import { effectiveBookTitle } from "../library/effectiveMetadata";
 import "./contentsReview.css";
 
 export interface ContentsReviewProps {
@@ -97,7 +98,7 @@ export function ContentsReview({
   const sectionRef = useRef<HTMLElement>(null);
   const isBook = tree.kind === "book";
   const isPdfBook = doc.kind === "pdf" && doc.asBook;
-  const title = doc.kind === "pdf" ? doc.article.provenance.title : doc.book.title;
+  const title = doc.kind === "pdf" ? doc.article.provenance.title : effectiveBookTitle(doc.book);
 
   /** Apply a change, announce it, and put focus where the reader can go
    * on: `focusId` names a control by its data-focus-id (a row's Edit

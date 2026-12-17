@@ -309,6 +309,64 @@ describe("ShelfTile — one resume link, named actions, honest covers", () => {
   });
 });
 
+describe("ShelfTile — reader-owned book details (issue #220)", () => {
+  const RENAMED = makeBook("epub-shelf000002", "The Lighthouse Keeper", {
+    authors: ["Mara Quill", "Ian Ross"],
+    readerTitle: "Keeper of the Light",
+    readerAuthor: "M. Quill",
+  });
+  const RENAMED_CHAPTERS = [makeChapter(RENAMED.id, 0, "Chapter 1. The Lamp Room")];
+
+  it("names the book by its override on the title, author, typeset cover and actions", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <ShelfTile
+        book={RENAMED}
+        snapshot={snapshotFor(RENAMED, RENAMED_CHAPTERS)}
+        onRemove={() => {}}
+        onReprocess={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent("Keeper of the Light");
+    expect(screen.getByRole("link")).toHaveAccessibleName("Keeper of the Light");
+    expect(screen.getByText("M. Quill", { selector: ".shelf-author" })).toBeVisible();
+    const typeset = container.querySelector(".book-cover-typeset")!;
+    expect(typeset).toHaveTextContent("Keeper of the Light");
+    expect(typeset).toHaveTextContent("M. Quill");
+    expect(container).not.toHaveTextContent("The Lighthouse Keeper");
+    expect(container).not.toHaveTextContent("Ian Ross");
+    await user.click(screen.getByRole("button", { name: "Book actions for Keeper of the Light" }));
+    expect(
+      screen.getByRole("button", { name: "Reprocess Keeper of the Light" }),
+    ).toBeInTheDocument();
+    // The ingested record is untouched.
+    expect(RENAMED.title).toBe("The Lighthouse Keeper");
+    expect(RENAMED.authors).toEqual(["Mara Quill", "Ian Ross"]);
+  });
+
+  it("without overrides shows the ingested authors as one readable list", () => {
+    const plain = makeBook("epub-shelf000003", "Two Hands", { authors: ["Ada", "Bob"] });
+    const { container } = render(
+      <ShelfTile
+        book={plain}
+        snapshot={snapshotFor(plain, [makeChapter(plain.id, 0, "One")])}
+        onRemove={() => {}}
+      />,
+    );
+    expect(screen.getByText("Ada and Bob", { selector: ".shelf-author" })).toBeVisible();
+    expect(container.querySelector(".book-cover-typeset")).toHaveTextContent("Ada and Bob");
+  });
+
+  it("library search matches the override name and author, not the ingested ones", () => {
+    const search = (query: string) =>
+      filterBooks([RENAMED], { query, activeTag: null }, new Map()).map((b) => b.id);
+    expect(search("keeper of the light")).toEqual([RENAMED.id]);
+    expect(search("m. quill")).toEqual([RENAMED.id]);
+    expect(search("lighthouse")).toEqual([]);
+    expect(search("ian ross")).toEqual([]);
+  });
+});
+
 describe("Shelf", () => {
   it("is a labelled section with one list item per book, and absent when there are no books", () => {
     const second = makeBook("epub-shelf000009", "Second Book");

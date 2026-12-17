@@ -80,7 +80,7 @@ import { LibrarySortSelect } from "./LibrarySortSelect";
 // context lives at the app root (AppInner is inside SettingsProvider), so
 // the choice survives visits and rides the export/import bundle (D9-12).
 import { useSettings } from "../../settings/SettingsContext";
-import { effectiveTitle } from "./effectiveMetadata";
+import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
 import {
   articleReadingState,
   bookReadingState,
@@ -412,11 +412,9 @@ export function LibraryView({
       collectionsCheckFailed: !found.ok,
     });
   };
-  const openBookRemoveConfirm = async (book: {
-    id: string;
-    title: string;
-    chapterArticleIds: string[];
-  }): Promise<void> => {
+  const openBookRemoveConfirm = async (
+    book: Pick<Book, "id" | "title" | "readerTitle" | "chapterArticleIds">,
+  ): Promise<void> => {
     // The live-truth chapter set (declared TOC ∪ live bookId carriers) —
     // the same shape removeBook deletes, so the disclosure covers chapter
     // entries even under a partial import.
@@ -424,7 +422,7 @@ export function LibraryView({
     const found = await findCollectionsReferencingWork(deleted);
     setBookRemoveTarget({
       id: book.id,
-      title: book.title,
+      title: effectiveBookTitle(book),
       chapterCount: book.chapterArticleIds.length,
       chapterIds: book.chapterArticleIds,
       affectedCollections: found.ok ? sortedCollectionNames(found.collections) : [],
@@ -1008,11 +1006,7 @@ export function LibraryView({
                   snapshot={snapshot}
                   onReprocess={(book) => setReprocessBook(book)}
                   onRemove={(book) => {
-                    void openBookRemoveConfirm({
-                      id: book.id,
-                      title: book.title,
-                      chapterArticleIds: book.chapterArticleIds,
-                    });
+                    void openBookRemoveConfirm(book);
                   }}
                 />
               </div>
@@ -1083,11 +1077,7 @@ export function LibraryView({
                     // destructive onClick (Pitfall 8).
                     onReprocess={() => setReprocessBook(entry.book)}
                     onRemove={() => {
-                      void openBookRemoveConfirm({
-                        id: entry.book.id,
-                        title: entry.book.title,
-                        chapterArticleIds: entry.book.chapterArticleIds,
-                      });
+                      void openBookRemoveConfirm(entry.book);
                     }}
                   />
                 ),

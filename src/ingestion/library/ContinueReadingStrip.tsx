@@ -65,7 +65,7 @@
 import { useMemo } from "react";
 import { ProgressHairline } from "../../reader/ProgressHairline";
 import { percentRead } from "./readingState";
-import { effectiveTitle } from "./effectiveMetadata";
+import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
 import type { LibrarySnapshot } from "./librarySnapshot";
 import { deriveResumeTargets, type ResumeTargetEntry } from "./resumeTarget";
 
@@ -123,7 +123,7 @@ export function ContinueReadingStrip({
                   last-read chapter, labeled with the book's own TOC
                   numbering (D12-06 "Chapter N of M"). */}
               <a className="library-card-link" href={`#/article/${entry.articleId}`}>
-                {entry.book.title} — Chapter {entry.ordinal} of {entry.total}
+                {effectiveBookTitle(entry.book)} — Chapter {entry.ordinal} of {entry.total}
               </a>
               <div className="continue-reading-progress">
                 <span className="meta">{percentRead(entry.progress)}% read</span>

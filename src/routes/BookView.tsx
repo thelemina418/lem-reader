@@ -21,6 +21,7 @@ import { LibraryRow } from "../ingestion/library/LibraryRow";
 import { ReprocessBookDialog } from "../ingestion/library/ReprocessBookDialog";
 import { RowProgress } from "../ingestion/library/RowAnatomy";
 import { summarizeBook } from "../ingestion/library/bookSummary";
+import { effectiveBookAuthor, effectiveBookTitle } from "../ingestion/library/effectiveMetadata";
 import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshot";
 import { setDocumentTitle } from "../ingestion/library/pageMeta";
 import { setBookTags } from "../ingestion/library/tagsStore";
@@ -60,7 +61,7 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
   const h1Ref = useRef<HTMLHeadingElement>(null);
   const focusedRef = useRef(false);
   useEffect(() => {
-    setDocumentTitle(book !== undefined ? book.title : "Book");
+    setDocumentTitle(book !== undefined ? effectiveBookTitle(book) : "Book");
     if (hasAppHistory && !focusedRef.current && status !== "loading") {
       focusedRef.current = true;
       h1Ref.current?.focus();
@@ -88,7 +89,9 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
     });
   };
 
-  const heading = book !== undefined ? book.title : missing ? "Book not found" : "Book";
+  const heading =
+    book !== undefined ? effectiveBookTitle(book) : missing ? "Book not found" : "Book";
+  const author = book !== undefined ? effectiveBookAuthor(book) : undefined;
 
   return (
     <main id="main" className="book-main">
@@ -122,11 +125,9 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
             </div>
             <div className="book-page-details">
               <h1 id="book-title" ref={h1Ref} tabIndex={-1}>
-                {book.title}
+                {heading}
               </h1>
-              {book.authors.length > 0 && (
-                <p className="book-page-author">{book.authors.join(", ")}</p>
-              )}
+              {author !== undefined && <p className="book-page-author">{author}</p>}
               <div className="library-card-meta book-page-facts">
                 <p className="meta">
                   {summary.chapterCount} {summary.chapterCount === 1 ? "chapter" : "chapters"}
@@ -211,7 +212,7 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
           <BookRemoveConfirm
             open={removeTarget !== null}
             bookId={book.id}
-            bookTitle={book.title}
+            bookTitle={heading}
             chapterCount={book.chapterArticleIds.length}
             affectedCollectionNames={removeTarget?.affectedCollections ?? []}
             collectionsCheckFailed={removeTarget?.collectionsCheckFailed ?? false}

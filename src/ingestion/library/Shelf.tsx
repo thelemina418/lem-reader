@@ -14,6 +14,7 @@
 import type { Book } from "../../content/schema";
 import { BookActions } from "./BookActions";
 import { BookCover } from "./BookCover";
+import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { summarizeBook } from "./bookSummary";
 import type { LibrarySnapshot } from "./librarySnapshot";
 import { RowProgress } from "./RowAnatomy";
@@ -57,11 +58,13 @@ interface ShelfTileProps {
 export function ShelfTile({ book, snapshot, onReprocess, onRemove }: ShelfTileProps) {
   const summary = summarizeBook(book, snapshot.chaptersByBook.get(book.id) ?? [], snapshot);
   const titleId = `shelf-title-${book.id}`;
+  const title = effectiveBookTitle(book);
+  const author = effectiveBookAuthor(book);
   const face = (
     <>
       <BookCover book={book} />
       <h3 id={titleId} className="shelf-title">
-        {book.title}
+        {title}
       </h3>
     </>
   );
@@ -78,14 +81,12 @@ export function ShelfTile({ book, snapshot, onReprocess, onRemove }: ShelfTilePr
         )}
         <div className="shelf-meta">
           <div className="shelf-meta-text">
-            {book.authors.length > 0 && (
-              <p className="meta shelf-author">{book.authors.join(", ")}</p>
-            )}
+            {author !== undefined && <p className="meta shelf-author">{author}</p>}
             <RowProgress finished={summary.isFinished} progress={summary.progress} />
           </div>
           <BookActions
             bookId={book.id}
-            title={book.title}
+            title={title}
             onReprocess={onReprocess}
             onRemove={onRemove}
           />

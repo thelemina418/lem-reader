@@ -33,7 +33,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { StatusRegion } from "../../ui/StatusRegion";
-import { effectiveTitle } from "../../ingestion/library/effectiveMetadata";
+import { effectiveBookTitle, effectiveTitle } from "../../ingestion/library/effectiveMetadata";
 import { orderedLiveChapters } from "../../ingestion/library/bookProgress";
 import { listWorkChapterTargets } from "../../content/chapterTargets";
 import { addCollectionEntry, sameCollectionTarget } from "../../persistence/collectionsStore";
@@ -193,7 +193,7 @@ export function AddReadingDialog({
       })),
       ...books.map((b) => ({
         key: `book-${b.id}`,
-        title: b.title,
+        title: effectiveBookTitle(b),
         target: { kind: "book", bookId: b.id } satisfies CollectionEntryTarget,
         article: null as CanonicalArticle | null,
         book: b,
