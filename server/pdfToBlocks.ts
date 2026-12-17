@@ -47,7 +47,7 @@
 // Only the `Block` / `InlineRun` types cross from src (erased by tsc), so the
 // client bundle does not grow.
 import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } from "unpdf";
-import type { Block, InlineRun, OutlineChapter } from "../src/content/schema";
+import type { Block, InlineRun, OutlineChapter, UnplacedOutlineEntry } from "../src/content/schema";
 import type { PdfOutlineEntry } from "../src/ingestion/types";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
@@ -1439,6 +1439,11 @@ export interface PdfToBlocksResult {
    * by (Contents review). [] without an outline. Never stored on the
    * article: it rides the ingest response only. */
   outlineEntries: PdfOutlineEntry[];
+  /** Issue #191 — every outline entry (any depth, outline order) that
+   * landed on no block, or whose block was dropped since: its title and
+   * depth. The orchestrator stores it as
+   * ingest evidence. [] when every entry landed or there is no outline. */
+  unplacedOutlineEntries: UnplacedOutlineEntry[];
   /** Issue #208 — the 1-based page each block came from (one per block),
    * so a chapter of a PDF book keeps the reading-order flags of its own
    * pages. Rides the ingest response only. */
@@ -1720,13 +1725,20 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       blockIndex: landings[i] ?? null,
       title: target.title.trim().slice(0, 1000),
     }));
+    // Only a live landing places an entry. One that landed on no block, or
+    // whose line no block holds any more (-1), offers no chapter start in
+    // Contents or Contents review; it is recorded in unplacedOutlineEntries
+    // below instead (#191), so the same entry is never both placed and not.
     const outlineChapters = landed.flatMap(({ target, blockIndex, title }) =>
-      target.chapter && blockIndex !== null ? [{ blockIndex, title }] : [],
+      target.chapter && isLiveLanding(blockIndex) ? [{ blockIndex, title }] : [],
     );
-    // A landing whose line no block holds any more is dropped on purpose:
-    // the entry then simply offers no chapter start in Contents review.
     const outlineEntries = landed.flatMap(({ target, blockIndex, title }) =>
       isLiveLanding(blockIndex) ? [{ blockIndex, title, depth: target.depth }] : [],
+    );
+    // Issue #191 — the complement of outlineEntries: an entry that found no
+    // block is recorded, never dropped without trace (Honesty).
+    const unplacedOutlineEntries = landed.flatMap(({ target, blockIndex, title }) =>
+      isLiveLanding(blockIndex) ? [] : [{ title, depth: target.depth }],
     );
     const blockPages = drafts.map((draft) => draft.pageIndex + 1);
 
@@ -1734,6 +1746,7 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       blocks,
       outlineChapters,
       outlineEntries,
+      unplacedOutlineEntries,
       blockPages,
       footnotes: [], // PDF footnotes are body text in Phase 11 (Pattern 1)
       lang: "en", // English-only corpus per Pitfall 5 scope note

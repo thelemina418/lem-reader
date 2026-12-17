@@ -241,3 +241,29 @@ describe("ingest — PDF book evidence on the response (issue #208)", () => {
     expect(response.pdf!.blockPages).toHaveLength(response.article.blocks.length);
   });
 });
+
+describe("ingest — outline entries that land nowhere are recorded (issue #191)", () => {
+  it("stores an unplaced entry in the article's ingest evidence", async () => {
+    const pages = [...PAGES, ""]; // a trailing blank page: nothing to land on
+    const bytes = serializePdf({
+      pages,
+      outlines: [...TOP_LEVEL, { title: "Back cover", pageIndex: 4 }],
+    });
+    const response = await ingest({ pdf: bytes.toString("base64"), filename: "quarterly.pdf" });
+    if (!response.ok || !("article" in response)) throw new Error("expected an article");
+    expect(response.article.ingestionMeta?.unplacedOutlineEntries).toEqual([
+      { title: "Back cover", depth: 0 },
+    ]);
+    // The placed chapters are untouched.
+    expect(chapters(response.article).map((c) => c.title)).toEqual([
+      "River keepers",
+      "Night trains",
+      "The salt marsh",
+    ]);
+  });
+
+  it("stores nothing when every entry landed", async () => {
+    const article = await ingestIssue(TOP_LEVEL);
+    expect(Object.keys(article.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
+  });
+});

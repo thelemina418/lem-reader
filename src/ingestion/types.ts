@@ -16,6 +16,7 @@ import {
   FeedItemPreviewSchema,
   MAX_FEED_ITEMS,
   MAX_FEED_TEXT_CHARS,
+  UnplacedOutlineEntrySchema,
   httpUrl,
 } from "../content/schema";
 
@@ -302,10 +303,8 @@ export type FeedPreview = z.infer<typeof FeedPreviewSchema>;
 /** Issue #208 — one PDF outline entry that landed on a block: its block
  * index (into the article's blocks), the outline's own title text, and its
  * depth in the outline tree (top level = 0). */
-export const PdfOutlineEntrySchema = z.object({
+export const PdfOutlineEntrySchema = UnplacedOutlineEntrySchema.extend({
   blockIndex: z.number().int().min(0),
-  title: z.string().max(1000),
-  depth: z.number().int().min(0).max(64),
 });
 export type PdfOutlineEntry = z.infer<typeof PdfOutlineEntrySchema>;
 

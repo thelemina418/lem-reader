@@ -453,4 +453,36 @@ describe("explicit PDF structural repair", () => {
     await recoverPdfRepair(issue.id);
     expect(ArticleSchema.parse(await db.articles.get(issue.id))).toEqual(issue);
   });
+
+  it("takes the repaired PDF's unplaced outline entries, never the saved copy's (issue #191)", async () => {
+    const { db } = await import("../../../src/persistence/db");
+    const { previewPdfRepair, applyPdfRepair } =
+      await import("../../../src/persistence/pdfRepairStore");
+    const meta = {
+      source: "pdf" as const,
+      originalHtmlHash: "same-source-bytes",
+      extractionConfidence: "high" as const,
+      extractionWarnings: [],
+    };
+    const saved = ArticleSchema.parse({
+      ...original,
+      ingestionMeta: { ...meta, unplacedOutlineEntries: [{ title: "Stale entry", depth: 0 }] },
+    });
+    const candidate = ArticleSchema.parse({
+      ...corrected,
+      ingestionMeta: { ...meta, unplacedOutlineEntries: [{ title: "Fresh entry", depth: 1 }] },
+    });
+    await db.articles.put(saved);
+    await applyPdfRepair(await previewPdfRepair(saved.id, candidate));
+    const repaired = ArticleSchema.parse(await db.articles.get(saved.id));
+    expect(repaired.ingestionMeta?.unplacedOutlineEntries).toEqual([
+      { title: "Fresh entry", depth: 1 },
+    ]);
+
+    // A repair whose fresh ingest places every entry leaves none recorded.
+    await db.articles.put(saved);
+    const placed = ArticleSchema.parse({ ...corrected, ingestionMeta: meta });
+    const preview = await previewPdfRepair(saved.id, placed);
+    expect(Object.keys(preview.proposed.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
+  });
 });

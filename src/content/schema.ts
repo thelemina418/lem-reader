@@ -475,6 +475,19 @@ export const OutlineChapterSchema = z.object({
 });
 export type OutlineChapter = z.infer<typeof OutlineChapterSchema>;
 
+/** Issue #191 — a PDF outline entry whose destination landed on no block
+ * (the shape a landed entry extends with its block index — issue #208):
+ * the outline's own title and its depth in the outline tree (top level = 0).
+ * Kept so the publisher's entry is never dropped without trace. */
+export const UnplacedOutlineEntrySchema = z.object({
+  title: z.string().max(1000),
+  depth: z.number().int().min(0).max(64),
+});
+export type UnplacedOutlineEntry = z.infer<typeof UnplacedOutlineEntrySchema>;
+/** The most unplaced entries an article keeps (a bomb-stopper far above any
+ * real book's bookmarks; ingest keeps the first this many). */
+export const MAX_UNPLACED_OUTLINE_ENTRIES = 5000;
+
 export const IngestionMetaSchema = z.object({
   source: ArticleSourceSchema,
   // D7-08 + D8-15: origin discriminator widens additively. "upload" covers
@@ -506,6 +519,14 @@ export const IngestionMetaSchema = z.object({
   // Additive-optional (Pitfall 9): absent = no usable outline, and every
   // non-PDF source.
   outlineChapters: z.array(OutlineChapterSchema).optional(),
+  // Issue #191 — the PDF outline's entries (any depth) whose destination
+  // landed on no block, in outline order. Ingest evidence: nothing records
+  // the publisher's entry otherwise. Additive-optional (Pitfall 9): absent =
+  // every entry landed, no outline, and every non-PDF source.
+  unplacedOutlineEntries: z
+    .array(UnplacedOutlineEntrySchema)
+    .max(MAX_UNPLACED_OUTLINE_ENTRIES)
+    .optional(),
   // Phase 12 (Plan 12-01 Task 2) — ARCHITECTURE L401-402: epub-chapter
   // articles carry their book + position within it. Additive-optional;
   // existing rows parse unchanged (absent fields — Pitfall 9 backward-compat,

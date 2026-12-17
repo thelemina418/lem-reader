@@ -15,6 +15,7 @@ import {
   ArticleSchema,
   type CanonicalArticle,
   type OutlineChapter,
+  type UnplacedOutlineEntry,
 } from "../../../src/content/schema";
 import type { IngestionSuccess } from "../../../src/ingestion/IngestionClient";
 
@@ -60,13 +61,22 @@ const saved = ArticleSchema.parse({
     originalHtmlHash: "sha256:pdf-bytes",
     extractionConfidence: "high",
     outlineChapters: STALE,
+    unplacedOutlineEntries: [{ title: "Old Back Cover", depth: 0 }],
   },
   addedAt: "2026-11-01T00:00:00Z",
 });
 
-function freshIngest(outlineChapters: OutlineChapter[] | undefined): IngestionSuccess {
-  const { outlineChapters: _saved, ...meta } = saved.ingestionMeta!;
+function freshIngest(
+  outlineChapters: OutlineChapter[] | undefined,
+  unplacedOutlineEntries?: UnplacedOutlineEntry[],
+): IngestionSuccess {
+  const {
+    outlineChapters: _saved,
+    unplacedOutlineEntries: _savedUnplaced,
+    ...meta
+  } = saved.ingestionMeta!;
   void _saved;
+  void _savedUnplaced;
   const article: CanonicalArticle = ArticleSchema.parse({
     ...saved,
     addedAt: undefined,
@@ -80,7 +90,11 @@ function freshIngest(outlineChapters: OutlineChapter[] | undefined): IngestionSu
       heading("Reviews"),
       para("Books of the month."),
     ],
-    ingestionMeta: { ...meta, ...(outlineChapters !== undefined ? { outlineChapters } : {}) },
+    ingestionMeta: {
+      ...meta,
+      ...(outlineChapters !== undefined ? { outlineChapters } : {}),
+      ...(unplacedOutlineEntries !== undefined ? { unplacedOutlineEntries } : {}),
+    },
   });
   return { article, confidence: { state: "confident" }, assets: [] };
 }
@@ -122,5 +136,24 @@ describe("reprocessing and PDF outline chapters (issue #134)", () => {
     const after = ArticleSchema.parse(await db.articles.get(saved.id));
     expect(after.revision).toBe(2);
     expect(Object.keys(after.ingestionMeta ?? {})).not.toContain("outlineChapters");
+  });
+
+  it("takes the fresh ingest's unplaced outline entries and drops stale ones (issue #191)", async () => {
+    const { previewReprocess, applyReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+    const { db } = await import("../../../src/persistence/db");
+
+    const fresh = [{ title: "Back Cover", depth: 0 }];
+    const preview = await previewReprocess(saved.id, freshIngest(FRESH, fresh));
+    expect(preview.proposed.ingestionMeta?.unplacedOutlineEntries).toEqual(fresh);
+    await applyReprocess(preview, { acceptConsequences: true });
+    const after = ArticleSchema.parse(await db.articles.get(saved.id));
+    expect(after.ingestionMeta?.unplacedOutlineEntries).toEqual(fresh);
+
+    // A fresh ingest that placed every entry records none.
+    const placed = await previewReprocess(saved.id, freshIngest(FRESH));
+    expect(Object.keys(placed.proposed.ingestionMeta ?? {})).not.toContain(
+      "unplacedOutlineEntries",
+    );
   });
 });

@@ -56,6 +56,8 @@ const OUTLINE = [
   { blockIndex: 0, title: "Letters" },
   { blockIndex: 2, title: "The Long Feature" },
 ];
+// Issue #191 — the entries that placed nowhere ride the same row.
+const UNPLACED = [{ title: "Back Cover", depth: 0 }];
 
 function pdfIssue(): CanonicalArticle {
   return ArticleSchema.parse({
@@ -81,6 +83,7 @@ function pdfIssue(): CanonicalArticle {
       extractionConfidence: "high",
       extractionWarnings: [],
       outlineChapters: OUTLINE,
+      unplacedOutlineEntries: UNPLACED,
     },
   } satisfies ArticleInput);
 }
@@ -149,6 +152,7 @@ describe("outlineChapters survive export → import (issue #134)", () => {
     if (!validation.ok) return;
     const inBundle = new Map(validation.bundle.articles.map((a) => [a.id, a]));
     expect(inBundle.get(pdf.id)?.ingestionMeta?.outlineChapters).toEqual(OUTLINE);
+    expect(inBundle.get(pdf.id)?.ingestionMeta?.unplacedOutlineEntries).toEqual(UNPLACED);
     expect(Object.keys(inBundle.get(plain.id)?.ingestionMeta ?? {})).not.toContain(
       "outlineChapters",
     );
@@ -166,6 +170,7 @@ describe("outlineChapters survive export → import (issue #134)", () => {
 
     const importedPdf = await freshSource.open(pdf.id);
     expect(importedPdf?.ingestionMeta?.outlineChapters).toEqual(OUTLINE);
+    expect(importedPdf?.ingestionMeta?.unplacedOutlineEntries).toEqual(UNPLACED);
     // The evidence still yields the same chapters on the new device.
     expect(deriveWorkStructure(structureSourceOf(importedPdf!))).toEqual(
       deriveWorkStructure(structureSourceOf(pdf)),
@@ -174,5 +179,6 @@ describe("outlineChapters survive export → import (issue #134)", () => {
     const importedPlain = await freshSource.open(plain.id);
     expect(importedPlain?.ingestionMeta).toBeDefined();
     expect(Object.keys(importedPlain!.ingestionMeta!)).not.toContain("outlineChapters");
+    expect(Object.keys(importedPlain!.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
   });
 });
