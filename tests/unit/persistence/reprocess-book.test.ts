@@ -6,7 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fakeIndexedDB, { IDBKeyRange } from "fake-indexeddb";
 import { Dexie } from "dexie";
-import { ArticleSchema, BookSchema, type CanonicalArticle } from "../../../src/content/schema";
+import {
+  ArticleSchema,
+  BookSchema,
+  type CanonicalArticle,
+  type UnplacedOutlineEntry,
+} from "../../../src/content/schema";
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
 import type { EpubIngestionSuccess } from "../../../src/ingestion/IngestionClient";
 
@@ -413,7 +418,7 @@ describe("reprocessing a PDF book (issue #208)", () => {
     expect(after.chapterArticleIds).toEqual(saved.book.chapterArticleIds);
   });
 
-  async function addPdfBook(unplaced?: { title: string; depth: number }[]) {
+  async function addPdfBook(unplaced?: UnplacedOutlineEntry[]) {
     const { saveBook } = await import("../../../src/persistence/booksStore");
     const { buildReviewSave, NO_EDITS } =
       await import("../../../src/ingestion/contents/contentsReviewModel");
@@ -433,7 +438,7 @@ describe("reprocessing a PDF book (issue #208)", () => {
     return saved.book;
   }
 
-  async function reprocessWith(bookId: string, unplaced?: { title: string; depth: number }[]) {
+  async function reprocessWith(bookId: string, unplaced?: UnplacedOutlineEntry[]) {
     const { carryPdfChoice } = await import("../../../src/ingestion/contents/chapterChoiceCarry");
     const { pdfArticle } = await import("../ingestion/pdfBookFixture");
     const { previewBookReprocess } = await import("../../../src/persistence/reprocessStore");
