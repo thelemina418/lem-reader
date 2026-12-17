@@ -10,7 +10,9 @@
 //     place where it is.
 //   - ArrowUp/ArrowDown and K/J move the current block. In pages a step
 //     past the page's edge turns the page (through PageTurnControls, so the
-//     turn is announced like any other) and lands per the split-block rule;
+//     turn is announced like any other) and lands per the split-block rule
+//     (forward: on the rest of a split block first, when the new page opens
+//     with it — a page-local move of focus and the marker; the key stays);
 //     in scrolling the view scrolls the least it can to keep the block fully
 //     visible below the sticky chrome (the #215 reading line) and above the
 //     read-aloud transport. Scrolling is instant — the app's jump policy —
@@ -192,8 +194,9 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     [isPaginated],
   );
 
-  /** The current block as rendered on this surface (a fragment that starts
-   * here preferred over a continuation), or null. */
+  /** The current block as rendered on this surface, or null. One page is
+   * mounted, so a stop shows at most once — its start or its rest; the
+   * start is preferred should both ever be present. */
   const locateCurrent = useCallback((): RenderedStop | null => {
     const o = optionsRef.current;
     const key = currentKeyRef.current;

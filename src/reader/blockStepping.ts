@@ -24,14 +24,18 @@
 //     the first one reaching past that offset — a slot that started before
 //     it is a CONTINUATION of a stop from an earlier page.
 //
-//   - The split-block rule: a stop belongs to the page where it STARTS.
-//     Stepping forward past a page's last stop turns the page and lands on
-//     the first stop that starts on the new page (a continuation at the top
-//     is the same stop as the one just left, so it is passed over); stepping
-//     backward lands on the last stop of the previous page — which may be
-//     the stop that continues onto the page just left. A page holding only a
-//     continuation (one very long paragraph) offers that continuation as
-//     its one stop, so stepping never strands the reader.
+//   - The split-block rule (issue #218): a block split across pages is ONE
+//     stop shown on both — the same key, no new identity. Stepping forward
+//     past a page's last stop turns the page and lands first on the rest of
+//     that stop at the top of the new page (the marker sits beside the
+//     visible part); the next step moves on to the first stop that starts
+//     there. A stop spanning three or more pages gets one landing per page.
+//     Stepping backward lands on the last stop of the previous page — which
+//     may be the start of the stop just left, so the two directions mirror.
+//     While read-aloud is active the rest is passed over (every step moves
+//     speech to a stop's START, never back to the start of the block just
+//     heard) — unless the page holds nothing else (one very long
+//     paragraph), so stepping never strands the reader.
 //
 // The model is memoized per article object (the reading article identity
 // changes whenever a correction applies, so a stale model never survives).
@@ -316,18 +320,19 @@ export function renderedStopContaining(
 export type StepDirection = 1 | -1;
 
 /**
- * The stops a step may land on. In pages, a continuation of a stop from an
- * earlier page is passed over (the stop belongs to the page where it
- * starts) — unless the page holds nothing else. While read-aloud is active,
- * stops speech never reaches (code) are passed over too: stepping moves
- * where speech is, and speech cannot be inside code.
+ * The stops a step may land on. In pages, the continuation of a stop from
+ * an earlier page is one of them (the split-block rule) — except while
+ * read-aloud is active, when it is passed over unless the page holds
+ * nothing else: stepping moves where speech is, and a landing on the rest
+ * of a block must never seek speech back to its start. While read-aloud is
+ * active, stops speech never reaches (code) are passed over too.
  */
 export function steppableStops(
   rendered: readonly RenderedStop[],
   options: { paginated: boolean; spokenOnly: boolean },
 ): RenderedStop[] {
   const spoken = options.spokenOnly ? rendered.filter((r) => r.stop.spoken) : [...rendered];
-  if (!options.paginated) return spoken;
+  if (!options.paginated || !options.spokenOnly) return spoken;
   const starting = spoken.filter((r) => !r.continuation);
   return starting.length > 0 ? starting : spoken;
 }
@@ -344,7 +349,10 @@ export type StepOutcome =
 /**
  * One step from `currentKey` over the page's (or scroll surface's)
  * steppable stops. The caller handles "the current block is not here" (it
- * picks up at the first block fully in view) before calling this.
+ * picks up at the first block fully in view) before calling this. Matching
+ * by key is exact: one surface shows a stop at most once (one page is
+ * mounted, and a page holds either a stop's start or its continuation,
+ * never both; scrolling has no continuations).
  */
 export function stepOutcome(
   stops: readonly RenderedStop[],
@@ -360,7 +368,8 @@ export function stepOutcome(
 }
 
 /** Where a step that turned the page lands on the new page's steppable
- * stops: forward → the first, backward → the last; null on an empty page. */
+ * stops: forward → the first (the rest of the stop just left, when the page
+ * opens with it), backward → the last; null on an empty page. */
 export function landingIndex(stops: readonly RenderedStop[], direction: StepDirection) {
   if (stops.length === 0) return null;
   return direction === 1 ? 0 : stops.length - 1;

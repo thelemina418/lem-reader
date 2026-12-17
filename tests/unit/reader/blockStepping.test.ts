@@ -2,7 +2,7 @@
 // Issue #211 — the Block stepping model (CONTEXT.md "Block stepping"): the
 // stop list and each stop's exact text range, hidden blocks skipped, the
 // rendered-page alignment (split blocks and continuations), and stepping
-// across a page edge. Layout truth (focus, scrolling, the marker) lives in
+// across a page edge (a split block's rest is a landing — issue #218). Layout truth (focus, scrolling, the marker) lives in
 // tests/e2e/reader/block-stepping.spec.ts.
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
@@ -222,22 +222,55 @@ describe("stepping and page-edge crossing", () => {
     expect(stepOutcome(page, "zz", 1, true)).toEqual({ kind: "stay" });
   });
 
-  it("lands on the first stop that STARTS on the new page forward, the last backward", () => {
-    // The new page opens with the continuation of the stop just left.
+  it("lands forward on the rest of the stop just left, then on the first stop that starts", () => {
+    // Issue #218: the new page opens with the continuation of the stop just
+    // left — the same stop (same key), shown on this page too.
     const next = steppableStops([fake("p", { continuation: true }), fake("q"), fake("r")], {
       paginated: true,
       spokenOnly: false,
     });
-    expect(next.map((r) => r.stop.key)).toEqual(["q", "r"]);
-    expect(next[landingIndex(next, 1)!]!.stop.key).toBe("q");
-    // Backward: the previous page's last stop — which may continue onto the
-    // page just left (it belongs to the page where it starts).
+    expect(next.map((r) => [r.stop.key, r.continuation])).toEqual([
+      ["p", true],
+      ["q", false],
+      ["r", false],
+    ]);
+    const landed = landingIndex(next, 1)!;
+    expect(next[landed]!.stop.key).toBe("p");
+    expect(next[landed]!.continuation).toBe(true);
+    // The next step moves on to the first stop that starts on this page.
+    expect(stepOutcome(next, "p", 1, true)).toEqual({ kind: "move", index: 1 });
+    expect(next[1]!.stop.key).toBe("q");
+  });
+
+  it("a backward step from the rest turns back and lands on the previous page's last stop", () => {
+    const here = steppableStops([fake("p", { continuation: true }), fake("q")], {
+      paginated: true,
+      spokenOnly: false,
+    });
+    expect(stepOutcome(here, "p", -1, true)).toEqual({ kind: "turn", direction: -1 });
+    // The previous page ends with the start of that same stop.
     const previous = steppableStops([fake("n"), fake("o"), fake("p")], {
       paginated: true,
       spokenOnly: false,
     });
-    expect(previous[landingIndex(previous, -1)!]!.stop.key).toBe("p");
+    const landed = previous[landingIndex(previous, -1)!]!;
+    expect([landed.stop.key, landed.continuation]).toEqual(["p", false]);
     expect(landingIndex([], 1)).toBeNull();
+  });
+
+  it("while read-aloud is on, the rest of a split stop is passed over", () => {
+    const next = steppableStops([fake("p", { continuation: true }), fake("q"), fake("r")], {
+      paginated: true,
+      spokenOnly: true,
+    });
+    expect(next.map((r) => r.stop.key)).toEqual(["q", "r"]);
+    expect(next[landingIndex(next, 1)!]!.stop.key).toBe("q");
+    // Unless the page holds nothing else: stepping never strands.
+    const only = steppableStops([fake("p", { continuation: true })], {
+      paginated: true,
+      spokenOnly: true,
+    });
+    expect(only.map((r) => r.stop.key)).toEqual(["p"]);
   });
 
   it("a page holding only a continuation offers it, so stepping never strands", () => {
