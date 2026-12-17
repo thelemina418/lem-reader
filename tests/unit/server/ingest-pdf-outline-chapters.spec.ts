@@ -264,6 +264,6 @@ describe("ingest — outline entries that land nowhere are recorded (issue #191)
 
   it("stores nothing when every entry landed", async () => {
     const article = await ingestIssue(TOP_LEVEL);
-    expect(article.ingestionMeta?.unplacedOutlineEntries).toBeUndefined();
+    expect(Object.keys(article.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
   });
 });

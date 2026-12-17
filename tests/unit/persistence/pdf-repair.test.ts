@@ -483,6 +483,6 @@ describe("explicit PDF structural repair", () => {
     await db.articles.put(saved);
     const placed = ArticleSchema.parse({ ...corrected, ingestionMeta: meta });
     const preview = await previewPdfRepair(saved.id, placed);
-    expect(preview.proposed.ingestionMeta?.unplacedOutlineEntries).toBeUndefined();
+    expect(Object.keys(preview.proposed.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
   });
 });
