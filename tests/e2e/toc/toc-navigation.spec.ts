@@ -82,6 +82,51 @@ const TOC_ARTICLE: CanonicalArticle = ArticleSchema.parse({
   ],
 });
 
+// Issue #189 — an article (not a book) with its author's own chapters, from
+// a PDF outline: a foreword before the first chapter, a chapter whose
+// printed heading reads as its outline title (the row stands for it), and a
+// chapter that opens on prose (the row starts there).
+const WORK_CHAPTERS_ARTICLE: CanonicalArticle = ArticleSchema.parse({
+  id: "toc-work-chapters",
+  revision: 1,
+  lang: "en",
+  provenance: {
+    sourceUrl: "https://example.org/toc-work-chapters.pdf",
+    title: "Work Chapters Demo",
+    retrievedAt: "2026-12-16T00:00:00.000Z",
+    originalHtmlHash: `sha256:${"0".repeat(64)}`,
+  },
+  blocks: [
+    heading(2, "Foreword"), // 0
+    filler(1),
+    filler(2),
+    heading(2, "Chapter One: The Weir"), // 3
+    filler(3),
+    filler(4),
+    filler(5),
+    heading(3, "Downstream"), // 7
+    filler(6),
+    filler(7),
+    para("Chapter two opens on prose, with no printed heading of its own."), // 10
+    filler(8),
+    filler(9),
+    filler(10),
+    heading(3, "Platforms"), // 14
+    filler(11),
+    filler(12),
+  ],
+  ingestionMeta: {
+    source: "pdf",
+    originalHtmlHash: `sha256:${"0".repeat(64)}`,
+    extractionConfidence: "high",
+    extractionWarnings: [],
+    outlineChapters: [
+      { blockIndex: 3, title: "Chapter One. The weir" },
+      { blockIndex: 10, title: "Night Trains" },
+    ],
+  },
+});
+
 // A headingless article (D18-13): the trigger never plays peekaboo — the
 // panel opens with the Top entry + the honest note.
 const HEADINGLESS_ARTICLE = makeArticle({
@@ -102,6 +147,7 @@ test.beforeEach(async ({ page }) => {
     articles: [
       TOC_ARTICLE as unknown as Record<string, unknown>,
       HEADINGLESS_ARTICLE as unknown as Record<string, unknown>,
+      WORK_CHAPTERS_ARTICLE as unknown as Record<string, unknown>,
     ],
   });
 });
@@ -1103,5 +1149,96 @@ test.describe("Contents jump landing (#215)", () => {
     await destination.evaluate((el) => el.blur());
     await expect(destination).not.toHaveClass(/\bdestination-mark\b/);
     expect(await pageState()).toEqual(marked);
+  });
+});
+
+// Issue #189 — an article's own chapters (CONTEXT.md **Contents entry**):
+// chapter rows in order with their headings nested, front matter at the top
+// level, and choosing a chapter row lands at its start exactly like a
+// heading jump, in both modes.
+test.describe("Contents lists an article's own chapters (#189)", () => {
+  const nav = (page: Page) => page.getByRole("navigation", { name: "Table of contents" });
+  const current = (page: Page) => nav(page).locator('[aria-current="true"]').textContent();
+
+  test("chapter rows nest their headings; a chapter stands for its printed heading", async ({
+    page,
+  }) => {
+    await openArticle(page, WORK_CHAPTERS_ARTICLE.id);
+    await openToc(page);
+    const links = await nav(page).getByRole("link").allTextContents();
+    expect(links).toEqual([
+      "Top of article",
+      "Foreword",
+      "Chapter One. The weir",
+      "Downstream",
+      "Night Trains",
+      "Platforms",
+    ]);
+    // The same nested-list shape a book's Contents has: each chapter's
+    // headings are a list inside the chapter's item.
+    const chapterOne = nav(page).locator("li", {
+      has: page.getByRole("link", { name: "Chapter One. The weir", exact: true }),
+    });
+    await expect(chapterOne.locator(":scope > ul").getByRole("link")).toHaveText(["Downstream"]);
+    const foreword = nav(page).locator(":scope > ul > li", {
+      has: page.getByRole("link", { name: "Foreword", exact: true }),
+    });
+    await expect(foreword).toHaveCount(1);
+  });
+
+  test("scrolling: a chapter row lands its start below the reader bar and marks the chapter", async ({
+    page,
+  }) => {
+    await openArticle(page, WORK_CHAPTERS_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+    await toggleMode(page); // paginated → scrolling
+
+    await openToc(page);
+    await nav(page).getByRole("link", { name: "Night Trains" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const start = articleHeading(page, "Chapter two opens on prose");
+    await expect(start).toBeFocused();
+    const landed = await start.evaluate((el) => {
+      const header = document.querySelector(".reader-bar")!.getBoundingClientRect();
+      const ribbon = document.querySelector(".progress-hairline-viewport")?.getBoundingClientRect();
+      const chromeBottom = Math.max(
+        header.bottom,
+        ribbon && ribbon.top < window.innerHeight / 2 ? ribbon.bottom : 0,
+      );
+      return { top: el.getBoundingClientRect().top, chromeBottom };
+    });
+    expect(landed.top, "the start clears the sticky chrome").toBeGreaterThanOrEqual(
+      landed.chromeBottom,
+    );
+    expect(landed.top, "with only a small margin below it").toBeLessThanOrEqual(
+      landed.chromeBottom + 24,
+    );
+
+    // Inside the chapter before its first heading: the chapter row is the
+    // reader's place, and the only one marked.
+    await openToc(page);
+    await expect.poll(() => current(page), { timeout: 3_000 }).toBe("Night Trains");
+    await expect(nav(page).locator('[aria-current="true"]')).toHaveCount(1);
+  });
+
+  test("pages: a chapter row turns to the page holding its start and marks it there", async ({
+    page,
+  }) => {
+    await openArticle(page, WORK_CHAPTERS_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+
+    await openToc(page);
+    await nav(page).getByRole("link", { name: "Night Trains" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const start = articleHeading(page, "Chapter two opens on prose");
+    await expect(start).toBeVisible();
+    await expect(start).toBeFocused();
+    await expect(start).toHaveClass(/\bdestination-mark\b/);
+
+    await openToc(page);
+    await expect.poll(() => current(page), { timeout: 3_000 }).toBe("Night Trains");
+    await expect(nav(page).locator('[aria-current="true"]')).toHaveCount(1);
   });
 });
