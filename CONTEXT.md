@@ -193,7 +193,7 @@ Running an existing article through ingestion again — re-fetching its address,
 _Avoid_: re-import (that is library import), refresh, sync
 
 **Ingest evidence**:
-What ingestion recorded about an article's source to support later derivations — the PDF outline's chapter entries, the outline entries that could not be placed on any of the article's text (kept so a publisher's entry is never lost without trace), the pages whose reading order is uncertain. Belongs to the source, not the reader: reprocessing re-derives it from the fresh ingest and never carries the saved copy over, while the reader's own choices (tags, display title, added date) are carried over.
+What ingestion recorded about an article's or a book's source to support later derivations — the PDF outline's chapter entries, the outline entries that could not be placed on any of the article's text (kept so a publisher's entry is never lost without trace), the pages whose reading order is uncertain. A PDF added as a book keeps its evidence about the whole file (such as the unplaced outline entries) on the book. Belongs to the source, not the reader: reprocessing re-derives it from the fresh ingest and never carries the saved copy over, while the reader's own choices (tags, display title, added date) are carried over.
 _Avoid_: metadata (that is what the reader sees and can override), cache (it is not re-derivable without the source)
 
 **Reading order**:
