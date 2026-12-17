@@ -282,7 +282,9 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     // articles with their local → incoming names.
     const preview = page.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
-    await expect(preview).toContainText("2 conflicting articles with a different title or author");
+    await expect(preview).toContainText(
+      "2 conflicting articles or books with a different title or author",
+    );
     await preview.getByRole("button", { name: "Show articles" }).click();
     const metadataList = preview.locator("#import-preview-metadata-list");
     await expect(metadataList).toBeVisible();
@@ -352,7 +354,9 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
 
     const preview = page.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
-    await expect(preview).toContainText("1 conflicting article with a different title or author");
+    await expect(preview).toContainText(
+      "1 conflicting article or book with a different title or author",
+    );
 
     // Toggle THIS article to Use imported (the per-item choice).
     await preview.getByRole("button", { name: "Show articles" }).click();

@@ -624,7 +624,7 @@ describe("ImportPreviewDialog — per-item metadata choice (17-04, D17-11)", () 
   it("renders the metadata conflict summary row with the pinned KIND_LABELS copy", () => {
     renderDialog({ preview: sampleMetadataPreview() });
     expect(
-      screen.getByText(/6 conflicting articles with a different title or author/),
+      screen.getByText(/6 conflicting articles or books with a different title or author/),
     ).toBeTruthy();
   });
 
@@ -697,7 +697,7 @@ describe("ImportPreviewDialog — per-item metadata choice (17-04, D17-11)", () 
   it("offers keep-both nowhere on the metadata kind select (skip/overwrite only — KEEP_BOTH_KINDS narrowing)", () => {
     renderDialog({ preview: sampleMetadataPreview() });
     const kindSelect = screen.getByLabelText(
-      "Import choice for articles with a different title or author",
+      "Import choice for articles or books with a different title or author",
     ) as HTMLSelectElement;
     expect(kindSelect.value).toBe("skip");
     expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["skip", "overwrite"]);

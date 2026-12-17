@@ -96,10 +96,11 @@ const KIND_LABELS: Record<ConflictKind, { one: string; other: string }> = {
     other: "articles with different content",
   },
   // Phase 17 17-04 (D17-11) — same id, a different readerTitle/readerAuthor
-  // (incl. one-side-only).
+  // (incl. one-side-only). Issue #220/#221 — books' overrides land in this
+  // kind too, so the label names both.
   "article-metadata-override": {
-    one: "article with a different title or author",
-    other: "articles with a different title or author",
+    one: "article or book with a different title or author",
+    other: "articles or books with a different title or author",
   },
   "highlight-id": { one: "highlight", other: "highlights" },
   "note-id": { one: "note", other: "notes" },
