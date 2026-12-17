@@ -202,6 +202,7 @@ import { deleteHighlightNearPassage, visibleMarkForId } from "../reader/annotati
 // same dialog the library row opens.
 import { ReadingDetailsDialog } from "../ingestion/library/ReadingDetailsDialog";
 import { ReaderBar } from "../reader/ReaderBar";
+import { JUMP_DESTINATION_ATTRIBUTE } from "../reader/sectionSpy";
 import { MarkReadAndClose } from "../reader/MarkReadAndClose";
 // Phase 18 Plan 18-02 (ORNT-01/03/04/05): the non-modal TOC panel + the
 // derived-entry type consumed by the mode-aware jump handler (the D5-11
@@ -3881,6 +3882,13 @@ export function ArticleView({
           el.tabIndex = -1;
           el.classList.add("toc-destination"); // the :focus-visible ring hook
           markDestination(el);
+          // The reader's place on this page is where they jumped, even with
+          // an earlier section start above it (the section spy reads it in
+          // pages; it leaves with the page). One landing at a time.
+          for (const prior of document.querySelectorAll(`[${JUMP_DESTINATION_ATTRIBUTE}]`)) {
+            if (prior !== el) prior.removeAttribute(JUMP_DESTINATION_ATTRIBUTE);
+          }
+          el.setAttribute(JUMP_DESTINATION_ATTRIBUTE, "");
           el.focus();
         },
       });
