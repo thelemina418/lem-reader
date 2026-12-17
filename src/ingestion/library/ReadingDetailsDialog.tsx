@@ -562,11 +562,13 @@ export function ReadingDetailsDialog({
         await db.articles.put(row);
         saved = row;
       }
-    } catch {
+    } catch (error) {
       // Issue #98 — honest failure: the dialog stays OPEN with the calm
       // error line; onSaved (close + snapshot invalidation) never fires,
       // so nothing downstream claims a save that did not land. The reader
-      // can retry (fields + values untouched) or Cancel.
+      // can retry (fields + values untouched) or Cancel. The cause goes to
+      // the console for diagnosis; the reader sees only the calm line.
+      console.error("Reading details: the save did not land", error);
       setSaving(false);
       setSaveError(true);
       return;
