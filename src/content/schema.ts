@@ -475,7 +475,8 @@ export const OutlineChapterSchema = z.object({
 });
 export type OutlineChapter = z.infer<typeof OutlineChapterSchema>;
 
-/** Issue #191 — a PDF outline entry whose destination landed on no block:
+/** Issue #191 — a PDF outline entry whose destination landed on no block
+ * (the shape a landed entry extends with its block index — issue #208):
  * the outline's own title and its depth in the outline tree (top level = 0).
  * Kept so the publisher's entry is never dropped without trace. */
 export const UnplacedOutlineEntrySchema = z.object({

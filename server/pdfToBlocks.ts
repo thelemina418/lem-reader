@@ -1440,7 +1440,8 @@ export interface PdfToBlocksResult {
    * article: it rides the ingest response only. */
   outlineEntries: PdfOutlineEntry[];
   /** Issue #191 — every outline entry (any depth, outline order) that
-   * landed on no block: its title and depth. The orchestrator stores it as
+   * landed on no block, or whose block was dropped since: its title and
+   * depth. The orchestrator stores it as
    * ingest evidence. [] when every entry landed or there is no outline. */
   unplacedOutlineEntries: UnplacedOutlineEntry[];
   /** Issue #208 — the 1-based page each block came from (one per block),
@@ -1724,11 +1725,13 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       blockIndex: landings[i] ?? null,
       title: target.title.trim().slice(0, 1000),
     }));
+    // Only a live landing places an entry. One that landed on no block, or
+    // whose line no block holds any more (-1), offers no chapter start in
+    // Contents or Contents review; it is recorded in unplacedOutlineEntries
+    // below instead (#191), so the same entry is never both placed and not.
     const outlineChapters = landed.flatMap(({ target, blockIndex, title }) =>
-      target.chapter && blockIndex !== null ? [{ blockIndex, title }] : [],
+      target.chapter && isLiveLanding(blockIndex) ? [{ blockIndex, title }] : [],
     );
-    // A landing whose line no block holds any more is dropped on purpose:
-    // the entry then simply offers no chapter start in Contents review.
     const outlineEntries = landed.flatMap(({ target, blockIndex, title }) =>
       isLiveLanding(blockIndex) ? [{ blockIndex, title, depth: target.depth }] : [],
     );

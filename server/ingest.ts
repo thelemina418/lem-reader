@@ -971,6 +971,8 @@ export async function ingest(
       outlineEvidence = [];
       pdfOutlineChapters = extracted.outlineChapters;
       pdfOutlineEntries = extracted.outlineEntries;
+      // Entries past the cap are dropped on purpose (a bomb-stopper far above
+      // any real outline); the first MAX_UNPLACED_OUTLINE_ENTRIES are kept.
       pdfUnplacedOutlineEntries = extracted.unplacedOutlineEntries.slice(
         0,
         MAX_UNPLACED_OUTLINE_ENTRIES,
