@@ -6,9 +6,12 @@
 //      marker goes and the page stays put. The choice persists (a device
 //      setting).
 //   B. Pages: ArrowDown / J step down, ArrowUp / K up; stepping past the
-//      page's last block turns the page and lands on the first block that
-//      STARTS on the new page; stepping back lands on the previous page's
-//      last block.
+//      page's last block turns the page and lands on the new page's first
+//      block — the rest of a split block when the page opens with it (issue
+//      #218); stepping back lands on the previous page's last block.
+//   B2. Issue #218: a paragraph split across a page turn is one block shown
+//      on both pages — a forward step lands on its rest at the top, the next
+//      step moves on, and a slot digit there highlights the WHOLE paragraph.
 //   C. Scrolling: each step brings the block fully into view below the
 //      sticky chrome.
 //   D. With nothing selected, a slot digit creates a highlight covering
@@ -84,6 +87,28 @@ async function readSetting(page: Page): Promise<boolean | undefined> {
       db.close();
     }
   });
+}
+
+/** The stored text of the reading's first highlight. */
+async function firstHighlightExact(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const req = indexedDB.open("lem-reader");
+        req.onsuccess = () => {
+          const getAll = req.result
+            .transaction("highlights", "readonly")
+            .objectStore("highlights")
+            .getAll();
+          getAll.onsuccess = () => {
+            resolve((getAll.result as Array<{ quote: { exact: string } }>)[0]!.quote.exact);
+            req.result.close();
+          };
+          getAll.onerror = () => reject(getAll.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+  );
 }
 
 /** The reading line (where the sticky chrome ends) in scrolling mode. */
@@ -165,21 +190,15 @@ test.describe("Block stepping (issue #211)", () => {
     if (landed.count !== 1 || lastOnStartPage.count !== 1) throw new Error("no marker");
     expect(landed.focused).toBe(true);
     expect(landed.inPage).toBe(true);
-    // The first stop that STARTS here: never the continuation of the block
-    // just left (a top-level fragment opening mid-block is a continuation).
-    expect(landed.isTopLevel && landed.sliceStart > 0).toBe(false);
-    const firstStarting = await page.evaluate(() => {
-      const fragment = document.querySelector(".page-fragment")!;
-      const leaves = Array.from(
-        fragment.querySelectorAll<HTMLElement>(":is(p, h2, h3, h4, pre, li, figcaption)"),
-      ).filter((el) => {
-        const block = el.closest<HTMLElement>("[data-block-index]");
-        // Only a whole top-level text block is unambiguous here.
-        return block === el && Number(block.getAttribute("data-block-grapheme-start") ?? 0) === 0;
-      });
-      return (leaves[0]?.textContent ?? "").replace(/\s+/g, " ").trim();
+    // The new page's first block — the rest of the block just left when the
+    // page opens with it (issue #218), otherwise the first block that starts.
+    const firstLeafIsMarked = await page.evaluate(() => {
+      const first = document.querySelector<HTMLElement>(
+        ".page-fragment :is(p, h1, h2, h3, h4, h5, h6, pre, li, figcaption)",
+      );
+      return first !== null && first.closest("[data-block-current]") !== null;
     });
-    if (landed.isTopLevel) expect(landed.text).toBe(firstStarting);
+    expect(firstLeafIsMarked).toBe(true);
 
     // Back across the edge: the previous page's last block.
     await page.keyboard.press("ArrowUp");
@@ -192,6 +211,91 @@ test.describe("Block stepping (issue #211)", () => {
       })
       .toBe(lastOnStartPage.blockIndex);
     expect((await current(page)).count === 1 && (await current(page)).focused).toBe(true);
+  });
+
+  test("pages: a split paragraph's rest is a stop after the turn, and a digit highlights it whole (issue #218)", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await openArticle(page, FIXTURE);
+    await page.keyboard.press("b");
+    await expect.poll(async () => (await current(page)).count).toBe(1);
+
+    // Step on through the reading until a forward turn opens a page with the
+    // rest of the paragraph just left (the long-form essay's paragraphs run
+    // across page turns).
+    let before = await current(page);
+    let landed = before;
+    let found = false;
+    for (let i = 0; i < 300 && !found; i++) {
+      const pageBefore = await currentPageIdx(page);
+      before = await current(page);
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(30);
+      if ((await currentPageIdx(page)) === pageBefore) continue;
+      await waitForReadingSurface(page);
+      await expect.poll(async () => (await current(page)).count).toBe(1);
+      landed = await current(page);
+      found =
+        before.count === 1 &&
+        before.tag === "P" &&
+        before.isTopLevel &&
+        landed.count === 1 &&
+        landed.tag === "P" &&
+        landed.isTopLevel &&
+        landed.sliceStart > 0 &&
+        landed.blockIndex === before.blockIndex;
+    }
+    if (!found || before.count !== 1 || landed.count !== 1) {
+      throw new Error("no paragraph split across a forward page turn");
+    }
+
+    // The marker sits beside the rest, at the top of the new page, with focus.
+    expect(landed.focused).toBe(true);
+    expect(landed.inPage).toBe(true);
+    const topOfPage = await page.evaluate(() => {
+      const first = document.querySelector(".page-fragment [data-block-index]");
+      return first === document.querySelector("[data-block-current]");
+    });
+    expect(topOfPage).toBe(true);
+    // The whole paragraph is its start on the previous page plus its rest.
+    const whole = before.text + landed.text;
+
+    // A slot digit here highlights the WHOLE paragraph, not only the rest.
+    await page.keyboard.press("1");
+    await expect.poll(() => countHighlightsInDexie(page, FIXTURE)).toBe(1);
+    const exact = await firstHighlightExact(page);
+    expect(squash(exact)).toBe(squash(whole));
+
+    // The next step moves on to the block after the paragraph.
+    await page.locator("[data-block-current]").focus();
+    const pageNow = await currentPageIdx(page);
+    await page.keyboard.press("ArrowDown");
+    await expect
+      .poll(async () => {
+        const c = await current(page);
+        return c.count === 1 ? c.blockIndex : null;
+      })
+      .not.toBe(landed.blockIndex);
+    expect(await currentPageIdx(page)).toBe(pageNow);
+
+    // Back to the rest, then back across the edge: the paragraph's start.
+    await page.keyboard.press("ArrowUp");
+    await expect
+      .poll(async () => {
+        const c = await current(page);
+        return c.count === 1 ? [c.blockIndex, c.sliceStart] : null;
+      })
+      .toEqual([landed.blockIndex, landed.sliceStart]);
+    await page.keyboard.press("ArrowUp");
+    await expect.poll(() => currentPageIdx(page)).toBe(pageNow - 1);
+    await waitForReadingSurface(page);
+    await expect
+      .poll(async () => {
+        const c = await current(page);
+        return c.count === 1 ? [c.blockIndex, squash(c.text)] : null;
+      })
+      .toEqual([before.blockIndex, squash(before.text)]);
   });
 
   test("scrolling: each step brings the block fully into view below the sticky chrome", async ({
@@ -242,24 +346,7 @@ test.describe("Block stepping (issue #211)", () => {
 
     await page.keyboard.press("2");
     await expect.poll(() => countHighlightsInDexie(page, FIXTURE)).toBe(1);
-    const exact = await page.evaluate(
-      () =>
-        new Promise<string>((resolve, reject) => {
-          const req = indexedDB.open("lem-reader");
-          req.onsuccess = () => {
-            const getAll = req.result
-              .transaction("highlights", "readonly")
-              .objectStore("highlights")
-              .getAll();
-            getAll.onsuccess = () => {
-              resolve((getAll.result as Array<{ quote: { exact: string } }>)[0]!.quote.exact);
-              req.result.close();
-            };
-            getAll.onerror = () => reject(getAll.error);
-          };
-          req.onerror = () => reject(req.error);
-        }),
-    );
+    const exact = await firstHighlightExact(page);
     expect(squash(exact)).toBe(squash(c.text));
     // The marks cover the whole block, and the block stays current.
     await expect

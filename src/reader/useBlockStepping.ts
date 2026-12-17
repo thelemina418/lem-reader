@@ -10,7 +10,9 @@
 //     place where it is.
 //   - ArrowUp/ArrowDown and K/J move the current block. In pages a step
 //     past the page's edge turns the page (through PageTurnControls, so the
-//     turn is announced like any other) and lands per the split-block rule;
+//     turn is announced like any other) and lands per the split-block rule
+//     (forward: on the rest of a split block first, when the new page opens
+//     with it — a page-local move of focus and the marker; the key stays);
 //     in scrolling the view scrolls the least it can to keep the block fully
 //     visible below the sticky chrome (the #215 reading line) and above the
 //     read-aloud transport. Scrolling is instant — the app's jump policy —
@@ -163,7 +165,9 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     [band, isPaginated],
   );
 
-  /** "The first block fully in view" (pages: the page's first stop). */
+  /** "The first block fully in view" (pages: the page's first stop — the
+   * rest of a split block when the page opens with it, as a forward turn
+   * lands). */
   const pickUp = useCallback(
     (list: readonly RenderedStop[], root: HTMLElement): RenderedStop | null => {
       if (list.length === 0) return null;
@@ -192,8 +196,9 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     [isPaginated],
   );
 
-  /** The current block as rendered on this surface (a fragment that starts
-   * here preferred over a continuation), or null. */
+  /** The current block as rendered on this surface, or null. One page is
+   * mounted, so a stop shows at most once — its start or its rest (the
+   * split-block rule); the start-first pick is only a defensive fallback. */
   const locateCurrent = useCallback((): RenderedStop | null => {
     const o = optionsRef.current;
     const key = currentKeyRef.current;
@@ -500,6 +505,10 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     },
   };
 
+  // Play from the rest of a split block starts at the block's START (on
+  // the previous page): the current block is the whole block, as for the
+  // highlight keys. Only a step or click DURING a session must never seek
+  // speech back — and steps pass over the rest while speech is on.
   const playStartOffset = useCallback((): number | null => {
     const o = optionsRef.current;
     const root = o.articleEl;
