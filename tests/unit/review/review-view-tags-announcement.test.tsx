@@ -29,7 +29,6 @@ vi.mock("../../../src/ingestion/library/librarySnapshot", () => ({
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   loadTagStats: vi.fn().mockResolvedValue([{ tag: "philosophy", count: 1 }]),
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
   setHighlightTags: vi.fn(async (_id: string, tags: string[]) => tags),
 }));
 // The note + highlight stores ride in ReviewView's dialog graph only (the

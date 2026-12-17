@@ -17,12 +17,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-vi.mock("../../../src/persistence/booksStore", () => ({
-  setBookTags: vi.fn().mockResolvedValue(undefined),
-}));
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { LibraryRow } from "../../../src/ingestion/library/LibraryRow";

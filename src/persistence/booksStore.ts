@@ -403,6 +403,6 @@ export async function removeBook(id: string): Promise<void> {
   );
 }
 
-// setBookTags lives in ingestion/library/tagsStore now (issue #75 review —
-// tagsStore is the ONE tag-write seam; the routing discipline must not be
-// forked across persistence modules).
+// Book tags are written by the book's Reading details (issue #221 — its ONE
+// books-table put, routed through tagsStore's routeToStoredCasing); there is
+// no separate book-tag write here.

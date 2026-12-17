@@ -1,7 +1,7 @@
 // src/ingestion/library/BookActions.tsx
 // Issue #207 — a shelf tile's book actions: one quiet button that discloses
-// the actions for the whole book (Chapters → the book page, Reprocess,
-// Remove). A native disclosure (button + aria-expanded + aria-controls over
+// the actions for the whole book (Chapters → the book page, Reading
+// details, Reprocess, Remove). A native disclosure (button + aria-expanded + aria-controls over
 // a region that is always in the DOM), not an ARIA menu: Tab moves through
 // the actions, Escape closes and returns focus to the button, and the panel
 // opens IN FLOW inside the tile — no overlay, so nothing can scroll
@@ -11,7 +11,7 @@
 // the book's title (label-in-name), so a shelf of books never reads as a
 // run of identical "Remove" buttons.
 //
-// Choosing Reprocess or Remove closes the panel and puts focus back on the
+// Choosing Reading details, Reprocess or Remove closes the panel and puts focus back on the
 // button BEFORE the dialog opens, so the dialog's focus return lands on a
 // control that still exists.
 import { useEffect, useId, useRef, useState } from "react";
@@ -22,9 +22,12 @@ interface BookActionsProps {
   title: string;
   onReprocess?: () => void;
   onRemove: () => void;
+  /** Issue #221 — open the book's Reading details; the actions button is
+   *  the opener focus returns to. */
+  onEdit?: (opener: HTMLElement) => void;
 }
 
-export function BookActions({ bookId, title, onReprocess, onRemove }: BookActionsProps) {
+export function BookActions({ bookId, title, onReprocess, onRemove, onEdit }: BookActionsProps) {
   const [open, setOpen] = useState(false);
   const regionId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -83,6 +86,22 @@ export function BookActions({ bookId, title, onReprocess, onRemove }: BookAction
             Chapters <span className="visually-hidden">of {title}</span>
           </a>
         </li>
+        {onEdit && (
+          <li>
+            <button
+              type="button"
+              className="btn book-actions-item book-actions-details"
+              aria-haspopup="dialog"
+              onClick={() =>
+                choose(() => {
+                  if (toggleRef.current) onEdit(toggleRef.current);
+                })
+              }
+            >
+              Reading details <span className="visually-hidden">for {title}</span>
+            </button>
+          </li>
+        )}
         {onReprocess && (
           <li>
             <button

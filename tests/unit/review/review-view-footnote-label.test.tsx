@@ -17,7 +17,6 @@ vi.mock("../../../src/ingestion/library/librarySnapshot", () => ({
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   loadTagStats: vi.fn().mockResolvedValue([]),
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
   setHighlightTags: vi.fn(async (_id: string, tags: string[]) => tags),
 }));
 vi.mock("../../../src/persistence/notesStore", () => ({

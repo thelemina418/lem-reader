@@ -56,6 +56,7 @@ import {
 // The location-lifecycle readiness helpers (waitForLocationSaved /
 // locationSaveMarker / restoredScrollY) — one home for epub + pdf intake.
 import { locationSaveMarker, waitForLocationSaved, restoredScrollY } from "./location-readiness";
+import { readingDetailsDialog, readingDetailsTagInput, saveReadingDetails } from "./readingDetails";
 import {
   validBookEpub3,
   mixedAdmissionBook,
@@ -391,24 +392,21 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await uploadValidBook(page);
     await reloadLibrary(page);
 
-    // Tag the book via the expanded TagEntry (D12-04 — tags live on the
-    // Book), now hosting the shared TagPicker (issue #75): type + Enter
-    // commits (no Add button).
-    await expandBook(page);
-    const bookTagInput = bookRow(page).locator("input#tag-entry-input");
+    // Tag the book in its Reading details (issue #221 — D12-04: tags live
+    // on the Book; the row shows them read-only). Type + Enter commits the
+    // draft tag; Save writes it with the rest in the dialog's one put.
+    await bookRow(page).locator(".library-row-edit").click();
+    const dialog = readingDetailsDialog(page);
+    await expect(dialog).toBeVisible();
+    const bookTagInput = readingDetailsTagInput(page);
     await bookTagInput.fill("essays");
     await bookTagInput.press("Enter");
+    await saveReadingDetails(page);
     await expect(
-      bookRow(page).locator(".tag-picker-chips .tag-picker-pill").filter({
-        hasText: "essays",
-      }),
+      bookRow(page).locator(".tag-chip-readonly").filter({ hasText: "essays" }),
     ).toBeVisible();
-    // 12-06 (Rule 1 flake fix): the chip renders from TagEntry's LOCAL
-    // mirror while the setBookTags write is still in flight; reloading
-    // immediately can race the commit and lose the chip on the remount.
-    // Issue #185 round 5: observe the books-row write itself instead of a
-    // guessed 600ms — the poll returns when the row's tags carry "essays"
-    // (quiet: immediate; contended: as long as the write takes).
+    // Issue #185 round 5: observe the books-row write itself — the poll
+    // returns when the row's tags carry "essays".
     await expect
       .poll(
         async () => {
@@ -418,7 +416,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
         },
         {
           timeout: 10_000,
-          message: 'the setBookTags write never landed "essays" on the books row',
+          message: 'the Reading details save never landed "essays" on the books row',
         },
       )
       .toBe(true);

@@ -236,26 +236,26 @@ export type AddDialogProps = {
   destination?: CollectionImportDestination | null;
   /**
    * "Review details after adding" — when the remembered checkbox is on, a
-   * successful ARTICLE save closes this dialog and hands the host the new
-   * article so it opens Reading details on it. The host then finishes the
-   * landing the dialog would have made: `openAfter` opens the article,
-   * otherwise `notice` is the quiet confirmation (null in collection mode —
-   * the collection page has already announced). Books have no Reading
-   * details yet (issue #180), so a book save never calls this.
+   * successful save closes this dialog and hands the host the new reading
+   * — an article, or a book (issue #221) — so it opens Reading details on
+   * it. The host then finishes the landing the dialog would have made:
+   * `openAfter` opens `articleId` (the article, or the book's first
+   * available chapter), otherwise `notice` is the quiet confirmation (null
+   * in collection mode — the collection page has already announced).
    */
   onReviewDetails?: (request: ReviewDetailsRequest) => void;
 };
 
 /** What the host needs to open Reading details after a save, then land. */
 export type ReviewDetailsRequest = {
-  articleId: string;
+  /** The reading whose Reading details open. */
+  target: { kind: "article"; articleId: string } | { kind: "book"; bookId: string };
+  /** What `openAfter` opens: the article, or the book's first available
+   *  chapter (undefined when a book has none — the quiet landing then). */
+  articleId: string | undefined;
   openAfter: boolean;
   notice: string | null;
 };
-
-/** The confirmation sentence a book save carries when "Review details
- * after adding" is on: books have no Reading details yet (issue #180). */
-export const BOOK_DETAILS_UNAVAILABLE = "Book details can't be edited yet.";
 
 /**
  * The per-source submit label (D16-05) — the byte-stable anchors the e2e
@@ -585,7 +585,6 @@ export function AddDialog({
       if (outcome.skippedChapterCount > 0) {
         sentences.push(skippedChaptersCopy(outcome.skippedChapterCount));
       }
-      if (reviewDetailsAfterAdd) sentences.push(BOOK_DETAILS_UNAVAILABLE);
     }
     return sentences.join(" ");
   }
@@ -640,24 +639,49 @@ export function AddDialog({
       onCancel();
       destination?.onImported(outcome);
       // Review details on the reading this import added — a whole article
-      // only (books and chapters have no Reading details yet, issue #180).
+      // or a whole book (issue #221); a chapter entry's details are its
+      // own chapter's tags, never reviewed here.
       if (reviewDetailsAfterAdd && onReviewDetails && outcome.outcome === "added") {
         const target = outcome.collection.entries.find((e) => e.id === outcome.entryId)?.target;
         if (target?.kind === "article") {
-          onReviewDetails({ articleId: target.articleId, openAfter: false, notice: null });
+          onReviewDetails({
+            target: { kind: "article", articleId: target.articleId },
+            articleId: target.articleId,
+            openAfter: false,
+            notice: null,
+          });
+        } else if (target?.kind === "book") {
+          onReviewDetails({
+            target: { kind: "book", bookId: target.bookId },
+            articleId: undefined,
+            openAfter: false,
+            notice: null,
+          });
         }
       }
       return;
     }
     setStatus("success");
     onSaved();
-    if (outcome.outcome === "saved-article" && reviewDetailsAfterAdd && onReviewDetails) {
+    if (reviewDetailsAfterAdd && onReviewDetails) {
       onCancel();
-      onReviewDetails({
-        articleId: outcome.articleId,
-        openAfter: openAfterAdd,
-        notice: quietNoticeFor(outcome),
-      });
+      onReviewDetails(
+        outcome.outcome === "saved-article"
+          ? {
+              target: { kind: "article", articleId: outcome.articleId },
+              articleId: outcome.articleId,
+              openAfter: openAfterAdd,
+              notice: quietNoticeFor(outcome),
+            }
+          : {
+              // Issue #221 — a book save reviews the BOOK's Reading details;
+              // "Open after adding" then opens its first available chapter.
+              target: { kind: "book", bookId: outcome.bookId },
+              articleId: outcome.firstChapterArticleId,
+              openAfter: openAfterAdd,
+              notice: quietNoticeFor(outcome),
+            },
+      );
       return;
     }
     const targetId =

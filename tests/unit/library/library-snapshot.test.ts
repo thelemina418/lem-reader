@@ -473,12 +473,14 @@ describe("loadLibrarySnapshot — tags fold (Issue #3)", () => {
 
   it("unions article tags with book tags, localeCompare-sorted", async () => {
     await seedStandaloneAndBook();
-    const { setArticleTags, setBookTags } =
-      await import("../../../src/ingestion/library/tagsStore");
+    const { setArticleTags } = await import("../../../src/ingestion/library/tagsStore");
     const { loadLibrarySnapshot } = await loadSnapshot();
 
     await setArticleTags("snapshot-standalone", ["zebra", "essay"]);
-    await setBookTags("epub-abc123def456", ["mango"]);
+    // Book tags are written by the book's Reading details (issue #221);
+    // the fold only reads the stored row.
+    const { db } = await loadDb();
+    await db.books.update("epub-abc123def456", { tags: ["mango"] });
 
     const snapshot = await loadLibrarySnapshot();
 

@@ -3,6 +3,8 @@
 // display details. Tags are a draft until Save: Save writes them with the
 // display fields in ONE put; Cancel writes nothing. A chapter edits only
 // its tags. The source tools show only where the library asks for them.
+// Issue #221 — a book edits its tags, title, author and date through the
+// same dialog, in ONE books-table put.
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -20,7 +22,10 @@ beforeEach(() => {
 });
 
 vi.mock("../../src/persistence/db", () => ({
-  db: { articles: { put: vi.fn().mockResolvedValue("ok"), get: vi.fn().mockResolvedValue({}) } },
+  db: {
+    articles: { put: vi.fn().mockResolvedValue("ok"), get: vi.fn().mockResolvedValue({}) },
+    books: { put: vi.fn().mockResolvedValue("ok"), get: vi.fn().mockResolvedValue(undefined) },
+  },
 }));
 vi.mock("../../src/ingestion/library/tagsStore", () => ({
   setArticleTags: vi.fn(),
@@ -38,8 +43,11 @@ import { ReadingDetailsDialog } from "../../src/ingestion/library/ReadingDetails
 import { db } from "../../src/persistence/db";
 import { setArticleTags } from "../../src/ingestion/library/tagsStore";
 import type { CanonicalArticle } from "../../src/content/types";
+import type { Book } from "../../src/content/schema";
 
 const putMock = vi.mocked(db.articles.put);
+const bookPutMock = vi.mocked(db.books.put);
+const bookGetMock = vi.mocked(db.books.get);
 
 function article(extra: Partial<CanonicalArticle> = {}): CanonicalArticle {
   return {
@@ -190,5 +198,231 @@ describe("ReadingDetailsDialog — built-in articles", () => {
     expect(screen.queryByLabelText("Add or search a tag")).toBeNull();
     screen.getByRole("button", { name: "Close" }).click();
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+function book(extra: Partial<Book> = {}): Book {
+  return {
+    id: "book-1",
+    title: "Ingested Book",
+    authors: ["Ada Lovelace", "Charles Babbage"],
+    language: "en",
+    chapterArticleIds: ["a1"],
+    publishedDate: "1999",
+    skippedChapterCount: 0,
+    source: "epub-upload",
+    originalFileHash: "sha256:" + "b".repeat(64),
+    tags: ["shelved"],
+    addedAt: "2026-08-18T00:00:00.000Z",
+    ...extra,
+  };
+}
+
+function chapterOf(bookId: string): CanonicalArticle {
+  return article({
+    ingestionMeta: {
+      source: "epub-chapter",
+      fetchedAt: "2026-07-28T00:00:00Z",
+      originalHtmlHash: "hash-a1",
+      extractionConfidence: "high",
+      bookId,
+    },
+  } as Partial<CanonicalArticle>);
+}
+
+describe("ReadingDetailsDialog — books (issue #221)", () => {
+  it("edits the book's tags, title, author and date — no source link — and starts the author filled", () => {
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book()}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Reading details" })).toBeInTheDocument();
+    expect(screen.getByText("shelved")).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveValue("");
+    expect(screen.getByLabelText("Title")).toHaveAttribute("placeholder", "Ingested Book");
+    expect(screen.getByLabelText("Author")).toHaveValue("Ada Lovelace and Charles Babbage");
+    expect(screen.getByLabelText("Published date")).toHaveValue("");
+    expect(screen.getByText("Publication metadata: 1999")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Source URL")).toBeNull();
+    // The dialog grammar: initial focus on the non-destructive Cancel.
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  it("saving unchanged stores no override — one books-table put, the ingested record untouched", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book()}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(onSaved).toHaveBeenCalledWith(undefined);
+    expect(putMock).not.toHaveBeenCalled();
+    expect(bookPutMock).toHaveBeenCalledTimes(1);
+    const row = bookPutMock.mock.calls[0]![0] as Book;
+    expect(row).toEqual(book());
+    expect("readerAuthor" in row).toBe(false);
+    expect("readerTitle" in row).toBe(false);
+    expect("readerPublishedAt" in row).toBe(false);
+  });
+
+  it("tags, title, author and date save together as overrides over the ingested values", async () => {
+    const user = userEvent.setup();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book()}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await addTag(user, "essays");
+    await user.type(screen.getByLabelText("Title"), "My Book");
+    await user.clear(screen.getByLabelText("Author"));
+    await user.type(screen.getByLabelText("Author"), "A. Lovelace");
+    await user.type(screen.getByLabelText("Published date"), "2001-05-03");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bookPutMock).toHaveBeenCalledTimes(1));
+    const row = bookPutMock.mock.calls[0]![0] as Book;
+    expect(row.tags).toEqual(["shelved", "essays"]);
+    expect(row.readerTitle).toBe("My Book");
+    expect(row.readerAuthor).toBe("A. Lovelace");
+    expect(row.readerPublishedAt).toBe("2001-05-03T12:00:00.000Z");
+    expect(row.title).toBe("Ingested Book");
+    expect(row.authors).toEqual(["Ada Lovelace", "Charles Babbage"]);
+    expect(row.publishedDate).toBe("1999");
+  });
+
+  it("a blank title disables Save with the calm explanation; Reset title brings back the ingested one", async () => {
+    const user = userEvent.setup();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book({ readerTitle: "Old Override" })}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Title")).toHaveValue("Old Override");
+    await user.clear(screen.getByLabelText("Title"));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByText("Type a title, or choose Reset to keep the original.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Reset title" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bookPutMock).toHaveBeenCalledTimes(1));
+    expect("readerTitle" in (bookPutMock.mock.calls[0]![0] as Book)).toBe(false);
+  });
+
+  it("each field resets to the ingested value, removing its override", async () => {
+    const user = userEvent.setup();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book({
+          readerAuthor: "Someone Else",
+          readerPublishedAt: "2010-01-02T12:00:00.000Z",
+        })}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Author")).toHaveValue("Someone Else");
+    expect(screen.getByLabelText("Published date")).toHaveValue("2010-01-02");
+    await user.click(screen.getByRole("button", { name: "Reset author" }));
+    expect(screen.getByLabelText("Author")).toHaveValue("Ada Lovelace and Charles Babbage");
+    await user.click(screen.getByRole("button", { name: "Reset date" }));
+    expect(screen.getByLabelText("Published date")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bookPutMock).toHaveBeenCalledTimes(1));
+    const row = bookPutMock.mock.calls[0]![0] as Book;
+    expect("readerAuthor" in row).toBe(false);
+    expect("readerPublishedAt" in row).toBe(false);
+  });
+
+  it("Esc cancels without writing", async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={null}
+        book={book()}
+        onSaved={vi.fn()}
+        onCancel={onCancel}
+      />,
+    );
+    await user.type(screen.getByLabelText("Title"), "Draft");
+    const dialog = document.querySelector("dialog")!;
+    dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(bookPutMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReadingDetailsDialog — a chapter and its book (issue #221)", () => {
+  it("shows the book's EFFECTIVE values read-only, and opens the book's Reading details in place", async () => {
+    const user = userEvent.setup();
+    bookGetMock.mockResolvedValue(
+      book({ readerTitle: "Reader's Book", readerAuthor: "Reader's Author" }),
+    );
+    const onSaved = vi.fn();
+    render(
+      <ReadingDetailsDialog
+        open
+        article={chapterOf("book-1")}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Reader's Book"));
+    expect(screen.getByLabelText("Title")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Author")).toHaveValue("Reader's Author");
+
+    await user.click(screen.getByRole("button", { name: "Open the book's Reading details" }));
+    // Now the book's own form: editable, its override in the field, no
+    // source link, focus on the initial control.
+    expect(screen.getByText(/This is a book/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).not.toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Title")).toHaveValue("Reader's Book");
+    expect(screen.queryByLabelText("Source URL")).toBeNull();
+    expect(screen.getByText("shelved")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+
+    await user.clear(screen.getByLabelText("Title"));
+    await user.type(screen.getByLabelText("Title"), "Renamed");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(putMock).not.toHaveBeenCalled();
+    expect(bookPutMock).toHaveBeenCalledTimes(1);
+    expect((bookPutMock.mock.calls[0]![0] as Book).readerTitle).toBe("Renamed");
+  });
+
+  it("a chapter whose book can't be read keeps its own read-only fields and offers no switch", async () => {
+    bookGetMock.mockResolvedValue(undefined);
+    render(
+      <ReadingDetailsDialog
+        open
+        article={chapterOf("book-1")}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(bookGetMock).toHaveBeenCalledWith("book-1"));
+    expect(screen.queryByRole("button", { name: "Open the book's Reading details" })).toBeNull();
   });
 });
