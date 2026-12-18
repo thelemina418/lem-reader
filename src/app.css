@@ -6508,7 +6508,7 @@ a.shelf-link:hover .shelf-title {
   overflow-wrap: anywhere;
 }
 /* Author and progress beside the book-actions button; the disclosed
-   actions drop in flow below, full tile width. */
+   actions float over the shelf (the overflow menu), never in flow. */
 .shelf-meta {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -6534,51 +6534,67 @@ a.shelf-link:hover .shelf-title {
   margin-block-start: var(--space-xs);
 }
 
-/* Book actions — the in-flow disclosure. */
+/* Book actions — the shared overflow menu (below) placed beside the
+   author and progress. */
 .book-actions {
-  display: contents;
-}
-.book-actions-toggle {
   grid-column: 2;
   grid-row: 1;
+}
+
+/* Overflow menu (src/ui/OverflowMenu.tsx, issue #239) — a quiet ⋯ button
+   and a panel that floats over the content below it: a native popover in
+   the top layer, placed and clamped to the viewport by the component, so
+   opening it never moves the page. Flat raised paper + hairline, no shadow
+   (the One Elevation Rule); nothing animates. */
+.overflow-menu {
+  position: relative;
+}
+.btn.overflow-menu-trigger {
   background: transparent;
   border-color: transparent;
 }
-.book-actions-toggle:hover:not(:disabled),
-.book-actions-toggle[aria-expanded="true"] {
+.btn.overflow-menu-trigger:hover:not(:disabled),
+.btn.overflow-menu-trigger[aria-expanded="true"] {
   border-color: var(--brass);
 }
-.book-actions-list {
-  grid-column: 1 / -1;
+.overflow-menu-list {
+  /* Override the UA popover box: the component sets left/top/max-height. */
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  min-width: 12rem;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  overflow: auto;
   list-style: none;
-  margin: var(--space-xs) 0 0;
   padding: var(--space-xs);
-  display: grid;
   gap: 2px;
+  color: var(--ink);
   background: var(--surface-raised);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
 }
-.book-actions-list[hidden] {
-  display: none;
+.overflow-menu-list:popover-open {
+  display: grid;
 }
-.btn.book-actions-item {
+.btn.overflow-menu-item {
   justify-content: flex-start;
   width: 100%;
   padding-inline: var(--space-sm);
   background: transparent;
   color: var(--ink);
   text-decoration: none;
+  white-space: nowrap;
 }
-.btn.book-actions-item:hover {
+.btn.overflow-menu-item:hover {
   border-color: var(--brass);
   color: var(--accent);
 }
-.btn.book-actions-remove,
-.btn.book-actions-remove:hover {
+.btn.overflow-menu-item-destructive,
+.btn.overflow-menu-item-destructive:hover {
   color: var(--destructive);
 }
-.btn.book-actions-remove:hover {
+.btn.overflow-menu-item-destructive:hover {
   border-color: var(--destructive);
 }
 

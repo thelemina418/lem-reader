@@ -4,6 +4,8 @@
 //   - Covers mode puts the view's books on the shelf above the article rows
 //     (Unfinished → unfinished books; All → every book, in library order);
 //     Rows mode (chosen in Settings) puts them back among the rows;
+//   - the book actions float over the library: opening them moves nothing
+//     (issue #239);
 //   - keyboard: one stop per tile link, then its book actions; the actions
 //     disclose Chapters → the book page, whose h1 takes focus;
 //   - an uploaded EPUB that declares a cover shows it (stored downscaled);
@@ -127,6 +129,53 @@ test.describe("the shelf (issue #207)", () => {
     await page.reload();
     await expect(page.locator(".library-list > li.book-row")).toHaveCount(3, { timeout: 10_000 });
     await expect(shelf(page)).toHaveCount(0);
+  });
+
+  test("book actions float over the library: opening them moves nothing (issue #239)", async ({
+    page,
+  }) => {
+    await seedShelf(page);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await openLibrary(page, "#/all");
+      await expect(tileTitles(page)).toHaveCount(3);
+      const list = page.locator(".library-list");
+      const toggle = page.getByRole("button", { name: "Book actions for The Lighthouse Keeper" });
+      // Scroll first: boxes are viewport-relative, and the click must not
+      // be what moves them.
+      await toggle.scrollIntoViewIfNeeded();
+      const shelfBefore = (await shelf(page).boundingBox())!;
+      const listBefore = (await list.boundingBox())!;
+
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const menu = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
+      await expect(menu).toBeVisible();
+
+      // Nothing after the shelf moved, and the shelf kept its height.
+      expect(await list.boundingBox(), `library list @${width}`).toEqual(listBefore);
+      expect(await shelf(page).boundingBox(), `shelf @${width}`).toEqual(shelfBefore);
+
+      // The panel drops under the button, inside the viewport, and paints
+      // over whatever is below it (hit-testing lands on the panel).
+      const toggleBox = (await toggle.boundingBox())!;
+      const menuBox = (await menu.boundingBox())!;
+      expect(menuBox.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height);
+      expect(menuBox.x).toBeGreaterThanOrEqual(0);
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width);
+      const onTop = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 6);
+        return hit !== null && el.contains(hit);
+      });
+      expect(onTop, `panel paints on top @${width}`).toBe(true);
+      await expectNoSidewaysScroll(page, `open book actions @${width}`);
+
+      // A press outside closes it.
+      await page.mouse.click(5, menuBox.y + menuBox.height + 40);
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(menu).toBeHidden();
+    }
   });
 
   test("keyboard: tile link, then its book actions, then the next tile; Chapters opens the book page", async ({
