@@ -13,7 +13,9 @@
 //      on both pages — a forward step lands on its rest at the top, the next
 //      step moves on, and a slot digit there highlights the WHOLE paragraph.
 //   C. Scrolling: each step brings the block fully into view below the
-//      sticky chrome.
+//      sticky chrome. "A screenful at a time" (the default) brings a block
+//      stepped onto past the bottom in near the top; "in the middle" keeps
+//      every current block centered.
 //   D. With nothing selected, a slot digit creates a highlight covering
 //      exactly the current block's text; Enter selects the block under the
 //      selection toolbar (a second Enter commits).
@@ -35,6 +37,7 @@ import {
   countHighlightsInDexie,
 } from "./annotations/_fixtures";
 import { openArticle as openWithFakeSpeech, playAndAwaitProbe } from "./readaloud/_harness";
+import { expandSettingsGroup, openSettingsPanel } from "./settings";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 
@@ -326,6 +329,72 @@ test.describe("Block stepping (issue #211)", () => {
     const up = await current(page);
     if (up.count !== 1) throw new Error("no marker");
     expect(up.top).toBeGreaterThanOrEqual(line - 1);
+  });
+
+  test("scrolling, a screenful at a time: a step past the bottom brings the block in near the top", async ({
+    page,
+  }) => {
+    await openArticle(page, FIXTURE);
+    await switchMode(page);
+    await waitForReadingSurface(page);
+    await page.keyboard.press("b");
+    await expect.poll(async () => (await current(page)).count).toBe(1);
+    const line = await readingLine(page);
+    const viewport = page.viewportSize()!;
+    // Step until a step scrolls; that block lands near the top of the band.
+    let scrolledTop: number | null = null;
+    for (let i = 0; i < 40 && scrolledTop === null; i++) {
+      const before = await page.evaluate(() => window.scrollY);
+      await page.keyboard.press("ArrowDown");
+      const after = await page.evaluate(() => window.scrollY);
+      if (after !== before) {
+        const c = await current(page);
+        if (c.count !== 1) throw new Error("no marker");
+        scrolledTop = c.top;
+      }
+    }
+    if (scrolledTop === null) throw new Error("no step scrolled");
+    expect(scrolledTop).toBeGreaterThanOrEqual(line - 1);
+    expect(scrolledTop).toBeLessThan(line + (viewport.height - line) * 0.25);
+  });
+
+  test("scrolling, in the middle: every step centers the current block", async ({ page }) => {
+    await openArticle(page, FIXTURE);
+    await switchMode(page);
+    await waitForReadingSurface(page);
+    const panel = await openSettingsPanel(page);
+    await expandSettingsGroup(page, "Reading");
+    const group = panel.getByRole("group", { name: "Block stepping in scrolling" });
+    await expect(group.getByRole("radio", { name: /screenful/ })).toBeChecked();
+    await group.getByRole("radio", { name: /middle/ }).check();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+
+    await page.keyboard.press("b");
+    await expect.poll(async () => (await current(page)).count).toBe(1);
+    const line = await readingLine(page);
+    const viewport = page.viewportSize()!;
+    const bandMiddle = (line + viewport.height) / 2;
+    // Centering holds wherever the reading can scroll that far (at its
+    // start and end the scroll is clamped).
+    let centered = 0;
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press(i % 5 === 4 ? "ArrowUp" : "ArrowDown");
+      const c = await current(page);
+      if (c.count !== 1) throw new Error("no marker");
+      const [scrollY, maxScroll] = await page.evaluate(() => [
+        window.scrollY,
+        document.documentElement.scrollHeight - window.innerHeight,
+      ]);
+      if (scrollY <= 0 || scrollY >= maxScroll - 1) continue;
+      if (c.bottom - c.top >= viewport.height - line) {
+        expect(Math.abs(c.top - line)).toBeLessThanOrEqual(2); // too tall: top wins
+      } else {
+        expect(Math.abs((c.top + c.bottom) / 2 - bandMiddle)).toBeLessThanOrEqual(2);
+      }
+      centered++;
+    }
+    expect(centered).toBeGreaterThan(0);
   });
 
   test("a slot digit with nothing selected highlights exactly the current block", async ({

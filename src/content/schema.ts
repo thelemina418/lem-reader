@@ -1123,6 +1123,10 @@ export const PROGRESS_MEASURES = [
 export const BOOKS_SHOWN_AS = ["covers", "rows"] as const;
 /** The reader bar's look (CONTEXT.md "Reader bar"): on the page, or on a band. */
 export const READER_BAR_LOOKS = ["page", "band"] as const;
+/** Where Block stepping puts the current block when a step scrolls the
+ * reading (CONTEXT.md "Block stepping"): always in the middle of the
+ * screen, or near the edge it came in from, a screenful at a time. */
+export const BLOCK_STEP_SCROLLS = ["center", "screenful"] as const;
 /** Issue #208 — when the Add dialog opens Contents review for a PDF or
  * EPUB before saving it: every time, when its headings are uncertain, or
  * never (it stays offered). */
@@ -1462,6 +1466,13 @@ const ReaderSettingsObjectSchema = z.object({
   // (src/reader/readerBarLook.ts is the one place absence is interpreted).
   // Kept LAST.
   readerBarLook: z.enum(READER_BAR_LOOKS).optional(),
+  // Where Block stepping puts the current block when a step scrolls
+  // (CONTEXT.md "Block stepping"). A device setting in the blockStepping
+  // mould — an ADDITIVE OPTIONAL with no hydration default and no
+  // schemaVersion bump; absence READS as "screenful"
+  // (src/reader/blockStepScroll.ts is the one place absence is
+  // interpreted). Kept LAST.
+  blockStepScroll: z.enum(BLOCK_STEP_SCROLLS).optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1475,6 +1486,8 @@ export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
 export type BooksShownAs = (typeof BOOKS_SHOWN_AS)[number];
 /** The reader bar's look ("page" or "band"). */
 export type ReaderBarLook = (typeof READER_BAR_LOOKS)[number];
+/** Where a Block stepping step scrolls the current block to. */
+export type BlockStepScroll = (typeof BLOCK_STEP_SCROLLS)[number];
 /** Issue #208 — when Contents review opens before adding. */
 export type ReviewContentsChoice = (typeof REVIEW_CONTENTS_CHOICES)[number];
 /** Issue #168 — the ribbon's color source ("theme", a highlight color, or

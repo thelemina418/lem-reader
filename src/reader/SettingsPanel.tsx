@@ -45,6 +45,7 @@ import { SpokenMarkerSettings } from "./SpokenMarkerSettings";
 import { DEFAULT_PROGRESS_MEASURE, PROGRESS_MEASURE_OPTIONS } from "./progressMeasure";
 import { BOOKS_SHOWN_AS_OPTIONS, booksShownAs } from "../ingestion/library/booksShownAs";
 import { READER_BAR_LOOK_OPTIONS, readerBarLook } from "./readerBarLook";
+import { BLOCK_STEP_SCROLL_OPTIONS, blockStepScroll } from "./blockStepScroll";
 import {
   REVIEW_CONTENTS_OPTIONS,
   reviewContentsChoice,
@@ -816,6 +817,26 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 Up and Down, or K and J, move a marker from one paragraph, heading or list item to
                 the next. With nothing selected, a slot number, H or N highlights the marked block.
                 Press B while reading to turn it on or off.
+              </p>
+            </fieldset>
+            <fieldset className="settings-section" aria-describedby="block-step-scroll-help">
+              <legend>Block stepping in scrolling</legend>
+              {BLOCK_STEP_SCROLL_OPTIONS.map((option) => (
+                <label className="settings-row" key={option.id}>
+                  <input
+                    type="radio"
+                    name="block-step-scroll"
+                    value={option.id}
+                    checked={blockStepScroll(settings.blockStepScroll) === option.id}
+                    onChange={() => update({ blockStepScroll: option.id })}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+              <p id="block-step-scroll-help" className="settings-help">
+                A screenful at a time: stepping past the bottom of the screen brings the next block
+                in near the top, and stepping past the top brings it in near the bottom. In the
+                middle: every step scrolls the marked block to the middle of the screen.
               </p>
             </fieldset>
             {/* The reader-menu consolidation: the Correction view's header
