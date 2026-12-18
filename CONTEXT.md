@@ -243,3 +243,7 @@ _Avoid_: import review, finalize, chapter review (as a separate step)
 **Book page**:
 The page for one book, opened from its cover on the shelf. It shows the book's cover, its book progress, its chapters (each with its own progress) and the book's actions. Reading resumes from the cover itself; the book page is where the reader looks after the book as a whole.
 _Avoid_: book details (that is Reading details for a book), book view
+
+**Printed pages**:
+A PDF's own pages, shown as they were laid out — for documents such as magazines whose design is part of the reading. A way of viewing a PDF article alongside its text, never in place of it: the text is always there to read in pages or scrolling, and the reader switches between them without losing their place. Not a reading mode. When adding a PDF the reader can choose to open it in printed pages; it is never chosen for them. Highlights belong to the text and show in both; one that cannot be placed exactly on a printed page says so rather than being drawn somewhere approximate. Keepbook keeps the PDF file only while printed pages are on, and it travels with the article in export and sync; printed pages can be turned on later by choosing the same file again. Corrections change only the text — printed pages always show the document as printed. A PDF with no text (a scan) is still refused, not shown as pages alone (ADR 0026).
+_Avoid_: original view (the original is the source the reader can open, or the article before corrections), page view, facsimile, pages (that is paginated reading)

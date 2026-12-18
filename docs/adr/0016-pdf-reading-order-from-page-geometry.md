@@ -21,4 +21,6 @@ Every page is handled this way, so the document-level columnar vote no longer ga
 
   **Amendment (issue #208, ADR 0023):** the reader may now choose, when adding a PDF, to add it as a book: its chapters come from the outline (or, with none, its headings) and each becomes a chapter article, as an EPUB's do. Nothing is anchored yet at that moment, so no saved position, highlight, or note moves. The default for a PDF is still one article, and an article already in the library is never split into a book.
 
+  **Amendment (ADR 0026):** a reflowed PDF can now also be read in **printed pages**, its own pages as laid out, beside its text. The geometry rebuild still produces the text the article is.
+
 - Articles already in the library are not touched. Their order improves only through reprocessing, which stays the reader's explicit choice.
