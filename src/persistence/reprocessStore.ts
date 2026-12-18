@@ -55,10 +55,19 @@ import {
   type ChapterChoice,
   type CollectionEntryTarget,
   type Correction,
+  type HighlightRecord,
   type LocationRecord,
   HighlightRecordSchema,
 } from "../content/schema";
-import { BLOCK_SEPARATOR, normalizeText, resolveQuoteSelector } from "../content/normalizeText";
+import {
+  BLOCK_SEPARATOR,
+  deriveQuoteSelector,
+  graphemeLength,
+  mainTextLength,
+  normalizeText,
+  resolveQuoteSelector,
+  type TextPositionSelector,
+} from "../content/normalizeText";
 import {
   embedCardGroupName,
   embedCardKey,
@@ -66,7 +75,7 @@ import {
   type EmbedCard,
 } from "../content/embedCard";
 import { deriveWorkStructure, structureSourceOf } from "../content/structure";
-import { isHiddenByCorrections } from "../content/corrections/engine";
+import { applyCorrections, isHiddenByCorrections } from "../content/corrections/engine";
 import { carryOffset } from "../content/corrections/positions";
 import { reapplyCorrections, type NotAppliedCorrection } from "../content/corrections/reapply";
 import {
@@ -81,6 +90,7 @@ import {
   type ValidatedAsset,
 } from "../ingestion/IngestionClient";
 import { bytesToBase64 } from "../ingestion/ingestCopy";
+import { fromLegacyEndPin, inNotesOffset, isFinishedOffset } from "../reader/readingPosition";
 import { EPUB_MAX_BYTES, PDF_MAX_BYTES, type PdfEvidence } from "../ingestion/types";
 import { carryEpubChoice, carryPdfChoice } from "../ingestion/contents/chapterChoiceCarry";
 import { renderPdfCover } from "../ingestion/pdfClient";
@@ -354,29 +364,29 @@ export async function previewReprocess(
   const sourceChanged = saved.provenance.originalHtmlHash !== fresh.provenance.originalHtmlHash;
   if (options.requireSameSource && sourceChanged)
     throw new ReprocessRefusal(options.requireSameSource.refusal);
-  return {
-    snapshot,
-    ...(await planRevision(
-      saved,
-      adoptCandidate(saved, fresh),
-      candidate.assets,
-      sourceChanged,
-      await loadCorrections(articleId),
-    )),
-  };
+  const { plan } = await planRevision(
+    saved,
+    adoptCandidate(saved, fresh),
+    candidate.assets,
+    sourceChanged,
+    await loadCorrections(articleId),
+  );
+  return { snapshot, ...plan };
 }
 
 /** No writes. Every consequence of replacing `saved` with `proposed`, with
  * the reader's corrections re-applied to `proposed` first (#78): every
  * consequence is between the corrected current and corrected proposed
- * versions — what the reader reads. Uncorrected, both are the originals. */
+ * versions — what the reader reads. Uncorrected, both are the originals.
+ * Also returns both shown versions, which a book preview matches other
+ * chapters' highlights against (#237). */
 async function planRevision(
   saved: CanonicalArticle,
   proposed: CanonicalArticle,
   assets: ValidatedAsset[],
   sourceChanged: boolean,
   corrections: readonly Correction[],
-): Promise<ReprocessPlan> {
+): Promise<{ plan: ReprocessPlan; shownBefore: CanonicalArticle; shownAfter: CanonicalArticle }> {
   const articleId = saved.id;
   const carry = reapplyCorrections(saved, proposed, corrections);
   const shownBefore = carry.before.article;
@@ -398,7 +408,7 @@ async function planRevision(
     });
   }
 
-  return {
+  const plan: ReprocessPlan = {
     articleId,
     proposed,
     assets,
@@ -418,6 +428,7 @@ async function planRevision(
     corrections: { reapplied: carry.reapplied, notApplied: carry.notApplied },
     substrate: textStamp(shownAfter),
   };
+  return { plan, shownBefore, shownAfter };
 }
 
 /**
@@ -579,12 +590,50 @@ export async function applyReprocess(
 //     its highlights, notes and position, so it is a disclosed consequence
 //     that needs explicit acceptance, together with every completion and
 //     collection entry that targets it.
+//   - Issue #237 — a chapter merged into another (Change chapters) keeps
+//     what the receiving chapter can find: each highlight that exactly one
+//     chapter sharing its text resolves confidently moves there (notes
+//     follow by highlight id), and so does a newer reading position. The
+//     same holds for a kept chapter's orphans when its tail now starts a
+//     chapter of its own (a split). The rest stays a listed consequence.
+//     Completions and collection entries do not transfer: the chapter it
+//     joined is a different chapter.
 
 export const NOT_THE_ORIGINAL_BOOK =
   "This is not the original file for this book: its fingerprint does not match the one saved when you added it. Nothing was changed.";
 
 export type BookConsequence =
   ChapterConsequence | { kind: "chapter-removed"; articleId: string; label: string };
+
+/** Issue #237 — a highlight that moves to the chapter now holding its text:
+ * a chapter merged into another (or a split chapter's part) keeps its
+ * highlights where their words went. Notes follow (keyed by highlight). */
+export interface HighlightMove {
+  highlightId: string;
+  /** The highlighted text as stored. */
+  exact: string;
+  /** Chapter titles, for the preview: where it was and where it goes. */
+  from: string;
+  to: string;
+  /** The receiving chapter, and where the highlight lands in what the
+   * reader will see there (stamped with that text). */
+  articleId: string;
+  position: TextPositionSelector;
+  stamp: TextStamp;
+}
+
+/** Issue #237 — a reading position that moves with its text into another
+ * chapter, replacing that chapter's own only because it is newer. */
+export interface PositionMove {
+  from: string;
+  to: string;
+  fromArticleId: string;
+  articleId: string;
+  offset: number;
+  /** The reader's own time for it: reprocessing is not reading. */
+  savedAt: string;
+  substrate: TextStamp;
+}
 
 export interface BookChapterSummary {
   articleId: string;
@@ -606,6 +655,11 @@ export interface BookReprocessPreview {
    * admitted chapter (spec #81 / #90), in the new book order. */
   cards: (CardChange & { chapter: string })[];
   highlights: (HighlightConsequence & { chapter: string })[];
+  /** Highlights that move into the chapter now holding their text (#237). */
+  highlightsMoved: HighlightMove[];
+  /** Reading positions that move into the chapter now holding their text
+   * (#237). */
+  positionsMoved: PositionMove[];
   /** Titles of kept chapters whose reading position cannot be matched. */
   positionsUnmatched: string[];
   consequences: BookConsequence[];
@@ -622,6 +676,68 @@ export interface BookReprocessPreview {
 
 const boundTitle = (title: string): string =>
   `“${title.length > 120 ? `${title.slice(0, 120)}…` : title}”`;
+
+/** A chapter as the reader will see it after the reprocess (#237). */
+interface ShownChapter {
+  articleId: string;
+  title: string;
+  shown: CanonicalArticle;
+  passages: ReadonlySet<string>;
+}
+
+const passagesOf = (article: CanonicalArticle): Set<string> =>
+  new Set(
+    normalizeText(article)
+      .split(BLOCK_SEPARATOR)
+      .filter((text) => text.trim() !== ""),
+  );
+
+/** Issue #237 — the one chapter, other than the highlight's own, that now
+ * holds its text: among the chapters sharing a passage with the text the
+ * highlight was made on (`fromPassages`), exactly one must find it
+ * confidently (resolveQuoteSelector, the rule planRevision uses). Found in
+ * none or in several, it does not move. */
+function receivingChapter(
+  fromId: string,
+  fromPassages: ReadonlySet<string>,
+  chapters: readonly ShownChapter[],
+  quote: HighlightRecord["quote"],
+): { chapter: ShownChapter; position: TextPositionSelector } | null {
+  if (quote.exact === "") return null;
+  let found: { chapter: ShownChapter; position: TextPositionSelector } | null = null;
+  for (const chapter of chapters) {
+    if (chapter.articleId === fromId) continue;
+    if (![...chapter.passages].some((text) => fromPassages.has(text))) continue;
+    const resolved = resolveQuoteSelector(chapter.shown, quote);
+    if (typeof resolved === "string") continue;
+    if (found !== null) return null;
+    found = { chapter, position: resolved };
+  }
+  return found;
+}
+
+/** Issue #237 — the quote that finds a reading position's text in another
+ * chapter: the text that follows it. A finished chapter's end is not a
+ * place in another chapter, so a finished position does not move. */
+function positionQuote(from: CanonicalArticle, offset: number): HighlightRecord["quote"] | null {
+  const total = graphemeLength(from);
+  const mainEnd = mainTextLength(from);
+  const saveOffset = fromLegacyEndPin(offset, mainEnd, total);
+  if (!inNotesOffset(saveOffset, mainEnd) && isFinishedOffset(saveOffset, mainEnd)) return null;
+  const start = Math.min(offset, total);
+  const end = Math.min(total, start + POSITION_QUOTE_LENGTH);
+  return end > start ? deriveQuoteSelector(from, { start, end }) : null;
+}
+
+/** The carryOffset quote length (src/content/corrections/positions.ts). */
+const POSITION_QUOTE_LENGTH = 48;
+
+const listed = (items: readonly string[]): string =>
+  items.length <= 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 const targetsArticle = (target: CollectionEntryTarget, articleId: string): boolean =>
   target.kind !== "book" && target.articleId === articleId;
@@ -757,6 +873,8 @@ export async function previewBookReprocess(
   const kept: ReprocessPlan[] = [];
   const added: BookReprocessPreview["added"] = [];
   const finalChapters: CanonicalArticle[] = [];
+  const shownAfter = new Map<string, CanonicalArticle>();
+  const shownBefore = new Map<string, CanonicalArticle>();
   const addedAt = new Date().toISOString();
   for (const freshRow of candidate.articles) {
     const fresh = ArticleSchema.parse(freshRow);
@@ -768,7 +886,14 @@ export async function previewBookReprocess(
     if (saved) {
       matched.add(saved.id);
       const proposed = adoptCandidate(saved, { ...fresh, ingestionMeta: meta });
-      kept.push(await planRevision(saved, proposed, [], false, await loadCorrections(saved.id)));
+      const {
+        plan,
+        shownBefore: before,
+        shownAfter: shown,
+      } = await planRevision(saved, proposed, [], false, await loadCorrections(saved.id));
+      kept.push(plan);
+      shownAfter.set(saved.id, shown);
+      shownBefore.set(saved.id, before);
       finalChapters.push(proposed);
       continue;
     }
@@ -788,18 +913,132 @@ export async function previewBookReprocess(
     finalChapters.push(article);
   }
 
+  const shownChapters: ShownChapter[] = finalChapters.map((chapter) => {
+    const shown = shownAfter.get(chapter.id) ?? chapter;
+    return {
+      articleId: chapter.id,
+      title: chapter.provenance.title,
+      shown,
+      passages: passagesOf(shown),
+    };
+  });
+  const highlightsMoved: HighlightMove[] = [];
+  const positionsMoved: PositionMove[] = [];
+  const titleBefore = (id: string) =>
+    savedChapters.find((c) => c.id === id)?.provenance.title ?? "";
+  /** Issue #237 — carry `ids`' highlights (all of them, or a kept chapter's
+   * orphans) to the one chapter now holding their text. Returns the ids
+   * that moved, by receiving chapter title. */
+  const moveHighlights = async (
+    fromId: string,
+    fromPassages: ReadonlySet<string>,
+    rows: readonly unknown[],
+  ): Promise<Map<string, string>> => {
+    const moved = new Map<string, string>();
+    for (const row of rows) {
+      const parsed = HighlightRecordSchema.safeParse(row);
+      if (!parsed.success) continue;
+      const home = receivingChapter(fromId, fromPassages, shownChapters, parsed.data.quote);
+      if (home === null) continue;
+      highlightsMoved.push({
+        highlightId: parsed.data.id,
+        exact: parsed.data.quote.exact,
+        from: titleBefore(fromId),
+        to: home.chapter.title,
+        articleId: home.chapter.articleId,
+        position: home.position,
+        stamp: textStamp(home.chapter.shown),
+      });
+      moved.set(parsed.data.id, home.chapter.title);
+    }
+    return moved;
+  };
+  /** Issue #237 — carry a chapter's reading position to the one chapter
+   * now holding its text, when it is newer than that chapter's own. */
+  const movePosition = async (
+    saved: CanonicalArticle,
+    before: CanonicalArticle,
+    fromPassages: ReadonlySet<string>,
+  ): Promise<string | null> => {
+    const location = await latestLocation(saved.id);
+    if (location === undefined) return null;
+    const from = isSameText(location, before) ? before : isSameText(location, saved) ? saved : null;
+    const quote = from === null ? null : positionQuote(from, location.graphemeOffset);
+    const home =
+      quote === null ? null : receivingChapter(saved.id, fromPassages, shownChapters, quote);
+    if (home === null) return null;
+    const theirs = await latestLocation(home.chapter.articleId);
+    if (theirs !== undefined && theirs.savedAt >= location.savedAt) return null;
+    positionsMoved.push({
+      from: saved.provenance.title,
+      to: home.chapter.title,
+      fromArticleId: saved.id,
+      articleId: home.chapter.articleId,
+      offset: home.position.start,
+      savedAt: location.savedAt,
+      substrate: textStamp(home.chapter.shown),
+    });
+    return home.chapter.title;
+  };
+  // A split chapter: highlights and the position in the part that now
+  // starts a chapter of its own no longer match their own chapter.
+  for (const plan of kept) {
+    const saved = savedChapters.find((c) => c.id === plan.articleId)!;
+    const before = shownBefore.get(plan.articleId)!;
+    const fromPassages = passagesOf(before);
+    const orphans = new Set(
+      plan.highlights.filter((h) => h.outcome === "orphan").map((h) => h.highlightId),
+    );
+    if (orphans.size > 0) {
+      const rows = (await everyRevision(db.highlights, plan.articleId).toArray()).filter((row) =>
+        orphans.has(row.id),
+      );
+      const moved = await moveHighlights(plan.articleId, fromPassages, rows);
+      plan.highlights = plan.highlights.filter((h) => !moved.has(h.highlightId));
+    }
+    if (plan.position.kind === "unmatched" && (await movePosition(saved, before, fromPassages)))
+      plan.position = { kind: "none" };
+  }
   const removed: BookReprocessPreview["removed"] = [];
   const consequences: BookConsequence[] = kept.flatMap((plan) => plan.consequences);
   const completions = await db.completions.toArray();
   const collections = await db.collections.toArray();
   for (const chapter of savedChapters.filter((c) => !matched.has(c.id))) {
     const title = chapter.provenance.title;
-    const highlightCount = await everyRevision(db.highlights, chapter.id).count();
+    // Issue #237 — a chapter merged into another: its highlights and
+    // position whose text the receiving chapter holds go there; the rest
+    // go with it. Its completion and collection entries still go: the
+    // chapter it joined is a different chapter (chapterConsequences).
+    const before = applyCorrections(chapter, await loadCorrections(chapter.id)).article;
+    const fromPassages = passagesOf(before);
+    const rows = await everyRevision(db.highlights, chapter.id).toArray();
+    const moved = await moveHighlights(chapter.id, fromPassages, rows);
+    const positionTo = await movePosition(chapter, before, fromPassages);
+    const highlightCount = rows.length - moved.size;
     removed.push({ articleId: chapter.id, title, highlightCount });
+    const carried = [
+      ...(moved.size > 0
+        ? [
+            `its ${plural(moved.size, "highlight")} ${moved.size === 1 ? "moves" : "move"} to ${listed([...new Set(moved.values())].map(boundTitle))}, with any notes`,
+          ]
+        : []),
+      ...(positionTo !== null ? [`its reading position moves to ${boundTitle(positionTo)}`] : []),
+    ];
+    const gone = [
+      ...(highlightCount > 0
+        ? [`${moved.size > 0 ? "other " : ""}${plural(highlightCount, "highlight")}`]
+        : []),
+      "chapter notes",
+      ...(positionTo === null ? ["reading position"] : []),
+    ];
+    const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
     consequences.push({
       kind: "chapter-removed",
       articleId: chapter.id,
-      label: `Remove chapter ${boundTitle(title)} with its ${highlightCount} highlight${highlightCount === 1 ? "" : "s"}, notes, and reading position; it is not in the reprocessed book.`,
+      label:
+        carried.length === 0
+          ? `Remove chapter ${boundTitle(title)} with its ${plural(highlightCount, "highlight")}, notes, and reading position; it is not in the reprocessed book.`
+          : `Remove chapter ${boundTitle(title)}; it is not in the reprocessed book. ${sentence(carried.join("; "))} ${sentence(`its ${listed(gone)} go with it`)}`,
     });
     for (const completion of completions)
       if (targetsArticle(completion.target, chapter.id))
@@ -850,6 +1089,8 @@ export async function previewBookReprocess(
     highlights: kept.flatMap((plan) =>
       plan.highlights.map((h) => ({ ...h, chapter: titleOf(plan.articleId) })),
     ),
+    highlightsMoved,
+    positionsMoved,
     positionsUnmatched: kept
       .filter((plan) => plan.position.kind === "unmatched")
       .map((plan) => titleOf(plan.articleId)),
@@ -905,6 +1146,19 @@ export async function applyBookReprocess(
         preview.consequences.filter((c): c is ChapterConsequence => c.kind !== "chapter-removed"),
         createdAt,
       );
+      // Issue #237 — moved highlights first, so the removed chapters'
+      // deletion below no longer finds them (their notes stay theirs).
+      for (const move of preview.highlightsMoved) {
+        const row = await db.highlights.get(move.highlightId);
+        if (row === undefined) throw new ReprocessRefusal(STALE_PREVIEW);
+        const { fingerprint: _fingerprint, textId: _textId, ...rest } = row;
+        await db.highlights.put({
+          ...rest,
+          articleId: move.articleId,
+          ...move.stamp,
+          position: move.position,
+        });
+      }
       for (const { articleId } of preview.removed) {
         const highlightIds = (await everyRevision(db.highlights, articleId).primaryKeys()).map(
           (k) => (Array.isArray(k) ? String(k[0]) : String(k)),
@@ -938,6 +1192,20 @@ export async function applyBookReprocess(
           createdAt,
           bookRow,
         );
+      // Issue #237 — positions that moved with their text: the receiving
+      // chapter's own (older) position is replaced, and a kept chapter's
+      // position that moved out is not left behind on its old revision.
+      for (const move of preview.positionsMoved) {
+        await everyRevision(db.location, move.fromArticleId).delete();
+        await everyRevision(db.location, move.articleId).delete();
+        await db.location.put({
+          schemaVersion: 1,
+          articleId: move.articleId,
+          ...move.substrate,
+          graphemeOffset: move.offset,
+          savedAt: move.savedAt,
+        });
+      }
       await db.books.put(preview.proposedBook);
       // Issue #207 — the book's own asset rows (its cover) are replaced
       // with the reprocessed book's. The reader's chosen cover is theirs,
