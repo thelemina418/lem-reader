@@ -13,10 +13,12 @@
 //     turn is announced like any other) and lands per the split-block rule
 //     (forward: on the rest of a split block first, when the new page opens
 //     with it — a page-local move of focus and the marker; the key stays);
-//     in scrolling the view scrolls the least it can to keep the block fully
-//     visible below the sticky chrome (the #215 reading line) and above the
-//     read-aloud transport. Scrolling is instant — the app's jump policy —
-//     so reduced motion has nothing to stop.
+//     in scrolling the view scrolls per the reader's placement
+//     (blockStepScroll.ts): a screenful at a time — the block comes in near
+//     the top stepping down, near the bottom stepping up — or always to the
+//     middle. The visible band is below the sticky chrome (the #215 reading
+//     line) and above the read-aloud transport. Scrolling is instant — the
+//     app's jump policy — so reduced motion has nothing to stop.
 //   - A step moves REAL keyboard focus: the block gets tabIndex=-1 (never in
 //     the Tab order) and focus, so a screen reader reads it as it arrives;
 //     the block marker (data-block-current, painted in app.css) is its
@@ -42,6 +44,8 @@ import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 import type { PageTurnResult } from "./PaginatedSurface";
 import { isFormField } from "./PageTurnControls";
 import { readingLinePx } from "./restoreLocation";
+import { blockStepScrollDelta } from "./blockStepScroll";
+import type { BlockStepScroll } from "../content/schema";
 import {
   landingIndex,
   renderedStopContaining,
@@ -64,6 +68,9 @@ export interface UseBlockSteppingOptions {
   articleEl: HTMLElement | null;
   /** The device setting. */
   enabled: boolean;
+  /** Where a step in scrolling puts the current block (resolved — never
+   * absent). */
+  scrollPlacement: BlockStepScroll;
   /** Persist the device setting (B). */
   setEnabled: (on: boolean) => void;
   /** PageTurnControls' announced turn (null outside pages). */
@@ -167,12 +174,29 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
 
   /** "The first block fully in view" (pages: the page's first stop — the
    * rest of a split block when the page opens with it, as a forward turn
-   * lands). */
+   * lands). `nearMiddle` (a step picking up with the "center" placement):
+   * the block nearest the band's middle instead, so centering it never
+   * jumps the reading backward. */
   const pickUp = useCallback(
-    (list: readonly RenderedStop[], root: HTMLElement): RenderedStop | null => {
+    (list: readonly RenderedStop[], root: HTMLElement, nearMiddle = false): RenderedStop | null => {
       if (list.length === 0) return null;
       if (isPaginated()) return list[0]!;
       const { top, bottom } = band(root);
+      if (nearMiddle) {
+        const middle = (top + bottom) / 2;
+        let best: RenderedStop | null = null;
+        let bestDistance = Infinity;
+        for (const r of list) {
+          const rect = r.el.getBoundingClientRect();
+          if (rect.bottom <= top || rect.top >= bottom) continue;
+          const distance = Math.abs((rect.top + rect.bottom) / 2 - middle);
+          if (distance < bestDistance) {
+            best = r;
+            bestDistance = distance;
+          }
+        }
+        return best;
+      }
       let partial: RenderedStop | null = null;
       for (const r of list) {
         const rect = r.el.getBoundingClientRect();
@@ -215,15 +239,16 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     return found.find((r) => !r.continuation) ?? found[0] ?? null;
   }, []);
 
-  /** Scroll the least it can so `el` sits fully in the visible band (its
-   * top wins when it is taller than the band). Instant — the jump policy. */
+  /** Scroll so `el` sits where the reader's placement puts it in the
+   * visible band (its top wins when it is taller than the band). Instant —
+   * the jump policy. */
   const keepInView = useCallback(
     (el: HTMLElement, root: HTMLElement) => {
-      const rect = el.getBoundingClientRect();
-      const { top, bottom } = band(root);
-      let dy = 0;
-      if (rect.top < top) dy = rect.top - top;
-      else if (rect.bottom > bottom) dy = Math.min(rect.bottom - bottom, rect.top - top);
+      const dy = blockStepScrollDelta(
+        el.getBoundingClientRect(),
+        band(root),
+        optionsRef.current.scrollPlacement,
+      );
       if (dy !== 0) window.scrollBy({ top: dy, behavior: "auto" });
     },
     [band],
@@ -288,7 +313,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
       const here = list.find((r) => r.stop.key === key);
       if (key === null || !here || !onScreen(here.el, root)) {
         // The current block is not on screen: pick up where the reader is.
-        const start = pickUp(list, root);
+        const start = pickUp(list, root, o.scrollPlacement === "center");
         if (start) land(start, { focus: true, scroll: true, moveSpeech: true });
         return;
       }
@@ -298,7 +323,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
         return;
       }
       if (outcome.kind === "stay") {
-        // The reading's edge: make sure the block is wholly visible.
+        // The reading's edge: re-apply the reader's placement.
         if (!paginated) keepInView(here.el, root);
         return;
       }
