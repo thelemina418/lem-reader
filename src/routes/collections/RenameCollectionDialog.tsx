@@ -19,7 +19,7 @@
 //
 // The ONLY rename call site (the Pitfall 8 grep-isolation discipline — the
 // write appears verbatim in the destructive-ish button's handler here).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { StatusRegion } from "../../ui/StatusRegion";
 import { BusyButton } from "../../ui/BusyButton";
@@ -49,6 +49,11 @@ export function RenameCollectionDialog({
   onCancel,
 }: RenameCollectionDialogProps) {
   const creating = mode === "create";
+  // Issue #246 — the library can mount two of these at once (the strip's
+  // New list and the list view's Rename list), so ids are per-instance.
+  const ids = useId();
+  const headingId = `${ids}-heading`;
+  const nameId = `${ids}-name`;
   const ref = useRef<HTMLDialogElement>(null);
   // Capture the previously-focused element (the row's Rename button) on
   // open so the close handler can restore focus (Pitfall 1).
@@ -157,14 +162,14 @@ export function RenameCollectionDialog({
   }
 
   return (
-    <dialog ref={ref} className="rename-collection" aria-labelledby="rename-collection-heading">
+    <dialog ref={ref} className="rename-collection" aria-labelledby={headingId}>
       <div className="rename-collection-inner">
-        <h2 id="rename-collection-heading">{creating ? "New list" : "Rename list"}</h2>
+        <h2 id={headingId}>{creating ? "New list" : "Rename list"}</h2>
         <form onSubmit={handleFormSubmit} className="rename-collection-form">
           <div className="rename-collection-field">
-            <label htmlFor="rename-collection-name">Name</label>
+            <label htmlFor={nameId}>Name</label>
             <input
-              id="rename-collection-name"
+              id={nameId}
               name="name"
               type="text"
               autoComplete="off"

@@ -47,12 +47,16 @@ export function ListsStrip({ lists, currentId, onNewList }: ListsStripProps) {
               className="lists-strip-chip"
               href={`#/lists/${list.id}`}
               aria-current={list.id === currentId ? "page" : undefined}
+              // One spoken name ("Winter plan, 2 readings"): the chip lays
+              // its parts out as flex items, and browsers join those with
+              // a space before the comma when computing the name from
+              // content. The label still begins with the visible name.
+              aria-label={`${list.name}, ${readingCount(list.entries.length)}`}
             >
               <span className="lists-strip-name">{list.name}</span>
               <span className="lists-strip-count" aria-hidden="true">
                 {list.entries.length}
               </span>
-              <span className="visually-hidden">, {readingCount(list.entries.length)}</span>
             </a>
           </li>
         ))}

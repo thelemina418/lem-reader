@@ -113,10 +113,10 @@ describe("the lists strip (issue #246)", () => {
     render(<App />);
     const strip = await screen.findByRole("navigation", { name: "Lists" });
     const links = within(strip).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual([
+    expect(links.map((l) => l.getAttribute("aria-label") ?? l.textContent)).toEqual([
       "All readings",
-      "Morning queue0, 0 readings",
-      "Winter queue1, 1 reading",
+      "Morning queue, 0 readings",
+      "Winter queue, 1 reading",
     ]);
     expect(within(strip).getByRole("link", { name: "All readings" })).toHaveAttribute(
       "aria-current",

@@ -315,7 +315,11 @@ export function AddToListDialog({ open, reading, onClose }: AddToListDialogProps
                       type="checkbox"
                       data-list-id={list.id}
                       checked={listHolds(list, reading.target)}
-                      disabled={pending}
+                      // aria-disabled, not disabled: a disabled control
+                      // drops keyboard focus, and the reader toggling
+                      // with Space must stay on the box. toggle() ignores
+                      // presses while a write is pending.
+                      aria-disabled={pending || undefined}
                       onChange={(event) => void toggle(list, event.currentTarget.checked)}
                     />
                     <label htmlFor={boxId}>{list.name}</label>
@@ -339,7 +343,7 @@ export function AddToListDialog({ open, reading, onClose }: AddToListDialogProps
                   autoComplete="off"
                   placeholder="Essays to reread, …"
                   value={nameValue}
-                  disabled={pending}
+                  readOnly={pending}
                   onChange={(event) => setNameValue(event.target.value)}
                   onKeyDown={(event) => {
                     // Escape closes the field, not the whole dialog — when
