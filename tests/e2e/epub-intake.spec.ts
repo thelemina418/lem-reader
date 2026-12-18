@@ -89,6 +89,7 @@ import { normalizeText, graphemeClusters } from "../../src/content/normalizeText
 import type { CanonicalArticle } from "../../src/content/types";
 import { showBooksAsRows } from "./library/booksAsRows";
 import { seedTimeRead } from "./library/seedStoreRows";
+import { LIBRARY_HEADING } from "./_library";
 
 /** Baseline top-level rows after the wipe: the fresh-library starter
  * corpus (src/fixtures `fixtures` = libraryFixtures). The 7-article
@@ -151,7 +152,7 @@ async function uploadValidBook(page: Page): Promise<void> {
  */
 async function reloadLibrary(page: Page): Promise<void> {
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.locator(".library-list > li").first()).toBeVisible({
@@ -289,7 +290,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadValidBook(page);
     await reloadLibrary(page);
@@ -342,7 +343,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expandBook(page);
     await bookRow(page).locator(".book-toggle").click();
     await expect(bookRow(page).locator(".book-toggle")).toHaveAttribute("aria-expanded", "false");
@@ -353,7 +354,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // mixedAdmissionBook: 2 readerable chapters + 1 pure-image plate →
     // skippedCount 1. Issue #163: the book success CLOSES onto the library
@@ -496,7 +497,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const stripRows = page.locator(".continue-reading-row");
     await expect(stripRows).toHaveCount(1);
     const bookEntry = stripRows.filter({
@@ -648,7 +649,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expandBook(page);
     // Issue #67 — the remove trigger is the row action cluster's trash
     // icon (the shared .library-row-remove aria-label template); the
@@ -688,7 +689,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
 
   test("dedupe-refuse: re-uploading identical EPUB bytes stays ONE book", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // First upload — book-level dedupe key = content-hash book id.
     await uploadValidBook(page);
@@ -1110,7 +1111,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const stripRows = page.locator(".continue-reading-row");
     await expect(stripRows).toHaveCount(1);
     const ch3Entry = stripRows.filter({
@@ -1129,7 +1130,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const chapter1Id = await openChapterByTitle(page, "Chapter 1. Loomings");
     expect(chapter1Id).toMatch(/-c00$/);
     const reskimMarker = await locationSaveMarker(page);
@@ -1139,7 +1140,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(".continue-reading-row")).toHaveCount(1);
     const ch1Entry = page
       .locator(".continue-reading-row")
@@ -1217,7 +1218,7 @@ test.describe("ING-05 — refusal no-side-effect gates", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     // The 11-05 fixtures-baseline pattern: row count BEFORE any refusal.
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS);
     // The 11-04 earliest-enforcement proof: zero /api/ingest requests for

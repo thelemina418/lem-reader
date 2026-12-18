@@ -61,6 +61,7 @@ import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { BASE } from "./_base";
 import { showBooksAsRows } from "./library/booksAsRows";
+import { LIBRARY_HEADING } from "./_library";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] as const;
 // Pure-string SVG stub (see open-every-fixture.spec.ts for rationale).
@@ -577,7 +578,7 @@ test("review panel #/notebook: zero serious/critical WCAG 2.2 AA violations (see
   // connection blocks Dexie's v4 upgrade).
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once the repository read completed — the
   // deterministic "Dexie is open + schema declared" signal.
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
@@ -672,7 +673,7 @@ test("a11y #115/#125: the library under a non-default sort is axe-clean (mixed c
   await wipeDatabase(page);
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
 
   const corpus = ["mizzen", "augarde", "kestrel"].map((seed, i) =>
@@ -687,7 +688,7 @@ test("a11y #115/#125: the library under a non-default sort is axe-clean (mixed c
   await seedRows(page, { articles: corpus });
 
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   const sortSelect = page.locator("#library-sort-articles");
   await expect(sortSelect).toBeVisible();
   await sortSelect.selectOption({ label: "Title" });
@@ -711,7 +712,7 @@ test.describe("compact navigation (320px)", () => {
 
   test("a11y #125: the narrow library chrome is axe-clean", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     // Issue #19: at the narrow cell the destinations sit behind the Menu
     // disclosure. Scan BOTH states — closed (the band as a reader first
     // meets it) and open (the destination list visible, asserted before
@@ -781,7 +782,7 @@ async function seedBookLibrary(page: Page): Promise<void> {
   await awaitQuietClosed(page);
   await expect(page.locator("li.book-row")).toBeVisible({ timeout: 15_000 });
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.locator("li.book-row")).toBeVisible({ timeout: 10_000 });
@@ -951,7 +952,7 @@ test.describe("a11y 12-06 — library with a book", () => {
     );
     // Remount so LibraryView's load picks the location up.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.locator("li.book-row")).toBeVisible({ timeout: 10_000 });
@@ -1328,7 +1329,7 @@ test("a11y 16-04: open Add dialog is axe-clean; picker arrow-key walkthrough; vi
   page,
 }) => {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
   // Open the focused Add dialog (the shared helper — ADD-01).
   await openAddDialog(page);

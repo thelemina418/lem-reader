@@ -40,6 +40,7 @@ import {
   settingsStatus,
 } from "../portability/_portability";
 import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { LIBRARY_HEADING } from "../_library";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] as const;
 
@@ -245,7 +246,7 @@ test.describe("the shelf (issue #207)", () => {
 
     // Back to the library returns to the shelf.
     await page.getByRole("link", { name: "Back to library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(tileTitles(page)).toHaveCount(2);
   });
 
@@ -279,7 +280,7 @@ test.describe("the shelf (issue #207)", () => {
     await expect(page.getByText("This book isn't in your library.")).toBeVisible();
     await expect(page).toHaveTitle("Book — Keepbook");
     await page.getByRole("link", { name: "Back to library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   test("an uploaded EPUB's declared cover is stored downscaled and shown; export → import carries it", async ({

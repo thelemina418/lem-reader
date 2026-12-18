@@ -29,6 +29,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { libraryFixtures } from "../../../src/fixtures";
 import { awaitAutoOpened } from "./add-dialog";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The header Add icon (the decision-#70 trigger — class hook). */
 function addTrigger(page: Page) {
@@ -55,7 +56,7 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
   }) => {
     // Library: no header icon — the h1-row primary button is the ONE Add.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(addTrigger(page)).toHaveCount(0);
     await expect(libraryAddButton(page)).toBeVisible();
 

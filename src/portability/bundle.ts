@@ -200,6 +200,19 @@
 //     parse exactly as before (they hold neither); a v18+ bundle
 //     forward-rejects, and writers emit schemaVersion 17.
 //
+//   - Issue #243 (CONTEXT.md "Library name") — the EIGHTEENTH application:
+//     schemaVersion is the 1|..|18 UNION. A v18 bundle carries the
+//     reader's Library name as the top-level `libraryName` field — absent
+//     when the library is unnamed (it reads as the default, "My library").
+//     It is library data, not a preference, so it rides outside the
+//     preferences block and its apply choice; import adopts it only into a
+//     library that has no name of its own (src/persistence/libraryNameStore.ts).
+//     The bump exists because an older build strips the unknown field at
+//     parse time and would import without the name; with it, the older
+//     build refuses calmly as "made by a newer version". v1..v17 bundles
+//     parse exactly as before (no name — the local name is untouched); a
+//     v19+ bundle forward-rejects, and writers emit schemaVersion 18.
+//
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
 // boundary shared with every Dexie read/write path).
@@ -213,6 +226,7 @@ import {
   CompletionRecordSchema,
   CorrectionsRecordSchema,
   HighlightRecordSchema,
+  LibraryNameSchema,
   LocationRecordSchema,
   NoteRecordSchema,
   ReaderSettingsSchema,
@@ -278,6 +292,7 @@ export const ExportBundleSchema = z
       z.literal(15),
       z.literal(16),
       z.literal(17),
+      z.literal(18),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -342,6 +357,10 @@ export const ExportBundleSchema = z
     // keyed by articleId, holding the ORDERED corrections list. Outcomes
     // never ride: import re-derives them against the winning original.
     corrections: z.array(CorrectionsRecordSchema).optional(),
+    // Issue #243 — the reader's Library name. Absent on v1..v17 bundles and
+    // on a v18 export of an unnamed library (the default is never stored or
+    // exported — its absence IS the default).
+    libraryName: LibraryNameSchema.optional(),
   })
   .refine((bundle) => bundle.schemaVersion < 7 || bundle.starterRemoved !== undefined, {
     message: "Version 7 bundles must include the starter article choice",
@@ -352,7 +371,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 17 as const;
+export const BUNDLE_WRITER_VERSION = 18 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";

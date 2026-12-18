@@ -71,6 +71,7 @@ import {
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
 import { textIdOf } from "../../../src/content/sameText";
+import { LIBRARY_HEADING } from "../_library";
 
 /** SC#1: the md-style article's per-article source URL, asserted VERBATIM in
  * the exported bundle.json (markdown ingestion carries source URLs; paste
@@ -507,7 +508,7 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     await pageB.keyboard.press("Escape"); // close the settings panel
     await expect(panelB).not.toBeVisible();
     await pageB.reload(); // LibraryView loads once per mount (08-05 precedent)
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // Issue #207 — the book's shelf tile, then its book page lists every
@@ -524,7 +525,7 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     });
     await expect(pageB.locator(".book-chapter-list > li")).toHaveCount(4);
     await pageB.goBack();
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
 
@@ -714,7 +715,7 @@ test("SC#4 overrides — an edited title/author travels machines byte-equal insi
     // render before the dialog drive.
     await pageA.goto(`${BASE}/#/`);
     await pageA.reload();
-    await expect(pageA.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageA.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(pageA.locator(`#title-${OVERRIDE_RT_ARTICLE.id}`)).toHaveText(
@@ -805,7 +806,7 @@ test("SC#4 overrides — an edited title/author travels machines byte-equal insi
     await pageB.keyboard.press("Escape"); // close the settings panel
     await expect(panelB).not.toBeVisible();
     await pageB.reload(); // LibraryView loads once per mount (08-05)
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(pageB.locator(`#title-${OVERRIDE_RT_ARTICLE.id}`)).toHaveText(A_RENAMED_TITLE);

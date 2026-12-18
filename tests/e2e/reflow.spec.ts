@@ -14,6 +14,7 @@ import { FIXTURES, wipeDatabase, openArticle } from "./annotations/_fixtures";
 // case below; ADD-04 geometry proof).
 import { openAddDialog, pickSource } from "./library/add-dialog";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
 
@@ -100,7 +101,7 @@ test.describe("Reflow at 320px (A11Y-04)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await openAddDialog(page);
     const dlg = page.locator("dialog.add-dialog");

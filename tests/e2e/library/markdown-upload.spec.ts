@@ -46,6 +46,7 @@ import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
 // rejected; see the spine's header for the probes).
 import { MARKDOWN_WITH_FRONTMATTER } from "./markdown-payload";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 // A .md payload WITHOUT YAML front-matter. The D8-17 title-fallback chain
 // falls through to stripMarkdownExtension(filename) → neutral title. The
@@ -115,7 +116,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Open the Add dialog on the file source, then attach the .md via
     // setInputFiles (the only Playwright-native way to attach in-memory
@@ -168,7 +169,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const markdownBadge = page.locator(".source-badge").filter({ hasText: "Markdown" });
     await expect(markdownBadge.first()).toBeVisible();
   });
@@ -177,7 +178,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     const fileInput = page.locator("input#ingest-file");
 
@@ -201,7 +202,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const expectedRowsAfterFirst =
       (await import("../../../src/fixtures")).libraryFixtures.length + 1;
     await expect(page.locator(".library-list > li")).toHaveCount(expectedRowsAfterFirst);
@@ -236,7 +237,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
 
   test("front-matter absent fallback: .md without YAML still ingests", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Upload a .md WITHOUT front-matter. The D8-17 fallback chain runs
     // server-side: provenancePartial.title is undefined → stripMarkdown-
@@ -269,7 +270,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const markdownBadge = page.locator(".source-badge").filter({ hasText: "Markdown" });
     await expect(markdownBadge.first()).toBeVisible();
   });
@@ -278,7 +279,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Open the dialog on the file source, then upload a small .html file.
     // The Add dialog's dispatch detects the .html extension and calls
@@ -313,7 +314,7 @@ test.describe("SC#4 + ING-03 — markdown + html upload intake", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const pastedBadge = page.locator(".source-badge").filter({ hasText: "Pasted" });
     await expect(pastedBadge.first()).toBeVisible();
   });

@@ -60,6 +60,7 @@ import {
   type SeedRows,
 } from "../portability/_portability";
 import { graphemeLength } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
 
 const A_ID = "review-alpha-corpus";
 const B_ID = "review-zeta-corpus";
@@ -165,7 +166,7 @@ test.beforeEach(async ({ page }) => {
 async function seedCorpusAndOpenReview(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once listArticles() has completed — the
   // deterministic "Dexie is open + schema declared" signal (the library is
   // a fixtures ∪ ingested union, so it is never empty).

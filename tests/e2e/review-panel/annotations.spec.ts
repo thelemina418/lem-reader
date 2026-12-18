@@ -49,6 +49,7 @@ import {
 } from "../portability/_portability";
 import { LocationRecordSchema } from "../../../src/content/schema";
 import { graphemeLength } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
 
 const A_ID = "ann-alpha-corpus";
 const B_ID = "ann-beta-corpus";
@@ -125,7 +126,7 @@ const CORPUS_ROWS = {
 async function seedAndOpenReview(page: Page, rows: typeof CORPUS_ROWS): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
   await page.goto(`${BASE}/#/notebook`);
@@ -350,7 +351,7 @@ test("Open article navigates to the saved canonical reading position", async ({ 
   await wipeDatabase(page);
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await seedRows(page, {
     ...CORPUS_ROWS,
     // A MID-article saved location: the canonical restore owns the arrival.

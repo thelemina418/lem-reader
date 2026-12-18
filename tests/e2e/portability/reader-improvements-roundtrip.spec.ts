@@ -41,6 +41,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { LIBRARY_HEADING } from "../_library";
 
 const DATED_ARTICLE = ArticleSchema.parse({
   ...makeArticle({
@@ -371,7 +372,7 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     // before the import) — reload, then the Articles sort shows the traveled
     // choice (issues #115, #241).
     await pageB.reload();
-    await expect(pageB.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(pageB.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(pageB.locator("#library-sort-articles")).toHaveValue("title");
     // The active custom-light slot re-applied (issue #120): the document
     // theme attribute and the traveled --surface token agree.

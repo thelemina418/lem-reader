@@ -71,6 +71,7 @@ import {
 } from "../pagination/_harness";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readLocationOffset } from "../readaloud/_harness";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (the chapter-assignments corpus shape) ────────
 
@@ -340,7 +341,7 @@ test.beforeEach(async ({ page }) => {
   // database — the chapter-assignments precedent).
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedCorpus(page);
 });
 

@@ -19,6 +19,7 @@ import {
 } from "./portability/_portability";
 import { wipeDatabase } from "./annotations/_fixtures";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
 
@@ -138,7 +139,7 @@ test.describe("Review panel keyboard reachability (RECV-01.i)", () => {
     // Re-mount so Dexie re-declares its schema before seeding (10-03 fix).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "kb-review-corpus",
@@ -246,7 +247,7 @@ test.describe("Destination keyboard arm (ACPT-08 — D21-14)", () => {
   }) => {
     await wipeDatabase(page);
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Keyboard-open from a predictable starting point (the panel-keyboard
     // precedent): focus the trigger, activate with Enter.
@@ -280,7 +281,7 @@ test.describe("Destination keyboard arm (ACPT-08 — D21-14)", () => {
     // then wait for the composite list's readiness sentinel.
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "kb-dest-review",

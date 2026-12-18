@@ -196,6 +196,8 @@ Mat Board fill, 1px hairline, 12px radius, flat. Status cards, disclosure blocks
 
 Mat Board-on-paper fill (surface inside dialogs), 1px hairline, 8px radius, 44px min height, PT Sans 14–16px, accent caret. Every `input`, `textarea`, and `select` takes the chrome face at the 16px field step by default — never the UA face, and never the reader's article size. The note editor is a field, not prose: PT Sans 14px, independent of the article's Font and Text size settings (issue #193). Placeholders render at Pencil Gray, never UA-faded. Focus takes the global 2px brass ring. Selection paints the classification tint (`--highlight`) under the theme's ink.
 
+The one exception is renaming in place, where the field stands where a title stood: the library masthead's Library name field (issue #243) keeps the h1's type (Literata 600, 32px), sits on a 2px brass rule instead of a box, and carries its label above it in the Label voice and its character limit below in Meta. Its rename pencil beside the h1 is a transparent icon square, always visible, never revealed on hover.
+
 ### Highlight Marks (signature)
 
 The annotation system speaks in classification tints: a default brass-paper tint plus yellow/green/blue/pink shelf-label fills, each carrying theme ink at ≥4.5:1 (test-enforced). State is shape-cued beyond color: solid fill, dotted underline for note-bearing, dashed outline for unresolved. The spoken-word marker is a separate tan fill with a solid accent underline — position, not annotation.

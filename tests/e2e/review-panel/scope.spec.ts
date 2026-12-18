@@ -29,6 +29,7 @@ import {
   seedRows,
   type SeedRows,
 } from "../portability/_portability";
+import { LIBRARY_HEADING } from "../_library";
 
 const A_ID = "scope-alpha-corpus";
 const B_ID = "scope-zeta-corpus";
@@ -72,7 +73,7 @@ test.beforeEach(async ({ page }) => {
 async function seedCorpus(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
 }
@@ -122,7 +123,7 @@ test.describe("issue #76 — the per-article review scope", () => {
     // LibraryView loads once per mount — reload so the seeded rows join
     // the composite list (the 08-05 openLibrary discipline).
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
 
     const rowA = page.locator(".library-row").filter({ hasText: TITLE_A });
     await expect(

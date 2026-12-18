@@ -51,6 +51,7 @@ import {
 } from "./add-dialog";
 import { bookEnvelope, mockEpubIngest } from "./book-envelope";
 import { showBooksAsRows } from "./booksAsRows";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The header-row trigger (the single way into the dialog). */
 function addButton(page: Page) {
@@ -60,7 +61,7 @@ function addButton(page: Page) {
 /** Open the library surface (the saved-articles list on #/). */
 async function openLibrary(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 /** Pick a minimal .epub into the file picker and submit (the mock
@@ -119,7 +120,7 @@ test.describe("Book add landings (issue #163)", () => {
     // the moment of success).
     await awaitQuietClosed(page, "Saved to your library. 2 chapters could not be read.");
     expect(page.url(), "no navigation on the quiet landing").not.toContain("#/article");
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // THE Unread transition: the never-opened book is in the Unfinished
     // view (no chapter location exists; the snapshot invalidated before the
@@ -173,7 +174,7 @@ test.describe("Book add landings (issue #163)", () => {
     // storage, so the checkbox comes back UNCHECKED and the next save
     // lands quietly again.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await openAddDialog(page);
     const box = page.getByRole("checkbox", { name: "Open after adding" });
     await expect(box).not.toBeChecked();

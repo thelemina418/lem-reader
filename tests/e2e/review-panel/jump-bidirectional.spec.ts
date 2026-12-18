@@ -65,6 +65,7 @@ import {
   seedRows,
 } from "../portability/_portability";
 import { graphemeLength, resolveQuoteSelector } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
 
 const ARTICLE_ID = "deep-link-jump-corpus";
 const HIGHLIGHT_ID = "hl-deep-link-jump-1";
@@ -179,7 +180,7 @@ async function seedCorpus(
   // The reload re-boots the app so Dexie creates the full v4 schema before
   // any seeding happens.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once the composite repository's listArticles()
   // read has completed — the deterministic "Dexie is open + schema declared"
   // signal (the library is a fixtures ∪ ingested union, so it is never empty
@@ -231,7 +232,7 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-03 deep-link arriva
     // persistence.spec.ts seed-then-reload discipline (the provider reads
     // the reader-prefs row once at boot, before the seed above wrote it).
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await page.goto(`${BASE}/#/article/${ARTICLE_ID}/h/${HIGHLIGHT_ID}`);
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
     // The seeded preference actually hydrated (the arrival below would be
@@ -365,7 +366,7 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-06 click-from-row l
     // Reload so SettingsProvider hydrates the seeded preference (the
     // persistence.spec.ts seed-then-reload discipline).
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     // 15-04 (D15-15 citation): the loop asserts the LIVE renderer on the
     // article surface (main#main without paginated-main) — the pre-15-02
     // pin read the ModeToggle's aria-label from THIS panel surface, but

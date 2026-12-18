@@ -31,6 +31,7 @@ import { ArticleView } from "./routes/ArticleView";
 // for the add-followup broadcast.
 import { useDeferredLibrarySnapshot } from "./ingestion/library/useDeferredLibrarySnapshot";
 import { invalidateLibrarySnapshot } from "./ingestion/library/librarySnapshotBus";
+import { preloadLibraryName } from "./ingestion/library/libraryName";
 // Type-only (erased — no fetch): the tag-stats shape for the memo below.
 import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
@@ -392,6 +393,11 @@ function AppInner() {
   useEffect(() => {
     latestSettingsRef.current = settings;
   }, [settings]);
+  // Issue #243 — read the Library name at boot, so the library masthead
+  // (and the h1 that takes focus on arrival) already holds it.
+  useEffect(() => {
+    preloadLibraryName();
+  }, []);
   useEffect(() => {
     const run = settingsClosedRef.current;
     if (settingsOpen || run === null) return;

@@ -2037,3 +2037,20 @@ export const SubscriptionRecordSchema = z.object({
   lastFetchedAt: z.string().datetime().optional(), // ISO-8601 — issue #123
 });
 export type SubscriptionRecord = z.infer<typeof SubscriptionRecordSchema>;
+
+/** Issue #243 (CONTEXT.md "Library name") — the name the reader gives their
+ * library: the library page's masthead and its browser-tab title. */
+export const DEFAULT_LIBRARY_NAME = "My library";
+/** The longest Library name the reader can save — room for a real name on
+ * one or two masthead lines, short enough to stay a name. */
+export const LIBRARY_NAME_MAX_LENGTH = 60;
+
+/** LibraryName — a stored or exported Library name: already trimmed, never
+ * blank, within the cap. The default is never stored: an unnamed library
+ * has no record at all (the default is the record's absence). */
+export const LibraryNameSchema = z
+  .string()
+  .min(1)
+  .max(LIBRARY_NAME_MAX_LENGTH)
+  .refine((name) => name.trim() === name, { message: "Library name must be trimmed" });
+export type LibraryName = z.infer<typeof LibraryNameSchema>;

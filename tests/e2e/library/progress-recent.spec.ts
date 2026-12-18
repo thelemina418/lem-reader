@@ -27,6 +27,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 // Overridable for session-local dev-server runs (the _fixtures.ts
 
@@ -189,7 +190,7 @@ async function openLibrary(page: Page) {
   // landing at #/ leaves out.
   await page.goto(`${BASE}/#/all`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });
@@ -206,7 +207,7 @@ test.beforeEach(async ({ page }) => {
   // dexie-migration.spec.ts beforeEach — clear-rows, NOT deleteDatabase, to
   // avoid the webkit deleteDatabase race).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {

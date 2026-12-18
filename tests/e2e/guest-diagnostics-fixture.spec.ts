@@ -18,10 +18,11 @@
 // spec must never attach to a PR gate.
 import { test, expect } from "@playwright/test";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 test("deliberately fails so diagnostics are produced", async ({ page }) => {
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   // This assertion fails ON PURPOSE. If it ever passes, the fixture has

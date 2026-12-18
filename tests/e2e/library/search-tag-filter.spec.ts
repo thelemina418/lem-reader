@@ -30,6 +30,7 @@ import { test, expect } from "@playwright/test";
 import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
 import { BASE } from "../_base";
 import { openReadingDetails, saveReadingDetails } from "../readingDetails";
+import { LIBRARY_HEADING } from "../_library";
 
 // Three distinct paste-HTML articles rich enough to clear the ING-06
 // confidence thresholds + the round-trip anchor gate. Each has a unique
@@ -93,7 +94,7 @@ async function openLibrary(page: import("@playwright/test").Page) {
   await page.evaluate(() => {
     window.location.hash = "#/";
   });
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   // Wait for the list to mount (at least one row).
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
@@ -124,7 +125,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
   }) => {
     // Ingest the three-article corpus.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -189,7 +190,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -244,7 +245,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
 
   test("search by title + clear query (D8-06)", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -276,7 +277,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
 
   test("search by tag name + composition with active tag (D8-06 + D8-07)", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -315,7 +316,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
 
   test("empty search results: no rows + no crash", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
 
@@ -323,9 +324,9 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     await page.locator("input#library-search").fill("zzzz-not-a-real-query");
     await expect(page.locator(".library-list > li")).toHaveCount(0);
 
-    // The page itself didn't crash — the Saved articles heading is still
+    // The page itself didn't crash — the library heading is still
     // visible (LibraryView handles empty-results gracefully).
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 });
 
@@ -339,7 +340,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
 
@@ -370,7 +371,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // derives from the WHOLE library (loadAllTags), so activating "stoic"
     // on #/ (Unfinished) narrows a non-empty view to zero.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
 
@@ -405,7 +406,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // parenthetical All count (counts render only at status ready).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -433,7 +434,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -485,7 +486,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // all unread, so #/finished has EMPTY membership. The membership-empty
     // branch owns the region regardless of any query typed.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.evaluate(() => {
       window.location.hash = "#/finished";
     });

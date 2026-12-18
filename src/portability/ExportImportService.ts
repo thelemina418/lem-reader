@@ -37,6 +37,11 @@ import {
   isStarterRemoved,
   isStarterRemovedAfterImport,
 } from "../persistence/starterArticleStore";
+import {
+  LIBRARY_NAME_KEY,
+  libraryNameToImport,
+  loadLibraryName,
+} from "../persistence/libraryNameStore";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { bundledFixtures } from "../fixtures";
 import { dexieLibrarySource } from "../ingestion/LibrarySource";
@@ -126,6 +131,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     completions,
     collectionActiveEntries,
     correctionRecords,
+    libraryName,
   ] = await Promise.all([
     dexieLibrarySource.list(), // Dexie articles ONLY — fixtures never ride
     loadAllHighlights(),
@@ -172,6 +178,9 @@ export async function buildBundle(): Promise<ExportBuild> {
     // Spec #68 / #77 — corrections ride the v12 bundle beside their
     // originals. Validated whole-table read with calm corrupt-row drops.
     loadAllCorrectionRecords(),
+    // Issue #243 — the Library name rides the v18 bundle (null = unnamed;
+    // the field is then left out — the default is never exported).
+    loadLibraryName(),
   ]);
   const preferences = settingsResult.ok ? settingsResult.settings : DEFAULT_SETTINGS;
   // Writers ALWAYS emit the books field on v2 (empty array on a book-free
@@ -287,6 +296,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     // library) — the presence-is-the-contract precedent.
     corrections,
     starterRemoved,
+    ...(libraryName !== null ? { libraryName } : {}),
   });
 
   const manifest = await computeManifest(bundle);
@@ -406,8 +416,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (17 — PDF books, chapter choices and heading
-  //    renames, #208); v18+ refuses.
+  //    BUNDLE_WRITER_VERSION (18 — the Library name, #243); v19+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -591,6 +600,12 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   // mismatches — tampering stays detected).
   if (claimedBlocks.corrections === undefined && parsed.data.schemaVersion < 12) {
     claimedBlocks.corrections = emptyHash;
+  }
+  // Issue #243: v1..v17 claimed manifests predate the libraryName block —
+  // the same absent-key shim (a v18 bundle whose name was edited still
+  // mismatches — tampering stays detected).
+  if (claimedBlocks.libraryName === undefined && parsed.data.schemaVersion < 18) {
+    claimedBlocks.libraryName = emptyHash;
   }
   // D21-03 (POLISH-09) + issues #120/#163/#195 manifest legacy-shape
   // tolerance: when the pre-parse normalization mapped a legacy value/shape
@@ -891,7 +906,8 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
 
   // The puts-only closure, defined once. It is passed to whichever explicit
   // db.transaction overload matches the plan's touched-store set: db.settings
-  // joins ONLY when plan.applyPreferences is true (the
+  // joins ONLY when plan.applyPreferences is true, or the plan carries a
+  // starter choice or a Library name (issue #243) (the
   // DexieLibrarySource.remove cascade precedent, extended with db.settings);
   // db.books always joins (Phase 12 — books are record data); db.assets
   // always joins (Phase 20 — assets are record data, riding their
@@ -1021,9 +1037,20 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     if (plan.applyPreferences && plan.preferences !== undefined) {
       await db.settings.put({ key: READER_PREFS_KEY, value: plan.preferences });
     }
+    // Issue #243 — the Library name is library data, so it never waits on
+    // the preferences choice; a library the reader already named keeps its
+    // name, an unnamed one adopts the bundle's.
+    const importedName = await libraryNameToImport(plan.libraryName);
+    if (importedName !== undefined) {
+      await db.settings.put({ key: LIBRARY_NAME_KEY, value: importedName });
+    }
   };
 
-  if (plan.applyPreferences || plan.starterRemoved !== undefined) {
+  if (
+    plan.applyPreferences ||
+    plan.starterRemoved !== undefined ||
+    plan.libraryName !== undefined
+  ) {
     // FOURTEEN tables (articles/highlights/notes/articleNotes/location/
     // readingSessions/settings/books/assets/subscriptions/collections/
     // completions/collectionActiveEntries/corrections) — the readonly-array overload

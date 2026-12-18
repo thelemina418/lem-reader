@@ -5208,6 +5208,88 @@ mark.highlight[data-located] {
   align-items: center;
   gap: var(--space-sm);
 }
+/* Issue #243 (CONTEXT.md "Library name") — the reader-named masthead. The
+   name is the page's h1 in the reading voice (Literata 600 32px — DESIGN.md
+   "Article H1"): a library's name is a title, not a label. The rename pencil
+   sits beside it as a transparent icon square (44px target, always visible,
+   never hover-only) so it reads as a quiet margin mark, not a toolbar
+   button. The rename field keeps the masthead's type, set on a brass rule
+   (the Brass Rule: the edge that carries meaning) instead of a boxed input,
+   with its label in the signage voice above and the cap stated below.
+   Long names wrap inside the row rather than push the actions off it.
+   Token-only; zero motion properties. */
+.library-masthead {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+.library-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.library-name h1 {
+  min-height: 1.2em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.library-name-edit {
+  flex: none;
+  background: transparent;
+  border-color: transparent;
+}
+.library-name-edit:hover:not(:disabled) {
+  border-color: var(--hairline);
+}
+.library-name-form {
+  display: grid;
+  gap: var(--space-xs);
+  max-width: 40rem;
+}
+.library-name-label {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.library-name-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 0 var(--space-xs);
+  font-family: var(--font-body);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-block-end: 2px solid var(--brass);
+  border-radius: 0;
+}
+.library-name-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+.library-name-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+}
+.library-name-hint {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.library-name-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
 .collections-back {
   margin-block-end: var(--space-md);
 }

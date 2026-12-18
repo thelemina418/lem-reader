@@ -38,6 +38,7 @@ import {
   waitForReadingSurface,
 } from "../annotations/_fixtures";
 import { focusWalkStart } from "../_keyboard";
+import { LIBRARY_HEADING } from "../_library";
 
 const FIXTURE = "essay-long-form";
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
@@ -380,7 +381,7 @@ test.describe("Full-page reading (issue #195)", () => {
   test("the transport bar stays while read-aloud speaks", async ({ page }) => {
     await installFakeSpeech(page, "word");
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await clearAllRows(page);

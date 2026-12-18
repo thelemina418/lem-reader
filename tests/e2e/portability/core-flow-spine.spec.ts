@@ -77,6 +77,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The DEV pagination hook's committed shape (corpus-spec precedent). */
 interface PaginationDev {
@@ -298,7 +299,7 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
       window.location.hash = "#/all";
     });
     await pageB.reload();
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // The row-title contract (Plan 12-05, kept by the variant-A anatomy):

@@ -30,6 +30,7 @@ import {
   seedRows,
   settingsStatus,
 } from "./_portability";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The demo article both bundle highlights anchor into. */
 const DEMO_ARTICLE = makeArticle({
@@ -384,7 +385,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     await page.keyboard.press("Escape");
     await expect(panel).not.toBeVisible();
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.locator("#title-md-metatake01")).toHaveText("Incoming Machine Name");
@@ -477,7 +478,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     // library Remove flow (row trash → RemoveConfirm → Remove article).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     const row = page.locator(".library-list > li").filter({ hasText: "Doomed Renamed Title" });

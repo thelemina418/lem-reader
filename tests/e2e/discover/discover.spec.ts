@@ -18,6 +18,7 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { setOpenAfterAdding, awaitQuietClosed } from "../library/add-dialog";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The narrow-phone cell — the "visible text link even at narrow widths"
  * condition (the shell-nav NARROW discipline) and the reflow cell. */
@@ -146,12 +147,12 @@ test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.goto(`${BASE}/#/discover`);
     await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     await expect(page).toHaveURL(/#\/feed$/);
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   test("the Feed nav link is visible TEXT in the 320px Menu, carries aria-current on #/feed, and the empty state invites the first action", async ({
@@ -182,7 +183,7 @@ test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
   }) => {
     await page.setViewportSize(NARROW);
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Keyboard: open the narrow Menu (issue #19), then activate the text
     // link — it navigates to the destination.
@@ -318,7 +319,7 @@ test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
     // exactly once. (Calls so far: the subscribe fetch + this reopen's
     // refresh — subscribing does NOT re-fetch the feed it just fetched.)
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await primaryNav(page).getByRole("link", { name: "Feed" }).click();
     await expect(page.getByRole("heading", { level: 2, name: "Latest articles" })).toBeVisible();
     await expect(page.locator(".discover-timeline .discover-item").first()).toBeVisible();
@@ -557,7 +558,7 @@ test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
     // Add the article from the feed's domain through the Library view's
     // Add dialog (D16-02 — the Add trigger lives beside the library h1).
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.getByRole("button", { name: "Add to Library" }).click();
     const addDlg = page.locator("dialog.add-dialog");
     await addDlg
@@ -582,7 +583,7 @@ test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
 
     // The saved article is untouched in the library.
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByRole("link", { name: "A kept essay" })).toBeVisible();
   });
 
@@ -720,7 +721,7 @@ test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
     // unread addition — the retired Unread view folded into Unfinished,
     // issue #240).
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.getByRole("link", { name: /^Unfinished \(\d+\)$/ }).click();
     await expect(page.getByRole("link", { name: "On stable reading positions" })).toBeVisible();
   });

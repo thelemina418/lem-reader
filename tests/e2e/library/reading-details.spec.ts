@@ -20,6 +20,7 @@ import {
   readingDetailsTagInput,
   saveReadingDetails,
 } from "../readingDetails";
+import { LIBRARY_HEADING } from "../_library";
 
 const ROW_ARTICLE = {
   ...makeArticle({
@@ -75,7 +76,7 @@ async function openLibrary(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.location.hash = "#/";
   });
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });
@@ -87,7 +88,7 @@ async function openLibrary(page: Page): Promise<void> {
 async function reloadLibrary(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.locator(".library-list > li").first()).toBeVisible({

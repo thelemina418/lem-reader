@@ -43,6 +43,7 @@ import { BASE } from "../_base";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { readPagination, waitForPaginationSettled } from "../pagination/_harness";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (the completion-spec corpus shape) ────────────
 
@@ -274,7 +275,7 @@ test.describe("continue collection (issue #247)", () => {
     // database — the chapter-assignments precedent).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedCorpus(page);
     planId = await seedCollection(page, "Winter plan", "plan-winter", [
       { kind: "article", articleId: ESSAY_A.id },

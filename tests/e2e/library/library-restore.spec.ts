@@ -5,14 +5,14 @@
 //
 // Harness (cloned from reading-views.spec.ts — REUSE-DO-NOT-FORK):
 //   - BASE URL:       http://localhost:5173
-//   - beforeEach:     image stub + goto BASE + "Saved articles" h1 wait +
+//   - beforeEach:     image stub + goto BASE + library h1 wait +
 //                     raw IndexedDB clear-rows over ["articles","settings",
 //                     "location","highlights","notes","books"]. Clear-rows,
 //                     NEVER deleteDatabase (the webkit deleteDatabase race).
 //   - seedArticleRows: ArticleSchema.parse in Node; raw put into "articles".
 //                     Schema-building in Node guarantees the store-seam Zod
 //                     read never drops a seeded row.
-//   - openView:       goto hash + reload + h1 "Saved articles" + /^All (\d+)/
+//   - openView:       goto hash + reload + library h1 + /^All (\d+)/
 //                     readiness wait (counts render only at status ready —
 //                     present even on empty views).
 //
@@ -35,6 +35,7 @@ import { libraryFixtures } from "../../../src/fixtures";
 import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
 
@@ -154,7 +155,7 @@ async function deleteArticleRows(page: Page, ids: string[]): Promise<void> {
 async function openView(page: Page, hash: string): Promise<void> {
   await page.goto(`${BASE}/${hash}`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -173,7 +174,7 @@ test.beforeEach(async ({ page }) => {
   // deleteDatabase — the webkit race). Cloned verbatim from
   // reading-views.spec.ts.
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -302,13 +303,13 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     const y0 = await scrollToOffset(page, 1100);
     const launchHref = await firstVisibleRowLink(page);
     await page.locator(`.library-list a[href="${launchHref}"]`).click();
-    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Saved articles", {
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(LIBRARY_HEADING, {
       timeout: 10_000,
     });
 
     // Return path 1: BackToLibrary (history.back → the #/ entry).
     await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });
@@ -349,7 +350,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     const y0 = await scrollToOffset(page, 1100);
     const launchHref = await firstVisibleRowLink(page);
     await page.locator(`.library-list a[href="${launchHref}"]`).click();
-    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Saved articles", {
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(LIBRARY_HEADING, {
       timeout: 10_000,
     });
 
@@ -359,7 +360,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
       .getByRole("navigation", { name: "Primary" })
       .getByRole("link", { name: "Library" })
       .click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });
@@ -392,7 +393,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     await scrollToOffset(page, 1100);
     const launchHref = await firstVisibleRowLink(page);
     await page.locator(`.library-list a[href="${launchHref}"]`).click();
-    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Saved articles", {
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(LIBRARY_HEADING, {
       timeout: 10_000,
     });
 
@@ -402,7 +403,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     await expect(page).toHaveURL(/#\/$/);
     const libraryH1 = page.getByRole("heading", {
       level: 1,
-      name: "Saved articles",
+      name: LIBRARY_HEADING,
     });
     await expect(libraryH1).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });
@@ -446,7 +447,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
       .click();
     const libraryH1 = page.getByRole("heading", {
       level: 1,
-      name: "Saved articles",
+      name: LIBRARY_HEADING,
     });
     await expect(libraryH1).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });
@@ -476,7 +477,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     // trivially-zero restore).
     await scrollToOffset(page, 400);
     await page.locator('.library-list a[href="#/article/lr-restore-a00"]').click();
-    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Saved articles", {
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(LIBRARY_HEADING, {
       timeout: 10_000,
     });
 
@@ -487,7 +488,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     await page.getByRole("button", { name: "Back to library" }).click();
     const libraryH1 = page.getByRole("heading", {
       level: 1,
-      name: "Saved articles",
+      name: LIBRARY_HEADING,
     });
     await expect(libraryH1).toBeVisible({ timeout: 10_000 });
     // 12 corpus − 1 deleted + 1 starter fixture (the 13-06 realignment
@@ -515,7 +516,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     await scrollToOffset(page, 1_000_000);
     const launchHref = await lastRowLink(page);
     await page.locator(`.library-list a[href="${launchHref}"]`).click();
-    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Saved articles", {
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(LIBRARY_HEADING, {
       timeout: 10_000,
     });
 
@@ -533,7 +534,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     );
 
     await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole("link", { name: /^All \(7\)/ })).toBeVisible({ timeout: 10_000 });

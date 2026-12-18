@@ -17,6 +17,7 @@ import {
   seedRows,
 } from "./portability/_portability";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
 
@@ -117,7 +118,7 @@ test.describe("Reduced motion (A11Y-06)", () => {
     // so Dexie re-declares its schema before seeding (the 10-03 fix).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "rm-review-corpus",

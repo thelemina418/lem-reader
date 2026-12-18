@@ -68,6 +68,7 @@ import {
 } from "../pagination/_harness";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readAloudEntry, readLocationOffset } from "../readaloud/_harness";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (shipped schemas only) ────────────────────────
 
@@ -346,10 +347,10 @@ test.describe("Chapter assignments (issue #244)", () => {
     // database — the a11y.spec seeded-panel precedent).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedCorpus(page);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   test("the picker offers validated chapter targets; entries open the /c/ routes (DISC-244-01)", async ({
@@ -464,7 +465,7 @@ test.describe("Chapter assignments (issue #244)", () => {
     const insideOne = CH_INTERLUDE!.startOffset - 5;
     await seedLocation(page, WORK.id, insideOne, "2026-10-02T08:00:00.000Z");
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Direct deep link pins the /c/ URL grammar (no collection detour).
     await page.goto(`${BASE}/#/article/${WORK.id}/c/${CH_INTERLUDE!.id}`);

@@ -25,6 +25,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 /** Build an ArticleSchema-valid standalone article from plain paragraphs
  * (library-restore.spec.ts makeStandalone discipline — schema-built in
@@ -194,7 +195,7 @@ async function openLibrary(page: Page) {
   // All (#/all): finished rows stay listed (the Unfinished landing drops them).
   await page.goto(`${BASE}/#/all`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });
@@ -211,7 +212,7 @@ test.beforeEach(async ({ page }) => {
   // deterministic no-history state (clear-rows, NOT deleteDatabase —
   // the webkit deleteDatabase race).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {

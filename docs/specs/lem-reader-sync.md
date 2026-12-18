@@ -70,7 +70,7 @@ Let readers carry their **library** to every device they use, through an optiona
 | -------------------------------------- | ------------------------------------ |
 | Text size, font, line spacing, margins | Highlight slots and the default slot |
 | Theme                                  | Starter-article removal              |
-| Reading mode                           |                                      |
+| Reading mode                           | Library name                         |
 | Margin notes on/off                    |                                      |
 | Read-aloud voice and rate              |                                      |
 | Progress ribbon look and visibility    |                                      |

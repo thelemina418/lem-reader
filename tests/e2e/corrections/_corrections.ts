@@ -12,6 +12,7 @@ import { seedStoreRows } from "../library/seedStoreRows";
 import { BASE } from "../_base";
 import { ArticleSchema } from "../../../src/content/schema";
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
 
 /** A plain paragraph block with one unmarked run. */
 export const para = (text: string) => ({ kind: "paragraph", content: [{ text, marks: [] }] });
@@ -27,7 +28,7 @@ export async function freshLibrary(page: Page, articles: readonly object[]): Pro
   await wipeDatabase(page);
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   if (articles.length > 0) await seedStoreRows(page, "articles", [...articles]);
 }
 

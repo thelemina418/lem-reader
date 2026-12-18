@@ -41,6 +41,7 @@ import { focusWalkStart } from "../_keyboard";
 import { wipeDatabase, assertHighlightMark, seedHighlightRecord } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { restoredScrollY } from "../location-readiness";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (shipped schemas only) ────────────────────────
 
@@ -165,7 +166,7 @@ async function seedScrollingMode(page: Page): Promise<void> {
 async function boot(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Getting started with Keepbook", exact: true }),
   ).toBeVisible();
@@ -298,7 +299,7 @@ test.describe("Collections (issue #242)", () => {
     ]);
     await seedStoreRows(page, "books", [makeBook()]);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await createCollection(page, "Winter queue");
     await openCollection(page, "Winter queue");
@@ -378,7 +379,7 @@ test.describe("Collections (issue #242)", () => {
     // ...and the library still lists the article exactly once (membership
     // never clones content).
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(ARTICLE_TITLE) })).toHaveCount(1);
   });
 
@@ -441,7 +442,7 @@ test.describe("Collections (issue #242)", () => {
     await seedLocation(page, CHAPTER_IDS[0]!, 10, "2026-10-01T08:00:00.000Z");
     await seedLocation(page, CHAPTER_IDS[1]!, 20, "2026-10-03T08:00:00.000Z");
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await createCollection(page, "Shared positions");
     await openCollection(page, "Shared positions");
@@ -599,7 +600,7 @@ test.describe("Collections editing (issue #243)", () => {
     ]);
     await seedStoreRows(page, "books", [makeBook()]);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   }
 
   /** Create a collection and add the named readings via the dialog. */
@@ -739,7 +740,7 @@ test.describe("Collections editing (issue #243)", () => {
       createdAt: "2026-10-01T00:00:00.000Z",
     });
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // The keeper reading sits in TWO collections; one gets reordered + the
     // entry removed. Neither edit may touch the reading's position or mark.
@@ -816,7 +817,7 @@ test.describe("Collections editing (issue #243)", () => {
       entryRow(page, ARTICLE_TITLE).getByRole("link", { name: ARTICLE_TITLE }),
     ).toBeVisible();
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(ARTICLE_TITLE) })).toHaveCount(1);
   });
 
@@ -920,7 +921,7 @@ test.describe("Collections editing (issue #243)", () => {
     // THE PRESERVATION LINE the whole issue rides on: the reading remains
     // in the library after its every collection is gone.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(ARTICLE_TITLE) })).toHaveCount(1);
   });
 

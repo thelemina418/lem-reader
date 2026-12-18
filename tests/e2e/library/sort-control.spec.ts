@@ -40,6 +40,7 @@ import { articleReadingState, bookReadingState } from "../../../src/ingestion/li
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 import { BASE } from "../_base";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
 
@@ -286,7 +287,7 @@ async function seedCorpus(page: Page): Promise<void> {
 async function openView(page: Page, hash: string): Promise<void> {
   await page.goto(`${BASE}/${hash}`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -323,7 +324,7 @@ const booksSort = (page: Page) => page.getByRole("combobox", { name: "Sort books
 /** Reload the current view and wait for it to settle. */
 async function reloadView(page: Page): Promise<void> {
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -342,7 +343,7 @@ test.beforeEach(async ({ page }) => {
   // harness — clear-rows, NOT deleteDatabase, to avoid the webkit
   // deleteDatabase race). "books" rides the cloned list (the v5 store).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {

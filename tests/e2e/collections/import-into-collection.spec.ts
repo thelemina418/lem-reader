@@ -16,6 +16,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { openAddDialog, pickSource } from "../library/add-dialog";
+import { LIBRARY_HEADING } from "../_library";
 
 const COLLECTION = "Harbor reading";
 const PASTE_TITLE = "The Lighthouse Keeper's Log";
@@ -28,7 +29,7 @@ const PASTE_HTML = `<article><h1>${PASTE_TITLE}</h1>
 async function boot(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 async function createAndOpenCollection(page: Page): Promise<void> {
@@ -109,7 +110,7 @@ test.describe("Import into collection (issue #15)", () => {
     await expect(page.locator("ol.collection-entries > li")).toHaveCount(1);
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await openAddDialog(page);
     const dialog = page.getByRole("dialog", { name: "Add to your library" });
     await expect(dialog).toBeVisible();

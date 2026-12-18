@@ -38,6 +38,7 @@ import { test, expect, type Page } from "@playwright/test";
 // live behind the header Add button's modal).
 import { openAddDialog, pickSource, setOpenAfterAdding, awaitQuietClosed } from "./add-dialog";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 // A representative paste-HTML article rich enough to clear the ING-06
 // confidence thresholds + the round-trip anchor gate. The ingested article's
@@ -216,7 +217,7 @@ test.beforeEach(async ({ page }) => {
   // dexie-migration.spec.ts beforeEach L290-330 — clear-rows, NOT
   // deleteDatabase, to avoid the webkit deleteDatabase race).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -246,7 +247,7 @@ test.describe("SC#2 + LIB-02 — cascade-remove + confirmation", () => {
   test("removing an article cascades to highlights + notes + location", async ({ page }) => {
     // 1. Ingest a paste-HTML article via the real Vite Node middleware.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await openAddDialog(page);
     await pickSource(page, "paste");
     await page.getByRole("textbox", { name: /paste html/i }).fill(PASTE_HTML);
@@ -282,7 +283,7 @@ test.describe("SC#2 + LIB-02 — cascade-remove + confirmation", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const expectedBaselineRows = (await import("../../../src/fixtures")).libraryFixtures.length + 1;
     await expect(
       page.locator(".library-list > li"),
@@ -360,7 +361,7 @@ test.describe("SC#2 + LIB-02 — cascade-remove + confirmation", () => {
   test("cancel path: Keep article leaves everything intact (Pitfall 8)", async ({ page }) => {
     // 1. Ingest + seed (same setup as the cascade test above).
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await openAddDialog(page);
     await pickSource(page, "paste");
     await page.getByRole("textbox", { name: /paste html/i }).fill(PASTE_HTML);
@@ -384,7 +385,7 @@ test.describe("SC#2 + LIB-02 — cascade-remove + confirmation", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const ingestRow = page
       .locator(".library-list > li")
       .filter({ hasText: "Cascade-Remove Test Article" });

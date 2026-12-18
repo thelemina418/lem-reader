@@ -14,7 +14,7 @@ import { seedStoreRows } from "./seedStoreRows";
 //
 // Harness (cloned from progress-recent.spec.ts — REUSE-DO-NOT-FORK):
 //   - BASE URL:       http://localhost:5173
-//   - beforeEach:     image stub + goto BASE + "Saved articles" h1 wait +
+//   - beforeEach:     image stub + goto BASE + library h1 wait +
 //                     raw IndexedDB clear-rows — NOW INCLUDING the v5
 //                     "books" store (the cloned list predates it). Clear-
 //                     rows, never deleteDatabase (the webkit race).
@@ -69,6 +69,7 @@ import {
 } from "../portability/_portability";
 import { BASE } from "../_base";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
 
@@ -507,7 +508,7 @@ async function seedCorpus(page: Page): Promise<void> {
 async function openView(page: Page, hash: string): Promise<void> {
   await page.goto(`${BASE}/${hash}`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -544,7 +545,7 @@ test.beforeEach(async ({ page }) => {
   // avoid the webkit deleteDatabase race). 14-04: "books" is ADDED to the
   // cloned list — the v5 store the progress-recent list predates.
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -753,7 +754,7 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     // openView already cold-loaded; the explicit second reload is the
     // D14-17 statement — reload is a cold load: the URL restores the view.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole("link", { name: /^Finished \(\d+\)/ })).toHaveAttribute(
@@ -799,7 +800,7 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
 // real browser; plain test() blocks inherit the 3-engine matrix. toBeFocused
 // auto-retries (absorbing engine focus-settle timing); toHaveTitle/toHaveURL
 // are the verified Playwright assertions (14-RESEARCH §Code Examples).
-const LIBRARY_TITLE = "Saved articles — Keepbook";
+const LIBRARY_TITLE = `${LIBRARY_HEADING} — Keepbook`;
 
 test.describe("NAV-04 — focus/title/history matrix", () => {
   test("cold load on #/finished: view restored, title set, h1 NOT focused (D14-03/D14-17)", async ({
@@ -814,7 +815,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     // reload — browser-native, not an app focus move.)
     await page.goto("about:blank");
     await page.goto(`${BASE}/#/finished`);
-    const h1 = page.getByRole("heading", { level: 1, name: "Saved articles" });
+    const h1 = page.getByRole("heading", { level: 1, name: LIBRARY_HEADING });
     await expect(h1).toBeVisible({ timeout: 10_000 });
     // Readiness: counts render only at status ready.
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -859,7 +860,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     await page.goBack();
     const libraryH1 = page.getByRole("heading", {
       level: 1,
-      name: "Saved articles",
+      name: LIBRARY_HEADING,
     });
     await expect(libraryH1).toBeVisible({ timeout: 10_000 });
     await expect(rowLink).toBeFocused();
@@ -887,7 +888,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     await page.getByRole("button", { name: "Back to library" }).click();
     const libraryH1 = page.getByRole("heading", {
       level: 1,
-      name: "Saved articles",
+      name: LIBRARY_HEADING,
     });
     await expect(libraryH1).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });
@@ -912,7 +913,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     ).toHaveAttribute("aria-current", "page");
     await expect(page.locator(".view-switcher a[aria-current='page']")).toHaveCount(1);
     // …the uniform h1 rule fired on the swap (D14-15)…
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeFocused();
     // …and the library title is CONSTANT across views (D14-25).
     await expect(page).toHaveTitle(LIBRARY_TITLE);
   });
@@ -932,11 +933,11 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
 
     // Open an article (a destination PUSH), then go Back.
     await page.locator(".library-list a[href^='#/article/']").first().click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeHidden({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeHidden({
       timeout: 10_000,
     });
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // Back landed on the FINAL (#/finished) view — the intermediate #/all

@@ -11,6 +11,7 @@ import type { Book, CanonicalArticle, LocationRecord } from "../../../src/conten
 import { graphemeClusters, normalizeText } from "../../../src/content/normalizeText";
 import { coverPng } from "../../unit/server/epub-fixtures";
 import { seedRows } from "../portability/_portability";
+import { LIBRARY_HEADING } from "../_library";
 
 const HASH0 = `sha256:${"0".repeat(64)}`;
 
@@ -139,7 +140,7 @@ export async function seedShelf(page: Page): Promise<void> {
 export async function openLibrary(page: Page, hash = "#/"): Promise<void> {
   await page.goto(`${BASE}/${hash}`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });

@@ -18,6 +18,7 @@ import {
   seedRows,
 } from "./portability/_portability";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
 
@@ -74,7 +75,7 @@ test.describe("Forced colors (A11Y-05)", () => {
     // re-declared before raw rows can be seeded).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     const article = makeArticle({
       id: "fc-reading-controls",
       title: "The Signal Lamp Register",
@@ -194,7 +195,7 @@ test.describe("Forced colors (A11Y-05)", () => {
     // so Dexie re-declares its schema before seeding (the 10-03 fix).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "fc-review-corpus",

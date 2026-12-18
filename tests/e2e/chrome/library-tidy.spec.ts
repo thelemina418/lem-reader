@@ -5,7 +5,7 @@
 // (switcher + search + tags) → the continue-reading rail → the library
 // list, with the library-load status card following the list. This spec
 // pins the DOM ORDER and the byte-stable anchors (Pitfall 8-5): main with
-// id "main" (skip-link target), the h1 "Saved articles", the .status live
+// id "main" (skip-link target), the library h1, the .status live
 // region (role=status + aria-live=polite), and the ul.library-list rows.
 //
 // Plan 16-03 re-anchor (same commit as the DOM change — Pitfall 1): the
@@ -26,6 +26,7 @@
 // state with the fixture corpus listed).
 import { test, expect, type Page } from "@playwright/test";
 import { prepareFreshPage } from "../portability/_portability";
+import { LIBRARY_HEADING } from "../_library";
 
 /** DOM-order predicate bundle evaluated in the live page. compareDocumentPosition
  * is the authoritative order check (visual position can differ under CSS). */
@@ -94,7 +95,7 @@ test("library home renders the header row plus ordered regions (header → toolb
 test("byte-stable library anchors survive the tidy (Pitfall 8-5)", async ({ page }) => {
   await prepareFreshPage(page);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Saved articles" }),
+    page.getByRole("heading", { level: 1, name: LIBRARY_HEADING }),
     "h1 text is the SC#1 regression target",
   ).toBeVisible({ timeout: 10_000 });
 

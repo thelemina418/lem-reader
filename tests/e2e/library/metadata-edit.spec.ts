@@ -31,6 +31,7 @@ import { confidentHighlightOn, highlightRow, seedRows } from "../portability/_po
 // live behind the header Add button's modal).
 import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 /**
  * Build a paste-HTML payload with the given title (+ optional author).
@@ -201,7 +202,7 @@ async function openLibrary(page: Page) {
   await page.evaluate(() => {
     window.location.hash = "#/";
   });
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });
@@ -232,7 +233,7 @@ test.beforeEach(async ({ page }) => {
   // remove-cascade clear-rows discipline — NOT deleteDatabase, to avoid the
   // webkit deleteDatabase race).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -325,7 +326,7 @@ test.describe("D17-01/D17-02 + META-01 — save flow + persistence", () => {
     // Reload: the override must survive the full Dexie round-trip and
     // re-derive on the fresh LibraryView mount.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(`#title-${articleId}`)).toHaveText("Reloaded Name");
     const row = await readRow(page, "articles", articleId);
     expect(row?.readerTitle).toBe("Reloaded Name");
@@ -502,7 +503,7 @@ test.describe("OQ1 — fixture gate", () => {
   }) => {
     // Before any ingest: fixtures only — zero edit affordances anywhere.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(".library-list > li").first()).toBeVisible({
       timeout: 10_000,
     });
@@ -581,7 +582,7 @@ test.describe("D17-07 + D17-09 — search + strip consistency", () => {
     // remove flow refreshes the list, not the live strip). Reload and
     // assert the strip carries the ONE effective name.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(strip.locator("a", { hasText: STRIP_NEW_TITLE })).toBeVisible();
     await expect(strip.locator("a", { hasText: STRIP_OLD_TITLE })).toHaveCount(0);
   });
@@ -635,7 +636,7 @@ test.describe("META-02 cross-surface — one effective name everywhere (17-05, D
     // 3. STRIP: reload (the strip derives on LibraryView mount — the D8-03
     //    contract) and the saved-location entry carries the effective name.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const strip = page.locator(".library-section-continue-reading");
     await expect(strip.locator("a", { hasText: CROSS_EFFECTIVE_TITLE })).toBeVisible();
     await expect(strip.locator("a", { hasText: CROSS_CANONICAL_TITLE })).toHaveCount(0);

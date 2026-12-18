@@ -33,6 +33,7 @@ import type { CanonicalArticle } from "../../../src/content/schema";
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { BASE } from "../_base";
 import { seedStoreRows } from "../library/seedStoreRows";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (the chapter-assignments discipline) ─────────
 
@@ -281,10 +282,10 @@ test.describe("Deleting referenced works (issue #245)", () => {
     // database — the a11y.spec seeded-panel precedent).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedCorpus(page);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   test("the confirm identifies the affected collections; cancelling keeps everything with predictable focus (DWC-245-01)", async ({
@@ -397,7 +398,7 @@ test.describe("Deleting referenced works (issue #245)", () => {
       ),
     ]);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Issue #207 — the book's tile on the shelf; Remove is a book action.
     const bookTile = page.locator(".shelf-tile").filter({ hasText: "The Tide Book" });

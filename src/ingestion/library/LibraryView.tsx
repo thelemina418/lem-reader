@@ -4,7 +4,8 @@
 // (Pitfall 8-5 + UI-SPEC §Regression Targets — byte-stable structure):
 //
 //   - `<main id="main">`                        (byte-stable — skip-link target)
-//   - `<h1>Saved articles</h1>`                 (byte-stable — SC#1, happy-path.spec L93)
+//   - `<h1>` naming the library                 (issue #243 — the Library name,
+//     "My library" until the reader renames it in place: LibraryMasthead)
 //   - `.status` live region                     (aria contract via StatusRegion;
 //     copy names the LIBRARY — issue #96)
 //   - `<ContinueReadingStrip />`                (NEW — returns null when empty)
@@ -112,6 +113,9 @@ import {
 } from "./readingState";
 import type { LibraryViewName } from "../../App";
 import { setDocumentTitle } from "./pageMeta";
+// Issue #243 — the reader-named masthead and the live Library name.
+import { LibraryMasthead } from "./LibraryMasthead";
+import { useLibraryName } from "./libraryName";
 import { recordCompletion } from "../../persistence/completionsStore";
 import { completionTargetKey } from "../../content/completion";
 // Issue #3 — the ONE whole-library read model + its invalidation call.
@@ -490,10 +494,16 @@ export function LibraryView({
   // the cold→article→Back edge where the library never mounted this
   // session) → today's warmMount h1 behavior, byte-unchanged.
   useEffect(() => {
-    setDocumentTitle("Saved articles");
     if (warmMount && peekLibraryContext() === null) h1Ref.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
+  // Issue #243 — the page's title is the Library name, and follows a rename.
+  // Set once the name is read (the app shell preloads it, so an in-app
+  // arrival already has it).
+  const libraryName = useLibraryName();
+  useEffect(() => {
+    if (libraryName !== undefined) setDocumentTitle(libraryName);
+  }, [libraryName]);
 
   // Plan 15-03 (D15-12) — the ONE capture write point, unmount-only ([]),
   // plus the passive scroll tracker that feeds it (see scrollTopRef — the
@@ -846,13 +856,16 @@ export function LibraryView({
           block → the ONE toolbar band (switcher + search + tags) → the
           library sections (issue #241: Continue reading, Books, Articles).
           Byte-stable
-          anchors preserved: main#main, the h1 text, the .status live
+          anchors preserved: main#main, the h1 (its text is the Library
+          name since issue #243), the .status live
           region, the row title headings + `#/article/` launch links, and
           the hash-assignment fallbacks below. */}
       <header className="library-header">
-        {/* byte-stable page heading (SC#1 regression target — Pitfall 8-5).
+        {/* The page heading (SC#1 regression target — Pitfall 8-5).
             Plan 14-02 Task 3: gains ONLY tabIndex={-1} + the focus ref —
-            text and level stay byte-stable across ALL views (D14-25).
+            text and level stay stable across ALL views (D14-25). Issue
+            #243: its text is the reader's Library name, renamed in place
+            from the masthead (LibraryMasthead owns the h1 now).
             Plan 15-02 (OQ1 / UI-SPEC auto-resolution #5): the in-page
             Highlights button (D10-02) is REMOVED — the shell's Highlights
             link (Header nav Primary) is the sole library→highlights entry.
@@ -864,9 +877,7 @@ export function LibraryView({
             revised by decision #68). The
             trigger mirrors the Header gear-button shape: aria-haspopup
             dialog + an aria-expanded reflection of the open state. */}
-        <h1 ref={h1Ref} tabIndex={-1}>
-          Saved articles
-        </h1>
+        <LibraryMasthead name={libraryName} h1Ref={h1Ref} />
         {/* Issue #242 — the Collections entry point, BESIDE the h1: a plain
             native <a> (destination navigation — pushes history, the D14-14
             discipline), quiet-button treatment (secondary to the Add

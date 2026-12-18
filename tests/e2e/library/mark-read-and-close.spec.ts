@@ -23,13 +23,14 @@
 //      behavior unchanged by Issue #2).
 //
 // Harness (cloned from reading-views.spec.ts — REUSE-DO-NOT-FORK):
-// image stub + goto BASE + "Saved articles" h1 wait + raw IndexedDB
+// image stub + goto BASE + library h1 wait + raw IndexedDB
 // clear-rows (never deleteDatabase — the webkit race).
 import { test, expect, type Page } from "@playwright/test";
 import { libraryFixtures } from "../../../src/fixtures";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
 import { seedTimeRead } from "./seedStoreRows";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The sole starter-library fixture is the gesture's corpus. */
 const ARTICLE = libraryFixtures[0]!;
@@ -91,7 +92,7 @@ test.beforeEach(async ({ page }) => {
   // every store's rows for deterministic first-run state (clear-rows, NOT
   // deleteDatabase — the webkit race; the reading-views discipline).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -126,7 +127,7 @@ test.describe("Issue #2 — the Mark read and close completion gesture", () => {
 
   /** The library truth after the gesture: URL, switcher count, card mark. */
   async function expectFinishedLibrary(page: Page): Promise<void> {
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // The shared close contract: back lands on a library route — the entry
@@ -244,7 +245,7 @@ test.describe("Issue #2 — the Mark read and close completion gesture", () => {
     // The finished article is no longer strip material — with nothing
     // else in-progress, the spare section unmounts entirely (spare-chrome
     // discipline), and the library still agrees (Finished (1)).
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(strip).toHaveCount(0);

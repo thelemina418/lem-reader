@@ -27,7 +27,7 @@
 //      location truth the Finished check reads.
 //
 // Harness cloned from mark-read-and-close.spec.ts (REUSE-DO-NOT-FORK):
-// image stub + goto BASE + "Saved articles" wait + raw IndexedDB clear-rows.
+// image stub + goto BASE + library h1 wait + raw IndexedDB clear-rows.
 import { test, expect, type Page } from "@playwright/test";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 // REUSE-DO-NOT-FORK: the shared controllable-fake speechSynthesis harness

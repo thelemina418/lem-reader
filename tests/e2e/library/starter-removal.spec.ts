@@ -3,6 +3,7 @@ import { BASE } from "../_base";
 import { openSettings, prepareFreshPage, seedRows } from "../portability/_portability";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 import starter from "../../../src/fixtures/articles/getting-started.canonical.json" with { type: "json" };
+import { LIBRARY_HEADING } from "../_library";
 
 test.beforeEach(async ({ page }) => {
   await prepareFreshPage(page);
@@ -48,7 +49,7 @@ test("deletion survives reload of an empty library and Settings restores it", as
   await page.locator("dialog.library-remove-confirm .library-remove-destructive").click();
   await expect(card).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(card).toHaveCount(0);
   const settings = await openSettings(page);
   await settings.getByRole("button", { name: "Restore Getting Started" }).click();
