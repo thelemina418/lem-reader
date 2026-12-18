@@ -369,12 +369,20 @@ test.describe("Block stepping (issue #211)", () => {
     await group.getByRole("radio", { name: /middle/ }).check();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
-    // The panel hands focus back on close; B must come after, or that
-    // handoff takes focus off the block and the steps never reach it.
-    await expect(page.getByRole("button", { name: "Reading settings" })).toBeFocused();
+    // The panel hands focus back in its async `close` handler (to the gear
+    // where clicking focused it; WebKit doesn't focus a clicked button).
+    // B must come after, or that handoff takes focus off the block and the
+    // steps never reach it: wait for focus to leave the dialog, then a
+    // couple of frames for the handler to finish.
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.closest("dialog") == null))
+      .toBe(true);
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
 
     await page.keyboard.press("b");
-    await expect.poll(async () => (await current(page)).count).toBe(1);
+    await expect.poll(async () => (await current(page)).focused).toBe(true);
     const line = await readingLine(page);
     const viewport = page.viewportSize()!;
     const bandMiddle = (line + viewport.height) / 2;
