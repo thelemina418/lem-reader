@@ -1,9 +1,9 @@
 // src/ingestion/library/BookCover.tsx
 // Issue #207 (CONTEXT.md "Cover") — the picture that stands for a book.
-// The cover the book declared, read from the book's own stored asset (an
-// object URL over the local Blob — never fetched from the web), or, when
-// there is none, a typeset cover: the title and author set on a plain
-// surface in the theme's colours. A cover that fails to load falls back to
+// The reader's chosen cover, else the cover the book declared, read from the
+// book's own stored asset (an object URL over the local Blob — never
+// fetched from the web), or, when there is none, a typeset cover: the title
+// and author set on a plain surface in the theme's colours. A cover that fails to load falls back to
 // the typeset cover, so a broken image is never shown.
 //
 // The cover is decorative beside the title the reader can always read as
@@ -12,7 +12,7 @@
 // link wrapping a cover is named by its title alone.
 import { useEffect, useState } from "react";
 import type { Book } from "../../content/schema";
-import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
+import { bookCoverAssetIds, effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { bulkGetAssets } from "../../persistence/assetsStore";
 
 /** What a cover shows: the stored image, the typeset cover, or (briefly,
@@ -24,25 +24,43 @@ type CoverState =
 
 /**
  * useBookCoverUrl — the book's stored cover as an object URL, revoked on
- * unmount or when the cover changes. "none" when the book names no cover;
- * "failed" when its asset row is missing, corrupt, or unreadable.
+ * unmount or when the cover changes. `coverAssetIds` are tried in order
+ * (bookCoverAssetIds: the reader's cover, then the book's own); the first
+ * present, valid row wins. "none" when the book names no cover; "failed"
+ * when none of the named rows is present, valid, and readable.
  */
-export function useBookCoverUrl(bookId: string, coverAssetId: string | undefined): CoverState {
+export function useBookCoverUrl(
+  bookId: string,
+  coverAssetIds: string | readonly string[] | undefined,
+): CoverState {
+  const ids =
+    coverAssetIds === undefined
+      ? []
+      : typeof coverAssetIds === "string"
+        ? [coverAssetIds]
+        : coverAssetIds;
+  // A stable dependency for the effect: the ids joined (asset ids never
+  // contain a space).
+  const key = ids.join(" ");
   const [state, setState] = useState<CoverState>(
-    coverAssetId === undefined ? { kind: "none" } : { kind: "pending" },
+    key === "" ? { kind: "none" } : { kind: "pending" },
   );
   useEffect(() => {
-    if (coverAssetId === undefined) {
+    const wanted = key === "" ? [] : key.split(" ");
+    if (wanted.length === 0) {
       setState({ kind: "none" });
       return;
     }
     let cancelled = false;
     let url: string | null = null;
     setState({ kind: "pending" });
-    void bulkGetAssets(bookId, [coverAssetId])
+    void bulkGetAssets(bookId, wanted)
       .then((result) => {
         if (cancelled) return;
-        const row = result.ok ? result.assets[0] : undefined;
+        const rows = result.ok ? result.assets : [];
+        const row = wanted
+          .map((id) => rows.find((r) => r.assetId === id))
+          .find((r) => r !== undefined);
         if (row === undefined) {
           setState({ kind: "failed" });
           return;
@@ -57,7 +75,7 @@ export function useBookCoverUrl(bookId: string, coverAssetId: string | undefined
       cancelled = true;
       if (url !== null) URL.revokeObjectURL(url);
     };
-  }, [bookId, coverAssetId]);
+  }, [bookId, key]);
   return state;
 }
 
@@ -74,7 +92,16 @@ export function TypesetCover({ title, author }: { title: string; author: string 
 }
 
 export interface BookCoverProps {
-  book: Pick<Book, "id" | "title" | "authors" | "coverAssetId" | "readerTitle" | "readerAuthor">;
+  book: Pick<
+    Book,
+    | "id"
+    | "title"
+    | "authors"
+    | "coverAssetId"
+    | "readerCoverAssetId"
+    | "readerTitle"
+    | "readerAuthor"
+  >;
   /** "tile" on the shelf, "large" on the book page. */
   size?: "tile" | "large";
   /** Told what the cover shows whenever that changes (the book page shows
@@ -83,7 +110,7 @@ export interface BookCoverProps {
 }
 
 export function BookCover({ book, size = "tile", onKindChange }: BookCoverProps) {
-  const cover = useBookCoverUrl(book.id, book.coverAssetId);
+  const cover = useBookCoverUrl(book.id, bookCoverAssetIds(book));
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const kind = coverKind(cover, failedUrl);
   useEffect(() => {

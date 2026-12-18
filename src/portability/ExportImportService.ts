@@ -67,6 +67,7 @@ import { isSafeEntryName } from "./zipSlip";
 import { stampLegacyTextIds } from "./legacyTextIds";
 import type { ResolvedImportPlan, ValidatedImportAsset } from "./conflicts";
 import { loadAllAssets } from "../persistence/assetsStore";
+import { bookCoverAssetIds } from "../ingestion/library/effectiveMetadata";
 
 // ── Export side (PORT-01) ────────────────────────────────────────────────────
 
@@ -861,14 +862,15 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
   // upsert-replacement discipline (a winning article's superseded rows
   // never linger, and an incoming asset-free winner clears stale local
   // rows exactly like re-ingest does).
-  const assetArticleIds = [
-    ...new Set([
-      ...plan.articlesToWrite.map((a) => a.id),
-      // Issue #207 — a written book's own asset rows (its cover) are
-      // replaced too.
-      ...plan.booksToWrite.map((b) => b.id),
-    ]),
-  ];
+  const assetArticleIds = [...new Set(plan.articlesToWrite.map((a) => a.id))];
+  // Issue #207 — a written book's own asset rows (its covers) are replaced
+  // too, except the rows the written book row still names: a local
+  // reader-chosen cover the import kept (keep mine) has no incoming row to
+  // replace it, so deleting it would strand the name.
+  const bookAssetKeeps = plan.booksToWrite.map((b) => ({
+    bookId: b.id,
+    keep: new Set(bookCoverAssetIds(b)),
+  }));
 
   // The puts-only closure, defined once. It is passed to whichever explicit
   // db.transaction overload matches the plan's touched-store set: db.settings
@@ -916,6 +918,13 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     // rollback covers both — T-20-22).
     for (const articleId of assetArticleIds) {
       await db.assets.where("articleId").equals(articleId).delete();
+    }
+    for (const { bookId, keep } of bookAssetKeeps) {
+      await db.assets
+        .where("articleId")
+        .equals(bookId)
+        .filter((row) => !keep.has(row.assetId))
+        .delete();
     }
     for (const row of assetRows) {
       await db.assets.put(row);

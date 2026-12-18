@@ -136,3 +136,19 @@ export function effectiveBookPublishedDate(
 ): string | undefined {
   return book.readerPublishedAt ?? book.publishedDate;
 }
+
+/** bookCoverAssetIds — the book's cover asset ids in the order to try them:
+ * the reader's chosen cover first, then the cover the book itself brought.
+ * A cover reads the first of these whose asset row is present, so a
+ * reader cover whose picture went missing (an import that carried the
+ * name but not the bytes) falls back to the book's own cover before the
+ * typeset one. Empty when the book has neither. */
+export function bookCoverAssetIds(
+  book: Pick<Book, "coverAssetId" | "readerCoverAssetId">,
+): string[] {
+  const ids: string[] = [];
+  if (book.readerCoverAssetId !== undefined) ids.push(book.readerCoverAssetId);
+  if (book.coverAssetId !== undefined && book.coverAssetId !== book.readerCoverAssetId)
+    ids.push(book.coverAssetId);
+  return ids;
+}

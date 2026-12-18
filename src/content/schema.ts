@@ -734,6 +734,17 @@ export const BookSchema = z.object({
   readerTitle: z.string().min(1).optional(),
   readerAuthor: z.string().min(1).optional(),
   readerPublishedAt: z.string().datetime().optional(),
+  // Reader-chosen cover (CONTEXT.md "Cover"): the assetRef BODY of a
+  // picture the reader uploaded and cropped in Reading details, stored as
+  // an asset of the BOOK beside the ingested cover. Layered OVER
+  // coverAssetId (ADR 0014 — the ingested cover is never replaced, so "Use
+  // the book's own cover" can always bring it back). Reprocessing and
+  // export/import carry it like the other reader overrides. Read it only
+  // through effectiveMetadata's bookCoverAssetIds.
+  readerCoverAssetId: z
+    .string()
+    .regex(/^img-[a-z0-9]{12}$/)
+    .optional(),
   // Issue #225 (#191) — a PDF book's unplaced outline entries: the outline
   // entries (any depth) whose destination landed on no block, in outline
   // order, as the PDF's ingest recorded them. Ingest evidence about the

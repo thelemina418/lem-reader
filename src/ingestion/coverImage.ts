@@ -18,6 +18,21 @@ import type { ValidatedAsset } from "./IngestionClient";
 export const COVER_MAX_HEIGHT = 600;
 
 type Encodable = OffscreenCanvas | HTMLCanvasElement;
+type Context2D = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+
+/** A drawing surface of the given size and its 2D context, or null when the
+ * browser has no usable canvas. Smoothing is set to high quality. */
+export function makeCoverCanvas(
+  width: number,
+  height: number,
+): { canvas: Encodable; ctx: Context2D } | null {
+  const canvas = makeCanvas(width, height);
+  const ctx = canvas?.getContext("2d") as Context2D | null | undefined;
+  if (!canvas || !ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  return { canvas, ctx };
+}
 
 function makeCanvas(width: number, height: number): Encodable | null {
   if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height);
@@ -61,35 +76,44 @@ export async function downscaleCover(
     if (bitmap.height <= maxHeight) return asset;
     const height = maxHeight;
     const width = Math.max(1, Math.round((bitmap.width * maxHeight) / bitmap.height));
-    const canvas = makeCanvas(width, height);
-    const ctx = canvas?.getContext("2d") as
-      OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null | undefined;
-    if (!canvas || !ctx) return asset;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    let blob = await encode(canvas, "image/webp", 0.86);
-    if (!blob || blob.type !== "image/webp") {
-      // No WebP encoder (Safari): JPEG has no alpha, so paint a white
-      // ground under the art first — a cover's transparent corners must
-      // not turn black.
-      ctx.globalCompositeOperation = "destination-over";
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, width, height);
-      ctx.globalCompositeOperation = "source-over";
-      blob = await encode(canvas, "image/jpeg", 0.88);
-    }
-    if (!blob || !STORABLE.has(blob.type) || blob.size === 0) return asset;
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    return {
-      assetId: "img-" + (await sha256Hex(bytes)).slice(0, 12),
-      contentType: blob.type as ValidatedAsset["contentType"],
-      byteLength: bytes.byteLength,
-      bytes,
-    };
+    const surface = makeCoverCanvas(width, height);
+    if (!surface) return asset;
+    surface.ctx.drawImage(bitmap, 0, 0, width, height);
+    return (await encodeCover(surface)) ?? asset;
   } catch {
     return asset;
   } finally {
     bitmap.close();
   }
+}
+
+/**
+ * encodeCover — what was drawn on `surface` as a stored cover asset: WebP,
+ * or JPEG where the browser has no WebP encoder, under a fresh content-hash
+ * id. Null when encoding is unavailable or yields nothing storable.
+ */
+export async function encodeCover(surface: {
+  canvas: Encodable;
+  ctx: Context2D;
+}): Promise<ValidatedAsset | null> {
+  const { canvas, ctx } = surface;
+  let blob = await encode(canvas, "image/webp", 0.86);
+  if (!blob || blob.type !== "image/webp") {
+    // No WebP encoder (Safari): JPEG has no alpha, so paint a white
+    // ground under the art first — a cover's transparent corners must
+    // not turn black.
+    ctx.globalCompositeOperation = "destination-over";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = "source-over";
+    blob = await encode(canvas, "image/jpeg", 0.88);
+  }
+  if (!blob || !STORABLE.has(blob.type) || blob.size === 0) return null;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return {
+    assetId: "img-" + (await sha256Hex(bytes)).slice(0, 12),
+    contentType: blob.type as ValidatedAsset["contentType"],
+    byteLength: bytes.byteLength,
+    bytes,
+  };
 }
