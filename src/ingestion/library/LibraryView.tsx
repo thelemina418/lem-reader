@@ -72,6 +72,8 @@ import { BookRow } from "./BookRow";
 // Issue #207 — the shelf of book covers (Covers mode) and its setting.
 import { Shelf } from "./Shelf";
 import { booksShownAs } from "./booksShownAs";
+import { shelfCoverSize } from "./shelfCoverSize";
+import { ShelfCoverSizeSlider } from "./ShelfCoverSizeSlider";
 import { ContinueReadingStrip } from "./ContinueReadingStrip";
 import { deriveResumeTargets } from "./resumeTarget";
 // Issue #38 — the ambient reading-stats strip + its pure derivations.
@@ -802,6 +804,8 @@ export function LibraryView({
   // Issue #207 — Covers mode (the per-device default) shows the Books
   // section as the shelf; Rows mode as book rows.
   const showCovers = booksShownAs(settings.booksShownAs) === "covers";
+  // Issue #244 — the shelf's cover size step (a device setting).
+  const coverSize = shelfCoverSize(settings.shelfCoverSize);
 
   // Issue #241 — Continue reading: every in-progress reading, most recently
   // read first (the ONE resume-target derivation), whatever the view —
@@ -1033,13 +1037,22 @@ export function LibraryView({
           collapsed={collapsed("books")}
           onToggle={() => toggleSection("books")}
           controls={
-            <LibrarySortSelect
-              id="library-sort-books"
-              label="Sort books by"
-              options={BOOK_SORT_OPTIONS}
-              sort={booksSort}
-              onSortChange={(next) => update({ bookSort: next })}
-            />
+            <>
+              <LibrarySortSelect
+                id="library-sort-books"
+                label="Sort books by"
+                options={BOOK_SORT_OPTIONS}
+                sort={booksSort}
+                onSortChange={(next) => update({ bookSort: next })}
+              />
+              {/* Issue #244 — only the shelf has covers to size. */}
+              {showCovers && (
+                <ShelfCoverSizeSlider
+                  size={coverSize}
+                  onSizeChange={(next) => update({ shelfCoverSize: next })}
+                />
+              )}
+            </>
           }
         >
           {orderedBooks.length === 0 ? (
@@ -1057,6 +1070,7 @@ export function LibraryView({
                     <Shelf
                       books={group.items}
                       headingLevel={groupedBooks !== null ? 4 : 3}
+                      coverSize={coverSize}
                       snapshot={snapshot}
                       onReprocess={(book) => setReprocessBook(book)}
                       onEdit={(book, opener) => {

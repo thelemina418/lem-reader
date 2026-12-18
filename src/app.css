@@ -5365,6 +5365,24 @@ mark.highlight[data-located] {
   align-items: center;
   gap: var(--space-sm);
 }
+/* Issue #244 — the shelf's Cover size slider beside the Books sort: a
+   visible label in the chrome voice and a compact native range with the
+   44px touch height. Token-only; zero motion properties. */
+.shelf-cover-size {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.shelf-cover-size input[type="range"] {
+  width: 7rem;
+  min-height: var(--touch);
+  margin: 0;
+  accent-color: var(--accent);
+}
 .library-section-body[hidden] {
   display: none;
 }
@@ -6654,29 +6672,59 @@ dialog.book-remove-confirm {
 .shelf {
   container: shelf / inline-size;
   margin-block-start: var(--space-md);
+  /* Issue #244 — the cover width, one of the Cover size slider's steps,
+     set inline by Shelf.tsx (src/ingestion/library/shelfCoverSize.ts);
+     10.5rem is the default (middle) step. */
+  --shelf-cover: 10.5rem;
 }
-/* Covers keep a 136–168px width band; the column count follows the room.
-   Below two full covers' width the shelf holds two shrinking columns, then
-   one — it never scrolls sideways. */
+/* Covers keep the chosen width; the column count follows the room. Below
+   two full covers' width the shelf holds two shrinking columns down to
+   the floor width, then one cover as wide as the room allows — it never
+   scrolls sideways. At the default size and the one below, the floor is
+   6rem; the smallest covers never shrink (the floor is the cover), and
+   larger ones shrink less (11rem at Large, none at Largest), so a reader
+   who chose big covers gets one big cover per row on a phone rather than
+   two default-sized ones.
+
+   One track formula does it without per-size breakpoints (container query
+   conditions cannot read custom properties). With W the shelf's width
+   (100%) and g the column gap, each column is at most
+     min(cover, max((W - g) / 2, one-column))
+   where one-column is W below two floor covers' width and 0 above it (the
+   clamp(…, (x) * 9999, …) step). auto-fill counts columns by that maximum,
+   so: W ≥ 2·cover + g → covers at full width; 2·floor + g ≤ W below that
+   → exactly two columns of (W - g) / 2 (less half a pixel, so rounding
+   never drops the count to one); narrower → one column of min(cover, W). */
 .shelf-grid {
+  --shelf-gap: var(--space-lg);
+  --shelf-cover-floor: min(var(--shelf-cover), max(6rem, calc(var(--shelf-cover) * 2 - 15rem)));
+  --shelf-one-column: clamp(
+    0px,
+    calc((var(--shelf-cover-floor) * 2 + var(--shelf-gap) - 100%) * 9999),
+    100%
+  );
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 10.5rem));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      0,
+      min(
+        var(--shelf-cover),
+        max(calc((100% - var(--shelf-gap)) / 2 - 0.5px), var(--shelf-one-column))
+      )
+    )
+  );
   justify-content: start;
   align-items: start;
-  gap: var(--space-xl) var(--space-lg);
+  gap: var(--space-xl) var(--shelf-gap);
 }
 @container shelf (max-width: 22.5rem) {
   .shelf-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-lg) var(--space-md);
-  }
-}
-@container shelf (max-width: 13rem) {
-  .shelf-grid {
-    grid-template-columns: minmax(0, 10.5rem);
+    --shelf-gap: var(--space-md);
+    row-gap: var(--space-lg);
   }
 }
 .shelf-book {
@@ -6709,7 +6757,9 @@ a.shelf-link:hover .shelf-title {
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
-  font-size: 17px;
+  /* 17px from the default cover size up; under the smallest covers
+     (issue #244) it eases to 14px so a word still fits the column. */
+  font-size: clamp(14px, calc(var(--shelf-cover) * 0.16), 17px);
   line-height: 1.3;
   overflow-wrap: anywhere;
 }

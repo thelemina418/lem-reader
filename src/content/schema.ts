@@ -1132,6 +1132,9 @@ export const PROGRESS_MEASURES = [
 /** Issue #207 — how the library shows books (CONTEXT.md "Shelf"): as
  * covers on the shelf, or as rows among the articles. */
 export const BOOKS_SHOWN_AS = ["covers", "rows"] as const;
+/** Issue #244 — the shelf's cover size steps (CONTEXT.md "Shelf"), smallest
+ * to largest; the widths live in src/ingestion/library/shelfCoverSize.ts. */
+export const SHELF_COVER_SIZES = [1, 2, 3, 4, 5] as const;
 /** Issue #241 — the orders a library section offers (CONTEXT.md "Library
  * section"). "recently-opened" is the stored name of the order the reader
  * sees as "Recently read" (stored values keep their names, the ADR 0020
@@ -1503,6 +1506,22 @@ const ReaderSettingsObjectSchema = z.object({
     .array(z.enum(LIBRARY_SECTION_IDS))
     .max(LIBRARY_SECTION_IDS.length)
     .optional(),
+  // Issue #244 — the shelf's cover size (CONTEXT.md "Shelf"), a step from
+  // the Books section header's slider: a device setting in the booksShownAs
+  // mould (an ADDITIVE OPTIONAL, no hydration default, no schemaVersion
+  // bump). Absence READS as the middle step, the shelf's original size
+  // (src/ingestion/library/shelfCoverSize.ts is the one place absence is
+  // interpreted). Closed set (T-02-01): an out-of-range step fails parse.
+  // Kept LAST.
+  shelfCoverSize: z
+    .union([
+      z.literal(SHELF_COVER_SIZES[0]),
+      z.literal(SHELF_COVER_SIZES[1]),
+      z.literal(SHELF_COVER_SIZES[2]),
+      z.literal(SHELF_COVER_SIZES[3]),
+      z.literal(SHELF_COVER_SIZES[4]),
+    ])
+    .optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1514,6 +1533,8 @@ export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number
 export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
 /** Issue #207 — the library's book display ("covers" or "rows"). */
 export type BooksShownAs = (typeof BOOKS_SHOWN_AS)[number];
+/** Issue #244 — a shelf cover size step. */
+export type ShelfCoverSize = (typeof SHELF_COVER_SIZES)[number];
 /** Issue #241 — a Books section order. */
 export type BookSort = (typeof BOOK_SORTS)[number];
 /** Issue #241 — an Articles section order (the book orders plus Source). */

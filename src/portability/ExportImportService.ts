@@ -756,6 +756,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       bookSort: p.bookSort,
       articleSort: legacyLibrarySortApplied ? undefined : p.articleSort,
       collapsedLibrarySections: p.collapsedLibrarySections,
+      // Issue #244 — the shelf's cover size: an additive optional, present
+      // only when the export carried it.
+      shelfCoverSize: p.shelfCoverSize,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

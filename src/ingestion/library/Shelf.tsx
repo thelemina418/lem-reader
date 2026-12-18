@@ -10,16 +10,20 @@
 // reading (the last-read chapter, else the first — the book row's resume
 // rule), with the title, author and book progress always set as text below
 // the cover, and the book actions button (Chapters → the book page,
-// Reading details, Reprocess, Remove). The grid wraps and never scrolls sideways: covers
-// shrink to a minimum size, then the shelf drops to two columns, then one
-// (container queries in app.css).
-import type { Book } from "../../content/schema";
+// Reading details, Reprocess, Remove). The grid wraps and never scrolls sideways:
+// covers keep the reader's chosen width (issue #244 — the --shelf-cover custom
+// property, from the Books section's Cover size slider) while it fits; up to
+// the default size a narrow shelf keeps two shrinking columns, then one
+// (app.css).
+import type { CSSProperties } from "react";
+import type { Book, ShelfCoverSize } from "../../content/schema";
 import { BookActions } from "./BookActions";
 import { BookCover } from "./BookCover";
 import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { summarizeBook } from "./bookSummary";
 import type { LibrarySnapshot } from "./librarySnapshot";
 import { RowProgress } from "./RowAnatomy";
+import { DEFAULT_SHELF_COVER_SIZE, shelfCoverWidth } from "./shelfCoverSize";
 
 /** The tiles' title level: h3 under the section's h2, h4 under a group
  * heading. */
@@ -28,6 +32,8 @@ type ShelfHeadingLevel = 3 | 4;
 interface ShelfProps {
   books: readonly Book[];
   headingLevel?: ShelfHeadingLevel;
+  /** Issue #244 — the covers' size step. */
+  coverSize?: ShelfCoverSize;
   snapshot: LibrarySnapshot;
   onReprocess: (book: Book) => void;
   onRemove: (book: Book) => void;
@@ -39,14 +45,16 @@ interface ShelfProps {
 export function Shelf({
   books,
   headingLevel = 3,
+  coverSize = DEFAULT_SHELF_COVER_SIZE,
   snapshot,
   onReprocess,
   onRemove,
   onEdit,
 }: ShelfProps) {
   if (books.length === 0) return null;
+  const style = { "--shelf-cover": shelfCoverWidth(coverSize) } as CSSProperties;
   return (
-    <div className="shelf">
+    <div className="shelf" style={style}>
       <ul className="shelf-grid">
         {books.map((book) => (
           <ShelfTile

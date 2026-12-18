@@ -13,7 +13,10 @@
 //   - export → import carries the cover to a fresh library;
 //   - the book page for a book that is not there is a calm not-found page;
 //   - axe-clean library (Covers) and book page; no sideways scroll at 360,
-//     320 and 200% zoom; 44px targets; nothing animates under reduced motion.
+//     320 and 200% zoom; 44px targets; nothing animates under reduced motion;
+//   - the Cover size slider (issue #244) resizes the covers, from the
+//     keyboard too, is kept across a reload, shows only with covers and an
+//     open Books section, and its largest step never scrolls sideways.
 //
 // WebKit cannot put Blobs into IndexedDB under Playwright (the Phase 20
 // boundary), so the cover cells skip it like every other image-save cell.
@@ -424,6 +427,110 @@ test.describe("the shelf (issue #207)", () => {
       ).toBeVisible();
       await expect(page.locator(".book-chapter-list > li")).toHaveCount(2);
       await expectNoSidewaysScroll(page, `book page @${width}`);
+    }
+  });
+
+  test("Cover size (issue #244): resizes the covers, keyboard-operable, kept across reload, only with covers", async ({
+    page,
+  }) => {
+    await seedShelf(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openLibrary(page, "#/all");
+    await expect(tileTitles(page)).toHaveCount(3);
+    const slider = page.getByRole("slider", { name: "Cover size" });
+    const coverWidth = () =>
+      shelf(page)
+        .locator(".book-cover-box")
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().width);
+
+    // The default is the middle step: the shelf's original 168px covers.
+    await expect(slider).toHaveValue("3");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Medium");
+    expect(await coverWidth()).toBeCloseTo(168, 0);
+
+    // Arrow keys step it; each step resizes the covers, which keep 2:3.
+    await slider.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue("4");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Large");
+    await expect.poll(coverWidth).toBeCloseTo(208, 0);
+    await page.keyboard.press("End");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Largest");
+    await expect.poll(coverWidth).toBeCloseTo(256, 0);
+    const box = (await shelf(page).locator(".book-cover-box").first().boundingBox())!;
+    expect(box.height / box.width).toBeCloseTo(1.5, 1);
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Smallest");
+    await expect.poll(coverWidth).toBeCloseTo(88, 0);
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue("2");
+    await expect.poll(coverWidth).toBeCloseTo(128, 0);
+
+    // Kept on this device: stored, and restored after a reload.
+    await expect
+      .poll(
+        async () =>
+          ((await readRow(page, "settings", "reader-prefs"))?.value as { shelfCoverSize?: number })
+            ?.shelfCoverSize,
+      )
+      .toBe(2);
+    await openLibrary(page, "#/all");
+    await expect(tileTitles(page)).toHaveCount(3);
+    await expect(slider).toHaveValue("2");
+    expect(await coverWidth()).toBeCloseTo(128, 0);
+
+    // Hidden while the Books section is collapsed, like its sort.
+    const toggle = page.getByRole("button", { name: /^Books/ });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(slider).toHaveCount(0);
+    await toggle.click();
+    await expect(slider).toBeVisible();
+
+    // Rows has no covers to size: no slider.
+    const panel = await openSettingsPanel(page);
+    await expandSettingsGroup(page, "Appearance");
+    await panel
+      .getByRole("group", { name: "Books shown as" })
+      .getByRole("radio", { name: "Rows" })
+      .check();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(page.locator(".library-list > li.book-row")).toHaveCount(3);
+    await expect(slider).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Sort books by" })).toBeVisible();
+  });
+
+  test("Cover size (issue #244): several small covers per row on a phone; the largest never scrolls sideways", async ({
+    page,
+  }) => {
+    await seedShelf(page);
+    const columns = () =>
+      shelf(page)
+        .locator(".shelf-grid")
+        .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+    await page.setViewportSize({ width: 375, height: 800 });
+    await openLibrary(page, "#/all");
+    await expect(tileTitles(page)).toHaveCount(3);
+    const slider = page.getByRole("slider", { name: "Cover size" });
+    await slider.focus();
+    await page.keyboard.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Smallest");
+    await expect.poll(columns, "smallest @375").toBeGreaterThanOrEqual(3);
+    await expectNoSidewaysScroll(page, "smallest @375");
+
+    await page.keyboard.press("End");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Largest");
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(columns, `largest @${width}`).toBe(1);
+      await expectNoSidewaysScroll(page, `largest @${width}`);
+      const shelfBox = (await shelf(page).boundingBox())!;
+      const coverBox = (await shelf(page).locator(".book-cover-box").first().boundingBox())!;
+      expect(coverBox.x + coverBox.width, `cover inside the shelf @${width}`).toBeLessThanOrEqual(
+        shelfBox.x + shelfBox.width + 0.5,
+      );
     }
   });
 });
