@@ -744,12 +744,12 @@ test.describe("Collections editing (issue #243)", () => {
     const firstTrigger = entryActionsButton(page, ARTICLE_TITLE);
     await firstTrigger.focus();
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Tab");
-    await expect(
+    await focusNextCollectionControl(
+      page,
       entryRow(page, ARTICLE_TITLE).getByRole("button", {
         name: `Move down: ${ARTICLE_TITLE}, position 1 of 2`,
       }),
-    ).toBeFocused();
+    );
     await page.keyboard.press("Enter");
 
     // The ONE polite region announces the outcome WITH the new position.
@@ -1103,8 +1103,7 @@ test.describe("Collections editing (issue #243)", () => {
     // The calm next step WORKS without finding the control again: Enter
     // reopens the same menu, Tab reaches Move up, Enter retries.
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Tab");
-    await expect(moveUpItem).toBeFocused();
+    await focusNextCollectionControl(page, moveUpItem);
     await page.keyboard.press("Enter");
     await expect(
       page.getByText(`Moved up — “${BOOK_TITLE}” is now position 1 of 2.`),

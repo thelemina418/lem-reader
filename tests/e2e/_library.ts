@@ -19,7 +19,17 @@ export const LIBRARY_HEADING = DEFAULT_LIBRARY_NAME;
 export async function openRowMenu(row: Locator): Promise<Locator> {
   const actions = row.locator(":scope > article > .library-row-actions");
   const toggle = actions.locator(".overflow-menu-trigger");
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    // Another row's open menu floats over the rows below it (it is a
+    // popover), so close it first, as a reader would, before reaching
+    // this row's button.
+    const page = row.page();
+    if ((await page.locator('.overflow-menu-trigger[aria-expanded="true"]').count()) > 0) {
+      await page.keyboard.press("Escape");
+      await expect(page.locator('.overflow-menu-trigger[aria-expanded="true"]')).toHaveCount(0);
+    }
+    await toggle.click();
+  }
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   return actions.locator(".overflow-menu-list");
 }
