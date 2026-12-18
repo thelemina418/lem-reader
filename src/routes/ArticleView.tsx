@@ -98,6 +98,7 @@ import { PageTurnControls, isFormField } from "../reader/PageTurnControls";
 import type { PageTurnResult } from "../reader/PaginatedSurface";
 // Issue #211 — Block stepping (CONTEXT.md "Block stepping").
 import { useBlockStepping } from "../reader/useBlockStepping";
+import { blockStepScroll } from "../reader/blockStepScroll";
 import type { BlockStepTarget } from "../reader/blockStepping";
 // Issue #238 — the cancellation-safe whole-book chapter handoff (intent,
 // deferred route assignment, supersession, once-per-generation arrival).
@@ -1707,6 +1708,7 @@ export function ArticleView({
     article,
     articleEl,
     enabled: settings.blockStepping ?? false,
+    scrollPlacement: blockStepScroll(settings.blockStepScroll),
     setEnabled: (on) => update({ blockStepping: on }),
     turnRef: blockStepTurnRef,
     readAloudActive: transportIsActive(readAloudState),

@@ -66,6 +66,13 @@ export const METADATA_HOSTNAMES = [
   "metadata.amazonaws.com",
 ] as const;
 
+/** The largest serialized ingest response a host may return. Vercel refuses
+ * a function response over 4.5MB, which the client could only show as the
+ * generic error; the Vercel adapter refuses a larger result with the
+ * request's own `*-too-large` reason instead (ADR 0026). Headroom under
+ * 4.5MB for headers. */
+export const MAX_FUNCTION_RESPONSE_BYTES = 4_400_000;
+
 // ── Phase 11 — PDF intake resource caps (Plan 11-01 Task 2; T-11-01 DoS) ─────
 // Values from 11-PATTERNS.md §server/limits.ts + the planner resolutions of
 // 11-RESEARCH Open Question 2 (timeout mirrors REQUEST_TIMEOUT_MS) and the
@@ -78,16 +85,22 @@ export const METADATA_HOSTNAMES = [
 import { PDF_MAX_BYTES } from "../src/ingestion/types";
 export { PDF_MAX_BYTES };
 
-/** Maximum page count of an admitted PDF (T-11-01 DoS cap). ~500 pages covers
- * book-length documents while bounding extraction work; a document over this
- * refuses with `pdf-too-large` BEFORE parsing begins. */
-export const PDF_MAX_PAGES = 500;
+/** Maximum page count of an admitted PDF (T-11-01 DoS cap). Raised from 500
+ * to 1500 when a real 1,020-page history (4.7MB, text layer intact) was
+ * refused: it converts in ~12.5s to a ~2.7MB response. 1500 still bounds
+ * extraction work, and keeps a typical book's response under Vercel's 4.5MB
+ * response-body cap (a denser book over it refuses with `pdf-too-large` via
+ * MAX_FUNCTION_RESPONSE_BYTES rather than failing). A document over this refuses with `pdf-too-large`
+ * BEFORE parsing begins. */
+export const PDF_MAX_PAGES = 1500;
 
-/** PDF extraction timeout (AbortSignal cap) — mirrors REQUEST_TIMEOUT_MS above
- * (planner resolution of 11-RESEARCH Open Question 2): Workers CPU limit is
- * 30s on most plans and text extraction is CPU-bound, so the same wall-clock
- * generosity/tightness tradeoff applies. */
-export const PDF_EXTRACTION_TIMEOUT_MS = 30_000;
+/** PDF extraction timeout. Originally 30s to mirror REQUEST_TIMEOUT_MS and the
+ * Workers CPU limit; production now runs on Vercel Node functions (300s
+ * default duration), and a book near PDF_MAX_PAGES needs more than 30s on a
+ * cold, shared function CPU (the 1,020-page reference book takes ~12.5s on a
+ * fast dev machine). 120s leaves that headroom while still refusing a
+ * pathological document well inside the function's own limit. */
+export const PDF_EXTRACTION_TIMEOUT_MS = 120_000;
 
 /** MAX_IMAGE_PIXELS — the pdf.js image-decompression bomb cap. PROVENANCE
  * CORRECTION: this is TOTAL PIXELS (width×height ≈ 16 megapixels), NOT bytes —

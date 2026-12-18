@@ -1,7 +1,9 @@
-// scripts/build-api.mjs — esbuild driver for the Vercel /api/ingest function.
+// scripts/build-api.mjs — esbuild driver for the Vercel /api functions.
 //
-// Bundles api-src/ingest.ts → api/ingest.js (gitignored) as ONE self-contained
-// ESM file. Debug session vercel-ingest-500 (2026-08-21, fix 2):
+// Bundles each api-src entry → api/<name>.js (gitignored) as ONE
+// self-contained ESM file: api-src/ingest.ts → api/ingest.js, and the
+// staged-upload token route api-src/ingest-upload.ts → api/ingest-upload.js
+// (ADR 0026). Debug session vercel-ingest-500 (2026-08-21, fix 2):
 //   - fix 1 (--packages=external) crashed in prod with ERR_REQUIRE_ESM:
 //     @vercel/nft's traced node_modules subset let CJS html-encoding-sniffer
 //     require() the ESM-only @exodus/bytes/encoding-lite.js subpath. Bundling
@@ -152,8 +154,10 @@ function assertSelfContained(outfile) {
   }
 }
 
+const ENTRIES = ["ingest", "ingest-upload"];
+
 await build({
-  entryPoints: ["api-src/ingest.ts"],
+  entryPoints: Object.fromEntries(ENTRIES.map((name) => [name, `api-src/${name}.ts`])),
   bundle: true,
   platform: "node",
   format: "esm",
@@ -162,10 +166,12 @@ await build({
   banner: {
     js: "import { createRequire as __nodeRequireFactory } from 'module'; const require = __nodeRequireFactory(import.meta.url);",
   },
-  outfile: "api/ingest.js",
+  outdir: "api",
   plugins: [jsdomDefaultStylesheetPlugin, cssTreeJsonInlinePlugin, jsdomSyncXhrWorkerPlugin],
   logLevel: "info",
 });
 
-assertSelfContained(fileURLToPath(new URL("../api/ingest.js", import.meta.url)));
+for (const name of ENTRIES) {
+  assertSelfContained(fileURLToPath(new URL(`../api/${name}.js`, import.meta.url)));
+}
 console.log("build-api: self-containment assertions passed");

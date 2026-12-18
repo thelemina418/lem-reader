@@ -135,6 +135,17 @@ Done once per Vercel project; repeat only when recreating it.
    `thelemina` project.
 3. **Git integration** stays disconnected on the Vercel project, so Vercel
    never builds on its own.
-4. **Live checks** after setup: one push to `main` updates Next and leaves
+4. **Staged-upload Blob store** ([ADR 0026](../../docs/adr/0026-large-uploads-are-staged-in-private-blob-storage.md)):
+   create a **private** Blob store and connect it to the `lem-reader` project
+   for the Production environment (Next and Production both use it), e.g.
+   `vercel blob create-store keepbook-ingest-uploads --access private`, then
+   `vercel storage connect keepbook-ingest-uploads`. Confirm
+   `BLOB_READ_WRITE_TOKEN` is set on the project (`vercel env ls`): client
+   upload tokens are signed with it. Until it is set,
+   `GET /api/ingest-upload` answers `{"staging":false}` and PDF/EPUB files
+   over ~3MB fail with the generic error, as they did before. Check:
+   `curl https://next.reader.thelemina.dev/api/ingest-upload` returns
+   `{"staging":true}` after the next deploy, then add a PDF over 4MB on Next.
+5. **Live checks** after setup: one push to `main` updates Next and leaves
    Production unchanged; one matching release promotes; one deliberately
    mismatched release fails without promoting.

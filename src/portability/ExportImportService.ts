@@ -772,6 +772,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // The reader bar's look: an additive optional, present only when the
       // export carried it.
       readerBarLook: p.readerBarLook,
+      // Block stepping's scroll placement: an additive optional, present
+      // only when the export carried it.
+      blockStepScroll: p.blockStepScroll,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {
