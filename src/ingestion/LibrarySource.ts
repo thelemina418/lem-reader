@@ -32,7 +32,7 @@ import {
   isStarterRemoved,
 } from "../persistence/starterArticleStore";
 import { db } from "../persistence/db";
-import type { AssetRecordRow } from "../persistence/db";
+import type { AssetRecordRow, KeptFileRecordRow } from "../persistence/db";
 // Issue #245 — the delete-time collection-reference cleanup rides this
 // module's cascade transaction (ADR 0011 — deleting the work removes its
 // references inside the SAME boundary).
@@ -161,11 +161,16 @@ export class DexieLibrarySource implements ArticleRepository {
    *
    * Issue #208 — the corrections Contents review made (heading edits, ADR
    * 0014) land in the SAME transaction: the article is never saved without
-   * the changes the reader asked for, nor they without it. */
+   * the changes the reader asked for, nor they without it.
+   *
+   * Issue #234 (ADR 0026) — a PDF added to open in Printed pages keeps its
+   * file: the kept-file row lands in the SAME transaction, so the article
+   * never claims Printed pages without its file. */
   async saveIfAbsent(
     article: CanonicalArticle,
     assets: ValidatedAsset[] = [],
     corrections: readonly Correction[] = [],
+    keptFile?: KeptFileRecordRow,
   ): Promise<boolean> {
     const { stamped, rows } = articleRowsForSave(article, assets);
     const record: CorrectionsRecord | null =
@@ -177,12 +182,17 @@ export class DexieLibrarySource implements ArticleRepository {
             updatedAt: new Date().toISOString(),
           }
         : null;
-    return db.transaction("rw", [db.articles, db.assets, db.corrections], async () => {
-      if (await db.articles.get(article.id)) return false;
-      await writeArticleRows(stamped, rows);
-      if (record !== null) await db.corrections.put(record);
-      return true;
-    });
+    return db.transaction(
+      "rw",
+      [db.articles, db.assets, db.corrections, db.keptFiles],
+      async () => {
+        if (await db.articles.get(article.id)) return false;
+        await writeArticleRows(stamped, rows);
+        if (record !== null) await db.corrections.put(record);
+        if (keptFile !== undefined) await db.keptFiles.put(keptFile);
+        return true;
+      },
+    );
   }
 
   /** Remember a successfully resolved URL without changing article content.
@@ -262,6 +272,7 @@ export class DexieLibrarySource implements ArticleRepository {
         db.completions,
         db.pdfRepairs,
         db.corrections,
+        db.keptFiles,
       ],
       async () => {
         // Issue #245 — the collection-reference strip runs FIRST, inside
@@ -293,6 +304,8 @@ export class DexieLibrarySource implements ArticleRepository {
         await db.pdfRepairs.delete(id);
         // Spec #68 / #71 — the article's corrections go with it (ADR 0014).
         await db.corrections.delete(id);
+        // Issue #234 (ADR 0026) — a PDF kept for its Printed pages goes too.
+        await db.keptFiles.delete(id);
         if (id === STARTER_ARTICLE_ID) {
           await db.settings.put({ key: STARTER_CHOICE_KEY, value: true });
         }

@@ -95,8 +95,10 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
           <>
             <p>
               Process {effectiveBookTitle(book)} again with current ingestion, as a whole book.
-              Keepbook does not keep original files, so choose the {fileKind} you added; it is
-              checked against the fingerprint saved then. Previewing does not change this book.
+              {book.printedPages === true
+                ? ` Choose the ${fileKind} you added; it is checked against the fingerprint saved then.`
+                : ` Keepbook keeps an original file only while printed pages are on, so choose the ${fileKind} you added; it is checked against the fingerprint saved then.`}{" "}
+              Previewing does not change this book.
             </p>
             <label htmlFor={inputId}>Original {fileKind}</label>
             <input

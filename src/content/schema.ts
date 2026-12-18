@@ -622,6 +622,19 @@ export const ArticleSchema = z.object({
   // only the reader-override keys), and the v3 Dexie `addedAt` index
   // (db.ts) already reserved the slot.
   addedAt: z.string().datetime().optional(),
+  // Issue #234 (ADR 0026, CONTEXT.md "Printed pages") — the reader turned on
+  // Printed pages for this PDF article: Keepbook keeps its PDF (the
+  // keptFiles store, keyed by this id) and offers its own pages beside the
+  // text. A reader choice, never guessed: Reprocessing carries it over
+  // (READER_OWNED) and it travels in export/import with the kept file. Set
+  // only on a standalone PDF article; a PDF book's chapters are covered by
+  // the book's own flag. Additive-optional (Pitfall 9): absent = off.
+  printedPages: z.literal(true).optional(),
+  // Issue #234 (ADR 0026) — the view this article was last read in, so it
+  // opens there again: "printed-pages" while Printed pages are on (for this
+  // article, or for its PDF book). Absent = the text. A reader choice like
+  // printedPages above. Additive-optional (Pitfall 9).
+  lastView: z.literal("printed-pages").optional(),
 });
 
 // Inferred types — also re-exported from types.ts. Schemas are the single
@@ -766,6 +779,12 @@ export const BookSchema = z.object({
     .array(UnplacedOutlineEntrySchema)
     .max(MAX_UNPLACED_OUTLINE_ENTRIES)
     .optional(),
+  // Issue #234 (ADR 0026) — Printed pages are on for this PDF book: ONE kept
+  // PDF for the whole book (the keptFiles store, keyed by this id), and
+  // each chapter shows the pages its text spans. A reader choice: book
+  // Reprocessing carries it over. Additive-optional (Pitfall 9): absent =
+  // off (and every EPUB book).
+  printedPages: z.literal(true).optional(),
 });
 export type Book = z.infer<typeof BookSchema>;
 
