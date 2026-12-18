@@ -23,8 +23,14 @@
 // throw is wrapped to a typed IngestionResponse). T-7-25 (Tampering, malformed
 // IngestionResponse) is mitigated downstream by IngestionClient's
 // ArticleSchema.parse re-validation (STATE-04 defense-in-depth on the read).
+import { IngestionError } from "./errors";
 import { ingest, type IngestOptions } from "./ingest";
-import type { IngestionRequest, IngestionResponse } from "../src/ingestion/types";
+import { isStagedUploadBody, resolveStagedUpload, type StagedUploadStore } from "./stagedUpload";
+import type {
+  IngestionFailureReason,
+  IngestionRequest,
+  IngestionResponse,
+} from "../src/ingestion/types";
 
 export interface IngestAdapterResult {
   status: number;
@@ -45,10 +51,17 @@ export interface IngestAdapterResult {
  *
  * `options.signal` is the inbound request's abort signal (Request.signal,
  * or the dev middleware's close-driven controller), passed to `ingest`.
+ *
+ * `stagedUploads` is the object store a host with staged uploads provides
+ * (ADR 0026 — production's Vercel Blob). A `{ staged }` body is read back
+ * into the ordinary `{ pdf | epub }` request first; a host without a store
+ * refuses it as `server-error` (the client only stages when the host says
+ * staging is available).
  */
 export async function handleIngestBody(
   body: unknown,
   options: IngestOptions = {},
+  stagedUploads?: StagedUploadStore,
 ): Promise<IngestAdapterResult> {
   // Body-shape guard: a non-object body cannot be an IngestionRequest; the
   // orchestrator would throw, which the catch in `ingest()` wraps to the
@@ -61,8 +74,48 @@ export async function handleIngestBody(
     };
   }
 
+  if (isStagedUploadBody(body)) {
+    if (stagedUploads === undefined) {
+      return { status: 400, body: { ok: false, reason: "server-error" } };
+    }
+    try {
+      body = await resolveStagedUpload(body, stagedUploads);
+    } catch (err) {
+      const reason = err instanceof IngestionError ? err.reason : "server-error";
+      return { status: 400, body: { ok: false, reason } };
+    }
+  }
+
   // Spec #81 — the wrapper's request abort signal (the client went away)
   // stops the article's media work; the ingest itself still completes.
   const result = await ingest(body as IngestionRequest, options);
   return result.ok ? { status: 200, body: result } : { status: 400, body: result };
+}
+
+/**
+ * capResponseSize — refuse a result whose serialized body would exceed
+ * `maxBytes` (a host's response cap) with the request's own size refusal:
+ * `pdf-too-large` / `epub-too-large` for an upload (direct or staged),
+ * `response-too-large` otherwise. Returns the serialized body so the caller
+ * does not stringify twice.
+ */
+export function capResponseSize(
+  requestBody: unknown,
+  result: IngestAdapterResult,
+  maxBytes: number,
+): { status: number; json: string } {
+  const json = JSON.stringify(result.body);
+  if (Buffer.byteLength(json, "utf8") <= maxBytes) return { status: result.status, json };
+  const refusal: IngestionResponse = { ok: false, reason: tooLargeReasonFor(requestBody) };
+  return { status: 400, json: JSON.stringify(refusal) };
+}
+
+function tooLargeReasonFor(body: unknown): IngestionFailureReason {
+  if (typeof body === "object" && body !== null) {
+    const staged = (body as { staged?: { format?: unknown } }).staged;
+    const format = staged?.format ?? ("pdf" in body ? "pdf" : "epub" in body ? "epub" : null);
+    if (format === "pdf") return "pdf-too-large";
+    if (format === "epub") return "epub-too-large";
+  }
+  return "response-too-large";
 }

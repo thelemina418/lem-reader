@@ -154,6 +154,37 @@ export const PDF_MAX_BYTES = 10 * 1024 * 1024;
  */
 export const EPUB_MAX_BYTES = 10 * 1024 * 1024;
 
+// ── Staged uploads — large PDF/EPUB files past the host's body cap (ADR 0026) ─
+// Vercel refuses a function request body over 4.5MB before our code runs, and
+// a PDF/EPUB travels base64-in-JSON (~4/3 inflation), so any file over ~3.3MB
+// never reached the pipeline in production. A file whose JSON body would pass
+// DIRECT_UPLOAD_MAX_BODY_CHARS is instead uploaded by the browser to a
+// PRIVATE, short-lived object store (staging); /api/ingest then reads it from
+// there by pathname, deletes it, and runs the SAME pipeline on the same bytes.
+// The staged request carries a pathname only — never a URL — so the server
+// never fetches an address the client chose (SSRF stays closed).
+
+/** The largest JSON body (in characters ≈ bytes) the client posts directly.
+ * Under Vercel's 4.5MB request cap with headroom for the JSON envelope. */
+export const DIRECT_UPLOAD_MAX_BODY_CHARS = 4_000_000;
+
+/** Every staged object lives under this prefix; nothing else is ever read. */
+export const STAGED_UPLOAD_PREFIX = "ingest-uploads/";
+
+/** A staged pathname: the prefix, a client UUID, the store's random suffix,
+ * and the format's extension. Checked on BOTH the token route (what may be
+ * uploaded) and the ingest route (what may be read and deleted). */
+export const STAGED_UPLOAD_PATHNAME = /^ingest-uploads\/[A-Za-z0-9-]{8,80}\.(pdf|epub)$/;
+
+export const StagedUploadRequestSchema = z.strictObject({
+  staged: z.strictObject({
+    format: z.enum(["pdf", "epub"]),
+    pathname: z.string().regex(STAGED_UPLOAD_PATHNAME),
+  }),
+  filename: z.string().optional(),
+});
+export type StagedUploadRequest = z.infer<typeof StagedUploadRequestSchema>;
+
 // ── Phase 20 — image asset caps (Plan 20-01 Task 1; IMG-02; T-20-03/T-20-04) ─
 // D20-11: these numbers are GENEROUS bomb-stoppers, corpus-tunable — they stop
 // decode bombs, huge originals, and image-spam pages, NOT ordinary reading
