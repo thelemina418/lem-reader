@@ -51,7 +51,11 @@ const BOOK = BookSchema.parse({
   addedAt: "2026-08-23T00:00:00.000Z",
 });
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, browserName }) => {
+  test.skip(
+    browserName === "webkit",
+    "WebKit engine boundary: Playwright's WebKit cannot put Blob values into IndexedDB (tests/e2e/imagery/_helpers.ts), and saving a cover stores one; chromium/firefox carry the proof, as for the shelf's cover cells",
+  );
   await prepareFreshPage(page);
   await seedRows(page, {
     books: [BOOK] as unknown as Record<string, unknown>[],
