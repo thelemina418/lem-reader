@@ -185,6 +185,7 @@ import { HighlightControls } from "../reader/annotations/HighlightControls";
 // room (a device setting), the modal sheet otherwise.
 import {
   HighlightsAndNotes,
+  NOT_SHOWN_ON_PRINTED_PAGE,
   focusDockedPanel,
   focusInDockedPanel,
 } from "../reader/annotations/HighlightsAndNotes";
@@ -278,6 +279,9 @@ import { useNoticeHide } from "../reader/useNoticeHide";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
 import { useFullPageReading } from "../reader/useFullPageReading";
 import { FullPageExit } from "../reader/FullPageExit";
+import { PrintedPagesView, type PrintedPagesHandle } from "../reader/printedPages/PrintedPagesView";
+import { shownBlockPages } from "../reader/printedPages/placement";
+import { saveLastView, type PrintedPagesOwner } from "../persistence/printedPagesStore";
 
 /**
  * 260820 giant-article freeze: the referentially-stable empty highlights
@@ -1153,6 +1157,19 @@ export function ArticleView({
   // written by entering or leaving. While it is up the reading <article> is
   // unmounted, so every reading-surface listener (scroll save, anchor
   // capture, selection toolbar, mark activation, page turns, M) goes inert.
+  // Issue #234 (ADR 0026) — Printed pages: a PDF's own pages beside its
+  // text. Like the Correction view it replaces the reading surface while it
+  // is up and is not a reading mode; `from` is the mode to return to and
+  // `offset` the reading position carried in.
+  const [printedEntry, setPrintedEntry] = useState<{
+    from: "paginated" | "scrolling";
+    offset: number;
+  } | null>(null);
+  const printedActiveRef = useRef(false);
+  printedActiveRef.current = printedEntry !== null;
+  const printedViewRef = useRef<PrintedPagesHandle | null>(null);
+  const [printedNotShown, setPrintedNotShown] = useState<ReadonlySet<string> | null>(null);
+  const [printedAnnouncement, setPrintedAnnouncement] = useState("");
   const [correctionEntry, setCorrectionEntry] = useState<{
     from: "paginated" | "scrolling";
     offset: number;
@@ -1169,7 +1186,12 @@ export function ArticleView({
   // The landing after a correction changes the article: leaving the
   // Correction view, or (issue #124) a change made while reading — "Hide
   // this notice" and its Undo.
-  const pendingCorrectionExitRef = useRef<{ offset: number; refocus: boolean } | null>(null);
+  const pendingCorrectionExitRef = useRef<{
+    offset: number;
+    refocus: boolean;
+    /** The control focus returns to (default: the Correction toggle). */
+    focus?: string;
+  } | null>(null);
   const { scheduleLocationSave, saveLocationNow } = useScrollSave(article, articleRef, {
     readingEndOffset: assignment?.endOffset,
     heldOffset: () => excursionRef.current?.offset ?? null,
@@ -1815,7 +1837,8 @@ export function ArticleView({
   const handleToggleMode = useCallback(() => {
     // Issue #70 — the Correction view is not a reading mode: the toggle is
     // inert while it is up (leaving returns to the mode the reader came from).
-    if (correctionActiveRef.current) return;
+    // Issue #234 — so are Printed pages.
+    if (correctionActiveRef.current || printedActiveRef.current) return;
     // A mode change supersedes the handoff even if arrival already consumed
     // its intent and is still waiting for pagination to become available.
     handoff.cancelPending();
@@ -2022,7 +2045,7 @@ export function ArticleView({
   // leaving captures the focused or top-visible passage in the view and
   // makes it the reading position in the mode the reader came from.
   const handleToggleCorrectionView = useCallback(() => {
-    if (!article || !correctionModel) return;
+    if (!article || !correctionModel || printedActiveRef.current) return;
     if (correctionEntry === null) {
       handoff.cancelPending();
       const offset = captureModeSwapAnchor(effectiveMode === "scrolling");
@@ -2076,12 +2099,109 @@ export function ArticleView({
     setCorrectionLanding,
   ]);
 
+  // ── Printed pages (issue #234, ADR 0026) ─────────────────────────────
+  // Offered while printed pages are on: a standalone PDF article's own
+  // choice, or a PDF book's for every chapter. The kept file belongs to the
+  // article or to the book.
+  const printedOwner = useMemo<PrintedPagesOwner | null>(() => {
+    if (!originalArticle) return null;
+    const meta = originalArticle.ingestionMeta;
+    if (meta?.bookId !== undefined) {
+      return chapterContext?.book.printedPages === true &&
+        chapterContext.book.source === "pdf-upload"
+        ? { kind: "book", bookId: meta.bookId }
+        : null;
+    }
+    return originalArticle.printedPages === true && meta?.source === "pdf"
+      ? { kind: "article", articleId: originalArticle.id }
+      : null;
+  }, [originalArticle, chapterContext]);
+  // The page each block of the text being read starts on (null without
+  // page evidence: the article opens at the first page).
+  const printedPages = useMemo(
+    () =>
+      article && originalArticle
+        ? shownBlockPages(article, originalArticle, originalArticle.ingestionMeta?.blockPages)
+        : null,
+    [article, originalArticle],
+  );
+  // Enter / leave — the Correction view's discipline: entry carries the
+  // reading position in; leaving makes the printed page's place the
+  // reading position in the mode the reader came from. Each article
+  // remembers the view it was last read in.
+  const handleTogglePrintedPages = useCallback(() => {
+    if (!article || correctionActiveRef.current) return;
+    if (printedEntry === null) {
+      if (printedOwner === null) return;
+      handoff.cancelPending();
+      const offset = captureModeSwapAnchor(effectiveMode === "scrolling");
+      // Read-aloud stays in the reading modes: it pauses on entry.
+      if (readAloudState === "playing" || readAloudContinuationPending) {
+        pauseOrResumeReadAloud();
+      }
+      markProgrammaticScroll();
+      saveLocationNow(offset);
+      setPrintedEntry({ from: effectiveMode, offset });
+      setPrintedAnnouncement("Printed pages.");
+      void saveLastView(article.id, "printed-pages");
+      return;
+    }
+    const offset = printedViewRef.current?.captureOffset() ?? printedEntry.offset;
+    const active = document.activeElement;
+    const refocus =
+      active === null || active === document.body || active.closest(".printed-pages") !== null;
+    currentAnchorOffsetRef.current = offset;
+    lastPreciseAnchorRef.current = offset;
+    pendingCorrectionExitRef.current = { offset, refocus, focus: ".printed-pages-toggle" };
+    markProgrammaticScroll();
+    setPrintedEntry(null);
+    setPrintedNotShown(null);
+    setPrintedAnnouncement(
+      printedEntry.from === "paginated" ? "Back to paged reading." : "Back to scrolling reading.",
+    );
+    void saveLastView(article.id, "text");
+  }, [
+    article,
+    printedEntry,
+    printedOwner,
+    handoff,
+    captureModeSwapAnchor,
+    effectiveMode,
+    readAloudState,
+    readAloudContinuationPending,
+    pauseOrResumeReadAloud,
+    markProgrammaticScroll,
+    saveLocationNow,
+  ]);
+  // An article last read in printed pages opens in them, once per arrival.
+  const printedOpenedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (status !== "ready" || !originalArticle || printedOwner === null) return;
+    if (printedOpenedForRef.current === originalArticle.id) return;
+    printedOpenedForRef.current = originalArticle.id;
+    if (originalArticle.lastView === "printed-pages" && printedEntry === null) {
+      handleTogglePrintedPages();
+    }
+  }, [status, originalArticle, printedOwner, printedEntry, handleTogglePrintedPages]);
+  // A page turn is a reading move: the page's place is the saved position.
+  const handlePrintedPlaceChange = useCallback(
+    (offset: number) => {
+      currentAnchorOffsetRef.current = offset;
+      lastPreciseAnchorRef.current = offset;
+      saveLocationNow(offset);
+    },
+    [saveLocationNow],
+  );
+
   // The reader bar's Read aloud tool: the entry the floating idle button used to
   // be. It starts a session when none exists and stops the one that does;
   // the transport bar mounts only while a session runs.
   const readAloudSessionActive = readAloudState !== "stopped" || readAloudContinuationPending;
   const readAloudEntry: "hidden" | "idle" | "active" =
-    settings.showReadAloud && speechSynthesisAvailable() && correctionEntry === null
+    settings.showReadAloud &&
+    speechSynthesisAvailable() &&
+    correctionEntry === null &&
+    printedEntry === null
       ? readAloudSessionActive
         ? "active"
         : "idle"
@@ -2134,12 +2254,15 @@ export function ArticleView({
   // came in by C), to the reading-mode toggle, the mode they returned to.
   useEffect(() => {
     const exit = pendingCorrectionExitRef.current;
-    if (!exit || correctionEntry !== null || !article || !articleEl) return;
+    if (!exit || correctionEntry !== null || printedEntry !== null || !article || !articleEl) {
+      return;
+    }
     if (exit.refocus) {
       focusBandControl(
-        document.querySelector(".reader-bar .correction-toggle")
-          ? ".correction-toggle"
-          : ".mode-toggle:not(.correction-toggle)",
+        exit.focus ??
+          (document.querySelector(".reader-bar .correction-toggle")
+            ? ".correction-toggle"
+            : ".mode-toggle:not(.correction-toggle)"),
       );
     }
     if (isPaginated) {
@@ -2157,7 +2280,7 @@ export function ArticleView({
       });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [correctionEntry, article, articleEl, isPaginated, jumpProgrammatically]);
+  }, [correctionEntry, printedEntry, article, articleEl, isPaginated, jumpProgrammatically]);
 
   // Delegated passage activation opens the unified annotation panel. Keep
   // InlineRenderer presentational and omit the hidden measurement surface.
@@ -2508,7 +2631,11 @@ export function ArticleView({
   // the loading screen hands over to the reading surface.
   const loadingBusy =
     status === "loading" ||
-    (status === "ready" && isPaginated && correctionEntry === null && !surfacePrepared);
+    (status === "ready" &&
+      isPaginated &&
+      correctionEntry === null &&
+      printedEntry === null &&
+      !surfacePrepared);
   const loadingContext = useMemo<{ label: LoadingLabel; where: "route" | "surface" }>(
     () => ({
       label: loadingLabel(articleId, libraryStatus === "ready" ? snapshot : null),
@@ -2586,6 +2713,9 @@ export function ArticleView({
     // Issue #70 — the Correction view belongs to the article it was entered on.
     setCorrectionEntry(null);
     setCorrections(NO_CORRECTIONS);
+    // Issue #234 — so do Printed pages.
+    setPrintedEntry(null);
+    setPrintedNotShown(null);
     pendingCorrectionExitRef.current = null;
     // Phase 5 Plan 05-02: reset annotation state on article swap so a stale
     // announcement from the previous article doesn't flash. The selection-
@@ -4286,13 +4416,18 @@ export function ArticleView({
         onToggleMode={handleToggleMode}
         correctionViewActive={correctionEntry !== null}
         onToggleCorrectionView={handleToggleCorrectionView}
+        printedPages={
+          printedOwner !== null || printedEntry !== null
+            ? { active: printedEntry !== null, onToggle: handleTogglePrintedPages }
+            : undefined
+        }
         readAloudEntry={readAloudEntry}
         onToggleReadAloud={readAloudSessionActive ? handleStopReadAloud : handlePlayReadAloud}
         onToggleFullPage={fullPage.toggle}
         settingsOpen={settingsOpen}
         onOpenSettings={onOpenSettings}
       />
-      {!isPaginated && correctionEntry === null && (
+      {!isPaginated && correctionEntry === null && printedEntry === null && (
         <ProgressHairline progress={progress} placement="viewport" />
       )}
       {/* A11Y-08: polite live region announcing section changes during scroll.
@@ -4308,7 +4443,13 @@ export function ArticleView({
       <main
         id="main"
         className={
-          correctionEntry !== null ? "correction-main" : isPaginated ? "paginated-main" : undefined
+          printedEntry !== null
+            ? "printed-main"
+            : correctionEntry !== null
+              ? "correction-main"
+              : isPaginated
+                ? "paginated-main"
+                : undefined
         }
       >
         {/*
@@ -4344,9 +4485,12 @@ export function ArticleView({
         <StatusRegion className="visually-hidden">
           {loadingCard?.where === "surface" ? loadingCard.label.announcement : null}
         </StatusRegion>
-        {loadingCard !== null && !isPaginated && correctionEntry === null && (
-          <div className="reader-cover reader-cover-fixed">{loadingCardView}</div>
-        )}
+        {loadingCard !== null &&
+          !isPaginated &&
+          correctionEntry === null &&
+          printedEntry === null && (
+            <div className="reader-cover reader-cover-fixed">{loadingCardView}</div>
+          )}
         {/* Plan 09-05 (D9-06, PORT-03): a SECOND visually-hidden polite
             region for the per-article highlights-export result ("Exported N
             highlights for this article." / "Export didn't complete."). Kept
@@ -4383,6 +4527,10 @@ export function ArticleView({
             region (the issue #98 discipline), appended after the established
             regions so their DOM order holds. */}
         <StatusRegion className="visually-hidden">{appearanceAnnouncement}</StatusRegion>
+        {/* Issue #234 — Printed pages' enter/leave, page turns and
+            highlight refusals, on their own region (the issue #98
+            discipline), appended after the established regions. */}
+        <StatusRegion className="visually-hidden">{printedAnnouncement}</StatusRegion>
         {/* The consequences dialog for every correction change — from the
             Correction view, and (issue #124) from "Hide this notice" while
             reading. A modal: where it sits in the tree doesn't matter. */}
@@ -4429,6 +4577,7 @@ export function ArticleView({
         )}
         {settings.showReadAloud &&
           correctionEntry === null &&
+          printedEntry === null &&
           !speechSynthesisAvailable() &&
           !settings.speechNoticeDismissed && (
             <aside className="readaloud-bar speech-notice" aria-label="Read-aloud availability">
@@ -4469,7 +4618,26 @@ export function ArticleView({
           highlightSlots={settings.highlightSlots}
           highlightBases={highlightBasesMemo}
         >
-          {correctionEntry !== null && correctionModel !== null ? (
+          {printedEntry !== null && printedOwner !== null ? (
+            // Issue #234 (ADR 0026) — Printed pages replace the reading
+            // surface: no reading <article>, read-aloud, block stepping or
+            // margin notes. Highlights and notes stay, through the
+            // annotation panel.
+            <>
+              <PrintedPagesView
+                ref={printedViewRef}
+                owner={printedOwner}
+                article={article}
+                pages={printedPages}
+                chapter={printedOwner.kind === "book"}
+                entryOffset={printedEntry.offset}
+                onPlaceChange={handlePrintedPlaceChange}
+                onNotShownChange={setPrintedNotShown}
+                announce={setPrintedAnnouncement}
+              />
+              <HighlightControls />
+            </>
+          ) : correctionEntry !== null && correctionModel !== null ? (
             // Spec #68 / issue #70 — the Correction view replaces the reading
             // surface: no reading <article>, no selection toolbar, no
             // annotation panel (highlights render as inert tints inside it).
@@ -5078,7 +5246,18 @@ export function ArticleView({
             // Issue #189: an article's own chapters. A book's chapter and a
             // chapter assignment keep their own Contents.
             structure={tocIsChapter ? null : workStructure.structure}
-            onActivate={handleTocJump}
+            onActivate={
+              printedEntry !== null
+                ? (entry: TocEntry) => {
+                    // Issue #234 — Contents jumps to the page.
+                    const panel = tocPanelRef.current;
+                    if (panel?.matches(":popover-open")) panel.hidePopover();
+                    printedViewRef.current?.goToOffset(
+                      entry.blockIndex === -1 ? (assignment?.startOffset ?? 0) : entry.offset,
+                    );
+                  }
+                : handleTocJump
+            }
           />
           {/* Highlights and notes (CONTEXT.md; ADR 0025): docked in the
             margin band while it sits open and there is room, else the modal
@@ -5097,8 +5276,25 @@ export function ArticleView({
               getReadingOffset={() => currentAnchorOffsetRef.current}
               tintBases={highlightBasesMemo}
               onClose={dockedVisible ? closeDockedPanel : onCloseDrawer}
-              onLocate={handleNavigateBack}
-              onOpen={handleOpenAnnotation}
+              onLocate={
+                printedEntry !== null
+                  ? (id: string) => {
+                      if (drawerOpen) onCloseDrawer();
+                      if (!printedViewRef.current?.goToHighlight(id)) {
+                        setPrintedAnnouncement(`${NOT_SHOWN_ON_PRINTED_PAGE}.`);
+                      }
+                    }
+                  : handleNavigateBack
+              }
+              onOpen={
+                printedEntry !== null
+                  ? (id: string) => {
+                      printedViewRef.current?.goToHighlight(id);
+                      highlightApiRef.current?.setOpenPopoverFor(id);
+                    }
+                  : handleOpenAnnotation
+              }
+              notShownOnPrintedPage={printedEntry !== null ? printedNotShown : null}
               onDelete={(id) => {
                 const api = highlightApiRef.current;
                 if (!api) return;
@@ -5137,7 +5333,7 @@ export function ArticleView({
             slider (the route owns percent→offset + the at-end finish seam)
             and the previous/next passage steps. */}
         {/* #98 — the Correction view is not a reading mode: no read-aloud. */}
-        {correctionEntry === null && readAloudBar}
+        {correctionEntry === null && printedEntry === null && readAloudBar}
       </main>
     </>
   );

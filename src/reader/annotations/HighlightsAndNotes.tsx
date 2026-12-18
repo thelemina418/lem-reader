@@ -141,7 +141,14 @@ export interface HighlightsAndNotesProps {
   exportingHighlights: boolean;
   /** This reading in the Notebook. */
   notebookHref?: string;
+  /** Issue #234 (ADR 0026) — while Printed pages are up: the highlights
+   * that can't be drawn on the printed page, each listed as not shown
+   * there (null otherwise, or until every page has been read). */
+  notShownOnPrintedPage?: ReadonlySet<string> | null;
 }
+
+/** Issue #234 (ADR 0026) — a highlight Printed pages can't draw exactly. */
+export const NOT_SHOWN_ON_PRINTED_PAGE = "Not shown on the printed page";
 
 function startOf(h: ResolvedHighlight): number | null {
   if (h.status === "ambiguous" || h.status === "orphan") return null;
@@ -254,6 +261,8 @@ interface EntryProps {
   query: string;
   current: boolean;
   onPage: boolean;
+  /** Issue #234 — Printed pages are up and this highlight isn't drawn. */
+  notShownOnPrintedPage: boolean;
   expanded: boolean;
   forceExpanded: boolean;
   tintBases?: HighlightTintBases;
@@ -271,6 +280,7 @@ const Entry = memo(function Entry({
   query,
   current,
   onPage,
+  notShownOnPrintedPage,
   expanded,
   forceExpanded,
   tintBases,
@@ -291,7 +301,7 @@ const Entry = memo(function Entry({
     ? `${ariaQuote}. This highlight can't be located, so going to it is disabled.`
     : `Go to highlight: ${ariaQuote}${hasNote ? `; note: ${noteText.trim().slice(0, ARIA_EXCERPT_CHARS)}` : ""}${
         tags.length > 0 ? `; tags: ${tags.join(", ")}` : ""
-      }${onPage ? "; on this page" : ""}`;
+      }${onPage ? "; on this page" : ""}${notShownOnPrintedPage ? `; ${NOT_SHOWN_ON_PRINTED_PAGE.toLowerCase()}` : ""}`;
   const open = expanded || forceExpanded;
   return (
     <li
@@ -330,6 +340,9 @@ const Entry = memo(function Entry({
                 ? "Couldn't find a unique match. The passage may have changed."
                 : "Couldn't relocate this highlight. The passage may have changed."}
             </span>
+          )}
+          {!unplaced && notShownOnPrintedPage && (
+            <span className="hn-flag">{NOT_SHOWN_ON_PRINTED_PAGE}.</span>
           )}
           {hasNote && (
             <span className="hn-note hn-clamp" data-lines="4">
@@ -420,6 +433,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     onExportHighlights,
     exportingHighlights,
     notebookHref,
+    notShownOnPrintedPage = null,
   } = props;
   const docked = placement === "docked";
   const visible = open && (!docked || band !== null);
@@ -839,6 +853,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
                         query={filters.query}
                         current={h.record.id === currentId}
                         onPage={place.onPage.has(h.record.id)}
+                        notShownOnPrintedPage={notShownOnPrintedPage?.has(h.record.id) ?? false}
                         expanded={expandedIds.has(h.record.id)}
                         forceExpanded={searching}
                         tintBases={tintBases}
