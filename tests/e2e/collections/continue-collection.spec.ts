@@ -44,6 +44,7 @@ import { wipeDatabase } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { readPagination, waitForPaginationSettled } from "../pagination/_harness";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoList, listHeading } from "../_lists";
 
 // ── Node-side corpus builders (the completion-spec corpus shape) ────────────
 
@@ -215,8 +216,7 @@ async function seedLocation(page: Page, articleId: string, offset: number): Prom
 }
 
 async function openCollection(page: Page, id: string, name: string): Promise<void> {
-  await page.goto(`${BASE}/#/collections/${id}`);
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await gotoList(page, id, name);
   await expect(page.locator(".collection-entry-link").first()).toBeVisible();
 }
 
@@ -288,7 +288,7 @@ test.describe("continue collection (issue #247)", () => {
     page,
   }) => {
     await openCollection(page, planId, "Winter plan");
-    const button = page.getByRole("button", { name: "Continue this collection" });
+    const button = page.getByRole("button", { name: "Continue this list" });
     await expect(button).toBeVisible();
     // Keyboard: focus and activate with Enter alone (a native button — no
     // pointer-only path).
@@ -332,7 +332,7 @@ test.describe("continue collection (issue #247)", () => {
     page,
   }) => {
     await openCollection(page, planId, "Winter plan");
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_A.id}/col/${planId}/${ENTRY(0)}`);
     await waitForPaginationSettled(page);
     await expect(endCard(page).getByRole("button", { name: /Next reading/ })).toBeVisible();
@@ -351,7 +351,7 @@ test.describe("continue collection (issue #247)", () => {
     page,
   }) => {
     await openCollection(page, planId, "Winter plan");
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_A.id}/col/${planId}/${ENTRY(0)}`);
     await waitForPaginationSettled(page);
     await endCard(page)
@@ -387,7 +387,7 @@ test.describe("continue collection (issue #247)", () => {
     page,
   }) => {
     await openCollection(page, planId, "Winter plan");
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_A.id}/col/${planId}/${ENTRY(0)}`);
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "First Harbor Essay" })).toBeVisible();
@@ -405,10 +405,10 @@ test.describe("continue collection (issue #247)", () => {
     await openCollection(page, planId, "Winter plan");
     await page.locator('a.collection-entry-link[href*="winter-essay-b"]').click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);
-    await page.goto(`${BASE}/#/collections/${planId}`);
+    await page.goto(`${BASE}/#/lists/${planId}`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Winter plan" })).toBeVisible();
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await expect(listHeading(page, "Winter plan")).toBeVisible();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);
     await expect(
       page.getByRole("heading", { level: 1, name: "Second Harbor Essay" }),
@@ -424,7 +424,7 @@ test.describe("continue collection (issue #247)", () => {
     await seedLocation(page, ESSAY_A.id, ESSAY_A_TOTAL);
     await seedActiveEntry(page, planId, ENTRY(0));
     await openCollection(page, planId, "Winter plan");
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     // The first UNFINISHED entry is B.
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);
     await expect(
@@ -441,8 +441,8 @@ test.describe("continue collection (issue #247)", () => {
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);
     // …then REORDER the plan from the detail view: B moves to position 1
     // (the keyboard control — the AC's both-interactions discipline).
-    await page.goto(`${BASE}/#/collections/${planId}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Winter plan" })).toBeVisible();
+    await page.goto(`${BASE}/#/lists/${planId}`);
+    await expect(listHeading(page, "Winter plan")).toBeVisible();
     await page.getByRole("button", { name: /Move Second Harbor Essay up/ }).click();
     await expect(page.locator(".collection-entry-link").first()).toContainText(
       "Second Harbor Essay",
@@ -450,8 +450,8 @@ test.describe("continue collection (issue #247)", () => {
     // Reload + Continue: the remembered entry (by STABLE id — the reorder
     // wrote no identity) still resumes, in its NEW position.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Winter plan" })).toBeVisible();
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await expect(listHeading(page, "Winter plan")).toBeVisible();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);
     await expect(
       page.getByRole("heading", { level: 1, name: "Second Harbor Essay" }),
@@ -467,17 +467,14 @@ test.describe("continue collection (issue #247)", () => {
     await openCollection(page, planId, "Winter plan");
     await expect(page.locator(".collection-progress")).toHaveText("3 of 3 finished");
     // Completion INSTEAD of the button — pressing nothing restarts nothing.
-    await expect(page.locator(".collection-complete")).toHaveText(
-      "You’ve finished this collection.",
-    );
-    await expect(page.getByRole("button", { name: "Continue this collection" })).toHaveCount(0);
+    await expect(page.locator(".collection-complete")).toHaveText("You’ve finished this list.");
+    await expect(page.getByRole("button", { name: "Continue this list" })).toHaveCount(0);
 
     // An EMPTY plan is a different honest state (no-content, no Continue).
     const emptyId = await seedCollection(page, "Empty plan", "plan-empty", []);
-    await page.goto(`${BASE}/#/collections/${emptyId}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Empty plan" })).toBeVisible();
-    await expect(page.getByText("No readings in this collection yet.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Continue this collection" })).toHaveCount(0);
+    await gotoList(page, emptyId, "Empty plan");
+    await expect(page.getByText("No readings in this list yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue this list" })).toHaveCount(0);
   });
 
   test("a chapter-assignment entry ends with BOTH continue-the-work and Next reading; the work crossing drops the context (DISC-247-09)", async ({
@@ -488,7 +485,7 @@ test.describe("continue collection (issue #247)", () => {
       { kind: "work-chapter", articleId: WORK.id, destinationId: CH_TWO!.id },
     ]);
     await openCollection(page, chapterPlan, "Chapters plan");
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     // The assignment route: the chapter scope AND the collection context.
     await expect(page).toHaveURL(
       `${BASE}/#/article/${WORK.id}/c/${CH_ONE!.id}/col/${chapterPlan}/${chapterPlan}-entry-0`,
@@ -529,7 +526,7 @@ test.describe("continue collection (issue #247)", () => {
       { kind: "work-chapter", articleId: WORK.id, destinationId: CH_TWO!.id },
     ]);
     await openCollection(page, chapterPlan, "Chapters plan");
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(
       `${BASE}/#/article/${WORK.id}/c/${CH_ONE!.id}/col/${chapterPlan}/${chapterPlan}-entry-0`,
     );
@@ -561,7 +558,7 @@ test.describe("continue collection (issue #247)", () => {
     await seedLocation(page, ESSAY_A.id, ESSAY_A_TOTAL);
     await seedLocation(page, ESSAY_B.id, ESSAY_B_TOTAL);
     await openCollection(page, planId, "Winter plan");
-    await page.getByRole("button", { name: "Continue this collection" }).click();
+    await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_C.id}/col/${planId}/${ENTRY(2)}`);
     await waitForPaginationSettled(page);
     await expect(endCard(page).locator(".collection-end-line")).toContainText("reading 3 of 3");
@@ -603,18 +600,15 @@ test.describe("continue collection (issue #247)", () => {
     const memory = await readActiveEntry(page, planId);
     expect(memory?.entryId).toBe(ENTRY(1));
 
-    // Back to the collections LIST; the destructive flow opens the confirm
+    // Back to the list in place; the destructive flow opens the confirm
     // dialog (the write is grep-isolated in the dialog — issue #243's
-    // Pitfall 8). The card row's Delete button carries the collection name.
-    await page.goto(`${BASE}/#/collections`);
-    await expect(page.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
-    const doomedCard = page.locator("li.collection-card", { hasText: "Winter plan" });
-    await expect(doomedCard).toBeVisible();
-    await doomedCard.getByRole("button", { name: "Delete", exact: true }).click();
+    // Pitfall 8).
+    await gotoList(page, planId, "Winter plan");
+    await page.getByRole("button", { name: "Delete list", exact: true }).click();
     // role="alertdialog" — the destructive-confirm ARIA role (the DISC-243-06 shape).
     await page
       .getByRole("alertdialog")
-      .getByRole("button", { name: "Delete collection", exact: true })
+      .getByRole("button", { name: "Delete list", exact: true })
       .click();
     await expect(page.getByText(`Deleted “Winter plan”.`)).toBeVisible();
 

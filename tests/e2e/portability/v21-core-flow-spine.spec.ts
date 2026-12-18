@@ -607,12 +607,12 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     const nArticleNotes = ((bundleJson.articleNotes as unknown[]) ?? []).length;
     const nLocations = (bundleJson.locations as unknown[]).length;
     const nCollections = ((bundleJson.collections as unknown[]) ?? []).length; // issue #248 — the v10 block rides every export
-    const containsSentence = `This bundle contains ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "collection", "collections")}.`;
+    const containsSentence = `This bundle contains ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "list", "lists")}.`;
     await expect(preview).toContainText(containsSentence);
     await expect(preview).not.toContainText("will be skipped because");
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      `Imported ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "collection", "collections")}.`,
+      `Imported ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "list", "lists")}.`,
       { timeout: 15_000 },
     );
 

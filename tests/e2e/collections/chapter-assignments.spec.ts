@@ -69,6 +69,7 @@ import {
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readAloudEntry, readLocationOffset } from "../readaloud/_harness";
 import { LIBRARY_HEADING } from "../_library";
+import { createList, listHeading } from "../_lists";
 
 // ── Node-side corpus builders (shipped schemas only) ────────────────────────
 
@@ -265,18 +266,6 @@ async function seedCollectionRow(page: Page, row: unknown): Promise<void> {
   }, row);
 }
 
-/** Create a collection through the keyboard UI, then add readings through
- * the picker. Returns nothing — the caller drives rows by title. */
-async function createCollectionViaUi(page: Page, name: string): Promise<void> {
-  await page.goto(`${BASE}/#/collections`);
-  await expect(page.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
-  await page.fill("#collections-new-name", name);
-  await page.press("#collections-new-name", "Enter");
-  await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
-  await page.getByRole("link", { name, exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-}
-
 async function addViaPicker(page: Page, buttonName: string): Promise<void> {
   const opener = page.getByRole("button", { name: "Add readings" });
   const needsOpen = (await opener.count()) > 0;
@@ -356,7 +345,7 @@ test.describe("Chapter assignments (issue #244)", () => {
   test("the picker offers validated chapter targets; entries open the /c/ routes (DISC-244-01)", async ({
     page,
   }) => {
-    await createCollectionViaUi(page, "Chapter plan");
+    await createList(page, "Chapter plan");
     await page.getByRole("button", { name: "Add readings" }).click();
     const dialog = page.getByRole("dialog");
 
@@ -507,7 +496,7 @@ test.describe("Chapter assignments (issue #244)", () => {
   test("paginated reading stays within the assignment; the end is the explicit continue (DISC-244-03)", async ({
     page,
   }) => {
-    await createCollectionViaUi(page, "Paginated plan");
+    await createList(page, "Paginated plan");
     await addViaPicker(page, "Add Opening Arguments (Chapter · The Tide Ledger)");
     const entryLink = page.locator(".collection-entry-link", { hasText: "Opening Arguments" });
     await entryLink.click();
@@ -846,8 +835,10 @@ test.describe("Chapter assignments (issue #244)", () => {
       updatedAt: now,
     });
     await seedCollectionRow(page, row);
-    await page.goto(`${BASE}/#/collections/stale-plan`);
-    await expect(page.getByRole("heading", { level: 1, name: "Stale plan" })).toBeVisible();
+    // The library snapshot loads once per visit: reload so it sees the row.
+    await page.goto(`${BASE}/#/lists/stale-plan`);
+    await page.reload();
+    await expect(listHeading(page, "Stale plan")).toBeVisible();
     const entries = page.locator(".collection-entries .collection-entry");
     await expect(entries).toHaveCount(2);
     // The stale chapter: honestly unlinked with its own line — never a

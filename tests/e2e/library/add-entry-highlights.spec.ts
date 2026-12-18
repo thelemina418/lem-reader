@@ -51,7 +51,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Add entry points (#84 — the Highlights header Add icon)", () => {
-  test("the icon renders on Notebook, Feed and Collections; Library keeps the h1-row button; the Reader stays quiet", async ({
+  test("the icon renders on Notebook and Feed; Library keeps the h1-row button; the Reader stays quiet", async ({
     page,
   }) => {
     // Library: no header icon — the h1-row primary button is the ONE Add.
@@ -76,11 +76,9 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
     const navLinks = page.locator("nav.shell-nav a");
     await expect(navLinks).toHaveCount(3); // empty library: Read is hidden
 
-    // Feed and Collections carry the same plain Add to Library icon.
+    // Feed carries the same plain Add to Library icon. (Issue #246 — lists
+    // live on the library page, which has its own Add button.)
     await page.goto(`${BASE}/#/feed`);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(addTrigger(page)).toHaveAttribute("aria-label", "Add to Library");
-    await page.goto(`${BASE}/#/collections`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(addTrigger(page)).toHaveAttribute("aria-label", "Add to Library");
 

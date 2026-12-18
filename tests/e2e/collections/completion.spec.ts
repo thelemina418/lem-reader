@@ -72,6 +72,7 @@ import {
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readLocationOffset } from "../readaloud/_harness";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoList, listHeading } from "../_lists";
 
 // ── Node-side corpus builders (the chapter-assignments corpus shape) ────────
 
@@ -274,10 +275,9 @@ async function seedCollection(
   return id;
 }
 
-/** Open a collection's detail view and wait for the ready rows. */
+/** Open a list's in-place view and wait for the ready rows. */
 async function openCollection(page: Page, id: string, name: string): Promise<void> {
-  await page.goto(`${BASE}/#/collections/${id}`);
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await gotoList(page, id, name);
   await expect(page.locator(".collection-entry-link").first()).toBeVisible();
 }
 
@@ -484,7 +484,7 @@ test("a one-page assignment does not complete on open; the explicit correction c
 
   // The correction survives a reload.
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Interlude plan" })).toBeVisible();
+  await expect(listHeading(page, "Interlude plan")).toBeVisible();
   await expect(page.locator(".collection-progress")).toHaveText("1 of 1 finished");
 });
 

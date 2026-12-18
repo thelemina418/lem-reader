@@ -186,73 +186,72 @@ test("a11y #121: the Discover destination is axe-clean (empty state and subscrip
   ).toEqual([]);
 });
 
-// Issue #242 — the Collections destinations get the SAME axe bar, in ALL
-// of their states: the no-content list (empty store), the populated list,
-// the OPEN add dialog, the populated detail view, and the OPEN rename
-// dialog — the same WCAG 2.2 AA serious-violations gate every other
-// destination carries.
-test("a11y #242: the Collections destinations are axe-clean (list states + empty detail)", async ({
+// Issue #242 / #246 — lists get the SAME axe bar, in ALL of their states:
+// the OPEN Add to list dialog (first-list state), the library with the
+// lists strip, the empty and populated in-place list view, the OPEN add
+// readings dialog, and the OPEN rename dialog — the same WCAG 2.2 AA
+// serious-violations gate every other destination carries.
+test("a11y #246: lists are axe-clean (Add to list, strip, in-place list view, dialogs)", async ({
   page,
 }) => {
   await wipeDatabase(page);
-  // Empty list (the no-content state).
-  await page.goto(`${BASE}/#/collections`);
-  await expect(page.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "No collections yet." })).toBeVisible();
-  const emptyResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(emptyResults),
-    JSON.stringify(seriousViolations(emptyResults), null, 2),
-  ).toEqual([]);
+  await page.goto(`${BASE}/#/`);
+  await page.reload();
+  const scan = async () => {
+    const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
+    expect(seriousViolations(results), JSON.stringify(seriousViolations(results), null, 2)).toEqual(
+      [],
+    );
+  };
+  // No list yet: no strip. Add to list from the starter row's ⋯ menu.
+  await page
+    .getByRole("button", { name: "More actions for Getting started with Keepbook" })
+    .click();
+  await page.getByRole("button", { name: /^Add to list…/ }).click();
+  const addToList = page.getByRole("dialog", { name: "Add to list" });
+  await expect(addToList.getByLabel("Name your first list")).toBeFocused();
+  await scan();
+  await addToList.getByLabel("Name your first list").fill("Morning queue");
+  await addToList.getByRole("button", { name: "Create and add" }).click();
+  await expect(addToList.getByRole("checkbox", { name: "Morning queue" })).toBeChecked();
+  await scan();
+  await addToList.getByRole("button", { name: "Done" }).click();
 
-  // The populated list: create through the REAL keyboard flow, then scan.
-  await page.fill("#collections-new-name", "Morning queue");
-  await page.press("#collections-new-name", "Enter");
-  await expect(page.getByRole("link", { name: "Morning queue" })).toBeVisible();
-  const listResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(listResults),
-    JSON.stringify(seriousViolations(listResults), null, 2),
-  ).toEqual([]);
+  // The library with the strip.
+  const strip = page.getByRole("navigation", { name: "Lists" });
+  await expect(strip).toBeVisible();
+  await scan();
 
-  // The populated detail view: add the bundled starter article through the
-  // REAL dialog flow, then scan the ordered-entries surface.
-  await page.getByRole("link", { name: "Morning queue" }).click();
-  await expect(
-    page.getByRole("heading", { level: 2, name: "No readings in this collection yet." }),
-  ).toBeVisible();
+  // The populated in-place list view.
+  await strip.getByRole("link", { name: /^Morning queue/ }).click();
+  await expect(page.getByRole("heading", { level: 3, name: "Readings in order" })).toBeVisible();
+  await scan();
+
+  // The OPEN add readings dialog.
   await page.getByRole("button", { name: "Add readings" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Add readings" });
   await expect(dialog).toBeVisible();
-  // The OPEN add dialog itself gets the axe bar.
-  const dialogResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(dialogResults),
-    JSON.stringify(seriousViolations(dialogResults), null, 2),
-  ).toEqual([]);
-  await page.fill("#add-reading-search", "Getting started with Keepbook");
-  await dialog.getByRole("button", { name: "Add Getting started with Keepbook" }).click();
-  await expect(dialog.getByText("Added", { exact: true })).toBeVisible();
+  await scan();
   await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Readings in order" })).toBeVisible();
-  const detailResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(detailResults),
-    JSON.stringify(seriousViolations(detailResults), null, 2),
-  ).toEqual([]);
 
-  // The OPEN rename dialog gets the same bar (reached through the list's
-  // Rename button).
-  await page.goto(`${BASE}/#/collections`);
-  await page.getByRole("button", { name: "Rename" }).click();
-  const renameDialog = page.getByRole("dialog");
+  // The OPEN rename dialog.
+  await page.getByRole("button", { name: "Rename list" }).click();
+  const renameDialog = page.getByRole("dialog", { name: "Rename list" });
   await expect(renameDialog).toBeVisible();
-  const renameResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(renameResults),
-    JSON.stringify(seriousViolations(renameResults), null, 2),
-  ).toEqual([]);
+  await scan();
   await renameDialog.getByRole("button", { name: "Cancel" }).click();
+
+  // An empty list in place (made from the strip's New list).
+  await strip.getByRole("button", { name: "New list" }).click();
+  await page.getByRole("dialog", { name: "New list" }).getByLabel("Name").fill("Evening queue");
+  await page
+    .getByRole("dialog", { name: "New list" })
+    .getByRole("button", { name: "Create" })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "No readings in this list yet." }),
+  ).toBeVisible();
+  await scan();
 });
 
 test("a11y #84: the Add dialog transcript-swap state is axe-clean", async ({ page }) => {
