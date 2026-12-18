@@ -200,18 +200,31 @@
 //     parse exactly as before (they hold neither); a v18+ bundle
 //     forward-rejects, and writers emit schemaVersion 17.
 //
-//   - Issue #243 (CONTEXT.md "Library name") — the EIGHTEENTH application:
+//   - Issue #234 (ADR 0027 — Printed pages) — the EIGHTEENTH application:
 //     schemaVersion is the 1|..|18 UNION. A v18 bundle carries the
-//     reader's Library name as the top-level `libraryName` field — absent
-//     when the library is unnamed (it reads as the default, "My library").
-//     It is library data, not a preference, so it rides outside the
-//     preferences block and its apply choice; import adopts it only into a
-//     library that has no name of its own (src/persistence/libraryNameStore.ts).
-//     The bump exists because an older build strips the unknown field at
-//     parse time and would import without the name; with it, the older
-//     build refuses calmly as "made by a newer version". v1..v17 bundles
-//     parse exactly as before (no name — the local name is untouched); a
-//     v19+ bundle forward-rejects, and writers emit schemaVersion 18.
+//     `keptFiles` block: one metadata row per PDF kept for Printed pages
+//     (the raw bytes ride the zip at files/<ownerId>.pdf, re-verified on
+//     import like an image asset), and articles/books may carry the
+//     reader's printedPages / lastView choices. The bump exists because an
+//     older build would strip both — silently dropping a file and a choice
+//     the reader made; with it, the older build refuses calmly as "made by
+//     a newer version". v1..v17 bundles parse exactly as before (the block
+//     hydrates to undefined); a v19+ bundle forward-rejects, and writers
+//     emit schemaVersion 18.
+//
+//   - Issue #243 (CONTEXT.md "Library name") — the NINETEENTH application:
+//     schemaVersion is the 1|..|19 UNION. A v19 bundle carries everything
+//     a v18 bundle does plus the reader's Library name as the top-level
+//     `libraryName` field — absent when the library is unnamed (it reads as
+//     the default, "My library"). It is library data, not a preference, so
+//     it rides outside the preferences block and its apply choice; import
+//     adopts it only into a library that has no name of its own
+//     (src/persistence/libraryNameStore.ts). The bump exists because an
+//     older build strips the unknown field at parse time and would import
+//     without the name; with it, the older build refuses calmly as "made by
+//     a newer version". v1..v18 bundles parse exactly as before (no name —
+//     the local name is untouched); a v20+ bundle forward-rejects, and
+//     writers emit schemaVersion 19.
 //
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
@@ -262,6 +275,29 @@ export const AssetExportMetaSchema = z.object({
 });
 export type AssetExportMeta = z.infer<typeof AssetExportMetaSchema>;
 
+/**
+ * KeptFileExportMeta — one exported kept PDF's metadata row (issue #234,
+ * ADR 0027). The raw bytes ride the zip as `entry`; the importer
+ * re-verifies byteLength, sha256 and the source fingerprint against the
+ * bytes, and attaches the file only to a written article or book whose
+ * saved fingerprint it matches. Field notes:
+ *   - ownerId is the article id, or the PDF book id (the id charset of
+ *     both record grammars).
+ *   - fingerprint is the source fingerprint the owner saved when it was
+ *     added (originalHtmlHash / originalFileHash).
+ *   - entry is the canonical SERVICE-GENERATED path files/<ownerId>.pdf
+ *     (never a bundle-supplied free-text path — the T-20-20 rule).
+ */
+export const KeptFileExportMetaSchema = z.object({
+  ownerId: z.string().regex(/^[a-z0-9-]+$/),
+  contentType: z.literal("application/pdf"),
+  fingerprint: z.string().min(1),
+  byteLength: z.number().int().min(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  entry: z.string().regex(/^files\/[a-z0-9-]+\.pdf$/),
+});
+export type KeptFileExportMeta = z.infer<typeof KeptFileExportMetaSchema>;
+
 export const ExportBundleSchema = z
   .object({
     // PORT-01/02 versioning hook — the 1|..|10 union reads all ten
@@ -293,6 +329,7 @@ export const ExportBundleSchema = z
       z.literal(16),
       z.literal(17),
       z.literal(18),
+      z.literal(19),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -357,8 +394,13 @@ export const ExportBundleSchema = z
     // keyed by articleId, holding the ORDERED corrections list. Outcomes
     // never ride: import re-derives them against the winning original.
     corrections: z.array(CorrectionsRecordSchema).optional(),
-    // Issue #243 — the reader's Library name. Absent on v1..v17 bundles and
-    // on a v18 export of an unnamed library (the default is never stored or
+    // Issue #234 (ADR 0027) — absent on v1..v17 bundles (hydrates to
+    // undefined); ALWAYS present on v18+ writes (empty array when no PDF is
+    // kept — the presence-is-the-contract precedent). Metadata only: the
+    // bytes ride the zip.
+    keptFiles: z.array(KeptFileExportMetaSchema).optional(),
+    // Issue #243 — the reader's Library name. Absent on v1..v18 bundles and
+    // on a v19 export of an unnamed library (the default is never stored or
     // exported — its absence IS the default).
     libraryName: LibraryNameSchema.optional(),
   })
@@ -371,7 +413,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 18 as const;
+export const BUNDLE_WRITER_VERSION = 19 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";

@@ -40,6 +40,7 @@ export function pdfArticle(
     readingOrderUncertainPages?: number[];
     extractionConfidence?: "high" | "low";
     unplacedOutlineEntries?: UnplacedOutlineEntry[];
+    blockPages?: number[];
   } = {},
 ): CanonicalArticle {
   return ArticleSchema.parse({
@@ -66,6 +67,7 @@ export function pdfArticle(
       ...(meta.unplacedOutlineEntries
         ? { unplacedOutlineEntries: meta.unplacedOutlineEntries }
         : {}),
+      ...(meta.blockPages ? { blockPages: meta.blockPages } : {}),
     },
   });
 }

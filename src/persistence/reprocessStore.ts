@@ -175,6 +175,9 @@ const READER_OWNED = [
   "readerPublishedAt",
   "readerSourceUrl",
   "addedAt",
+  // Issue #234 (ADR 0027) — Printed pages on, and the view last read in.
+  "printedPages",
+  "lastView",
 ] as const;
 
 /** Issue #220 — a book's reader-owned display overrides, present keys only
@@ -438,7 +441,8 @@ export async function previewUrlReprocess(
   return previewReprocess(articleId, await fetchSource(url));
 }
 
-/** Uploaded article sources (#64): Lem Reader keeps no original files, so
+/** Uploaded article sources (#64): Keepbook keeps no original file for
+ * these (it keeps a PDF only while Printed pages are on — ADR 0027), so
  * the reader chooses the original again. An HTML file upload is stored as
  * "paste" (the client posts its text through the paste channel, origin
  * "paste" too), so it cannot be told apart from typed paste: paste articles
@@ -806,6 +810,9 @@ export async function previewBookReprocess(
       // Issue #220 — the reader's display overrides are the reader's, never
       // ingestion's to decide: carried like tags and the chapter choice.
       ...readerBookOverrides(savedBook),
+      // Issue #234 (ADR 0027) — Printed pages are the reader's choice; the
+      // kept file is the same file (the fingerprint matched above).
+      ...(savedBook.printedPages === true ? { printedPages: true } : {}),
     }),
     kept,
     added,

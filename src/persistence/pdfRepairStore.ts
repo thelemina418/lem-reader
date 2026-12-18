@@ -189,13 +189,19 @@ export async function previewPdfRepair(
   // evidence, so they come from the candidate too.
   const outlineChapters = corrected.ingestionMeta?.outlineChapters;
   const unplacedOutlineEntries = corrected.ingestionMeta?.unplacedOutlineEntries;
+  // Issue #234 — each block's page is the same source's evidence too, and
+  // block counts match, so the candidate's pages are this work's (a PDF
+  // added before #234 gains them here).
+  const blockPages = corrected.ingestionMeta?.blockPages;
   const {
     outlineChapters: _stale,
     unplacedOutlineEntries: _staleUnplaced,
+    blockPages: _stalePages,
     ...savedMeta
   } = article.ingestionMeta ?? {};
   void _stale;
   void _staleUnplaced;
+  void _stalePages;
   const ingestionMeta =
     article.ingestionMeta === undefined
       ? undefined
@@ -203,6 +209,7 @@ export async function previewPdfRepair(
           ...savedMeta,
           ...(outlineChapters !== undefined ? { outlineChapters } : {}),
           ...(unplacedOutlineEntries !== undefined ? { unplacedOutlineEntries } : {}),
+          ...(blockPages !== undefined ? { blockPages } : {}),
         };
   const proposed = ArticleSchema.parse({
     ...article,

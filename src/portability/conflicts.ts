@@ -37,6 +37,7 @@ import { loadAllCompletions } from "../persistence/completionsStore";
 import { loadAllCorrections } from "../persistence/correctionsStore";
 import { applyCorrections } from "../content/corrections/engine";
 import { db } from "../persistence/db";
+import { sourceFingerprintOf } from "../persistence/keptFilesStore";
 import { normalizeFeedUrl } from "../discover/feedUrl";
 import { bundledFixtures } from "../fixtures";
 import {
@@ -91,6 +92,35 @@ export interface ValidatedImportAsset {
   contentType: AssetExportMeta["contentType"];
   byteLength: number;
   bytes: Uint8Array<ArrayBuffer>;
+}
+
+/**
+ * ValidatedImportKeptFile — issue #234 (ADR 0027): one kept PDF whose zip
+ * entry validateBundle verified (byteLength, sha256 and the source
+ * fingerprint recomputed from the bytes). Declared on the consumer side,
+ * like ValidatedImportAsset.
+ */
+export interface ValidatedImportKeptFile {
+  ownerId: string;
+  fingerprint: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+/** Issue #234 — a reader choice is gained on import, never lost: a written
+ * row whose incoming side has Printed pages off keeps the local row's
+ * choice (and so its kept file). */
+function withLocalPrintedPages<T extends { printedPages?: true; lastView?: "printed-pages" }>(
+  written: T,
+  local: T,
+): T {
+  if (written.printedPages === true || local.printedPages !== true) return written;
+  return {
+    ...written,
+    printedPages: true,
+    ...(local.lastView !== undefined && written.lastView === undefined
+      ? { lastView: local.lastView }
+      : {}),
+  };
 }
 
 /**
@@ -462,6 +492,15 @@ export interface ResolvedImportPlan {
   articleNotesToWrite: ArticleNote[];
   locationsToWrite: LocationRecord[];
   assetsToWrite: ValidatedImportAsset[];
+  /** Issue #234 (ADR 0027) — the kept PDFs that follow their owner: the
+   * file of a WRITTEN article or book with Printed pages on, or of a local
+   * one the import turns them on for (printedPagesAdopted), and only when
+   * its fingerprint is that owner's saved source fingerprint. */
+  keptFilesToWrite: ValidatedImportKeptFile[];
+  /** Issue #234 — local articles and books the plan does not otherwise
+   * write whose incoming twin (same source) had Printed pages on: the flag
+   * is adopted with the kept file (a choice is gained, never lost). */
+  printedPagesAdopted: { articleIds: string[]; bookIds: string[] };
   /** Issue #37 — the incoming session rows that MERGE into the receiving
    * history: every bundle session whose per-visit uuid has NO local row.
    * A uuid already present locally keeps the LOCAL row (no duplication, no
@@ -1191,16 +1230,22 @@ function mergeOnWin(
   // row (no `addedAt: undefined` key is ever introduced).
   const addedAt = incoming.addedAt ?? local.addedAt;
   if (takeIncoming(incoming.id)) {
-    return addedAt !== undefined ? { ...incoming, addedAt } : incoming;
+    return withLocalPrintedPages(
+      addedAt !== undefined ? { ...incoming, addedAt } : incoming,
+      local,
+    );
   }
-  return {
-    ...incoming,
-    ...(addedAt !== undefined ? { addedAt } : {}),
-    readerTitle: local.readerTitle,
-    readerAuthor: local.readerAuthor,
-    readerPublishedAt: local.readerPublishedAt,
-    readerSourceUrl: local.readerSourceUrl,
-  };
+  return withLocalPrintedPages(
+    {
+      ...incoming,
+      ...(addedAt !== undefined ? { addedAt } : {}),
+      readerTitle: local.readerTitle,
+      readerAuthor: local.readerAuthor,
+      readerPublishedAt: local.readerPublishedAt,
+      readerSourceUrl: local.readerSourceUrl,
+    },
+    local,
+  );
 }
 
 /**
@@ -1293,6 +1338,7 @@ export async function resolveImportPlan(
   applyPreferences: boolean,
   itemChoices?: ImportItemChoices,
   importAssets: readonly ValidatedImportAsset[] = [],
+  importKeptFiles: readonly ValidatedImportKeptFile[] = [],
 ): Promise<ResolvedImportPlan> {
   // Same loaders as detectImportPreview — the write-free re-read — plus
   // the local session-id set (issue #37; the preview carries no session
@@ -1357,6 +1403,8 @@ export async function resolveImportPlan(
     articleNotesToWrite: [],
     locationsToWrite: [],
     assetsToWrite: [],
+    keptFilesToWrite: [],
+    printedPagesAdopted: { articleIds: [], bookIds: [] },
     sessionsToWrite: [],
     subscriptionsToWrite: [],
     collectionsToWrite: [],
@@ -1404,7 +1452,12 @@ export async function resolveImportPlan(
         // Incoming wins (same id — put over the local row); the reader's
         // LOCAL name survives unless take-incoming (D17-10 merge-on-win,
         // issue #220).
-        plan.booksToWrite.push(takeIncomingMetadata(b.id) ? b : withBookOverridesOf(b, local));
+        plan.booksToWrite.push(
+          withLocalPrintedPages(
+            takeIncomingMetadata(b.id) ? b : withBookOverridesOf(b, local),
+            local,
+          ),
+        );
       } else {
         plan.skipped.books++; // skip | keep-both (behaves as skip — no minted book ids)
       }
@@ -1626,6 +1679,44 @@ export async function resolveImportPlan(
       ridingCoverKeys.has(`${asset.articleId}\u0000${asset.assetId}`)
     ) {
       plan.assetsToWrite.push(asset);
+    }
+  }
+
+  // ── Issue #234 (ADR 0027): kept PDFs follow their owner. A written owner
+  // takes its file when Printed pages are on for the written row; a local
+  // owner the plan does not write adopts Printed pages with the file when
+  // its incoming twin (the same source) had them on. Either way the file
+  // must carry the owner's saved source fingerprint — never attached to
+  // text it did not come from. A written owner with them on but no file in
+  // the bundle keeps a local file (applyImport deletes nothing for it), or
+  // arrives without one and says so on this device.
+  if (importKeptFiles.length > 0) {
+    const writtenArticles = new Map(plan.articlesToWrite.map((a) => [a.id, a]));
+    const writtenBooks = new Map(plan.booksToWrite.map((b) => [b.id, b]));
+    const incomingArticles = new Map(bundle.articles.map((a) => [a.id, a]));
+    const incomingBooks = new Map((bundle.books ?? []).map((b) => [b.id, b]));
+    for (const file of importKeptFiles) {
+      const written = writtenArticles.get(file.ownerId) ?? writtenBooks.get(file.ownerId);
+      if (written !== undefined) {
+        if (written.printedPages === true && sourceFingerprintOf(written) === file.fingerprint) {
+          plan.keptFilesToWrite.push(file);
+        }
+        continue;
+      }
+      const incoming = incomingArticles.get(file.ownerId) ?? incomingBooks.get(file.ownerId);
+      const local = localArticleById.get(file.ownerId) ?? localBookById.get(file.ownerId);
+      if (
+        incoming?.printedPages !== true ||
+        local === undefined ||
+        sourceFingerprintOf(local) !== file.fingerprint
+      ) {
+        continue; // no owner here for it — the file drops inertly
+      }
+      plan.keptFilesToWrite.push(file);
+      if (local.printedPages !== true) {
+        if ("originalFileHash" in local) plan.printedPagesAdopted.bookIds.push(local.id);
+        else plan.printedPagesAdopted.articleIds.push(local.id);
+      }
     }
   }
 

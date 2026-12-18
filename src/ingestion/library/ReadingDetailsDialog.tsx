@@ -95,6 +95,8 @@ import { StatusRegion } from "../../ui/StatusRegion";
 import { BusyButton } from "../../ui/BusyButton";
 import { PdfRepairPanel } from "./PdfRepairPanel";
 import { ReprocessPanel } from "./ReprocessPanel";
+import { PrintedPagesPanel } from "./PrintedPagesPanel";
+import { offersPrintedPages } from "../../persistence/printedPagesStore";
 import { isUploadSource } from "../../persistence/reprocessStore";
 import { TagEntry } from "../../reader/TagEntry";
 import { routeToStoredCasing } from "./tagsStore";
@@ -652,6 +654,24 @@ export function ReadingDetailsDialog({
               onBusy={setSaving}
             />
           )}
+        {/* Issue #234 (ADR 0027) — Printed pages on and off: a standalone
+            PDF article, or a PDF book (its chapters follow the book). */}
+        {sourceTools && open && articleTarget && offersPrintedPages(articleTarget) && (
+          <PrintedPagesPanel
+            key={`printed-${articleTarget.id}`}
+            target={{ article: articleTarget }}
+            onSaved={onSaved}
+            onBusy={setSaving}
+          />
+        )}
+        {sourceTools && open && bookTarget?.source === "pdf-upload" && (
+          <PrintedPagesPanel
+            key={`printed-${bookTarget.id}`}
+            target={{ book: bookTarget }}
+            onSaved={() => onSaved()}
+            onBusy={setSaving}
+          />
+        )}
         {!showForm && (
           <>
             <p className="edit-metadata-hint">

@@ -43,6 +43,7 @@ export type Manifest = {
     | "completions"
     | "collectionActiveEntries"
     | "corrections"
+    | "keptFiles"
     | "libraryName",
     string
   >;
@@ -90,9 +91,14 @@ export type Manifest = {
 // predate the key and are read as the empty-array hash (the collections
 // precedent).
 //
+// Issue #234: the `keptFiles` block joins on the same shape —
+// JSON.stringify(bundle.keptFiles ?? []), the metadata array only (the PDF
+// bytes ride the zip with their own sha256); v1..v17 claimed manifests
+// predate the key and are read as the empty-array hash.
+//
 // Issue #243: the `libraryName` block hashes
 // JSON.stringify(bundle.libraryName ?? []) — the empty-array hash stands for
-// an unnamed library; v1..v17 claimed manifests predate the key and are read
+// an unnamed library; v1..v18 claimed manifests predate the key and are read
 // as the empty-array hash (the corrections precedent).
 
 /** The hash of an ABSENT block — `sha256("[]")`, the single derivation
@@ -125,6 +131,7 @@ export async function computeManifest(bundle: ExportBundle): Promise<Manifest> {
       completions: await entry(bundle.completions ?? []),
       collectionActiveEntries: await entry(bundle.collectionActiveEntries ?? []),
       corrections: await entry(bundle.corrections ?? []),
+      keptFiles: await entry(bundle.keptFiles ?? []),
       libraryName: await entry(bundle.libraryName ?? []),
     },
   };

@@ -1,5 +1,5 @@
 // Issue #243 (CONTEXT.md "Library name") — the name belongs to the library:
-// stored once (the default is absence), carried by export as the v18
+// stored once (the default is absence), carried by export as the v19
 // bundle's `libraryName`, adopted on import only by a library with no name
 // of its own, and absent from older bundles without disturbing anything.
 import { beforeEach, describe, expect, it } from "vitest";
@@ -102,10 +102,10 @@ describe("Library name storage", () => {
 describe("Library name export and import", () => {
   beforeEach(clearData);
 
-  it("exports the name in a v18 bundle and leaves it out for an unnamed library", async () => {
+  it("exports the name in a v19 bundle and leaves it out for an unnamed library", async () => {
     const unnamed = await exportValidated();
     expect(unnamed.schemaVersion).toBe(BUNDLE_WRITER_VERSION);
-    expect(BUNDLE_WRITER_VERSION).toBe(18);
+    expect(BUNDLE_WRITER_VERSION).toBe(19);
     expect("libraryName" in unnamed).toBe(false);
 
     const { saveLibraryName } = await store();
@@ -140,30 +140,40 @@ describe("Library name export and import", () => {
     expect(await loadLibraryName()).toBe("Mine");
   });
 
-  it("validates and imports an older (v17) export that predates the field", async () => {
-    const { saveLibraryName, loadLibraryName } = await store();
-    const entries = unzipSync(await exportBytes());
-    const bundle = JSON.parse(strFromU8(entries["bundle.json"]!)) as Record<string, unknown>;
-    const manifest = JSON.parse(strFromU8(entries["manifest.json"]!)) as {
-      blocks: Record<string, string>;
-    };
-    // A v17 writer knew neither the field nor its manifest block.
-    delete bundle.libraryName;
-    delete manifest.blocks.libraryName;
-    entries["bundle.json"] = strToU8(JSON.stringify({ ...bundle, schemaVersion: 17 }));
-    entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-    const result = await validate(zipSync(entries));
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.bundle.libraryName).toBeUndefined();
+  // v17 predates both kept files and the name; v18 (issue #234, kept files)
+  // still predates the name — both claimed manifests lack the block.
+  it.each([17, 18])(
+    "validates and imports an older (v%i) export that predates the field",
+    async (version) => {
+      const { saveLibraryName, loadLibraryName } = await store();
+      const entries = unzipSync(await exportBytes());
+      const bundle = JSON.parse(strFromU8(entries["bundle.json"]!)) as Record<string, unknown>;
+      const manifest = JSON.parse(strFromU8(entries["manifest.json"]!)) as {
+        blocks: Record<string, string>;
+      };
+      // A v17/v18 writer knew neither the field nor its manifest block.
+      delete bundle.libraryName;
+      delete manifest.blocks.libraryName;
+      if (version < 18) {
+        // ...and a v17 writer knew no keptFiles block either (main's v18 shim).
+        delete bundle.keptFiles;
+        delete manifest.blocks.keptFiles;
+      }
+      entries["bundle.json"] = strToU8(JSON.stringify({ ...bundle, schemaVersion: version }));
+      entries["manifest.json"] = strToU8(JSON.stringify(manifest));
+      const result = await validate(zipSync(entries));
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.bundle.libraryName).toBeUndefined();
 
-    await saveLibraryName("Mine");
-    await importBundle(result.bundle);
-    expect(await loadLibraryName()).toBe("Mine");
-    await clearData();
-    await importBundle(result.bundle);
-    expect(await loadLibraryName()).toBeNull();
-  });
+      await saveLibraryName("Mine");
+      await importBundle(result.bundle);
+      expect(await loadLibraryName()).toBe("Mine");
+      await clearData();
+      await importBundle(result.bundle);
+      expect(await loadLibraryName()).toBeNull();
+    },
+  );
 
   it("detects tampering with the exported name", async () => {
     const { saveLibraryName } = await store();

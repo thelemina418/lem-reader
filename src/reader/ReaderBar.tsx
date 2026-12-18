@@ -47,6 +47,7 @@ import { readerBarLook } from "./readerBarLook";
 import {
   BookmarkIcon,
   ContentsIcon,
+  PrintedPagesIcon,
   EditIcon,
   FullPageIcon,
   GearIcon,
@@ -84,6 +85,9 @@ interface ReaderBarProps {
    * enter/leave path the C shortcut shares. */
   correctionViewActive: boolean;
   onToggleCorrectionView: () => void;
+  /** Issue #234 (ADR 0027) — Printed pages, offered while they are on for
+   * this PDF: up or not, and the enter/leave path. Absent otherwise. */
+  printedPages?: { active: boolean; onToggle: () => void };
   /** "hidden" when read-aloud is off or speech is unavailable; "idle" /
    * "active" drive aria-pressed. */
   readAloudEntry: ReadAloudEntry;
@@ -114,6 +118,7 @@ export function ReaderBar({
   onToggleMode,
   correctionViewActive,
   onToggleCorrectionView,
+  printedPages,
   readAloudEntry,
   onToggleReadAloud,
   onToggleFullPage,
@@ -357,10 +362,33 @@ export function ReaderBar({
           {/* The reading mode closes the row at every width. The gear beside
             it renders only in Full-page reading (app.css): the app header,
             Settings' one seat on every surface, has left the screen there. */}
+          {/* Issue #234 — Printed pages sit beside the reading mode they
+            step out of, never folded away: pressed, it is the view's way
+            back to the text. While they are up the mode toggle is disabled
+            (they are not a reading mode). */}
+          {printedPages && !correctionViewActive && (
+            <button
+              type="button"
+              className="btn btn-icon printed-pages-toggle"
+              aria-label="Printed pages"
+              aria-pressed={printedPages.active}
+              title={
+                printedPages.active
+                  ? "Printed pages: back to the text"
+                  : "Printed pages: see this PDF as it was laid out"
+              }
+              onClick={(event) => {
+                event.currentTarget.focus();
+                printedPages.onToggle();
+              }}
+            >
+              <PrintedPagesIcon />
+            </button>
+          )}
           <ModeToggle
             mode={settings.readingMode}
             onToggle={onToggleMode}
-            disabled={correctionViewActive}
+            disabled={correctionViewActive || printedPages?.active === true}
           />
           <button
             type="button"

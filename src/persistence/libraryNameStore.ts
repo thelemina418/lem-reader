@@ -5,7 +5,7 @@
 // `settings` store, beside the starter-article choice — never inside the
 // reader-prefs record, whose import is the reader's optional "apply
 // preferences" choice. It rides export/import as the bundle's `libraryName`
-// field (src/portability/bundle.ts, v18). `settings` is keyed by `key`
+// field (src/portability/bundle.ts, v19). `settings` is keyed by `key`
 // already, so the row needs no Dexie version bump.
 //
 // The default ("My library") is never stored: an unnamed library has no row.
