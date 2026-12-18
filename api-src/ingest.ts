@@ -52,19 +52,33 @@
 // three runtimes. Only the I/O shape differs (D7-05: porting to
 // Vercel/Netlify changes ONLY the adapter file).
 //
-// KNOWN PLATFORM RESIDUAL (T-Q1-02, accepted + documented): Vercel enforces
-// a 4.5MB request-body cap (413 FUNCTION_PAYLOAD_TOO_LARGE) that binds
-// BEFORE our own MAX_INGEST_BODY_BYTES (~13.3MB) — binary ingests (PDF/
-// EPUB base64-in-JSON) over ~3.4MB decoded surface the platform refusal,
-// which IngestionClient's catch-all maps to the same calm server-error
-// copy the client already shows for transport failures. The blob-upload
-// bypass (Vercel KB "bypass body size limit") is explicitly out of scope
-// for this minimal deploy.
+// PLATFORM BODY CAP (T-Q1-02, resolved by ADR 0026): Vercel refuses a
+// request body over 4.5MB (413 FUNCTION_PAYLOAD_TOO_LARGE) before this
+// function runs, and PDF/EPUB travel base64-in-JSON. A file whose body would
+// exceed DIRECT_UPLOAD_MAX_BODY_CHARS is uploaded by the browser to a
+// private Vercel Blob store instead (token route: api-src/ingest-upload.ts),
+// and this function receives `{ staged: { format, pathname } }`; the shared
+// adapter reads the object back through `blobStagedUploads`, deletes it, and
+// runs the same pipeline. Vercel's 4.5MB RESPONSE cap still applies to the
+// ingest result (a 1,020-page book returns ~2.7MB).
 //
 // Deploys run from .github/workflows/deploy.yml (Next on push to main,
 // Production promoted on release); see ops/release/README.md.
+import { del, get } from "@vercel/blob";
 import { handleIngestBody } from "../server/ingestAdapter";
+import type { StagedUploadStore } from "../server/stagedUpload";
 import type { IngestionResponse } from "../src/ingestion/types";
+
+/** The staged-upload store on Vercel Blob (private store, uncached reads). */
+const blobStagedUploads: StagedUploadStore = {
+  async read(pathname) {
+    const result = await get(pathname, { access: "private", useCache: false });
+    return result?.statusCode === 200 ? result.stream : null;
+  },
+  async delete(pathname) {
+    await del(pathname);
+  },
+};
 
 export default {
   fetch: async (request: Request): Promise<Response> => {
@@ -76,7 +90,11 @@ export default {
         status: 400,
       });
     }
-    const { status, body: responseBody } = await handleIngestBody(body, { signal: request.signal });
+    const { status, body: responseBody } = await handleIngestBody(
+      body,
+      { signal: request.signal },
+      blobStagedUploads,
+    );
     return Response.json(responseBody, { status });
   },
 };

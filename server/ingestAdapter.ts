@@ -23,7 +23,9 @@
 // throw is wrapped to a typed IngestionResponse). T-7-25 (Tampering, malformed
 // IngestionResponse) is mitigated downstream by IngestionClient's
 // ArticleSchema.parse re-validation (STATE-04 defense-in-depth on the read).
+import { IngestionError } from "./errors";
 import { ingest, type IngestOptions } from "./ingest";
+import { isStagedUploadBody, resolveStagedUpload, type StagedUploadStore } from "./stagedUpload";
 import type { IngestionRequest, IngestionResponse } from "../src/ingestion/types";
 
 export interface IngestAdapterResult {
@@ -45,10 +47,17 @@ export interface IngestAdapterResult {
  *
  * `options.signal` is the inbound request's abort signal (Request.signal,
  * or the dev middleware's close-driven controller), passed to `ingest`.
+ *
+ * `stagedUploads` is the object store a host with staged uploads provides
+ * (ADR 0026 — production's Vercel Blob). A `{ staged }` body is read back
+ * into the ordinary `{ pdf | epub }` request first; a host without a store
+ * refuses it as `server-error` (the client only stages when the host says
+ * staging is available).
  */
 export async function handleIngestBody(
   body: unknown,
   options: IngestOptions = {},
+  stagedUploads?: StagedUploadStore,
 ): Promise<IngestAdapterResult> {
   // Body-shape guard: a non-object body cannot be an IngestionRequest; the
   // orchestrator would throw, which the catch in `ingest()` wraps to the
@@ -59,6 +68,18 @@ export async function handleIngestBody(
       status: 400,
       body: { ok: false, reason: "server-error" },
     };
+  }
+
+  if (isStagedUploadBody(body)) {
+    if (stagedUploads === undefined) {
+      return { status: 400, body: { ok: false, reason: "server-error" } };
+    }
+    try {
+      body = await resolveStagedUpload(body, stagedUploads);
+    } catch (err) {
+      const reason = err instanceof IngestionError ? err.reason : "server-error";
+      return { status: 400, body: { ok: false, reason } };
+    }
   }
 
   // Spec #81 — the wrapper's request abort signal (the client went away)

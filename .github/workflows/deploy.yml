@@ -68,10 +68,14 @@ jobs:
         run: npm run build:api
       - name: Build on the runner (raised stack)
         run: node scripts/vercel-cli.mjs build --prod
-      - name: Check the build includes /api/ingest
+      - name: Check the build includes /api/ingest and /api/ingest-upload
         run: |
           if [ ! -d .vercel/output/functions/api/ingest.func ]; then
             echo "::error::vercel build produced no api/ingest function; refusing to deploy a Next without ingestion"
+            exit 1
+          fi
+          if [ ! -d .vercel/output/functions/api/ingest-upload.func ]; then
+            echo "::error::vercel build produced no api/ingest-upload function; refusing to deploy a Next without staged uploads (ADR 0026)"
             exit 1
           fi
       - name: Deploy the prebuilt output, leaving the Production domains alone

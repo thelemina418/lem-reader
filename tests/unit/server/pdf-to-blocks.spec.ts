@@ -24,6 +24,7 @@ import {
   saneInfoTitle,
 } from "../../../server/pdfToBlocks";
 import { IngestionError } from "../../../server/errors";
+import { PDF_MAX_PAGES } from "../../../server/limits";
 import { BlockSchema, type Block } from "../../../src/content/schema";
 import {
   buildContentStream,
@@ -175,17 +176,18 @@ describe("mapPdfjsError — PasswordException / InvalidPDFException name match",
 
 // ── Task 1 — page cap (Pitfall 9: checked BEFORE any extract call) ───────────
 describe("assertPageCap — pdf-too-large boundary", () => {
-  it("throws IngestionError pdf-too-large at 501 pages", () => {
-    expect(() => assertPageCap(501)).toThrowError(IngestionError);
+  it("throws IngestionError pdf-too-large one page over PDF_MAX_PAGES", () => {
+    expect(() => assertPageCap(PDF_MAX_PAGES + 1)).toThrowError(IngestionError);
     try {
-      assertPageCap(501);
+      assertPageCap(PDF_MAX_PAGES + 1);
     } catch (err) {
       expect((err as IngestionError).reason).toBe("pdf-too-large");
     }
   });
 
-  it("does not throw at exactly 500 pages (PDF_MAX_PAGES)", () => {
-    expect(() => assertPageCap(500)).not.toThrow();
+  it("does not throw at exactly PDF_MAX_PAGES pages", () => {
+    expect(PDF_MAX_PAGES).toBe(1500);
+    expect(() => assertPageCap(PDF_MAX_PAGES)).not.toThrow();
   });
 });
 

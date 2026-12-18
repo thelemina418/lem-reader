@@ -51,6 +51,7 @@
   "dependencies": {
     "@chenglou/pretext": "0.0.8",
     "@mozilla/readability": "0.6.0",
+    "@vercel/blob": "2.9.0",
     "dexie": "4.4.4",
     "fast-xml-parser": "5.10.1",
     "fflate": "0.8.3",

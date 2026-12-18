@@ -14,9 +14,10 @@
 //      `.reason` drawn from `IngestionFailureReasonEnum` (the 11-reason
 //      catalog from 07-02). The UI maps each reason to a calm DOC-06 phrase
 //      in the `.status` live region (D7-04 — zero new chrome).
-//   3. Same-origin POST: `fetch("/api/ingest", ...)` — the SPA's CSP
-//      `connect-src 'self'` is the load-bearing boundary. No cross-origin
-//      hops, no proxy.
+//   3. Same-origin POST: `fetch("/api/ingest", ...)`. The one exception is
+//      a large PDF/EPUB, which the browser uploads to the private staging
+//      store first (ADR 0026, ./stagedUpload) with a token the same-origin
+//      route signed for that one pathname.
 //
 // Threat register (07-06-PLAN.md `<threat_model>`):
 //   - T-7-25 (Tampering, malformed IngestionResponse) → ArticleSchema.parse
@@ -44,6 +45,8 @@ import type {
   PdfEvidence,
 } from "./types";
 import { base64ToBytes } from "./ingestCopy";
+import { binaryIngestBody } from "./stagedUpload";
+import type { StagedUploadRequest } from "./types";
 
 /**
  * IngestionError — the client-side mirror of server/errors.ts. Carries the
@@ -225,7 +228,8 @@ export async function ingestMarkdown(
  * this wrapper does NOT fork it.
  */
 export async function ingestPdf(pdfBase64: string, filename?: string): Promise<IngestionSuccess> {
-  return ingest({ pdf: pdfBase64, filename });
+  // ADR 0026 — a body past the host's request cap is staged, not posted.
+  return ingest(await binaryIngestBody("pdf", pdfBase64, filename));
 }
 
 /**
@@ -285,10 +289,12 @@ export async function ingestEpub(
   epubBase64: string,
   filename?: string,
 ): Promise<EpubIngestionSuccess> {
+  // ADR 0026 — a body past the host's request cap is staged, not posted.
+  const body = await binaryIngestBody("epub", epubBase64, filename);
   const res = await fetch("/api/ingest?format=epub", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ epub: epubBase64, filename }),
+    body: JSON.stringify(body),
   });
 
   // Parse the response body as IngestionResponse. A non-JSON body (e.g. an
@@ -470,6 +476,8 @@ async function ingest(
     | { html: string }
     | { markdown: string; filename?: string }
     | { pdf: string; filename?: string }
+    | StagedUploadRequest
+    | { epub: string; filename?: string }
     | { transcript: { text: string; title: string; url?: string } },
 ): Promise<IngestionSuccess> {
   const res = await fetch("/api/ingest", {
