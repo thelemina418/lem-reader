@@ -61,9 +61,6 @@ import {
 } from "../content/schema";
 import {
   BLOCK_SEPARATOR,
-  deriveQuoteSelector,
-  graphemeLength,
-  mainTextLength,
   normalizeText,
   resolveQuoteSelector,
   type TextPositionSelector,
@@ -76,7 +73,7 @@ import {
 } from "../content/embedCard";
 import { deriveWorkStructure, structureSourceOf } from "../content/structure";
 import { applyCorrections, isHiddenByCorrections } from "../content/corrections/engine";
-import { carryOffset } from "../content/corrections/positions";
+import { carryOffset, forwardQuote, isFinishedPosition } from "../content/corrections/positions";
 import { reapplyCorrections, type NotAppliedCorrection } from "../content/corrections/reapply";
 import {
   ingestEpub,
@@ -90,7 +87,6 @@ import {
   type ValidatedAsset,
 } from "../ingestion/IngestionClient";
 import { bytesToBase64 } from "../ingestion/ingestCopy";
-import { fromLegacyEndPin, inNotesOffset, isFinishedOffset } from "../reader/readingPosition";
 import { EPUB_MAX_BYTES, PDF_MAX_BYTES, type PdfEvidence } from "../ingestion/types";
 import { carryEpubChoice, carryPdfChoice } from "../ingestion/contents/chapterChoiceCarry";
 import { renderPdfCover } from "../ingestion/pdfClient";
@@ -590,10 +586,11 @@ export async function applyReprocess(
 //     its highlights, notes and position, so it is a disclosed consequence
 //     that needs explicit acceptance, together with every completion and
 //     collection entry that targets it.
-//   - Issue #237 — a chapter merged into another (Change chapters) keeps
+//   - Issue #237 (ADR 0027) — a chapter merged into another (Change chapters) keeps
 //     what the receiving chapter can find: each highlight that exactly one
 //     chapter sharing its text resolves confidently moves there (notes
-//     follow by highlight id), and so does a newer reading position. The
+//     follow by highlight id), and so does the newest reading position
+//     (when newer than the receiving chapter's own). The
 //     same holds for a kept chapter's orphans when its tail now starts a
 //     chapter of its own (a split). The rest stays a listed consequence.
 //     Completions and collection entries do not transfer: the chapter it
@@ -697,14 +694,20 @@ const passagesOf = (article: CanonicalArticle): Set<string> =>
  * highlight was made on (`fromPassages`), exactly one must find it
  * confidently (resolveQuoteSelector, the rule planRevision uses). Found in
  * none or in several, it does not move. */
+interface ReceivingChapter {
+  chapter: ShownChapter;
+  /** Where the text is found in what the reader will see there. */
+  position: TextPositionSelector;
+}
+
 function receivingChapter(
   fromId: string,
   fromPassages: ReadonlySet<string>,
   chapters: readonly ShownChapter[],
   quote: HighlightRecord["quote"],
-): { chapter: ShownChapter; position: TextPositionSelector } | null {
+): ReceivingChapter | null {
   if (quote.exact === "") return null;
-  let found: { chapter: ShownChapter; position: TextPositionSelector } | null = null;
+  let found: ReceivingChapter | null = null;
   for (const chapter of chapters) {
     if (chapter.articleId === fromId) continue;
     if (![...chapter.passages].some((text) => fromPassages.has(text))) continue;
@@ -715,22 +718,6 @@ function receivingChapter(
   }
   return found;
 }
-
-/** Issue #237 — the quote that finds a reading position's text in another
- * chapter: the text that follows it. A finished chapter's end is not a
- * place in another chapter, so a finished position does not move. */
-function positionQuote(from: CanonicalArticle, offset: number): HighlightRecord["quote"] | null {
-  const total = graphemeLength(from);
-  const mainEnd = mainTextLength(from);
-  const saveOffset = fromLegacyEndPin(offset, mainEnd, total);
-  if (!inNotesOffset(saveOffset, mainEnd) && isFinishedOffset(saveOffset, mainEnd)) return null;
-  const start = Math.min(offset, total);
-  const end = Math.min(total, start + POSITION_QUOTE_LENGTH);
-  return end > start ? deriveQuoteSelector(from, { start, end }) : null;
-}
-
-/** The carryOffset quote length (src/content/corrections/positions.ts). */
-const POSITION_QUOTE_LENGTH = 48;
 
 const listed = (items: readonly string[]): string =>
   items.length <= 1
@@ -923,19 +910,21 @@ export async function previewBookReprocess(
     };
   });
   const highlightsMoved: HighlightMove[] = [];
-  const positionsMoved: PositionMove[] = [];
   const titleBefore = (id: string) =>
     savedChapters.find((c) => c.id === id)?.provenance.title ?? "";
-  /** Issue #237 — carry `ids`' highlights (all of them, or a kept chapter's
-   * orphans) to the one chapter now holding their text. Returns the ids
-   * that moved, by receiving chapter title. */
-  const moveHighlights = async (
+  /** Issue #237 — carry highlight `rows` of chapter `fromId` (all of a
+   * removed chapter's, or a kept chapter's orphans) to the one chapter now
+   * holding their text. Returns the ids that moved, with the receiving
+   * chapter's title. */
+  const moveHighlights = (
     fromId: string,
     fromPassages: ReadonlySet<string>,
     rows: readonly unknown[],
-  ): Promise<Map<string, string>> => {
+  ): Map<string, string> => {
     const moved = new Map<string, string>();
     for (const row of rows) {
+      // A row that does not parse cannot be placed: it stays with its
+      // chapter, counted among the highlights a removed chapter takes.
       const parsed = HighlightRecordSchema.safeParse(row);
       if (!parsed.success) continue;
       const home = receivingChapter(fromId, fromPassages, shownChapters, parsed.data.quote);
@@ -953,23 +942,22 @@ export async function previewBookReprocess(
     }
     return moved;
   };
-  /** Issue #237 — carry a chapter's reading position to the one chapter
-   * now holding its text, when it is newer than that chapter's own. */
-  const movePosition = async (
+  /** Issue #237 — where a chapter's reading position goes with its text:
+   * the one chapter now holding the text that follows it. A finished
+   * chapter's end is not a place in another chapter, so it does not move. */
+  const positionCandidate = async (
     saved: CanonicalArticle,
     before: CanonicalArticle,
-    fromPassages: ReadonlySet<string>,
-  ): Promise<string | null> => {
+  ): Promise<PositionMove | null> => {
     const location = await latestLocation(saved.id);
     if (location === undefined) return null;
     const from = isSameText(location, before) ? before : isSameText(location, saved) ? saved : null;
-    const quote = from === null ? null : positionQuote(from, location.graphemeOffset);
+    if (from === null || isFinishedPosition(from, location.graphemeOffset)) return null;
+    const quote = forwardQuote(from, location.graphemeOffset);
     const home =
-      quote === null ? null : receivingChapter(saved.id, fromPassages, shownChapters, quote);
+      quote === null ? null : receivingChapter(saved.id, passagesOf(before), shownChapters, quote);
     if (home === null) return null;
-    const theirs = await latestLocation(home.chapter.articleId);
-    if (theirs !== undefined && theirs.savedAt >= location.savedAt) return null;
-    positionsMoved.push({
+    return {
       from: saved.provenance.title,
       to: home.chapter.title,
       fromArticleId: saved.id,
@@ -977,15 +965,34 @@ export async function previewBookReprocess(
       offset: home.position.start,
       savedAt: location.savedAt,
       substrate: textStamp(home.chapter.shown),
-    });
-    return home.chapter.title;
+    };
   };
+  const removedChapters = savedChapters.filter((c) => !matched.has(c.id));
+  for (const chapter of removedChapters)
+    shownBefore.set(
+      chapter.id,
+      applyCorrections(chapter, await loadCorrections(chapter.id)).article,
+    );
+  // Positions that can move: a removed chapter's, or a kept chapter's that
+  // no longer matches (a split). Into each chapter only the newest goes,
+  // and only when it is newer than that chapter's own.
+  const newest = new Map<string, PositionMove>();
+  for (const chapter of [
+    ...kept.filter((plan) => plan.position.kind === "unmatched").map((plan) => plan.articleId),
+    ...removedChapters.map((c) => c.id),
+  ]) {
+    const saved = savedChapters.find((c) => c.id === chapter)!;
+    const move = await positionCandidate(saved, shownBefore.get(chapter)!);
+    if (move === null) continue;
+    const rival = newest.get(move.articleId) ?? (await latestLocation(move.articleId));
+    if (rival !== undefined && rival.savedAt >= move.savedAt) continue;
+    newest.set(move.articleId, move);
+  }
+  const positionsMoved = [...newest.values()];
+  const positionTo = (id: string) => positionsMoved.find((m) => m.fromArticleId === id)?.to;
   // A split chapter: highlights and the position in the part that now
   // starts a chapter of its own no longer match their own chapter.
   for (const plan of kept) {
-    const saved = savedChapters.find((c) => c.id === plan.articleId)!;
-    const before = shownBefore.get(plan.articleId)!;
-    const fromPassages = passagesOf(before);
     const orphans = new Set(
       plan.highlights.filter((h) => h.outcome === "orphan").map((h) => h.highlightId),
     );
@@ -993,27 +1000,28 @@ export async function previewBookReprocess(
       const rows = (await everyRevision(db.highlights, plan.articleId).toArray()).filter((row) =>
         orphans.has(row.id),
       );
-      const moved = await moveHighlights(plan.articleId, fromPassages, rows);
+      const moved = moveHighlights(
+        plan.articleId,
+        passagesOf(shownBefore.get(plan.articleId)!),
+        rows,
+      );
       plan.highlights = plan.highlights.filter((h) => !moved.has(h.highlightId));
     }
-    if (plan.position.kind === "unmatched" && (await movePosition(saved, before, fromPassages)))
-      plan.position = { kind: "none" };
+    if (positionTo(plan.articleId) !== undefined) plan.position = { kind: "none" };
   }
   const removed: BookReprocessPreview["removed"] = [];
   const consequences: BookConsequence[] = kept.flatMap((plan) => plan.consequences);
   const completions = await db.completions.toArray();
   const collections = await db.collections.toArray();
-  for (const chapter of savedChapters.filter((c) => !matched.has(c.id))) {
+  for (const chapter of removedChapters) {
     const title = chapter.provenance.title;
     // Issue #237 — a chapter merged into another: its highlights and
     // position whose text the receiving chapter holds go there; the rest
     // go with it. Its completion and collection entries still go: the
     // chapter it joined is a different chapter (chapterConsequences).
-    const before = applyCorrections(chapter, await loadCorrections(chapter.id)).article;
-    const fromPassages = passagesOf(before);
     const rows = await everyRevision(db.highlights, chapter.id).toArray();
-    const moved = await moveHighlights(chapter.id, fromPassages, rows);
-    const positionTo = await movePosition(chapter, before, fromPassages);
+    const moved = moveHighlights(chapter.id, passagesOf(shownBefore.get(chapter.id)!), rows);
+    const positionGoesTo = positionTo(chapter.id);
     const highlightCount = rows.length - moved.size;
     removed.push({ articleId: chapter.id, title, highlightCount });
     const carried = [
@@ -1022,14 +1030,16 @@ export async function previewBookReprocess(
             `its ${plural(moved.size, "highlight")} ${moved.size === 1 ? "moves" : "move"} to ${listed([...new Set(moved.values())].map(boundTitle))}, with any notes`,
           ]
         : []),
-      ...(positionTo !== null ? [`its reading position moves to ${boundTitle(positionTo)}`] : []),
+      ...(positionGoesTo !== undefined
+        ? [`its reading position moves to ${boundTitle(positionGoesTo)}`]
+        : []),
     ];
     const gone = [
       ...(highlightCount > 0
         ? [`${moved.size > 0 ? "other " : ""}${plural(highlightCount, "highlight")}`]
         : []),
       "chapter notes",
-      ...(positionTo === null ? ["reading position"] : []),
+      ...(positionGoesTo === undefined ? ["reading position"] : []),
     ];
     const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
     consequences.push({

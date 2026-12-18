@@ -632,6 +632,42 @@ describe("reprocessing a PDF book (issue #208)", () => {
       expect(position?.graphemeOffset).toBe(normalizeText(riverNow).indexOf("past the salt"));
     });
 
+    it("keeps the newest position when two merged chapters' positions land in one chapter", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const book = await addPdfBook();
+      const [, river, sea, notes] = book.chapterArticleIds as [string, string, string, string];
+      const at = async (id: string, text: string) =>
+        normalizeText(await chapterArticle(id)).indexOf(text);
+      await db.location.bulkPut([
+        {
+          schemaVersion: 1,
+          articleId: sea,
+          revision: 1,
+          graphemeOffset: await at(sea, "past the salt"),
+          savedAt: "2026-03-01T00:00:00Z",
+        },
+        {
+          schemaVersion: 1,
+          articleId: notes,
+          revision: 1,
+          graphemeOffset: await at(notes, "listed at the end"),
+          savedAt: "2026-02-01T00:00:00Z",
+        },
+      ]);
+
+      const preview = await changeChapters(book.id, { remove: [6, 8] });
+      expect(preview.positionsMoved.map((m) => m.from)).toEqual(["The Sea"]);
+      const labels = preview.consequences.filter((c) => c.kind === "chapter-removed");
+      expect(labels.map((c) => /reading position moves/.test(c.label))).toEqual([true, false]);
+
+      await applyBookReprocess(preview, { acceptConsequences: true });
+      const { latestLocation } = await import("../../../src/persistence/readerRows");
+      expect((await latestLocation(river))?.graphemeOffset).toBe(
+        normalizeText(await chapterArticle(river)).indexOf("past the salt"),
+      );
+    });
+
     it("moves highlights in the part of a chapter that now starts a chapter of its own (a split)", async () => {
       const { db } = await import("../../../src/persistence/db");
       const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
