@@ -1,4 +1,4 @@
-/* Issue #234 (ADR 0026) — Printed pages: a PDF's own pages beside its text.
+/* Issue #234 (ADR 0027) — Printed pages: a PDF's own pages beside its text.
  *
  * The view fills the space under the reader bar: a row of controls, then
  * the stage the page is fitted into (both dimensions at zoom 1; zoomed, the

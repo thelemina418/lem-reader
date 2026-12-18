@@ -1,5 +1,5 @@
 // src/reader/printedPages/printedPdf.ts
-// Issue #234 (ADR 0026) — drawing a kept PDF's pages with pdf.js (bundled by
+// Issue #234 (ADR 0027) — drawing a kept PDF's pages with pdf.js (bundled by
 // unpdf, imported only when Printed pages open).
 //
 // Pixels and plain text only. pdf.js draws each page onto a canvas with its

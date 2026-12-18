@@ -89,7 +89,7 @@ export type AddToLibraryInput =
   | { kind: "paste"; html: string }
   // Issue #208 — `asBook`: a PDF the reader chose to add as a book (ADR
   // 0023). Absent or false, a PDF is one article, exactly as before.
-  // Issue #234 (ADR 0026) — `printedPages`: the reader chose to open the PDF
+  // Issue #234 (ADR 0027) — `printedPages`: the reader chose to open the PDF
   // in Printed pages. Keepbook then keeps the file (one per book) in the
   // same save. Absent, a PDF opens in the text, exactly as before.
   | { kind: "file"; file: File; asBook?: boolean; printedPages?: boolean }
@@ -405,7 +405,7 @@ async function saveArticle(
 }
 
 /**
- * printedPagesSave — issue #234 (ADR 0026): a PDF the reader chose to open
+ * printedPagesSave — issue #234 (ADR 0027): a PDF the reader chose to open
  * in Printed pages. The kept file must be the file the text came from: the
  * server's source fingerprint is checked against the bytes (a mismatch is a
  * server fault, refused calmly with nothing saved). The article opens in

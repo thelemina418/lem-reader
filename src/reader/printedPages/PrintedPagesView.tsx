@@ -1,5 +1,5 @@
 // src/reader/printedPages/PrintedPagesView.tsx
-// Issue #234 (ADR 0026, CONTEXT.md "Printed pages") — a PDF article's own
+// Issue #234 (ADR 0027, CONTEXT.md "Printed pages") — a PDF article's own
 // pages, shown as they were laid out, beside its text and never in place of
 // it. Not a reading mode: it replaces the reading surface while it is up,
 // as the Correction view does, and declares what it supports — page turning

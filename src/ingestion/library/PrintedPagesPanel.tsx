@@ -1,5 +1,5 @@
 // src/ingestion/library/PrintedPagesPanel.tsx
-// Issue #234 (ADR 0026) — turning Printed pages on and off from Reading
+// Issue #234 (ADR 0027) — turning Printed pages on and off from Reading
 // details, for a standalone PDF article or a PDF book.
 //
 //   - Off: the reader chooses the PDF they added (checked against the

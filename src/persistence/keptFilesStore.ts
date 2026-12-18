@@ -1,5 +1,5 @@
 // src/persistence/keptFilesStore.ts
-// Issue #234 (ADR 0026, CONTEXT.md "Printed pages") — the persistence seam
+// Issue #234 (ADR 0027, CONTEXT.md "Printed pages") — the persistence seam
 // for kept PDF files. Keepbook keeps a PDF ONLY while the reader has
 // Printed pages turned on for it: one row per owning article (ownerId = the
 // article id) or PDF book (ownerId = the book id). Turning Printed pages

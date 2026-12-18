@@ -1,5 +1,5 @@
 // tests/e2e/printed-pages.spec.ts
-// Issue #234 (ADR 0026) — Printed pages in real browsers: a PDF added to
+// Issue #234 (ADR 0027) — Printed pages in real browsers: a PDF added to
 // open in printed pages draws its own pages (canvas pixels under a text
 // layer of plain spans), turns pages, switches to the text and back keeping
 // the article's last view, and makes highlights from an exact selection on

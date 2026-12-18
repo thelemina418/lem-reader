@@ -176,7 +176,7 @@ function reviewReason(doc: ReviewDocument): string {
   return "This PDF has no outline, so its headings were found from the text. Check them before adding.";
 }
 
-/** Issue #234 (ADR 0026) — the sentence under "Open in" when Printed pages
+/** Issue #234 (ADR 0027) — the sentence under "Open in" when Printed pages
  * are chosen: the storage consequence of the choice, said before saving. */
 export const PRINTED_PAGES_ADD_HINT =
   "Keepbook keeps this PDF to show its pages. The text is always there too.";
@@ -336,7 +336,7 @@ export function AddDialog({
   const [pickedKind, setPickedKind] = useState<PickedKind | null>(null);
   const [addAs, setAddAs] = useState<"article" | "book">("article");
   const addAsChosenRef = useRef(false);
-  // Issue #234 (ADR 0026) — "Open in" for a PDF: the text (the default) or
+  // Issue #234 (ADR 0027) — "Open in" for a PDF: the text (the default) or
   // its Printed pages. Never chosen for the reader; reset with every pick.
   const [openIn, setOpenIn] = useState<"text" | "printed-pages">("text");
   const [outlineHint, setOutlineHint] = useState<string | null>(null);
@@ -1174,7 +1174,7 @@ export function AddDialog({
                 )}
               </fieldset>
             )}
-            {/* Issue #234 (ADR 0026) — a PDF opens in its text (the default,
+            {/* Issue #234 (ADR 0027) — a PDF opens in its text (the default,
                 exactly as before) or in its Printed pages, beside the text.
                 Keeping the file is the consequence, so the dialog says so. */}
             {pickedKind === "pdf" && (

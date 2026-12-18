@@ -527,7 +527,7 @@ export const IngestionMetaSchema = z.object({
     .array(UnplacedOutlineEntrySchema)
     .max(MAX_UNPLACED_OUTLINE_ENTRIES)
     .optional(),
-  // Issue #234 / ADR 0026 — the 1-based PDF page each block came from, one
+  // Issue #234 / ADR 0027 — the 1-based PDF page each block came from, one
   // entry per block of the STORED (uncorrected) article, in block order.
   // Ingest evidence: Printed pages use it to keep the reader's place when
   // they switch between the text and the PDF's own pages. Reprocessing
@@ -622,7 +622,7 @@ export const ArticleSchema = z.object({
   // only the reader-override keys), and the v3 Dexie `addedAt` index
   // (db.ts) already reserved the slot.
   addedAt: z.string().datetime().optional(),
-  // Issue #234 (ADR 0026, CONTEXT.md "Printed pages") — the reader turned on
+  // Issue #234 (ADR 0027, CONTEXT.md "Printed pages") — the reader turned on
   // Printed pages for this PDF article: Keepbook keeps its PDF (the
   // keptFiles store, keyed by this id) and offers its own pages beside the
   // text. A reader choice, never guessed: Reprocessing carries it over
@@ -630,7 +630,7 @@ export const ArticleSchema = z.object({
   // only on a standalone PDF article; a PDF book's chapters are covered by
   // the book's own flag. Additive-optional (Pitfall 9): absent = off.
   printedPages: z.literal(true).optional(),
-  // Issue #234 (ADR 0026) — the view this article was last read in, so it
+  // Issue #234 (ADR 0027) — the view this article was last read in, so it
   // opens there again: "printed-pages" while Printed pages are on (for this
   // article, or for its PDF book). Absent = the text. A reader choice like
   // printedPages above. Additive-optional (Pitfall 9).
@@ -779,7 +779,7 @@ export const BookSchema = z.object({
     .array(UnplacedOutlineEntrySchema)
     .max(MAX_UNPLACED_OUTLINE_ENTRIES)
     .optional(),
-  // Issue #234 (ADR 0026) — Printed pages are on for this PDF book: ONE kept
+  // Issue #234 (ADR 0027) — Printed pages are on for this PDF book: ONE kept
   // PDF for the whole book (the keptFiles store, keyed by this id), and
   // each chapter shows the pages its text spans. A reader choice: book
   // Reprocessing carries it over. Additive-optional (Pitfall 9): absent =

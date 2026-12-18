@@ -174,7 +174,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     // Spec #68 / #77 — corrections ride the v12 bundle beside their
     // originals. Validated whole-table read with calm corrupt-row drops.
     loadAllCorrectionRecords(),
-    // Issue #234 (ADR 0026) — PDFs kept for Printed pages ride the v18
+    // Issue #234 (ADR 0027) — PDFs kept for Printed pages ride the v18
     // bundle (the assets read discipline: corrupt rows dropped calmly).
     loadAllKeptFiles(),
   ]);
@@ -215,7 +215,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     });
   }
 
-  // Issue #234 (ADR 0026) — a kept PDF rides with the article or book that
+  // Issue #234 (ADR 0027) — a kept PDF rides with the article or book that
   // keeps it, and only while Printed pages are on for it (a stray row for a
   // removed owner, or one whose owner turned them off, drops here — the
   // assets minimization precedent). The bytes ride the zip at a
@@ -834,7 +834,7 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     });
   }
 
-  // 8. Issue #234 (ADR 0026) — per-kept-file validation, the asset order:
+  // 8. Issue #234 (ADR 0027) — per-kept-file validation, the asset order:
   //    canonical name → size cap → presence → byteLength → sha256 → the
   //    source fingerprint the row claims. Damage refuses as corrupted; a
   //    MISSING entry (never present, or bomb-filtered) is not corruption:
@@ -948,7 +948,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     bookId: b.id,
     keep: new Set(bookCoverAssetIds(b)),
   }));
-  // Issue #234 (ADR 0026) — kept-file rows build before the transaction
+  // Issue #234 (ADR 0027) — kept-file rows build before the transaction
   // too. A written owner with Printed pages off loses any local kept file
   // (Keepbook keeps a PDF only while they are on); one with them on keeps
   // a local file the bundle did not carry.

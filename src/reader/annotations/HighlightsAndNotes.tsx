@@ -141,13 +141,13 @@ export interface HighlightsAndNotesProps {
   exportingHighlights: boolean;
   /** This reading in the Notebook. */
   notebookHref?: string;
-  /** Issue #234 (ADR 0026) — while Printed pages are up: the highlights
+  /** Issue #234 (ADR 0027) — while Printed pages are up: the highlights
    * that can't be drawn on the printed page, each listed as not shown
    * there (null otherwise, or until every page has been read). */
   notShownOnPrintedPage?: ReadonlySet<string> | null;
 }
 
-/** Issue #234 (ADR 0026) — a highlight Printed pages can't draw exactly. */
+/** Issue #234 (ADR 0027) — a highlight Printed pages can't draw exactly. */
 export const NOT_SHOWN_ON_PRINTED_PAGE = "Not shown on the printed page";
 
 function startOf(h: ResolvedHighlight): number | null {

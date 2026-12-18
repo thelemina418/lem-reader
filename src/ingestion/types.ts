@@ -316,7 +316,7 @@ export const MAX_PDF_OUTLINE_ENTRIES = 5000;
  * added as a BOOK needs: every outline entry that landed (any depth) and
  * the page each block came from. Rides the single-article response for
  * PDFs only. The outline is never stored on the article; since issue #234
- * the pages are, as `ingestionMeta.blockPages` (ADR 0026). */
+ * the pages are, as `ingestionMeta.blockPages` (ADR 0027). */
 export const PdfEvidenceSchema = z.object({
   outline: z.array(PdfOutlineEntrySchema).max(MAX_PDF_OUTLINE_ENTRIES),
   blockPages: z.array(z.number().int().min(1)),

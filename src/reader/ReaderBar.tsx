@@ -82,7 +82,7 @@ interface ReaderBarProps {
    * enter/leave path the C shortcut shares. */
   correctionViewActive: boolean;
   onToggleCorrectionView: () => void;
-  /** Issue #234 (ADR 0026) — Printed pages, offered while they are on for
+  /** Issue #234 (ADR 0027) — Printed pages, offered while they are on for
    * this PDF: up or not, and the enter/leave path. Absent otherwise. */
   printedPages?: { active: boolean; onToggle: () => void };
   /** "hidden" when read-aloud is off or speech is unavailable; "idle" /

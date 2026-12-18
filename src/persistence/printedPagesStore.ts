@@ -1,5 +1,5 @@
 // src/persistence/printedPagesStore.ts
-// Issue #234 (ADR 0026, CONTEXT.md "Printed pages") — turning Printed pages
+// Issue #234 (ADR 0027, CONTEXT.md "Printed pages") — turning Printed pages
 // on and off for a PDF article or PDF book, and remembering which view an
 // article was last read in.
 //

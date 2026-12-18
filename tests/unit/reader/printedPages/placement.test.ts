@@ -1,4 +1,4 @@
-// Issue #234 (ADR 0026) — the rules connecting a printed page to the text:
+// Issue #234 (ADR 0027) — the rules connecting a printed page to the text:
 // exact, unique matches or nothing (highlights), and page-level place
 // keeping (block page numbers recorded at ingest).
 import { describe, expect, it } from "vitest";

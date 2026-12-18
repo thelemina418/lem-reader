@@ -1,4 +1,4 @@
-// Issue #234 (ADR 0026) — the Printed pages panel in Reading details: on by
+// Issue #234 (ADR 0027) — the Printed pages panel in Reading details: on by
 // choosing the same PDF again, off deletes the kept PDF, and an article that
 // arrived without its file says so and asks for it.
 import { beforeEach, describe, expect, it, vi } from "vitest";

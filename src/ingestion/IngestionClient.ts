@@ -101,7 +101,7 @@ export function pdfEvidenceFor(raw: unknown, article: CanonicalArticle): PdfEvid
 }
 
 /**
- * withCheckedBlockPages — issue #234 (ADR 0026): a PDF article's page
+ * withCheckedBlockPages — issue #234 (ADR 0027): a PDF article's page
  * evidence must name exactly one page per block. Evidence that does not fit
  * is dropped on purpose, never trusted in part: the article still saves and
  * reads; Printed pages then open on the first page instead of the reader's

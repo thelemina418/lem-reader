@@ -654,7 +654,7 @@ export function ReadingDetailsDialog({
               onBusy={setSaving}
             />
           )}
-        {/* Issue #234 (ADR 0026) — Printed pages on and off: a standalone
+        {/* Issue #234 (ADR 0027) — Printed pages on and off: a standalone
             PDF article, or a PDF book (its chapters follow the book). */}
         {sourceTools && open && articleTarget && offersPrintedPages(articleTarget) && (
           <PrintedPagesPanel

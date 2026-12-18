@@ -237,7 +237,7 @@ export async function saveBook(
   ];
   await db.transaction("rw", tables, async () => {
     await db.books.put(stamped);
-    // Issue #234 (ADR 0026) — a PDF book added to open in Printed pages
+    // Issue #234 (ADR 0027) — a PDF book added to open in Printed pages
     // keeps its one file, in the same transaction as the book.
     if (keptFile !== undefined) await db.keptFiles.put(keptFile);
     for (const row of correctionRows) await db.corrections.put(row);
@@ -401,7 +401,7 @@ export async function removeBook(id: string): Promise<void> {
 
       // Issue #207 — the book's own assets (its cover) go with it.
       await db.assets.where("articleId").equals(id).delete();
-      // Issue #234 (ADR 0026) — the book's PDF kept for Printed pages too.
+      // Issue #234 (ADR 0027) — the book's PDF kept for Printed pages too.
       await db.keptFiles.delete(id);
 
       // Chapter articles, then the book row itself.

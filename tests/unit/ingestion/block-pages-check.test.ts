@@ -1,4 +1,4 @@
-// Issue #234 (ADR 0026) — a PDF article's page evidence crosses the network
+// Issue #234 (ADR 0027) — a PDF article's page evidence crosses the network
 // boundary only when it names one page per block; otherwise it is dropped
 // whole and the article still saves.
 import { describe, expect, it } from "vitest";

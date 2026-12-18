@@ -1157,7 +1157,7 @@ export function ArticleView({
   // written by entering or leaving. While it is up the reading <article> is
   // unmounted, so every reading-surface listener (scroll save, anchor
   // capture, selection toolbar, mark activation, page turns, M) goes inert.
-  // Issue #234 (ADR 0026) — Printed pages: a PDF's own pages beside its
+  // Issue #234 (ADR 0027) — Printed pages: a PDF's own pages beside its
   // text. Like the Correction view it replaces the reading surface while it
   // is up and is not a reading mode; `from` is the mode to return to and
   // `offset` the reading position carried in.
@@ -2099,7 +2099,7 @@ export function ArticleView({
     setCorrectionLanding,
   ]);
 
-  // ── Printed pages (issue #234, ADR 0026) ─────────────────────────────
+  // ── Printed pages (issue #234, ADR 0027) ─────────────────────────────
   // Offered while printed pages are on: a standalone PDF article's own
   // choice, or a PDF book's for every chapter. The kept file belongs to the
   // article or to the book.
@@ -4640,7 +4640,7 @@ export function ArticleView({
           highlightBases={highlightBasesMemo}
         >
           {printedEntry !== null && printedOwner !== null ? (
-            // Issue #234 (ADR 0026) — Printed pages replace the reading
+            // Issue #234 (ADR 0027) — Printed pages replace the reading
             // surface: no reading <article>, read-aloud, block stepping or
             // margin notes. Highlights and notes stay, through the
             // annotation panel.

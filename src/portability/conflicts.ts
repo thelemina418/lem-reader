@@ -94,7 +94,7 @@ export interface ValidatedImportAsset {
 }
 
 /**
- * ValidatedImportKeptFile — issue #234 (ADR 0026): one kept PDF whose zip
+ * ValidatedImportKeptFile — issue #234 (ADR 0027): one kept PDF whose zip
  * entry validateBundle verified (byteLength, sha256 and the source
  * fingerprint recomputed from the bytes). Declared on the consumer side,
  * like ValidatedImportAsset.
@@ -491,7 +491,7 @@ export interface ResolvedImportPlan {
   articleNotesToWrite: ArticleNote[];
   locationsToWrite: LocationRecord[];
   assetsToWrite: ValidatedImportAsset[];
-  /** Issue #234 (ADR 0026) — the kept PDFs that follow their owner: the
+  /** Issue #234 (ADR 0027) — the kept PDFs that follow their owner: the
    * file of a WRITTEN article or book with Printed pages on, or of a local
    * one the import turns them on for (printedPagesAdopted), and only when
    * its fingerprint is that owner's saved source fingerprint. */
@@ -1676,7 +1676,7 @@ export async function resolveImportPlan(
     }
   }
 
-  // ── Issue #234 (ADR 0026): kept PDFs follow their owner. A written owner
+  // ── Issue #234 (ADR 0027): kept PDFs follow their owner. A written owner
   // takes its file when Printed pages are on for the written row; a local
   // owner the plan does not write adopts Printed pages with the file when
   // its incoming twin (the same source) had them on. Either way the file

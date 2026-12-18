@@ -1,5 +1,5 @@
 // tests/unit/portability/kept-file-roundtrip.test.ts
-// Issue #234 (ADR 0026) — a PDF kept for Printed pages is part of its
+// Issue #234 (ADR 0027) — a PDF kept for Printed pages is part of its
 // article: it travels in export/import with the reader's printedPages and
 // lastView choices and the article's page evidence (ingestionMeta.
 // blockPages). A bundle that arrives without the file still lands the

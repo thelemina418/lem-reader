@@ -1,4 +1,4 @@
-// Issue #234 (ADR 0026) — Printed pages on and off. Keepbook keeps a PDF
+// Issue #234 (ADR 0027) — Printed pages on and off. Keepbook keeps a PDF
 // only while Printed pages are on: turning them on needs the same file
 // (fingerprint-checked) and keeps it with the flag in one transaction;
 // turning them off deletes it; removing the article or book deletes it too.

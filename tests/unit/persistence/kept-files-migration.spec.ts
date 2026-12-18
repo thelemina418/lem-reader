@@ -1,5 +1,5 @@
 // tests/unit/persistence/kept-files-migration.spec.ts
-// Issue #234 (ADR 0026) — the Dexie v15 → v16 additive upgrade preserves
+// Issue #234 (ADR 0027) — the Dexie v15 → v16 additive upgrade preserves
 // every existing row and the new `keptFiles` store starts empty and is
 // immediately usable. NO .upgrade() callback — the v16 block only adds a
 // store (the v11–v15 delta-declaration precedent, Pitfall 9).

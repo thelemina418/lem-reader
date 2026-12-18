@@ -163,7 +163,7 @@ export class DexieLibrarySource implements ArticleRepository {
    * 0014) land in the SAME transaction: the article is never saved without
    * the changes the reader asked for, nor they without it.
    *
-   * Issue #234 (ADR 0026) — a PDF added to open in Printed pages keeps its
+   * Issue #234 (ADR 0027) — a PDF added to open in Printed pages keeps its
    * file: the kept-file row lands in the SAME transaction, so the article
    * never claims Printed pages without its file. */
   async saveIfAbsent(
@@ -304,7 +304,7 @@ export class DexieLibrarySource implements ArticleRepository {
         await db.pdfRepairs.delete(id);
         // Spec #68 / #71 — the article's corrections go with it (ADR 0014).
         await db.corrections.delete(id);
-        // Issue #234 (ADR 0026) — a PDF kept for its Printed pages goes too.
+        // Issue #234 (ADR 0027) — a PDF kept for its Printed pages goes too.
         await db.keptFiles.delete(id);
         if (id === STARTER_ARTICLE_ID) {
           await db.settings.put({ key: STARTER_CHOICE_KEY, value: true });

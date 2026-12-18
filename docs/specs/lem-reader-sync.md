@@ -82,7 +82,7 @@ Let readers carry their **library** to every device they use, through an optiona
 - Deletes are hard deletes, so tombstones are needed.
 - Highlights have only `createdAt`, so they need a modification time.
 - Preferences are one `reader-prefs` record and need splitting into device settings and library preferences.
-- Original PDF and EPUB bytes aren't kept, except a PDF read in printed pages ([ADR 0026](../adr/0026-printed-pages-keep-the-pdf-beside-its-text.md)). Sync carries the stored article, not the source. A kept PDF is part of its article (or PDF book), so it must travel too. Export/import already carries it (bundle v18, the `keptFiles` table), and sign-in merging should reuse that path. A choice to turn printed pages on is gained in a merge, never lost. A device that receives the article without its file says so and asks for the file.
+- Original PDF and EPUB bytes aren't kept, except a PDF read in printed pages ([ADR 0027](../adr/0027-printed-pages-keep-the-pdf-beside-its-text.md)). Sync carries the stored article, not the source. A kept PDF is part of its article (or PDF book), so it must travel too. Export/import already carries it (bundle v18, the `keptFiles` table), and sign-in merging should reuse that path. A choice to turn printed pages on is gained in a merge, never lost. A device that receives the article without its file says so and asks for the file.
 
 ## 5. Platforms and integrations
 

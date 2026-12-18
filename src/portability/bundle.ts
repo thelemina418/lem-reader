@@ -200,7 +200,7 @@
 //     parse exactly as before (they hold neither); a v18+ bundle
 //     forward-rejects, and writers emit schemaVersion 17.
 //
-//   - Issue #234 (ADR 0026 — Printed pages) — the EIGHTEENTH application:
+//   - Issue #234 (ADR 0027 — Printed pages) — the EIGHTEENTH application:
 //     schemaVersion is the 1|..|18 UNION. A v18 bundle carries the
 //     `keptFiles` block: one metadata row per PDF kept for Printed pages
 //     (the raw bytes ride the zip at files/<ownerId>.pdf, re-verified on
@@ -262,7 +262,7 @@ export type AssetExportMeta = z.infer<typeof AssetExportMetaSchema>;
 
 /**
  * KeptFileExportMeta — one exported kept PDF's metadata row (issue #234,
- * ADR 0026). The raw bytes ride the zip as `entry`; the importer
+ * ADR 0027). The raw bytes ride the zip as `entry`; the importer
  * re-verifies byteLength, sha256 and the source fingerprint against the
  * bytes, and attaches the file only to a written article or book whose
  * saved fingerprint it matches. Field notes:
@@ -378,7 +378,7 @@ export const ExportBundleSchema = z
     // keyed by articleId, holding the ORDERED corrections list. Outcomes
     // never ride: import re-derives them against the winning original.
     corrections: z.array(CorrectionsRecordSchema).optional(),
-    // Issue #234 (ADR 0026) — absent on v1..v17 bundles (hydrates to
+    // Issue #234 (ADR 0027) — absent on v1..v17 bundles (hydrates to
     // undefined); ALWAYS present on v18 writes (empty array when no PDF is
     // kept — the presence-is-the-contract precedent). Metadata only: the
     // bytes ride the zip.

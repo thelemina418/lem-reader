@@ -28,7 +28,7 @@ const ORIGINAL_ACCEPT: Record<string, string> = {
  * previewing never change the article; only "Apply reprocessing" does, and
  * cancelling the dialog discards the preview. An uploaded article asks for
  * its original file again (Keepbook keeps an original only for a PDF read
- * in printed pages — ADR 0026), which must match
+ * in printed pages — ADR 0027), which must match
  * the fingerprint saved when it was added. */
 export function ReprocessPanel({
   article,

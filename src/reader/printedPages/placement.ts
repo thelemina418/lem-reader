@@ -1,5 +1,5 @@
 // src/reader/printedPages/placement.ts
-// Issue #234 (ADR 0026) — the pure rules that connect a printed page to the
+// Issue #234 (ADR 0027) — the pure rules that connect a printed page to the
 // article's text. Nothing here is ever approximate where it touches a
 // highlight: a selection is matched back to the text exactly and uniquely,
 // or refused; an existing highlight is drawn where its exact words occur
@@ -125,7 +125,7 @@ export function pieceRanges(
 /**
  * The page each block of the article being read starts on, or null when
  * the article has no page evidence (added before ingest recorded it — it
- * gains page numbers only through reprocessing, ADR 0026).
+ * gains page numbers only through reprocessing, ADR 0027).
  *
  * `blockPages` belongs to the stored article; corrections (ADR 0014) may
  * have hidden, split, merged or retyped blocks in `shown`. Untouched blocks

@@ -1,4 +1,4 @@
-// Issue #234 (ADR 0026) — the add-time choice to open a PDF in Printed
+// Issue #234 (ADR 0027) — the add-time choice to open a PDF in Printed
 // pages. Never chosen for the reader: without it a PDF saves exactly as
 // before. With it, Keepbook keeps the file in the same save (one per book),
 // and the article (or every chapter) opens in Printed pages.

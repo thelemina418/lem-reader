@@ -1,4 +1,4 @@
-// Issue #234 (ADR 0026) — the Printed pages view at the component level.
+// Issue #234 (ADR 0027) — the Printed pages view at the component level.
 // jsdom has no canvas or layout: pdf.js sits behind a mocked printedPdf
 // boundary, and the Chromium e2e owns drawing. Here: the missing-file state,
 // page turning and place keeping, the text layer as plain text, highlights
