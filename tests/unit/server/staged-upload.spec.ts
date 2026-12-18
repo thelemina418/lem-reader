@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../../server/ingest", () => ({ ingest: vi.fn() }));
 
 import { ingest } from "../../../server/ingest";
-import { handleIngestBody } from "../../../server/ingestAdapter";
+import { capResponseSize, handleIngestBody } from "../../../server/ingestAdapter";
 import { IngestionError } from "../../../server/errors";
 import {
   resolveStagedUpload,
@@ -219,5 +219,25 @@ describe("api-src/ingest-upload — the token route", () => {
     expect((await uploadRoute.fetch(tokenRequest(PDF_PATH, "blob.upload-completed"))).status).toBe(
       400,
     );
+  });
+});
+
+describe("capResponseSize — the host's response cap", () => {
+  const ok = { status: 200, body: { ok: false, reason: "pdf-scanned" } } as const;
+
+  it("passes a result under the cap through, serialized once", () => {
+    expect(capResponseSize({ pdf: "AA==" }, ok, 1_000)).toEqual({
+      status: 200,
+      json: JSON.stringify(ok.body),
+    });
+  });
+
+  it("refuses an oversized result with the request's own size reason", () => {
+    const refusal = (body: unknown) => JSON.parse(capResponseSize(body, ok, 10).json).reason;
+    expect(capResponseSize({ pdf: "AA==" }, ok, 10).status).toBe(400);
+    expect(refusal({ pdf: "AA==" })).toBe("pdf-too-large");
+    expect(refusal({ epub: "AA==" })).toBe("epub-too-large");
+    expect(refusal({ staged: { format: "epub", pathname: EPUB_PATH } })).toBe("epub-too-large");
+    expect(refusal({ url: "https://example.com" })).toBe("response-too-large");
   });
 });

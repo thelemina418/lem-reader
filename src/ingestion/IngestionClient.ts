@@ -261,7 +261,8 @@ export interface EpubIngestionSuccess {
 }
 
 /**
- * ingestEpub — POST {epub, filename?} to /api/ingest?format=epub and
+ * ingestEpub — POST {epub, filename?} (or, past the host's body cap, the
+ * staged `{staged, filename?}` body — ADR 0026) to /api/ingest?format=epub and
  * re-validate the book envelope (Phase 12 ING-05). The base64 encoding
  * mirrors ingestPdf (the add dialog's chunked bytesToBase64); `filename`
  * is a title-fallback hint ONLY — the book + chapter ids are content-hash

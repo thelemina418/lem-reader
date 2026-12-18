@@ -60,12 +60,14 @@
 // and this function receives `{ staged: { format, pathname } }`; the shared
 // adapter reads the object back through `blobStagedUploads`, deletes it, and
 // runs the same pipeline. Vercel's 4.5MB RESPONSE cap still applies to the
-// ingest result (a 1,020-page book returns ~2.7MB).
+// ingest result (a 1,020-page book returns ~2.7MB); a larger result is
+// refused with the request's `*-too-large` reason (capResponseSize).
 //
 // Deploys run from .github/workflows/deploy.yml (Next on push to main,
 // Production promoted on release); see ops/release/README.md.
 import { del, get } from "@vercel/blob";
-import { handleIngestBody } from "../server/ingestAdapter";
+import { capResponseSize, handleIngestBody } from "../server/ingestAdapter";
+import { MAX_FUNCTION_RESPONSE_BYTES } from "../server/limits";
 import type { StagedUploadStore } from "../server/stagedUpload";
 import type { IngestionResponse } from "../src/ingestion/types";
 
@@ -90,11 +92,10 @@ export default {
         status: 400,
       });
     }
-    const { status, body: responseBody } = await handleIngestBody(
-      body,
-      { signal: request.signal },
-      blobStagedUploads,
-    );
-    return Response.json(responseBody, { status });
+    const result = await handleIngestBody(body, { signal: request.signal }, blobStagedUploads);
+    // Vercel refuses a response over 4.5MB, which the reader could only see as
+    // the generic error; refuse an oversized result with its own reason.
+    const { status, json } = capResponseSize(body, result, MAX_FUNCTION_RESPONSE_BYTES);
+    return new Response(json, { status, headers: { "Content-Type": "application/json" } });
   },
 };

@@ -26,7 +26,11 @@
 import { IngestionError } from "./errors";
 import { ingest, type IngestOptions } from "./ingest";
 import { isStagedUploadBody, resolveStagedUpload, type StagedUploadStore } from "./stagedUpload";
-import type { IngestionRequest, IngestionResponse } from "../src/ingestion/types";
+import type {
+  IngestionFailureReason,
+  IngestionRequest,
+  IngestionResponse,
+} from "../src/ingestion/types";
 
 export interface IngestAdapterResult {
   status: number;
@@ -86,4 +90,32 @@ export async function handleIngestBody(
   // stops the article's media work; the ingest itself still completes.
   const result = await ingest(body as IngestionRequest, options);
   return result.ok ? { status: 200, body: result } : { status: 400, body: result };
+}
+
+/**
+ * capResponseSize — refuse a result whose serialized body would exceed
+ * `maxBytes` (a host's response cap) with the request's own size refusal:
+ * `pdf-too-large` / `epub-too-large` for an upload (direct or staged),
+ * `response-too-large` otherwise. Returns the serialized body so the caller
+ * does not stringify twice.
+ */
+export function capResponseSize(
+  requestBody: unknown,
+  result: IngestAdapterResult,
+  maxBytes: number,
+): { status: number; json: string } {
+  const json = JSON.stringify(result.body);
+  if (Buffer.byteLength(json, "utf8") <= maxBytes) return { status: result.status, json };
+  const refusal: IngestionResponse = { ok: false, reason: tooLargeReasonFor(requestBody) };
+  return { status: 400, json: JSON.stringify(refusal) };
+}
+
+function tooLargeReasonFor(body: unknown): IngestionFailureReason {
+  if (typeof body === "object" && body !== null) {
+    const staged = (body as { staged?: { format?: unknown } }).staged;
+    const format = staged?.format ?? ("pdf" in body ? "pdf" : "epub" in body ? "epub" : null);
+    if (format === "pdf") return "pdf-too-large";
+    if (format === "epub") return "epub-too-large";
+  }
+  return "response-too-large";
 }

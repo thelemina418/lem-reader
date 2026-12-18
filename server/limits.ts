@@ -66,6 +66,13 @@ export const METADATA_HOSTNAMES = [
   "metadata.amazonaws.com",
 ] as const;
 
+/** The largest serialized ingest response a host may return. Vercel refuses
+ * a function response over 4.5MB, which the client could only show as the
+ * generic error; the Vercel adapter refuses a larger result with the
+ * request's own `*-too-large` reason instead (ADR 0026). Headroom under
+ * 4.5MB for headers. */
+export const MAX_FUNCTION_RESPONSE_BYTES = 4_400_000;
+
 // ── Phase 11 — PDF intake resource caps (Plan 11-01 Task 2; T-11-01 DoS) ─────
 // Values from 11-PATTERNS.md §server/limits.ts + the planner resolutions of
 // 11-RESEARCH Open Question 2 (timeout mirrors REQUEST_TIMEOUT_MS) and the
@@ -82,7 +89,8 @@ export { PDF_MAX_BYTES };
  * to 1500 when a real 1,020-page history (4.7MB, text layer intact) was
  * refused: it converts in ~12.5s to a ~2.7MB response. 1500 still bounds
  * extraction work, and keeps a typical book's response under Vercel's 4.5MB
- * response-body cap. A document over this refuses with `pdf-too-large`
+ * response-body cap (a denser book over it refuses with `pdf-too-large` via
+ * MAX_FUNCTION_RESPONSE_BYTES rather than failing). A document over this refuses with `pdf-too-large`
  * BEFORE parsing begins. */
 export const PDF_MAX_PAGES = 1500;
 
