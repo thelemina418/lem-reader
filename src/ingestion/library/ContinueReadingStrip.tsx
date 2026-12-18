@@ -1,7 +1,7 @@
 // src/ingestion/library/ContinueReadingStrip.tsx
 // Plan 08-03 Task 2 — ContinueReadingStrip (D8-09, D8-10, D8-12). Spare
-// section above the main library list showing the 1–3 most-recently-OPENED
-// UNFINISHED articles. Mounted only when the unfinished set is non-empty
+// section above the main library list showing the most-recently-OPENED
+// UNFINISHED articles (every one since issue #242). Mounted only when the unfinished set is non-empty
 // (returns null otherwise — spare chrome per UI-SPEC §ContinueReadingStrip).
 //
 // Compact responsive resume cards: native title links cover each surface,
@@ -19,7 +19,7 @@
 //     (readingState.ts — D14-20); entries keep `lastOpened !== null` and
 //     the entry's own progress ratio for the hairline.
 //   - Sort: `savedAt` descending (most-recently-opened first — D8-10).
-//   - Slice: cap 3 (D8-09 calm lower end).
+//   - Slice: cap 3 (D8-09 calm lower end) — removed by issue #242.
 //
 // Plan 12-05 Task 2 (D12-02): the strip now shows ONE book-level entry per
 // in-progress book — "BookTitle — Chapter N of M" linking to the D12-07
@@ -59,59 +59,114 @@
 // Issue #82 (decision #68) — the derivation MOVED to ./resumeTarget (the
 // ONE shared resume-target derivation: the shell header's Read
 // destination consumes the same entries' first). This component keeps
-// only the rail-specific concerns: the ready gate, the D8-09 cap of 3,
-// and the card rendering. Membership, book-awareness, and sort live in
+// only the rail-specific concerns: the ready gate, the D8-09 cap of 3
+// (removed by issue #242), and the card rendering. Membership, book-awareness, and sort live in
 // exactly one place now.
 //
 // Issue #241 — Continue reading is a library section: LibraryView owns its
 // heading (with the count), the ready gate, and the search/tag narrowing
 // (the section ignores the view), and hands this component the entries to
 // show. It renders the cards only.
+//
+// Issue #242 (CONTEXT.md "Continue reading") — #67's slim card is reversed:
+// every in-progress reading gets a card (no cap — LibraryView passes them
+// all), and each card carries enough to recognize it at a glance: the full
+// title (clamped to three lines visually only — the link's text and its
+// accessible name stay whole), the effective author, the Source (the
+// articleSource derivation the Source order uses) or, for a book, "Chapter
+// N of M" beside a small cover, the % read over its hairline, and when it
+// was last read (formatLastRead). Still one stretched link per card and no
+// other keyboard stop. The cards keep a fixed width and run sideways in a
+// scrolling row on wide screens; under 640px they stack, full width (app.css).
+import type { ReactNode } from "react";
 import { ProgressHairline } from "../../reader/ProgressHairline";
 import { percentRead } from "./readingState";
-import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
+import {
+  effectiveAuthor,
+  effectiveBookAuthor,
+  effectiveBookTitle,
+  effectiveTitle,
+} from "./effectiveMetadata";
+import { articleSource } from "./libraryOrder";
+import { formatLastRead } from "./formatDate";
+import { BookCover } from "./BookCover";
 import type { ResumeTargetEntry } from "./resumeTarget";
 
-/** The cap on continue-reading cards (D8-09 — calm lower end). */
-export const CONTINUE_READING_CAP = 3;
-
 /**
- * ContinueReadingStrip — the cards for the entries LibraryView chose (the
- * ONE shared resume-target derivation, narrowed and capped).
+ * ContinueReadingStrip — a card for every entry LibraryView chose (the ONE
+ * shared resume-target derivation, narrowed by the search and tag).
  */
 export function ContinueReadingStrip({ entries }: { entries: readonly ResumeTargetEntry[] }) {
+  const now = new Date();
   return (
     <ul className="continue-reading">
       {entries.map((entry) =>
         entry.kind === "article" ? (
-          <li key={`a-${entry.article.id}`} className="continue-reading-row">
-            {/* Plan 17-02 (D17-09) — the strip shows the ONE effective
-                name (effectiveTitle); book entries below stay canonical
-                (D17-05). The stretched title link IS the card (native
-                navigation); % read + hairline under it (D8-11). */}
-            <a className="library-card-link" href={`#/article/${entry.articleId}`}>
-              {effectiveTitle(entry.article)}
-            </a>
-            <div className="continue-reading-progress">
-              <span className="meta">{percentRead(entry.progress)}% read</span>
-              <ProgressHairline progress={entry.progress} />
-            </div>
-          </li>
+          <ContinueReadingCard
+            key={`a-${entry.article.id}`}
+            entry={entry}
+            now={now}
+            // Plan 17-02 (D17-09) — the ONE effective name.
+            title={effectiveTitle(entry.article)}
+            author={effectiveAuthor(entry.article)}
+            where={articleSource(entry.article).name}
+          />
         ) : (
-          <li key={`b-${entry.book.id}`} className="continue-reading-row">
-            {/* D12-02 — the book-level entry: ONE link resuming the
-                last-read chapter, labeled with the book's own TOC
-                numbering (D12-06 "Chapter N of M"). */}
-            <a className="library-card-link" href={`#/article/${entry.articleId}`}>
-              {effectiveBookTitle(entry.book)} — Chapter {entry.ordinal} of {entry.total}
-            </a>
-            <div className="continue-reading-progress">
-              <span className="meta">{percentRead(entry.progress)}% read</span>
-              <ProgressHairline progress={entry.progress} />
-            </div>
-          </li>
+          <ContinueReadingCard
+            key={`b-${entry.book.id}`}
+            entry={entry}
+            now={now}
+            title={effectiveBookTitle(entry.book)}
+            author={effectiveBookAuthor(entry.book)}
+            // D12-06 — the book's own TOC numbering of the resume chapter.
+            where={`Chapter ${entry.ordinal} of ${entry.total}`}
+            cover={<BookCover book={entry.book} />}
+          />
         ),
       )}
     </ul>
+  );
+}
+
+function ContinueReadingCard({
+  entry,
+  now,
+  title,
+  author,
+  where,
+  cover,
+}: {
+  entry: ResumeTargetEntry;
+  now: Date;
+  title: string;
+  author: string | undefined;
+  where: string;
+  cover?: ReactNode;
+}) {
+  return (
+    <li className={`continue-reading-row${cover ? " continue-reading-row-book" : ""}`}>
+      {/* The cover is decorative beside the title (BookCover: empty alt,
+          typeset cover hidden from AT). */}
+      {cover && <span className="continue-reading-cover">{cover}</span>}
+      <div className="continue-reading-body">
+        {/* The stretched title link IS the card (native navigation); for a
+            book it resumes the D12-07 last-read chapter. */}
+        <a
+          className="library-card-link continue-reading-title"
+          href={`#/article/${entry.articleId}`}
+        >
+          {title}
+        </a>
+        {author && <p className="meta continue-reading-author">{author}</p>}
+        <p className="meta continue-reading-where">{where}</p>
+        <div className="continue-reading-progress">
+          <p className="meta">
+            {percentRead(entry.progress)}% read ·{" "}
+            <time dateTime={entry.lastOpenedAt}>{formatLastRead(entry.lastOpenedAt, now)}</time>
+          </p>
+          <ProgressHairline progress={entry.progress} />
+        </div>
+      </div>
+    </li>
   );
 }

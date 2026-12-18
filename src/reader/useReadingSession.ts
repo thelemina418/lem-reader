@@ -41,7 +41,9 @@
 // surface exists in this ticket (the strip is #38).
 import { useCallback, useEffect, useRef } from "react";
 import { ReadingSessionRecorder } from "./readingSessionRecorder";
-import { putReadingSession } from "../persistence/readingSessionsStore";
+import { loadArticleTimeReadSeconds, putReadingSession } from "../persistence/readingSessionsStore";
+import { crossesInProgressTime } from "../ingestion/library/readingState";
+import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotBus";
 
 /** How often an active visit's row is flushed (crash-resilience cadence). */
 export const FLUSH_INTERVAL_MS = 15_000;
@@ -55,6 +57,35 @@ export const REBEGIN_GUARD_MS = 2000;
  * the reader is a single-view SPA, and the stash must outlive the hook
  * effect's cleanup/mount boundary to do its job. */
 let dormantStash: { recorder: ReadingSessionRecorder; endedAtMs: number } | null = null;
+
+/** Issue #242 — per visit: the article's Time read from its other visits
+ * (null until that read lands, or if it fails) and the highest visit total
+ * already checked against the in-progress threshold. Keyed by recorder, so a
+ * revived dormant visit keeps its watch. */
+interface TimeReadWatch {
+  otherVisitsSeconds: number | null;
+  checkedSeconds: number;
+}
+const timeReadWatches = new WeakMap<ReadingSessionRecorder, TimeReadWatch>();
+
+/**
+ * Issue #242 — a landed write may carry the reading across the in-progress
+ * Time read threshold at offset 0 (a long first page read without turning
+ * it). The position channel never fires for that, so the library snapshot
+ * (the header's Read destination, Continue reading) would not learn the
+ * reading is now in progress until some later write. Broadcast ONE
+ * invalidation at the crossing, never on the saves around it. Before the
+ * other visits' total is known nothing is checked, and the next landed write
+ * checks from where the last check left off.
+ */
+function noteTimeReadWritten(rec: ReadingSessionRecorder, visitSeconds: number): void {
+  const watch = timeReadWatches.get(rec);
+  if (!watch || watch.otherVisitsSeconds === null) return;
+  const before = watch.otherVisitsSeconds + watch.checkedSeconds;
+  const after = watch.otherVisitsSeconds + visitSeconds;
+  watch.checkedSeconds = Math.max(watch.checkedSeconds, visitSeconds);
+  if (crossesInProgressTime(before, after)) invalidateLibrarySnapshot();
+}
 
 export interface UseReadingSessionOptions {
   /** Ticker cadence override (tests). */
@@ -105,8 +136,12 @@ export function useReadingSession(
   const blurredRef = useRef(false);
 
   const writeRow = useCallback((rec: ReadingSessionRecorder) => {
-    void putReadingSession(rec.toRecord())
-      .then(() => rec.markWritten())
+    const record = rec.toRecord();
+    void putReadingSession(record)
+      .then(() => {
+        rec.markWritten();
+        noteTimeReadWritten(rec, record.activeSeconds);
+      })
       .catch(() => {
         // Recording never interrupts reading (D2-13) — stats failures are
         // silent; the next flush retries the upsert by the same visit id.
@@ -167,6 +202,16 @@ export function useReadingSession(
         visibleGraphemes: () => optionsRef.current?.visibleGraphemes?.() ?? 0,
       });
       rec.begin({ initialOffset: getOffsetRef.current() });
+      const watch: TimeReadWatch = { otherVisitsSeconds: null, checkedSeconds: 0 };
+      timeReadWatches.set(rec, watch);
+      void loadArticleTimeReadSeconds(id, rec.id)
+        .then((seconds) => {
+          watch.otherVisitsSeconds = seconds;
+        })
+        .catch(() => {
+          // Fail quiet (D2-13): no crossing is noticed this visit; the
+          // snapshot still learns of it at its next reload.
+        });
       if (listeningRef.current) rec.setListening(true);
       // Opened behind another tab: nothing counts until the reader arrives.
       else if (document.visibilityState === "hidden") rec.pause();

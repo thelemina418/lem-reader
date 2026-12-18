@@ -35,7 +35,8 @@
 // on the live prototype branch prototype/library-ia-issue-67) — the page
 // IA: header row (h1 + Add) with the stats line merged into the header
 // block → the ONE toolbar band (view switcher + search + tags) → the
-// continue-reading rail (slim cards) → the single-column library list.
+// continue-reading rail (slim cards; richer since issue #242) → the
+// single-column library list.
 // Every row (article, chapter sub-row, book) shares ONE anatomy: a main
 // column (title → metaline → tags → progress/Finished) plus a
 // right-aligned icon action cluster. The prototype variants + switcher
@@ -70,7 +71,7 @@ import { BookRow } from "./BookRow";
 // Issue #207 — the shelf of book covers (Covers mode) and its setting.
 import { Shelf } from "./Shelf";
 import { booksShownAs } from "./booksShownAs";
-import { CONTINUE_READING_CAP, ContinueReadingStrip } from "./ContinueReadingStrip";
+import { ContinueReadingStrip } from "./ContinueReadingStrip";
 import { deriveResumeTargets } from "./resumeTarget";
 // Issue #38 — the ambient reading-stats strip + its pure derivations.
 import { ReadingStatsStrip } from "./ReadingStatsStrip";
@@ -801,13 +802,13 @@ export function LibraryView({
     () => (status === "ready" ? deriveResumeTargets(snapshot) : []),
     [status, snapshot],
   );
-  const continueEntries = inProgress
-    .filter((entry) =>
-      entry.kind === "article"
-        ? filterLibrary([entry.article], filter).length > 0
-        : filterBooks([entry.book], filter, chapterTitlesByBook).length > 0,
-    )
-    .slice(0, CONTINUE_READING_CAP);
+  // Issue #242 — every one of them: no cap, so the section count is the
+  // number of cards shown.
+  const continueEntries = inProgress.filter((entry) =>
+    entry.kind === "article"
+      ? filterLibrary([entry.article], filter).length > 0
+      : filterBooks([entry.book], filter, chapterTitlesByBook).length > 0,
+  );
 
   // The batched Articles list: draw `batch.limit` rows, then "Show more".
   // Under a grouped order each group keeps its full count in its heading;

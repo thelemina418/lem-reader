@@ -491,7 +491,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await seedTimeRead(page, chapterId, 31);
 
     // Back to the library → exactly ONE strip entry, the BOOK-level
-    // "BookTitle — Chapter N of M" label (D12-02 — chapters never
+    // title + "Chapter N of M" card (D12-02; issue #242 — chapters never
     // double-list individually).
     await page.evaluate(() => {
       window.location.hash = "#/";
@@ -500,7 +500,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     const stripRows = page.locator(".continue-reading-row");
     await expect(stripRows).toHaveCount(1);
     const bookEntry = stripRows.filter({
-      hasText: "The Synthetic Book — Chapter 2 of 4",
+      hasText: /The Synthetic Book[\s\S]*Chapter 2 of 4/,
     });
     await expect(bookEntry).toBeVisible();
 
@@ -1105,7 +1105,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     // save offset 0) puts the book in Continue reading.
     await seedTimeRead(page, chapter3Id, 31);
 
-    // The strip entry reads "BookTitle — Chapter 3 of 4" and Resume opens
+    // The strip card reads the title + "Chapter 3 of 4" and Resume opens
     // chapter 3 AT the saved offset (the 12-05 resume tolerances).
     await page.evaluate(() => {
       window.location.hash = "#/";
@@ -1114,7 +1114,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     const stripRows = page.locator(".continue-reading-row");
     await expect(stripRows).toHaveCount(1);
     const ch3Entry = stripRows.filter({
-      hasText: "The Synthetic Book — Chapter 3 of 4",
+      hasText: /The Synthetic Book[\s\S]*Chapter 3 of 4/,
     });
     await expect(ch3Entry).toBeVisible();
     await ch3Entry.locator("a").click();
@@ -1143,12 +1143,12 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await expect(page.locator(".continue-reading-row")).toHaveCount(1);
     const ch1Entry = page
       .locator(".continue-reading-row")
-      .filter({ hasText: "The Synthetic Book — Chapter 1 of 4" });
+      .filter({ hasText: /The Synthetic Book[\s\S]*Chapter 1 of 4/ });
     await expect(ch1Entry).toBeVisible();
     // The first-unfinished reading (Chapter 3) is NOT what resumes.
     await expect(
       page.locator(".continue-reading-row").filter({
-        hasText: "The Synthetic Book — Chapter 3 of 4",
+        hasText: /The Synthetic Book[\s\S]*Chapter 3 of 4/,
       }),
     ).toHaveCount(0);
     await ch1Entry.locator("a").click();
@@ -1186,7 +1186,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await expect(
       page
         .locator(".continue-reading-row")
-        .filter({ hasText: "The Synthetic Book — Chapter 1 of 4" }),
+        .filter({ hasText: /The Synthetic Book[\s\S]*Chapter 1 of 4/ }),
     ).toBeVisible();
 
     // Finish ALL FOUR → the book leaves the continue strip (FINISHED state,

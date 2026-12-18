@@ -431,3 +431,14 @@ describe("a saved position inside the notes (spec #66 S1)", () => {
     );
   });
 });
+
+describe("crossesInProgressTime (issue #242)", () => {
+  it("is true only for the step that reaches the threshold", async () => {
+    const { crossesInProgressTime, IN_PROGRESS_MINIMUM_SECONDS: min } =
+      await import("../../../src/ingestion/library/readingState");
+    expect(crossesInProgressTime(min - 1, min)).toBe(true);
+    expect(crossesInProgressTime(0, min + 20)).toBe(true);
+    expect(crossesInProgressTime(min, min + 5)).toBe(false);
+    expect(crossesInProgressTime(0, min - 1)).toBe(false);
+  });
+});

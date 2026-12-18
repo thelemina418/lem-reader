@@ -4823,57 +4823,114 @@ mark.highlight[data-located] {
   gap: var(--space-xs);
 }
 
-/* ContinueReadingStrip — issue #67 (variant A): the compact horizontal
-   rail. The rail grid widens to slim cards (auto-fit, 240px floor); the
-   card is raised surface like a list row but slimmer — the stretched
-   title link + "% read" + hairline only. */
+/* ContinueReadingStrip — issue #242 (CONTEXT.md "Continue reading"): a card
+   for every in-progress reading, each with its full title (three lines at
+   most), author, source or chapter, % read and when it was last read.
+   Under 640px (the library's phone step) the cards stack, full width. From
+   640px they keep a fixed 18rem width and run sideways in one row that
+   scrolls when it outgrows the measure: scroll-snap lines a card up at the
+   start edge, and the scrollbar stays visible so the overflow is
+   discoverable. Every card's link is focusable, so Tab walks the row and the
+   browser scrolls each focused card into view; the row itself needs no tab
+   stop. No smooth scrolling is declared, so reduced motion has nothing to
+   gate. The row's own padding keeps the focus ring and card borders clear of
+   the scroll clip. */
 .continue-reading {
   list-style: none;
   margin: var(--space-md) 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: 1fr; /* single column under 640px */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
 }
 @media (min-width: 640px) {
   .continue-reading {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    display: flex;
+    align-items: stretch;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--space-xs);
+    padding: var(--space-xs) var(--space-xs) var(--space-md);
+    margin-inline: calc(-1 * var(--space-xs));
+  }
+  .continue-reading-row {
+    flex: 0 0 18rem;
+    scroll-snap-align: start;
   }
 }
 .continue-reading-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  min-width: 0;
   padding: var(--space-md);
   background: var(--surface-raised);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
 }
-.continue-reading-row a {
-  /* Issue #67 review — the locked rail card spec: ONE-line clamped title.
-     Visual clamp only (text-overflow ellipsis via -webkit-line-clamp): the
-     full title stays in the DOM and the accessible name — the no-clamp
-     rule in the TOC layer (app.css §toc-list) targets navigation
-     DESTINATION text; a rail card is a resume shortcut whose full title
-     lives on its library row. overflow-wrap keeps a long unbroken token
-     wrapping instead of clipping. */
+/* A book's small cover, at the card's top start. At this size a typeset
+   cover carries its title alone, set small: it is decorative beside the
+   card's own title (hidden from AT), so it only has to read as a cover. */
+.continue-reading-cover {
+  flex: 0 0 64px;
+  width: 64px;
+}
+.continue-reading-cover .book-cover-typeset {
+  padding: 4px;
+}
+.continue-reading-cover .book-cover-typeset-frame {
+  justify-content: center;
+  padding: 4px 2px;
+}
+.continue-reading-cover .book-cover-typeset-title {
+  -webkit-line-clamp: 4;
+  font-size: 9px;
+  hyphens: auto;
+}
+.continue-reading-cover .book-cover-typeset-author {
+  display: none;
+}
+.continue-reading-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  /* The progress line sits at the card foot, so a row of cards of unequal
+     title lengths keeps its hairlines on one line. */
+  align-self: stretch;
+}
+.continue-reading-title {
+  /* The full title, clamped to three lines visually only: the whole title
+     stays the link's text and accessible name. overflow-wrap keeps a long
+     unbroken token wrapping instead of clipping. */
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  min-height: var(--touch);
-  line-height: var(--touch);
+  font-family: var(--font-body);
+  font-weight: 600;
+  line-height: 1.35;
 }
 .continue-reading-row .meta {
-  margin: var(--space-xs) 0 0 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-/* The slim rail card's progress line: "% read" over the hairline (issue #67). */
+.continue-reading-author {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .continue-reading-progress {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
-  margin-block-start: var(--space-xs);
-}
-.continue-reading-progress .meta {
-  margin: 0;
+  margin-block-start: auto;
+  padding-block-start: var(--space-xs);
 }
 
 /* ── Issue #67 — the ONE toolbar band ──────────────────────────────────────

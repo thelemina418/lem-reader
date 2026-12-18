@@ -50,6 +50,13 @@ const NO_TIME_READ: ReadonlyMap<string, number> = new Map();
  */
 export const IN_PROGRESS_MINIMUM_SECONDS = 30;
 
+/** Issue #242 — did a reading's Time read just reach the in-progress
+ * threshold? True only for the step that crosses it (before below, after at
+ * or above), so a caller reacts once, never on every later save. */
+export function crossesInProgressTime(secondsBefore: number, secondsAfter: number): boolean {
+  return secondsBefore < IN_PROGRESS_MINIMUM_SECONDS && secondsAfter >= IN_PROGRESS_MINIMUM_SECONDS;
+}
+
 /** Issue #240 — has real reading happened? Moved past the opening, or
  * spent at least IN_PROGRESS_MINIMUM_SECONDS reading. */
 function hasRealReading(location: LocationRecord | undefined, secondsRead: number): boolean {

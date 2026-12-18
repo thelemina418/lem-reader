@@ -744,6 +744,9 @@ describe("orderArticles by source (issue #241)", () => {
   it("names a site by its hostname without www., and a file by its kind", () => {
     expect(articleSource(articles[1]!).label).toBe("lrb.co.uk");
     expect(articleSource(articles[3]!).label).toBe("PDF files");
+    // Issue #242 — one reading's line (a Continue reading card) is singular.
+    expect(articleSource(articles[1]!).name).toBe("lrb.co.uk");
+    expect(articleSource(articles[3]!).name).toBe("PDF file");
     // The reader's corrected source URL is the site shown, so it is the one sorted.
     const moved = siteArticle("moved", "https://old.example/x", "Moved");
     expect(articleSource({ ...moved, readerSourceUrl: "https://www.new.example/x" }).label).toBe(

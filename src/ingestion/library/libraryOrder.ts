@@ -201,16 +201,24 @@ export interface ArticleSource {
   key: string;
   /** The group heading. */
   label: string;
+  /** Issue #242 — the source as one reading's line (a Continue reading
+   * card): the hostname, or the kind of input in the singular. */
+  name: string;
 }
 
 /** The non-site sources, in the order they follow the sites. */
-const NON_SITE_SOURCES: ReadonlyArray<{ kinds: readonly string[]; key: string; label: string }> = [
-  { kinds: ["pdf"], key: "pdf", label: "PDF files" },
-  { kinds: ["epub-chapter"], key: "epub", label: "EPUB files" },
-  { kinds: ["markdown"], key: "markdown", label: "Markdown files" },
-  { kinds: ["html-upload"], key: "html", label: "HTML files" },
-  { kinds: ["paste", "url", "youtube"], key: "pasted", label: "Pasted" },
-  { kinds: ["fixture"], key: "samples", label: "Samples" },
+const NON_SITE_SOURCES: ReadonlyArray<{
+  kinds: readonly string[];
+  key: string;
+  label: string;
+  name: string;
+}> = [
+  { kinds: ["pdf"], key: "pdf", label: "PDF files", name: "PDF file" },
+  { kinds: ["epub-chapter"], key: "epub", label: "EPUB files", name: "EPUB file" },
+  { kinds: ["markdown"], key: "markdown", label: "Markdown files", name: "Markdown file" },
+  { kinds: ["html-upload"], key: "html", label: "HTML files", name: "HTML file" },
+  { kinds: ["paste", "url", "youtube"], key: "pasted", label: "Pasted", name: "Pasted" },
+  { kinds: ["fixture"], key: "samples", label: "Samples", name: "Sample" },
 ];
 
 /** Issue #241 (CONTEXT.md "Source") — an article's source. A URL- or
@@ -219,11 +227,11 @@ const NON_SITE_SOURCES: ReadonlyArray<{ kinds: readonly string[]; key: string; l
  * site. */
 export function articleSource(article: CanonicalArticle): ArticleSource {
   const host = domainOf(effectiveSourceUrl(article)).replace(/^www\./, "");
-  if (host !== "") return { rank: 0, key: `site:${host}`, label: host };
+  if (host !== "") return { rank: 0, key: `site:${host}`, label: host, name: host };
   const kind = article.ingestionMeta?.source ?? "fixture";
   const index = NON_SITE_SOURCES.findIndex((source) => source.kinds.includes(kind));
   const source = NON_SITE_SOURCES[index]!;
-  return { rank: index + 1, key: source.key, label: source.label };
+  return { rank: index + 1, key: source.key, label: source.label, name: source.name };
 }
 
 /** A book has no source; under the Source order (offered for articles
@@ -231,7 +239,7 @@ export function articleSource(article: CanonicalArticle): ArticleSource {
 function entrySource(entry: LibraryListEntry): ArticleSource {
   return entry.kind === "article"
     ? articleSource(entry.article)
-    : { rank: NON_SITE_SOURCES.length + 1, key: "books", label: "Books" };
+    : { rank: NON_SITE_SOURCES.length + 1, key: "books", label: "Books", name: "Book" };
 }
 
 /** Author ascending (case-insensitive), authorless last; ties by title. */

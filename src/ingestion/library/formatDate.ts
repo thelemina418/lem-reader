@@ -18,6 +18,28 @@ export function formatIsoDate(iso: string, dateStyle: "medium" | "short" = "medi
   }
 }
 
+/**
+ * formatLastRead — when a reading was last read, in calm relative words
+ * (issue #242, CONTEXT.md "Continue reading"): "Today", "Yesterday", "N days
+ * ago" within the week, then the short date (formatIsoDate medium). Counted
+ * in the reader's local calendar days, not 24-hour spans, so last night is
+ * "Yesterday" this morning. A time later than `now` (another device's clock
+ * ahead of this one) reads as "Today" rather than a future date.
+ */
+export function formatLastRead(iso: string, now: Date = new Date()): string {
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return iso;
+  const days = Math.round((startOfLocalDay(now) - startOfLocalDay(then)) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return formatIsoDate(iso);
+}
+
+function startOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
 // Issue #102 — constructing an Intl.DateTimeFormat is far costlier than
 // formatting with one; list surfaces format thousands of rows per render.
 // Keyed by the locale read at call time, so a language change still applies.

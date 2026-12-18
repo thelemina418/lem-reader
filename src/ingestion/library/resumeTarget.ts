@@ -2,7 +2,7 @@
 // Issue #82 (decision #68) — THE shared resume-target derivation. One
 // pure function derives the unfinished, most-recently-opened reading
 // targets (standalone articles + in-progress books) over the ONE
-// LibrarySnapshot; the Continue-Reading rail renders the first three and
+// LibrarySnapshot; Continue reading renders all of them (issue #242) and
 // the shell header's Read destination consumes the first (the target).
 // Rail and nav CANNOT disagree: there is no second copy of the filter,
 // membership, or sort logic to drift (the #68 build note — "do not copy
@@ -29,7 +29,7 @@
 //
 // Zero React usage, zero Dexie queries (the store-seam discipline — the
 // snapshot owns the folds, this module owns the algebra). No cap here:
-// the rail slices 3 (D8-09); the nav takes [0].
+// Continue reading shows every entry (issue #242); the nav takes [0].
 import type { CanonicalArticle } from "../../content/types";
 import type { Book } from "../../content/schema";
 import { chapterOrdinal, deriveBookProgress, resolveResumeChapterId } from "./bookProgress";
@@ -64,7 +64,7 @@ export type ResumeTargetEntry =
 
 /**
  * deriveResumeTargets — every unfinished target, savedAt descending (no
- * cap). Consumers: ContinueReadingStrip (slice 3, the rail) and App's
+ * cap). Consumers: ContinueReadingStrip (every entry) and App's
  * shell Read destination ([0] = THE resume target; [] → the link is
  * hidden entirely — never a disabled state, decision #68).
  *

@@ -529,11 +529,13 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     });
 
     // The traveled location surfaces as the ONE book-level strip entry —
-    // "BookTitle — Chapter N of M" resuming the last-read chapter (D12-02).
+    // the title + "Chapter N of M" resuming the last-read chapter (D12-02;
+    // the card anatomy is issue #242's).
     await expect(
-      pageB.locator(".library-section-continue-reading").getByRole("link", {
-        name: "The Synthetic Book — Chapter 2 of 4",
-      }),
+      pageB
+        .locator(".library-section-continue-reading .continue-reading-row")
+        .filter({ hasText: "Chapter 2 of 4" })
+        .getByRole("link", { name: "The Synthetic Book" }),
     ).toBeVisible({ timeout: 10_000 });
 
     // ── The chapter-2 highlight renders a visible mark on machine B ───────
