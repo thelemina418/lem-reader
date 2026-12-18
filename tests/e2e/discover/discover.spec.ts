@@ -716,11 +716,12 @@ test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
       page.getByRole("heading", { level: 1, name: "On stable reading positions" }),
     ).toBeVisible();
 
-    // Back to the library: the addition is listed under Unread (a
-    // never-opened addition — reading it here WOULD have moved it).
+    // Back to the library: the addition is listed under Unfinished (an
+    // unread addition — the retired Unread view folded into Unfinished,
+    // issue #240).
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-    await page.getByRole("link", { name: /^Unread \(\d+\)$/ }).click();
+    await page.getByRole("link", { name: /^Unfinished \(\d+\)$/ }).click();
     await expect(page.getByRole("link", { name: "On stable reading positions" })).toBeVisible();
   });
 

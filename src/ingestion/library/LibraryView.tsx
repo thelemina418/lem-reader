@@ -188,17 +188,17 @@ interface LibraryViewProps {
   onOpenExport: () => void;
 }
 
-// Plan 14-02 (D14-22) — the four switcher links, in order. hrefs stay the
+// Plan 14-02 (D14-22) — the switcher links, in order. hrefs stay the
 // template constants (same grammar parseHash allows); labels are sentence
-// case per the UI-SPEC voice rule ("In progress", lowercase p).
+// case per the UI-SPEC voice rule. Issue #240 — the views are Unfinished ·
+// Finished · All; the retired #/unread and #/in-progress routes redirect to
+// Unfinished (routes/legacyHash.ts).
 const VIEW_LINKS: ReadonlyArray<{
   view: LibraryViewName;
   href: string;
   label: string;
 }> = [
   { view: "unfinished", href: "#/", label: "Unfinished" },
-  { view: "unread", href: "#/unread", label: "Unread" },
-  { view: "in-progress", href: "#/in-progress", label: "In progress" },
   { view: "finished", href: "#/finished", label: "Finished" },
   { view: "all", href: "#/all", label: "All" },
 ];
@@ -209,7 +209,7 @@ const VIEW_LINKS: ReadonlyArray<{
 function inView(view: LibraryViewName, state: ReadingState): boolean {
   if (view === "all") return true;
   if (view === "unfinished") return state !== "finished";
-  return state === view;
+  return state === "finished";
 }
 
 // Plan 14-02 (D14-26) — per-view empty-state copy (calm D8-04 voice). All
@@ -227,14 +227,6 @@ const EMPTY_COPY: Record<LibraryViewName, { heading: string; body: string }> = {
     // COPY ONLY: the words point at the header-row button; no second
     // inline button is added (one trigger, one behavior).
     body: "Nothing saved yet. Use the Add to Library button to begin.",
-  },
-  unread: {
-    heading: "Nothing unread",
-    body: "Everything in your library has been started.",
-  },
-  "in-progress": {
-    heading: "Nothing in progress",
-    body: "Open something unread — it will show up here.",
   },
   finished: {
     heading: "Nothing finished yet",
@@ -515,6 +507,8 @@ export function LibraryView({
     // A hashchange that stays on a list view did NOT unmount this
     // instance (brand-link view switch) — release the lock so tracking
     // resumes from the post-navigation truth.
+    // The retired #/unread and #/in-progress (issue #240) still land on a
+    // list view (redirected to Unfinished), so they release it too.
     const LIST_HASHES = new Set(["", "#/", "#/unread", "#/in-progress", "#/finished", "#/all"]);
     const onHash = () => {
       if (LIST_HASHES.has(window.location.hash)) navLockRef.current = false;
@@ -687,6 +681,7 @@ export function LibraryView({
               snapshot.completionByTargetKey.get(
                 completionTargetKey({ kind: "article", articleId: a.id }),
               ),
+              snapshot.timeReadSecondsByArticleId.get(a.id) ?? 0,
             ),
           ),
         );
@@ -706,6 +701,7 @@ export function LibraryView({
                 locationsByArticle,
                 (id) => totalsById.get(id),
                 snapshot.completionByTargetKey,
+                snapshot.timeReadSecondsByArticleId,
               ),
             ),
         );
@@ -720,6 +716,7 @@ export function LibraryView({
       id: a.id,
       location: locationsByArticle.get(a.id),
       total: totalsById.get(a.id) ?? 0,
+      secondsRead: snapshot.timeReadSecondsByArticleId.get(a.id) ?? 0,
     })),
     books,
     locationsByArticle,
@@ -727,6 +724,7 @@ export function LibraryView({
     // viewBooks above (the count fold crashed identically).
     (id) => totalsById.get(id),
     snapshot.completionByTargetKey,
+    snapshot.timeReadSecondsByArticleId,
   );
   const allCount = standaloneArticles.length + books.length;
   const viewCount = (v: LibraryViewName): number =>
@@ -734,7 +732,7 @@ export function LibraryView({
       ? allCount
       : v === "unfinished"
         ? stateCounts.unread + stateCounts["in-progress"]
-        : stateCounts[v];
+        : stateCounts.finished;
 
   // Filter the standalone half exactly as before (D8-06 + D8-07 — chapter
   // members are partitioned out above, and filterLibrary excludes any

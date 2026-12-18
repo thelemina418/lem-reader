@@ -88,6 +88,7 @@ import { EPUB_MAX_BYTES } from "../../src/ingestion/types";
 import { normalizeText, graphemeClusters } from "../../src/content/normalizeText";
 import type { CanonicalArticle } from "../../src/content/types";
 import { showBooksAsRows } from "./library/booksAsRows";
+import { seedTimeRead } from "./library/seedStoreRows";
 
 /** Baseline top-level rows after the wipe: the fresh-library starter
  * corpus (src/fixtures `fixtures` = libraryFixtures). The 7-article
@@ -483,6 +484,10 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await waitForLocationSaved(page, chapterId, saveMarker);
     const scrollYBefore = await page.evaluate(() => window.scrollY);
     expect(scrollYBefore, "expected to have scrolled inside chapter 2").toBeGreaterThan(200);
+    // Issue #240 — a shallow scroll can legitimately save offset 0 (block
+    // granularity), and opening is not reading: the chapter enters
+    // Continue reading through real reading — here 31 s of Time read.
+    await seedTimeRead(page, chapterId, 31);
 
     // Back to the library → exactly ONE strip entry, the BOOK-level
     // "BookTitle — Chapter N of M" label (D12-02 — chapters never
@@ -1095,6 +1100,9 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await waitForLocationSaved(page, chapter3Id, saveMarker);
     const scrollYCh3 = await page.evaluate(() => window.scrollY);
     expect(scrollYCh3).toBeGreaterThan(150);
+    // Issue #240 — real reading (31 s of Time read; the shallow scroll may
+    // save offset 0) puts the book in Continue reading.
+    await seedTimeRead(page, chapter3Id, 31);
 
     // The strip entry reads "BookTitle — Chapter 3 of 4" and Resume opens
     // chapter 3 AT the saved offset (the 12-05 resume tolerances).

@@ -155,6 +155,7 @@ function makeSnapshot(): LibrarySnapshot {
     notes: [],
     articleNotes: [savedNote],
     readingSessions: [],
+    timeReadSecondsByArticleId: new Map(),
     completionByTargetKey: new Map(),
     collectionCount: 0,
   };

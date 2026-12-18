@@ -140,7 +140,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
 
   // (2) aria-current discipline — D15-09: exactly one shell-nav link carries
   // aria-current="page", matching the ACTIVE destination. ANY list view is
-  // the Library destination (#/ AND #/unread); #/feed is the Discover
+  // the Library destination (#/ AND #/finished); #/feed is the Discover
   // destination (issue #121); #/notebook reverses the polarity; the
   // Reader carries neither. The brand link NEVER carries the attribute —
   // its semantic role is app-home, not a destination.
@@ -150,7 +150,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
     const highlights = shellHighlightsLink(page);
 
     // ANY list view = the Library destination.
-    for (const url of [`${BASE}/`, `${BASE}/#/unread`]) {
+    for (const url of [`${BASE}/`, `${BASE}/#/finished`]) {
       await page.goto(url);
       await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
       await expect(library).toHaveAttribute("aria-current", "page");

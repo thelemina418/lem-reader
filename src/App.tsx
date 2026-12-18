@@ -94,12 +94,14 @@ import { canonicalLegacyHash } from "./routes/legacyHash";
 // so the grammar is locked + unit-tested).
 //
 // Plan 14-02 (D14-12) — the list alternative gains the reading-state view
-// segment (All / Unread / In progress / Finished are REAL hash routes).
+// segment (the views are REAL hash routes). Issue #240 — the views are
+// Unfinished · Finished · All; the retired #/unread and #/in-progress
+// redirect to Unfinished (canonicalLegacyHash).
 // Exported alongside the View/parseHash surface below (same grammar
 // surface, declared at its definition site).
 // Unfinished (CONTEXT.md) is the landing view at #/: unread and in progress
 // together. All moved to #/all.
-export type LibraryViewName = "unfinished" | "unread" | "in-progress" | "finished" | "all";
+export type LibraryViewName = "unfinished" | "finished" | "all";
 
 type View =
   | { name: "list"; view: LibraryViewName }
@@ -258,16 +260,11 @@ function parseHash(): View {
     return { name: "book", id: bookMatch[1] as string };
   }
   // Plan 14-02 (D14-12/D14-16) — view segments: a CLOSED literal allowlist
-  // (each hash is compared === against one of the four view constants;
+  // (each hash is compared === against one of the view constants;
   // values are never interpolated into the DOM or URLs — the T-10-02c
-  // discipline). Unknown "#/" segments fall back to All, mirroring the
-  // existing unknown-route → list discipline; no new error surface.
-  if (window.location.hash === "#/unread") {
-    return { name: "list", view: "unread" };
-  }
-  if (window.location.hash === "#/in-progress") {
-    return { name: "list", view: "in-progress" };
-  }
+  // discipline). Unknown "#/" segments — the retired #/unread and
+  // #/in-progress included (issue #240) — fall back to Unfinished, mirroring
+  // the existing unknown-route → list discipline; no new error surface.
   if (window.location.hash === "#/finished") {
     return { name: "list", view: "finished" };
   }
@@ -277,14 +274,12 @@ function parseHash(): View {
   return { name: "list", view: "unfinished" };
 }
 
-// Plan 14-02 (D14-13) — the four view-route hrefs, as template constants.
+// Plan 14-02 (D14-13) — the view-route hrefs, as template constants.
 // replaceState is called ONLY with these (same-origin by construction —
 // T-14-04: history.replaceState throws on cross-origin URLs, and a constant
 // table can never carry one).
 const VIEW_HREFS: Record<LibraryViewName, string> = {
   unfinished: "#/",
-  unread: "#/unread",
-  "in-progress": "#/in-progress",
   finished: "#/finished",
   all: "#/all",
 };
@@ -605,7 +600,7 @@ function AppInner() {
   };
 
   // Plan 15-02 (D15-01/D15-02): the shell destination derived from the view.
-  // ANY of the four list views is the Library destination (views are
+  // ANY of the list views is the Library destination (views are
   // state-within-destination — D14-13); review is the Annotations
   // destination (issue #210 rename; formerly the D15-06 Highlights
   // destination); discover is the Discover destination (issue #121);
@@ -688,7 +683,7 @@ function AppInner() {
           invalidates the library snapshot (the LibraryView wiring
           precedent) so every mounted surface re-derives — issue #112: an
           article save does this WHILE the dialog stays open on its result
-          screen (the new article is in Unread before the reader closes);
+          screen (the new article is in Unfinished before the reader closes);
           a book save does it on its close-first landing. Issue #101 — the
           chunk loads on FIRST open (issue #95's mount is the cold-path
           cost); while addDialogReady is false the dialog renders nothing. */}

@@ -11,7 +11,7 @@ test("card navigation and read status stay independent and persist", async ({ pa
   await page.reload();
   await card.getByRole("button", { name: /^Mark as unread:/ }).click();
   await expect(card.getByRole("button", { name: /^Mark as read:/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Unread (1)", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Unfinished (1)", exact: true })).toBeVisible();
   await page.reload();
   await expect(card.getByRole("button", { name: /^Mark as read:/ })).toBeVisible();
   // The bare corner is covered by the title's native link.

@@ -117,15 +117,11 @@ describe("parseHash — route parser (unit)", () => {
   // Plan 14-02 (D14-12/D14-16) — reading-state view segments are REAL hash
   // routes. Strengthen-only: every case above stays the same grammar
   // contract, extended with the view field; article /h/ and #/review cases
-  // stay byte-stable.
-  it("maps '#/unread' to the list view with view 'unread'", () => {
-    history.replaceState(null, "", "#/unread");
-    expect(parseHash()).toEqual({ name: "list", view: "unread" });
-  });
-
-  it("maps '#/in-progress' to the list view with view 'in-progress'", () => {
-    history.replaceState(null, "", "#/in-progress");
-    expect(parseHash()).toEqual({ name: "list", view: "in-progress" });
+  // stay byte-stable. Issue #240 — the retired Unread and In progress views
+  // land on Unfinished (canonicalLegacyHash rewrites their URL to '#/').
+  it.each(["#/unread", "#/in-progress"])("maps the retired '%s' to Unfinished", (hash) => {
+    history.replaceState(null, "", hash);
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   it("maps '#/all' to the list view with view 'all' (Unfinished owns '#/')", () => {
@@ -254,6 +250,8 @@ describe("canonicalLegacyHash — old destination links normalize", () => {
     ["#/annotations?article=a-one", "#/notebook?article=a-one"],
     ["#/review?article=a-one", "#/notebook?article=a-one"],
     ["#/discover", "#/feed"],
+    ["#/unread", "#/"],
+    ["#/in-progress", "#/"],
   ])("rewrites '%s' to '%s'", (legacy, canonical) => {
     expect(canonicalLegacyHash(legacy)).toBe(canonical);
   });
@@ -263,6 +261,8 @@ describe("canonicalLegacyHash — old destination links normalize", () => {
     "#/notebook?article=a-one",
     "#/feed",
     "#/",
+    "#/finished",
+    "#/all",
     "#/annotations/x",
     "#/discover?x",
   ])("leaves '%s' alone", (hash) => {

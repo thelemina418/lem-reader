@@ -139,8 +139,8 @@ function loc(articleId: string, graphemeOffset: number, savedAt: string): Locati
 //
 //   entry        title             addedAt   activity (savedAt)
 //   ETA_ESSAY    "Eta Essay"       09-01     09-08 (offset = FULL total — finished)
-//   GAMMA_ESSAY  "Gamma Essay"     09-02     09-07 (offset 0 — opened, in-progress)
-//   BETA_ESSAY   "Beta Essay"      09-03     09-05 (offset 0 — opened, in-progress)
+//   GAMMA_ESSAY  "Gamma Essay"     09-02     09-07 (offset 0 — opened, still unread)
+//   BETA_ESSAY   "Beta Essay"      09-03     09-05 (offset 0 — opened, still unread)
 //   ALPHA_ESSAY  "Alpha Essay"     09-04     never (unread)
 //   DELTA_BOOK   "Delta Anthology" 09-05     09-06 (chapter c00 at 50% — in-progress)
 //   ZETA_BOOK    "Zeta Anthology"  09-06     never (unread)
@@ -232,14 +232,13 @@ for (const f of libraryFixtures) TOTALS_BY_ID.set(f.id, totalOf(f));
 for (const a of CORPUS_ARTICLES) TOTALS_BY_ID.set(a.id, totalOf(a));
 const textLengthOf = (articleId: string): number | undefined => TOTALS_BY_ID.get(articleId);
 
-/** The In-progress view's membership — the same two derivations the render
+/** The Unfinished view's membership — the same two derivations the render
  * body uses (state → filters → order). */
-const IN_PROGRESS_ARTICLES = ALL_STANDALONE.filter(
-  (a) =>
-    articleReadingState(LATEST_BY_ARTICLE.get(a.id), textLengthOf(a.id) ?? 0) === "in-progress",
+const UNFINISHED_ARTICLES = ALL_STANDALONE.filter(
+  (a) => articleReadingState(LATEST_BY_ARTICLE.get(a.id), textLengthOf(a.id) ?? 0) !== "finished",
 );
-const IN_PROGRESS_BOOKS = CORPUS_BOOKS.filter(
-  (b) => bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf) === "in-progress",
+const UNFINISHED_BOOKS = CORPUS_BOOKS.filter(
+  (b) => bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf) !== "finished",
 );
 
 function expectedTitles(
@@ -407,7 +406,8 @@ test.describe("library sort control (issue #115)", () => {
     expect(titles.indexOf("Beta Essay")).toBeLessThan(titles.indexOf("Zeta Anthology"));
     expect(titles.indexOf("Zeta Anthology")).toBeLessThan(titles.indexOf("Alpha Essay"));
     // The offset-zero Gamma essay is NOT in the never-opened tail despite
-    // zero progress (the D14-18 parity this order must honor).
+    // zero progress (recently opened means opened — it does not require
+    // In progress, issue #240).
     expect(titles.indexOf("Gamma Essay")).toBeLessThan(titles.indexOf("Zeta Anthology"));
   });
 
@@ -458,9 +458,9 @@ test.describe("library sort control (issue #115)", () => {
 
     // A reading-state view switch keeps the persisted sort (the choice is
     // global, not per-view). The tag chip resets with the session filters
-    // on reload; the in-progress membership renders in title order.
+    // on reload; the Unfinished membership renders in title order.
     await page.evaluate(() => {
-      window.location.hash = "#/in-progress";
+      window.location.hash = "#/";
     });
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
@@ -470,31 +470,12 @@ test.describe("library sort control (issue #115)", () => {
       timeout: 10_000,
     });
     await expect(select).toHaveValue("title");
-    await expectOrder(page, expectedTitles("title", IN_PROGRESS_ARTICLES, IN_PROGRESS_BOOKS));
+    await expectOrder(page, expectedTitles("title", UNFINISHED_ARTICLES, UNFINISHED_BOOKS));
 
-    // The remaining two views complete the every-view matrix (the corpus
-    // was designed so each reading-state view is non-empty): Unread holds
-    // the never-opened essay + book, Finished the finished essay alone —
-    // each rendering in the persisted Title order with the control live.
-    const UNREAD_ARTICLES = ALL_STANDALONE.filter(
-      (a) => articleReadingState(LATEST_BY_ARTICLE.get(a.id), textLengthOf(a.id) ?? 0) === "unread",
-    );
-    const UNREAD_BOOKS = CORPUS_BOOKS.filter(
-      (b) => bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf) === "unread",
-    );
-    await page.evaluate(() => {
-      window.location.hash = "#/unread";
-    });
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(select).toHaveValue("title");
-    await expectOrder(page, expectedTitles("title", UNREAD_ARTICLES, UNREAD_BOOKS));
-
+    // The remaining view completes the every-view matrix (the corpus was
+    // designed so each reading-state view is non-empty): Finished holds the
+    // finished essay alone, rendering in the persisted Title order with the
+    // control live.
     const FINISHED_ARTICLES = ALL_STANDALONE.filter(
       (a) =>
         articleReadingState(LATEST_BY_ARTICLE.get(a.id), textLengthOf(a.id) ?? 0) === "finished",

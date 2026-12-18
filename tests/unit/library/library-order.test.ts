@@ -233,7 +233,7 @@ describe("variable-precision fractions compare chronologically (issue #114)", ()
 describe("orderLibraryEntries composes with the reading-state views (issue #114)", () => {
   // The LibraryView pipeline per view: articleReadingState/bookReadingState
   // membership → filterLibrary/filterBooks → orderLibraryEntries. This pins
-  // the spec row "All, Unread, In progress, and Finished each show matching
+  // the spec row "Unfinished, Finished, and All each show matching
   // articles and books in one descending added-date order" at the composition
   // level (the membership derivations themselves are the reading-state.test.ts
   // truth table).
@@ -284,18 +284,13 @@ describe("orderLibraryEntries composes with the reading-state views (issue #114)
   const allArticles = [finishedArticle, inProgressArticle, unreadArticle];
   const allBooks = [progressBook];
 
-  it("Unread shows only the never-opened article (the book is started → in-progress)", () => {
-    const viewArticles = allArticles.filter((a) => articleState(a) === "unread");
-    const viewBooks = allBooks.filter((b) => bookState(b) === "unread");
-    expect(labels(orderLibraryEntries(viewArticles, viewBooks))).toEqual(["a:vs-unread"]);
-  });
-
-  it("In progress shows the in-progress article + book in descending order", () => {
-    const viewArticles = allArticles.filter((a) => articleState(a) === "in-progress");
-    const viewBooks = allBooks.filter((b) => bookState(b) === "in-progress");
+  it("Unfinished shows the unread + in-progress article and the book in descending order", () => {
+    const viewArticles = allArticles.filter((a) => articleState(a) !== "finished");
+    const viewBooks = allBooks.filter((b) => bookState(b) !== "finished");
     expect(labels(orderLibraryEntries(viewArticles, viewBooks))).toEqual([
       "b:vs-book-progress",
       "a:vs-progress",
+      "a:vs-unread",
     ]);
   });
 

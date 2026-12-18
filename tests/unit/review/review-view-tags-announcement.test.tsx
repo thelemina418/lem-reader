@@ -127,6 +127,7 @@ const snapshot: LibrarySnapshot = {
   notes: [],
   articleNotes: [],
   readingSessions: [],
+  timeReadSecondsByArticleId: new Map(),
   completionByTargetKey: new Map(),
   collectionCount: 0,
 };

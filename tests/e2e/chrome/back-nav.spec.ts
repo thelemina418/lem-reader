@@ -202,22 +202,22 @@ test("(e) view-route: library → switcher view → article → Back returns to 
   await page.goto(`${BASE}/#/`);
   await expect(libraryHeading(page)).toBeVisible({ timeout: 10_000 });
 
-  // Switch views via the switcher (replaceState — the in-app gesture; the
-  // unmodified fixture corpus keeps Unread populated).
-  await page.getByRole("link", { name: /^Unread \(\d+\)/ }).click();
-  await expect(page).toHaveURL(/#\/unread$/);
+  // Switch views via the switcher (replaceState — the in-app gesture; All
+  // holds the whole fixture corpus).
+  await page.getByRole("link", { name: /^All \(\d+\)/ }).click();
+  await expect(page).toHaveURL(/#\/all$/);
 
   // Open an article through its library row (a real destination PUSH).
   await page.locator(".library-list a[href^='#/article/']").first().click();
   await expect(backToLibrary(page)).toBeVisible({ timeout: 10_000 });
 
-  // Back → the library at #/unread (the entry the reader actually left),
-  // with the Unread view's aria-current in place.
+  // Back → the library at #/all (the entry the reader actually left),
+  // with the All view's aria-current in place.
   await backToLibrary(page).click();
   await expect(libraryHeading(page)).toBeVisible({ timeout: 10_000 });
-  await expect(page).toHaveURL(/#\/unread$/);
+  await expect(page).toHaveURL(/#\/all$/);
   await expect(page.locator(".view-switcher a[aria-current='page']")).toHaveAttribute(
     "href",
-    "#/unread",
+    "#/all",
   );
 });

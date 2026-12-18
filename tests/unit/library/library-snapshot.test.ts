@@ -774,6 +774,22 @@ describe("loadLibrarySnapshot — reading sessions (issue #38)", () => {
     expect(snapshot.readingSessions.map((s) => s.id)).toEqual(["visit-1", "visit-2"]);
   });
 
+  it("folds Time read per article — the reading-state policy's in-progress input (issue #240)", async () => {
+    const standaloneId = await seedStandaloneAndBook();
+    const { putReadingSession } = await import("../../../src/persistence/readingSessionsStore");
+    const { loadLibrarySnapshot } = await loadSnapshot();
+
+    await putReadingSession(sampleSession("visit-1", standaloneId));
+    await putReadingSession(sampleSession("visit-2", standaloneId));
+    await putReadingSession(sampleSession("visit-orphan", "no-such-article"));
+
+    const snapshot = await loadLibrarySnapshot();
+
+    expect(snapshot.timeReadSecondsByArticleId.get(standaloneId)).toBe(180);
+    // Orphan history counts nowhere (the readingStats discipline).
+    expect(snapshot.timeReadSecondsByArticleId.has("no-such-article")).toBe(false);
+  });
+
   it("a session-free library yields an empty array (EMPTY snapshot parity)", async () => {
     const { loadLibrarySnapshot } = await loadSnapshot();
 

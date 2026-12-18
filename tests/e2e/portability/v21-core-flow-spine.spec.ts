@@ -321,17 +321,22 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
 
     // ── Organize (views): the finished/unsigned membership split ─────────
     // The switcher links carry live counts in their accessible names
-    // ("Unread (9)" — D14-02), so match the label + count shape by regex.
+    // ("Unfinished (9)" — D14-02), so match the label + count shape by regex.
     const viewsNav = pageA.getByRole("navigation", { name: "Library views" });
-    await viewsNav.getByRole("link", { name: /^Unread \(\d+\)$/ }).click();
-    await expect(pageA).toHaveURL(/#\/unread$/);
+    // The library already lands on Unfinished (#/ or the bare URL), so the
+    // click is a calm same-view no-op; the link stays current.
+    await viewsNav.getByRole("link", { name: /^Unfinished \(\d+\)$/ }).click();
+    await expect(viewsNav.getByRole("link", { name: /^Unfinished \(\d+\)$/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(
       pageA.locator(`#title-${UNREAD_ID}`),
-      "the unread seed belongs to Unread",
+      "the unread seed belongs to Unfinished",
     ).toBeVisible();
     await expect(
       pageA.locator(`#title-${FINISHED_ID}`),
-      "the finished seed must not appear in Unread",
+      "the finished seed must not appear in Unfinished",
     ).toHaveCount(0);
     await viewsNav.getByRole("link", { name: /^Finished \(\d+\)$/ }).click();
     await expect(pageA).toHaveURL(/#\/finished$/);

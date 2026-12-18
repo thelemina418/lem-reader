@@ -630,9 +630,12 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // The shell Read destination persisted the journey: present, pointing
     // at the article the READER advanced — and the library surfaces agree
     // (switcher count + the rail entry, the repro's step-3 observations).
+    // Issue #240 — In progress is no longer a view: the rail is the
+    // in-progress surface, and the switcher agrees the article is not
+    // finished.
     await expect(readLink(page)).toBeVisible();
     await expect(readLink(page)).toHaveAttribute("href", `#/article/${A_ID}`);
-    await expect(switcherLink(page, "In progress (1)")).toBeVisible();
+    await expect(switcherLink(page, "Finished (0)")).toBeVisible();
     await expect(railCardFor(page, A_ID)).toBeVisible();
   });
 

@@ -291,9 +291,9 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await openView(page, "#/unread");
+    await openView(page, "#/");
 
-    // Filters: the query narrows Unread to the 6 lantern rows.
+    // Filters: the query narrows Unfinished to the 6 lantern rows.
     await searchInput(page).fill("lantern");
     await expect(page.locator(".library-list > li")).toHaveCount(6);
 
@@ -306,7 +306,7 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
       timeout: 10_000,
     });
 
-    // Return path 1: BackToLibrary (history.back → the #/unread entry).
+    // Return path 1: BackToLibrary (history.back → the #/ entry).
     await page.getByRole("button", { name: "Back to library" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
       timeout: 10_000,
@@ -384,9 +384,9 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
     page,
   }) => {
     await seedCorpus(page);
-    await openView(page, "#/unread");
+    await openView(page, "#/all");
 
-    // Capture in Unread with a query filter, then launch (any row).
+    // Capture in All with a query filter, then launch (any row).
     await searchInput(page).fill("harbor");
     await expect(page.locator(".library-list > li")).toHaveCount(6);
     await scrollToOffset(page, 1100);
@@ -396,8 +396,8 @@ test.describe("NAV-03 — library return-context restore matrix", () => {
       timeout: 10_000,
     });
 
-    // Return path 3: the brand link — its constant target is #/ (All),
-    // so the landing view MISMATCHES the Unread capture.
+    // Return path 3: the brand link — its constant target is #/
+    // (Unfinished), so the landing view MISMATCHES the All capture.
     await page.getByRole("link", { name: "Keepbook" }).click();
     await expect(page).toHaveURL(/#\/$/);
     const libraryH1 = page.getByRole("heading", {

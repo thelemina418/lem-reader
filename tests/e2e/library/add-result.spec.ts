@@ -198,13 +198,17 @@ test.describe("Article add landings (issue #163)", () => {
     expect(page.url(), "no navigation on the quiet landing").not.toContain("#/article");
     await expect(page.locator(".library-add-notice")).toHaveText("Saved to your library.");
 
-    // THE Unread transition: the never-opened article is in the Unread
-    // view (the snapshot invalidated before the close).
-    await page.goto(`${BASE}/#/unread`);
-    await expect(page.getByRole("link", { name: /^Unread \(\d+\)$/ })).toBeVisible();
+    // THE Unread transition: the never-opened article is in the Unfinished
+    // view (the snapshot invalidated before the close) and, being unread,
+    // not in Continue reading.
+    await page.goto(`${BASE}/#/`);
+    await expect(page.getByRole("link", { name: /^Unfinished \(\d+\)$/ })).toBeVisible();
     await expect(
       page.locator(".library-list > li").filter({ hasText: "A Quiet Add" }),
     ).toBeVisible();
+    await expect(page.locator(".continue-reading").filter({ hasText: "A Quiet Add" })).toHaveCount(
+      0,
+    );
   });
 
   test("the unchecked choice is REMEMBERED across a reload and a dialog reopen", async ({

@@ -29,6 +29,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { libraryFixtures } from "../../../src/fixtures";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { seedTimeRead } from "./seedStoreRows";
 
 /** The sole starter-library fixture is the gesture's corpus. */
 const ARTICLE = libraryFixtures[0]!;
@@ -201,22 +202,32 @@ test.describe("Issue #2 — the Mark read and close completion gesture", () => {
   test("an in-progress article LEAVES the continue-reading strip after the gesture (strip behavior unchanged)", async ({
     page,
   }) => {
-    // First open — the initial page-1 commit persists a location, so the
-    // article becomes in-progress (opened = started, D14-18).
+    // First open — the initial page-1 commit persists a location at the
+    // opening. Issue #240: opening is not reading, so the article stays
+    // unread and out of the strip.
     await page.locator(`.library-list a[href="${ARTICLE_HREF}"]`).click();
     await expect(page.getByRole("heading", { level: 1, name: ARTICLE_TITLE })).toBeVisible({
       timeout: 10_000,
     });
     await expect
-      .poll(async () => (await readLocationRow(page)) !== null, {
+      .poll(async () => (await readLocationRow(page))?.graphemeOffset ?? null, {
         timeout: 10_000,
-        message: "expected the initial location commit to land",
+        message: "expected the initial location commit to land at the opening",
       })
-      .toBe(true);
+      .toBe(0);
 
-    // Back to the library — the strip now carries the in-progress card.
     await page.getByRole("button", { name: "Back to library" }).click();
+    await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
+      timeout: 10_000,
+    });
     const strip = page.locator(".continue-reading-strip");
+    await expect(strip.locator(`a.library-card-link[href="${ARTICLE_HREF}"]`)).toHaveCount(0);
+
+    // Real reading on the opening page — 31 s of Time read (the starter
+    // article fits one page, so the position cannot move past the opening)
+    // makes it in progress: the strip now carries the card.
+    await seedTimeRead(page, ARTICLE.id, 31);
+    await page.reload();
     await expect(strip).toBeVisible({ timeout: 10_000 });
     await expect(strip.locator(`a.library-card-link[href="${ARTICLE_HREF}"]`)).toBeVisible();
 

@@ -83,6 +83,7 @@ function snapshot(over: {
   books?: Book[];
   locations?: LocationRecord[];
   totals?: Record<string, number>;
+  timeRead?: Record<string, number>;
 }): LibrarySnapshot {
   return {
     ...EMPTY_LIBRARY_SNAPSHOT,
@@ -91,6 +92,7 @@ function snapshot(over: {
     locations: over.locations ?? [],
     latestLocationByArticleId: latestLocationByArticle(over.locations ?? []),
     totalsByArticleId: new Map(Object.entries(over.totals ?? {})),
+    timeReadSecondsByArticleId: new Map(Object.entries(over.timeRead ?? {})),
   };
 }
 
@@ -115,6 +117,33 @@ describe("deriveResumeTargets (#82 — the ONE derivation behind the rail and th
     );
     expect(result.map((e) => e.articleId)).toEqual(["art-a"]);
     expect(result[0]).toMatchObject({ kind: "article", progress: 0.4 });
+  });
+
+  it("#240 — merely opened (offset 0, little Time read) is excluded; 31 s of Time read or a position past the opening enters", () => {
+    const opened = makeArticle("art-opened", "Opened Only");
+    const lingered = makeArticle("art-lingered", "Lingered On Page One");
+    const openedBook = makeBook("epub-opened", ["epub-opened-c00"]);
+    const readBook = makeBook("epub-read", ["epub-read-c00"]);
+    const result = deriveResumeTargets(
+      snapshot({
+        standaloneArticles: [opened, lingered],
+        books: [openedBook, readBook],
+        locations: [
+          loc("art-opened", 0, "2026-01-05T00:00:00.000Z"),
+          loc("art-lingered", 0, "2026-01-04T00:00:00.000Z"),
+          loc("epub-opened-c00", 0, "2026-01-03T00:00:00.000Z"),
+          loc("epub-read-c00", 12, "2026-01-02T00:00:00.000Z"),
+        ],
+        totals: {
+          "art-opened": 100,
+          "art-lingered": 100,
+          "epub-opened-c00": 100,
+          "epub-read-c00": 100,
+        },
+        timeRead: { "art-opened": 29, "art-lingered": 31 },
+      }),
+    );
+    expect(result.map((e) => e.articleId)).toEqual(["art-lingered", "epub-read-c00"]);
   });
 
   it("shared finished corrections remove article and book resume targets without changing their passages", () => {

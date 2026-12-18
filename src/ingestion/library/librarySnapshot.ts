@@ -83,6 +83,12 @@
 //                             non-critical chrome (D2-13), so a sessions
 //                             read failure routes calmly to [] and the
 //                             strip stays silent.
+//   - timeReadSecondsByArticleId — issue #240 — THE Time read fold: accrued
+//                             seconds per article (readingStats'
+//                             deriveLibraryReadingStats — the same fold the
+//                             "read here" lines and the stats strip read,
+//                             orphan sessions excluded). readingState.ts
+//                             reads it to tell in progress from unread.
 //
 // The module is a data seam, not a cache: every load re-reads the stores.
 // Invalidation is a broadcast, not state — subscribers (useLibrarySnapshot)
@@ -111,6 +117,7 @@ import { listBooks } from "../../persistence/booksStore";
 // surfaces derive finished/unfinished from the ONE settled read.
 import { loadAllCompletions } from "../../persistence/completionsStore";
 import { loadAllTags } from "./tagsStore";
+import { deriveLibraryReadingStats } from "./readingStats";
 // Issue #117 — the ONE pure tag-text vocabulary backs the highlight-tag
 // fold (the tagText module header's "every seam that touches tag strings").
 import { normalizeTags } from "./tagText";
@@ -179,6 +186,10 @@ export interface LibrarySnapshot {
    * payload; fail-quiet [] on a sessions-read failure; corrupt rows already
    * dropped at the seam). */
   readingSessions: ReadingSessionRecord[];
+  /** Issue #240 — THE Time read fold: accrued seconds per article id over
+   * `readingSessions` (deriveLibraryReadingStats — orphan sessions count
+   * nowhere). The reading-state policy's in-progress input. */
+  timeReadSecondsByArticleId: Map<string, number>;
   /** Issue #246 — THE completion fold: completionTargetKey → record (one
    * pass per load; the collection entry derivation reads THIS map). The raw
    * rows are NOT carried — no consumer reads them unkeyed (the fold is the
@@ -209,6 +220,7 @@ export const EMPTY_LIBRARY_SNAPSHOT: LibrarySnapshot = {
   notes: [],
   articleNotes: [],
   readingSessions: [],
+  timeReadSecondsByArticleId: new Map(),
   completionByTargetKey: new Map(),
   collectionCount: 0,
 };
@@ -419,6 +431,8 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     notes,
     articleNotes,
     readingSessions,
+    timeReadSecondsByArticleId: deriveLibraryReadingStats({ articles, readingSessions })
+      .secondsByArticleId,
     completionByTargetKey,
     collectionCount,
   };
