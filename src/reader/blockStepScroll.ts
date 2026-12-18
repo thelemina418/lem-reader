@@ -45,6 +45,8 @@ export function blockStepScrollDelta(
   if (placement === "center") {
     return Math.round((rect.top + rect.bottom) / 2 - (band.top + band.bottom) / 2);
   }
+  // Fully in view: stay put.
+  if (rect.top >= band.top && rect.bottom <= band.bottom) return 0;
   const gap = screenfulGapPx(bandHeight);
   // Too tall to keep the gap: its top on the band's top.
   if (height + gap >= bandHeight) return rect.top - band.top;

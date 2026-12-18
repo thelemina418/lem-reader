@@ -174,12 +174,29 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
 
   /** "The first block fully in view" (pages: the page's first stop — the
    * rest of a split block when the page opens with it, as a forward turn
-   * lands). */
+   * lands). `nearMiddle` (a step picking up with the "center" placement):
+   * the block nearest the band's middle instead, so centering it never
+   * jumps the reading backward. */
   const pickUp = useCallback(
-    (list: readonly RenderedStop[], root: HTMLElement): RenderedStop | null => {
+    (list: readonly RenderedStop[], root: HTMLElement, nearMiddle = false): RenderedStop | null => {
       if (list.length === 0) return null;
       if (isPaginated()) return list[0]!;
       const { top, bottom } = band(root);
+      if (nearMiddle) {
+        const middle = (top + bottom) / 2;
+        let best: RenderedStop | null = null;
+        let bestDistance = Infinity;
+        for (const r of list) {
+          const rect = r.el.getBoundingClientRect();
+          if (rect.bottom <= top || rect.top >= bottom) continue;
+          const distance = Math.abs((rect.top + rect.bottom) / 2 - middle);
+          if (distance < bestDistance) {
+            best = r;
+            bestDistance = distance;
+          }
+        }
+        return best;
+      }
       let partial: RenderedStop | null = null;
       for (const r of list) {
         const rect = r.el.getBoundingClientRect();
@@ -296,7 +313,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
       const here = list.find((r) => r.stop.key === key);
       if (key === null || !here || !onScreen(here.el, root)) {
         // The current block is not on screen: pick up where the reader is.
-        const start = pickUp(list, root);
+        const start = pickUp(list, root, o.scrollPlacement === "center");
         if (start) land(start, { focus: true, scroll: true, moveSpeech: true });
         return;
       }
@@ -306,7 +323,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
         return;
       }
       if (outcome.kind === "stay") {
-        // The reading's edge: make sure the block is wholly visible.
+        // The reading's edge: re-apply the reader's placement.
         if (!paginated) keepInView(here.el, root);
         return;
       }

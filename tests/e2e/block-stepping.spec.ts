@@ -369,6 +369,9 @@ test.describe("Block stepping (issue #211)", () => {
     await group.getByRole("radio", { name: /middle/ }).check();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
+    // The panel hands focus back on close; B must come after, or that
+    // handoff takes focus off the block and the steps never reach it.
+    await expect(page.getByRole("button", { name: "Reading settings" })).toBeFocused();
 
     await page.keyboard.press("b");
     await expect.poll(async () => (await current(page)).count).toBe(1);
@@ -382,6 +385,7 @@ test.describe("Block stepping (issue #211)", () => {
       await page.keyboard.press(i % 5 === 4 ? "ArrowUp" : "ArrowDown");
       const c = await current(page);
       if (c.count !== 1) throw new Error("no marker");
+      expect(c.focused).toBe(true);
       const [scrollY, maxScroll] = await page.evaluate(() => [
         window.scrollY,
         document.documentElement.scrollHeight - window.innerHeight,

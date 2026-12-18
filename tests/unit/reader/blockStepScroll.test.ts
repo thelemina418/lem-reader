@@ -24,6 +24,11 @@ describe("blockStepScrollDelta — a screenful at a time", () => {
     expect(blockStepScrollDelta({ top: 400, bottom: 500 }, band, "screenful")).toBe(0);
   });
 
+  it("does not scroll a tall block that is fully in view", () => {
+    // Taller than the band minus the gap, yet wholly visible.
+    expect(blockStepScrollDelta({ top: 120, bottom: 880 }, band, "screenful")).toBe(0);
+  });
+
   it("brings a block past the bottom in near the top", () => {
     const rect = { top: 880, bottom: 980 };
     const dy = blockStepScrollDelta(rect, band, "screenful");

@@ -834,9 +834,9 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 </label>
               ))}
               <p id="block-step-scroll-help" className="settings-help">
-                A screenful at a time: stepping past the bottom of the screen brings the next block
-                in near the top, and stepping past the top brings it in near the bottom. In the
-                middle: every step scrolls the marked block to the middle of the screen.
+                Scroll a screenful at a time: stepping past the bottom of the screen brings the next
+                block in near the top, and stepping past the top brings it in near the bottom. Keep
+                the marked block in the middle: every step scrolls it to the middle of the screen.
               </p>
             </fieldset>
             {/* The reader-menu consolidation: the Correction view's header
