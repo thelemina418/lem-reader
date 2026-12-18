@@ -4,17 +4,17 @@ Language for organizing readings and dividing long works. Existing reader and an
 
 ## Language
 
-**Collection**:
-A reader-named, ordered grouping of references to whole readings or particular chapters, such as a playlist; a reading can belong to several collections. A collection does not own its readings or give them separate reading progress.
-_Avoid_: book (when meaning a playlist), chapter (when meaning a separate reading in a collection)
+**List**:
+A reader-named, ordered, lightweight grouping of references to whole readings or particular chapters; a reading can belong to several lists. A list does not own its readings or give them separate reading progress. Following a list in order, at the reader's own pace, is simply one way of using it — there is no separate plan, calendar, deadline, or reminder. Lists are reached from the library itself, where choosing one shows its readings in their order; any reading can be added to a list from wherever it appears.
+_Avoid_: collection (the former reader-facing name, kept only in stored names), playlist, reading plan, book (when meaning a list)
 
-**Collection entry**:
-One place in a collection's order, referring to a whole reading or a particular chapter. Its completion is shared with other entries referring to the same reading or chapter, not a separate attempt.
+**List entry**:
+One place in a list's order, referring to a whole reading or a particular chapter. Its completion is shared with other entries referring to the same reading or chapter, not a separate attempt.
 _Avoid_: copy (membership does not duplicate the reading), reading part (a generated subdivision within a work)
 
 **Chapter**:
-A division within a single work, rather than an independent reading grouped into a collection.
-_Avoid_: collection item (when meaning a division within a work)
+A division within a single work, rather than an independent reading grouped into a list.
+_Avoid_: list entry (when meaning a division within a work)
 
 **Chapter handoff**:
 The reader's ordinary Next/Previous turn at a chapter's true end or start crossing to the neighboring existing chapter in book order — forward lands at the chapter start, backward at its end — while each chapter keeps its own article identity, annotations, and saved position, and the departing chapter's real position flushes before the swap. A layout window boundary is never a handoff; a handoff superseded by a newer reader action lands nowhere.
@@ -27,10 +27,6 @@ _Avoid_: site adapter (per-source special cases), scraping (nothing beyond the o
 **Reading part**:
 An automatically generated subdivision that makes a long work or chapter manageable to read, without claiming to be an author-written chapter.
 _Avoid_: chapter (for a generated subdivision with no authorial basis)
-
-**Reading plan**:
-A self-paced use of a collection to follow readings in a chosen order, without an implied calendar, deadlines, or reminders.
-_Avoid_: schedule, assignment calendar
 
 ## Channels
 
@@ -57,7 +53,7 @@ _Avoid_: deploy (for the act of going live), tag (for the decision itself)
 ## Accounts and sync
 
 **Library**:
-Everything a reader has kept in Keepbook: their readings as saved (with corrections), images, annotations, reading positions, collections, and highlight slots. What sync, export, and import carry.
+Everything a reader has kept in Keepbook: their readings as saved (with corrections), images, annotations, reading positions, lists, highlight slots, and the library name. What sync, export, and import carry.
 _Avoid_: readings (for the whole library), account data, vault
 
 **Local-only**:
@@ -102,4 +98,4 @@ _Avoid_: custom slot, custom light / custom dark (as separate themes)
 
 **Theme set**:
 A group of themes released together around one idea, such as a future Pride set.
-_Avoid_: collection (that groups readings), theme pack
+_Avoid_: list (that groups readings), theme pack

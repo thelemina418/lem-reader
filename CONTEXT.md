@@ -36,6 +36,26 @@ _Avoid_: Discover, Feeds (for the destination)
 The library view a reader lands on: every reading not yet finished — unread and in progress together, books included. The whole library is the All view, one choice away.
 _Avoid_: To read, Queue, Inbox, Active
 
+**In progress**:
+A reading the reader has actually begun reading — moved past its opening or spent some time reading it — and not finished. Opening a reading, including the open that follows adding it, does not make it in progress; until real reading happens it is unread. In-progress readings are what Continue reading shows; the library's views are Unfinished, Finished, and All.
+_Avoid_: opened, started (when meaning merely opened), active
+
+**Continue reading**:
+The library section holding every in-progress reading, most recently read first, each as a card with enough to recognize it at a glance: its full title, author, where it came from (or which chapter, for a book), how much is read, and when it was last read. It runs sideways on wide screens and stacks downward on narrow ones.
+_Avoid_: rail, recent, In progress view (there is no such view)
+
+**Library section**:
+One of the headed parts of the library page — Continue reading, Books, and Articles — each of which the reader can collapse and expand. Which sections are collapsed is a device setting.
+_Avoid_: tab, panel, view (the views are Unfinished, Finished, and All)
+
+**Source**:
+Where an article came from: the site it was saved from (named by its address, without "www."), or, for an article added from a file, the kind of file. The reader can override it in Reading details. Articles can be ordered and grouped by source.
+_Avoid_: origin, publisher (the site is not always the publisher), domain
+
+**Library name**:
+The name the reader gives their library, shown as the library's masthead and in the browser tab; "My library" until they choose one. It belongs to the library, so it travels with sync, export, and import.
+_Avoid_: title, Saved articles (the former heading), workspace name
+
 **Reading details**:
 The one editor for what the reader says about a reading rather than what it contains. For an article: its article tags and its display title, author, published date, and source link. For a book: its tags and its display title, author, and published date, which name the book everywhere it appears. A chapter's own Reading details changes only its tags; its title, author and date belong to the book. The reader's version sits on top of what was added, never replacing it, and each field can be reset. Opened from the reader and from the library row alike, and for a book from its book page.
 _Avoid_: tag menu, edit metadata, article info
@@ -221,7 +241,7 @@ The picture that stands for a book on the shelf: the cover the EPUB declares, or
 _Avoid_: thumbnail, artwork
 
 **Shelf**:
-The library's wrapping rows of book covers, above the article rows. In Unfinished it holds the unfinished books; in All, every book. Books can be shown as rows instead, a choice made per device.
+The library's wrapping rows of book covers, in the Books section. In Unfinished it holds the unfinished books; in All, every book. The reader chooses the size of the covers from a few steps, and can show books as rows instead; both are choices made per device.
 _Avoid_: gallery, carousel
 
 **Book progress**:
