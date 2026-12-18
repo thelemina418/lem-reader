@@ -2129,60 +2129,81 @@ export function ArticleView({
   // reading position in; leaving makes the printed page's place the
   // reading position in the mode the reader came from. Each article
   // remembers the view it was last read in.
-  const handleTogglePrintedPages = useCallback(() => {
-    if (!article || correctionActiveRef.current) return;
-    if (printedEntry === null) {
-      if (printedOwner === null) return;
-      handoff.cancelPending();
-      const offset = captureModeSwapAnchor(effectiveMode === "scrolling");
-      // Read-aloud stays in the reading modes: it pauses on entry.
-      if (readAloudState === "playing" || readAloudContinuationPending) {
-        pauseOrResumeReadAloud();
+  const handleTogglePrintedPages = useCallback(
+    (entryOffset?: number) => {
+      if (!article || correctionActiveRef.current) return;
+      if (printedEntry === null) {
+        if (printedOwner === null) return;
+        handoff.cancelPending();
+        const offset = entryOffset ?? captureModeSwapAnchor(effectiveMode === "scrolling");
+        // Read-aloud stays in the reading modes: it pauses on entry.
+        if (readAloudState === "playing" || readAloudContinuationPending) {
+          pauseOrResumeReadAloud();
+        }
+        markProgrammaticScroll();
+        saveLocationNow(offset);
+        setPrintedEntry({ from: effectiveMode, offset });
+        setPrintedAnnouncement("Printed pages.");
+        void saveLastView(article.id, "printed-pages");
+        return;
       }
+      const offset = printedViewRef.current?.captureOffset() ?? printedEntry.offset;
+      const active = document.activeElement;
+      const refocus =
+        active === null || active === document.body || active.closest(".printed-pages") !== null;
+      currentAnchorOffsetRef.current = offset;
+      lastPreciseAnchorRef.current = offset;
+      pendingCorrectionExitRef.current = { offset, refocus, focus: ".printed-pages-toggle" };
       markProgrammaticScroll();
-      saveLocationNow(offset);
-      setPrintedEntry({ from: effectiveMode, offset });
-      setPrintedAnnouncement("Printed pages.");
-      void saveLastView(article.id, "printed-pages");
+      setPrintedEntry(null);
+      setPrintedNotShown(null);
+      setPrintedAnnouncement(
+        printedEntry.from === "paginated" ? "Back to paged reading." : "Back to scrolling reading.",
+      );
+      void saveLastView(article.id, "text");
+    },
+    [
+      article,
+      printedEntry,
+      printedOwner,
+      handoff,
+      captureModeSwapAnchor,
+      effectiveMode,
+      readAloudState,
+      readAloudContinuationPending,
+      pauseOrResumeReadAloud,
+      markProgrammaticScroll,
+      saveLocationNow,
+    ],
+  );
+  // An article last read in printed pages opens in them, once per arrival,
+  // at the saved reading position (read here: the reading surface's own
+  // restore may not have landed yet).
+  const printedOpenedForRef = useRef<string | null>(null);
+  const togglePrintedRef = useRef(handleTogglePrintedPages);
+  togglePrintedRef.current = handleTogglePrintedPages;
+  useEffect(() => {
+    if (status !== "ready" || !article || !originalArticle || printedOwner === null) return;
+    const id = originalArticle.id;
+    if (printedOpenedForRef.current === id) return;
+    if (originalArticle.lastView !== "printed-pages") {
+      printedOpenedForRef.current = id;
       return;
     }
-    const offset = printedViewRef.current?.captureOffset() ?? printedEntry.offset;
-    const active = document.activeElement;
-    const refocus =
-      active === null || active === document.body || active.closest(".printed-pages") !== null;
-    currentAnchorOffsetRef.current = offset;
-    lastPreciseAnchorRef.current = offset;
-    pendingCorrectionExitRef.current = { offset, refocus, focus: ".printed-pages-toggle" };
-    markProgrammaticScroll();
-    setPrintedEntry(null);
-    setPrintedNotShown(null);
-    setPrintedAnnouncement(
-      printedEntry.from === "paginated" ? "Back to paged reading." : "Back to scrolling reading.",
-    );
-    void saveLastView(article.id, "text");
-  }, [
-    article,
-    printedEntry,
-    printedOwner,
-    handoff,
-    captureModeSwapAnchor,
-    effectiveMode,
-    readAloudState,
-    readAloudContinuationPending,
-    pauseOrResumeReadAloud,
-    markProgrammaticScroll,
-    saveLocationNow,
-  ]);
-  // An article last read in printed pages opens in them, once per arrival.
-  const printedOpenedForRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (status !== "ready" || !originalArticle || printedOwner === null) return;
-    if (printedOpenedForRef.current === originalArticle.id) return;
-    printedOpenedForRef.current = originalArticle.id;
-    if (originalArticle.lastView === "printed-pages" && printedEntry === null) {
-      handleTogglePrintedPages();
-    }
-  }, [status, originalArticle, printedOwner, printedEntry, handleTogglePrintedPages]);
+    let cancelled = false;
+    void loadLocation(article.id, textStamp(article).revision).then((stored) => {
+      if (cancelled || printedActiveRef.current || printedOpenedForRef.current === id) return;
+      printedOpenedForRef.current = id;
+      togglePrintedRef.current(
+        stored.ok && stored.location
+          ? storedOffsetInShown(stored.location, originalArticle, corrections)
+          : 0,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [status, article, originalArticle, printedOwner, corrections]);
   // A page turn is a reading move: the page's place is the saved position.
   const handlePrintedPlaceChange = useCallback(
     (offset: number) => {

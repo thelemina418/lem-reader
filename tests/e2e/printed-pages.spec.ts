@@ -10,6 +10,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "./annotations/_fixtures";
+import { waitForLocationSaved } from "./location-readiness";
 import {
   awaitAutoOpened,
   openAddDialog,
@@ -130,8 +131,15 @@ test("a PDF added in printed pages opens on its drawn pages, and the text is one
   await toggle(page).click();
   await expect(printed(page)).toBeVisible();
   await expect.poll(() => storedLastView(page)).toBe("printed-pages");
+  // The page turned to is the reader's place: it reopens there.
+  const turnedAt = new Date().toISOString();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.locator(".printed-pages-count").getByText("Page 2 of 3")).toBeVisible();
+  const articleId = new URL(page.url()).hash.replace(/^#\/article\//, "").split(/[?#]/)[0]!;
+  await waitForLocationSaved(page, articleId, turnedAt);
   await page.reload();
   await expect(printed(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".printed-pages-count").getByText("Page 2 of 3")).toBeVisible();
 });
 
 test("a selection on the printed page becomes a highlight in the text, or is refused", async ({
