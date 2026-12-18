@@ -217,7 +217,7 @@ One part of a book, with a fixed place in the book's order. A chapter is an arti
 _Avoid_: section (for the part of a book)
 
 **Cover**:
-The picture that stands for a book on the shelf: the cover the EPUB declares, or the first page of a PDF book. When there is neither, it is a typeset cover showing the title and author. A cover is never fetched from the web.
+The picture that stands for a book on the shelf: the cover the EPUB declares, or the first page of a PDF book. When there is neither, it is a typeset cover showing the title and author. A reader can choose their own picture in the book's Reading details and crop it to the cover shape; it shows in place of the book's own cover, which is kept so the reader can go back to it. A cover is never fetched from the web.
 _Avoid_: thumbnail, artwork
 
 **Shelf**:

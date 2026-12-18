@@ -172,4 +172,58 @@ describe("book covers (issue #207)", () => {
     expect(merged?.tags).toEqual(["sea"]);
     expect(await db.assets.get([BOOK_ID, COVER_ID])).toBeDefined();
   });
+
+  // A reader-chosen cover (CONTEXT.md "Cover") is an asset of the book too,
+  // named by readerCoverAssetId beside the book's own cover.
+  const MINE_ID = "img-7eade7c07e71";
+  const MINE_BYTES = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4, 87, 69, 66, 80]);
+  async function putReaderCover(): Promise<void> {
+    const { db } = await loadDb();
+    await db.assets.put({
+      articleId: BOOK_ID,
+      assetId: MINE_ID,
+      contentType: "image/webp",
+      byteLength: MINE_BYTES.byteLength,
+      data: new Blob([MINE_BYTES], { type: "image/webp" }),
+      createdAt: "2026-12-01T00:00:00.000Z",
+    });
+  }
+
+  it("export then import round-trips the reader's chosen cover beside the book's own", async () => {
+    const { saveBook } = await loadBooks();
+    await saveBook(book({ readerCoverAssetId: MINE_ID }), [chapter()], [], COVER);
+    await putReaderCover();
+    const bytes = await exportBundle();
+    await wipeDatabase();
+    await importBundle(bytes);
+
+    const { db } = await loadDb();
+    const restored = await db.books.get(BOOK_ID);
+    expect(restored?.readerCoverAssetId).toBe(MINE_ID);
+    expect(restored?.coverAssetId).toBe(COVER_ID);
+    const mine = await db.assets.get([BOOK_ID, MINE_ID]);
+    expect(new Uint8Array(await mine!.data.arrayBuffer())).toEqual(MINE_BYTES);
+    expect(await db.assets.get([BOOK_ID, COVER_ID])).toBeDefined();
+  });
+
+  it("adopting an incoming cover keeps this device's chosen cover and its picture", async () => {
+    const { saveBook } = await loadBooks();
+    // The exporting device: the book with its own cover, no reader cover.
+    await saveBook(book(), [chapter()], [], COVER);
+    const bytes = await exportBundle();
+    await wipeDatabase();
+    // This device: the same book, no cover of its own, a reader cover.
+    const { coverAssetId: _omit, ...uncovered } = book({ readerCoverAssetId: MINE_ID });
+    await saveBook(uncovered, [chapter()]);
+    await putReaderCover();
+
+    const plan = await importBundle(bytes);
+    expect(plan.booksToWrite).toHaveLength(1);
+    const { db } = await loadDb();
+    const merged = await db.books.get(BOOK_ID);
+    expect(merged?.coverAssetId).toBe(COVER_ID);
+    expect(merged?.readerCoverAssetId).toBe(MINE_ID);
+    expect(await db.assets.get([BOOK_ID, MINE_ID])).toBeDefined();
+    expect(await db.assets.get([BOOK_ID, COVER_ID])).toBeDefined();
+  });
 });

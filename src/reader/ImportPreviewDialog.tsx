@@ -363,6 +363,12 @@ export function ImportPreviewDialog({
                                   <span className="import-preview-metadata-incoming">
                                     {d.incomingName}
                                   </span>
+                                  {d.coverDiffers === true && (
+                                    <span className="import-preview-metadata-cover">
+                                      {" "}
+                                      (a different cover)
+                                    </span>
+                                  )}
                                 </span>
                                 <select
                                   aria-label={`Import choice for ${d.localName}`}

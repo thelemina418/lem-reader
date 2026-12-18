@@ -24,6 +24,13 @@
 // chapter's own Reading details. Its write is the ONE books-table put in
 // Save, the articles-table put's twin.
 //
+// A book's Cover (CONTEXT.md "Cover"): the reader may choose a picture and
+// crop it (CoverPicker), or go back to the book's own cover. A draft like
+// every other field; on Save the crop is drawn into a stored cover and
+// written with the book row in ONE books+assets transaction, the reader's
+// earlier cover row deleted with it. The ingested coverAssetId and its row
+// are never touched (ADR 0014).
+//
 // Lineage: Plan 17-02 Task 2 — EditMetadataDialog (D17-01, D17-02, D17-03, D17-04,
 // D17-08, META-01/META-03). Native <dialog> hosting the reader-owned title/
 // author override write, extended with the readerPublishedAt/readerSourceUrl
@@ -76,6 +83,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CanonicalArticle } from "../../content/types";
 import type { Book } from "../../content/schema";
 import { db } from "../../persistence/db";
+import type { AssetRecordRow } from "../../persistence/db";
+import { CoverPicker } from "./CoverPicker";
+import { INITIAL_CROP, renderCoverCrop, type CoverCrop, type CoverPicture } from "./coverCrop";
 import { getBook } from "../../persistence/booksStore";
 import { effectiveBookAuthor, effectiveBookTitle, joinBookAuthors } from "./effectiveMetadata";
 import { formatIsoDate } from "./formatDate";
@@ -210,6 +220,19 @@ export function ReadingDetailsDialog({
   // Issue #98 — the honest-failure state: a rejected put keeps the dialog
   // open with the calm error line (never closes as if it saved).
   const [saveError, setSaveError] = useState(false);
+  // A book's cover draft (CoverPicker): the chosen picture and its crop, or
+  // the reader's ask to show the book's own cover again. `coverError` is a
+  // picture the browser could not draw into a cover at Save.
+  const [coverPicture, setCoverPicture] = useState<CoverPicture | null>(null);
+  const [coverCrop, setCoverCrop] = useState<CoverCrop>(INITIAL_CROP);
+  const [useOriginalCover, setUseOriginalCover] = useState(false);
+  const [coverError, setCoverError] = useState(false);
+  // A decoded picture holds memory until closed: release it when it is
+  // replaced, dropped, or the dialog unmounts.
+  useEffect(() => {
+    if (coverPicture === null) return;
+    return () => coverPicture.close();
+  }, [coverPicture]);
   // Live mirror rewritten EVERY render (the AddDialog L110-116 discipline):
   // the long-lived `cancel` listener below must read the CURRENT saving
   // state, not a stale closure capture.
@@ -325,6 +348,10 @@ export function ReadingDetailsDialog({
     setSaving(false);
     // Issue #98 — a prior session's failed-save error never leaks.
     setSaveError(false);
+    setCoverPicture(null);
+    setCoverCrop(INITIAL_CROP);
+    setUseOriginalCover(false);
+    setCoverError(false);
   }
 
   // ── Dialog shell — RemoveConfirm clone + the AddDialog D16-08 reset ────
@@ -347,6 +374,7 @@ export function ReadingDetailsDialog({
       focusInitial(dlg);
     } else if (!open && dlg.open) {
       dlg.close();
+      setCoverPicture(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- open transition only; `article`/`book` are read solely for the fresh-open reset
   }, [open]);
@@ -434,6 +462,7 @@ export function ReadingDetailsDialog({
     if (sourceUrlInvalid) return; // invalid-URL block, defensively — never a silent drop
     setSaving(true);
     setSaveError(false); // issue #98 — a retry clears the prior failure line
+    setCoverError(false);
     let saved: CanonicalArticle | undefined;
     try {
       const publishedIso = dateInputToIso(publishedValue);
@@ -449,8 +478,31 @@ export function ReadingDetailsDialog({
           readerTitle: _previousTitle,
           readerAuthor: _previousAuthor,
           readerPublishedAt: _previousPublishedAt,
+          readerCoverAssetId: previousCover,
           ...base
         } = bookTarget;
+        // The cover draft: a chosen picture is drawn into a stored cover
+        // now (outside any transaction); "Use the book's own cover" drops
+        // the reader's; otherwise the reader's cover stays as it is.
+        let coverRow: AssetRecordRow | undefined;
+        if (coverPicture !== null) {
+          const drawn = await renderCoverCrop(coverPicture, coverCrop);
+          if (drawn === null) {
+            setSaving(false);
+            setCoverError(true);
+            return;
+          }
+          coverRow = {
+            articleId: bookTarget.id,
+            assetId: drawn.assetId,
+            contentType: drawn.contentType,
+            byteLength: drawn.byteLength,
+            data: new Blob([new Uint8Array(drawn.bytes)], { type: drawn.contentType }),
+            createdAt: new Date().toISOString(),
+          };
+        }
+        const nextCover =
+          coverRow !== undefined ? coverRow.assetId : useOriginalCover ? undefined : previousCover;
         const ingestedAuthor = joinBookAuthors(bookTarget.authors) ?? "";
         const row: Book = {
           ...base,
@@ -462,8 +514,26 @@ export function ReadingDetailsDialog({
             ? { readerAuthor: trimmedAuthor }
             : {}),
           ...(publishedIso ? { readerPublishedAt: publishedIso } : {}),
+          ...(nextCover !== undefined ? { readerCoverAssetId: nextCover } : {}),
         };
-        await db.books.put(row);
+        if (coverRow === undefined && nextCover === previousCover) {
+          await db.books.put(row);
+        } else {
+          // The cover changed: the new picture, the book row and the
+          // removal of the reader's earlier picture land together. The
+          // book's own cover row is never deleted here.
+          const superseded =
+            previousCover !== undefined &&
+            previousCover !== nextCover &&
+            previousCover !== bookTarget.coverAssetId
+              ? previousCover
+              : undefined;
+          await db.transaction("rw", db.books, db.assets, async () => {
+            if (coverRow !== undefined) await db.assets.put(coverRow);
+            await db.books.put(row);
+            if (superseded !== undefined) await db.assets.delete([bookTarget.id, superseded]);
+          });
+        }
       } else if (articleTarget !== null) {
         // Rule 1 fix: the captured article may ALREADY carry override keys
         // (this dialog reopens on overridden rows) — destructure them OUT of
@@ -762,6 +832,21 @@ export function ReadingDetailsDialog({
                 </button>
               </div>
             )}
+            {/* A book's cover: choose and crop a picture, or go back to the
+              book's own (a draft until Save, like every field above). */}
+            {bookTarget !== null && open && (
+              <CoverPicker
+                key={`${bookTarget.id}-${session}`}
+                book={bookTarget}
+                picture={coverPicture}
+                crop={coverCrop}
+                useOriginal={useOriginalCover}
+                onPicture={setCoverPicture}
+                onCrop={setCoverCrop}
+                onUseOriginal={setUseOriginalCover}
+                disabled={saving}
+              />
+            )}
             {/* Calm inline explanations — visible exactly while Save is
               blocked: the blank-and-not-reset title rule (D17-04), or a
               nonempty-but-invalid source URL (honesty — refuse calmly,
@@ -779,7 +864,15 @@ export function ReadingDetailsDialog({
             {/* Issue #98 — the honest-failure line. Always-mounted StatusRegion
               (a live region must pre-exist to announce); idle it renders no
               children and paints nothing (the shared dialog rules). */}
-            <StatusRegion>{saveError && <p>Couldn't save this change. Try again.</p>}</StatusRegion>
+            <StatusRegion>
+              {saveError && <p>Couldn't save this change. Try again.</p>}
+              {coverError && (
+                <p>
+                  Couldn't make a cover from that picture. Try another picture, or choose Don't use
+                  this picture to save the rest.
+                </p>
+              )}
+            </StatusRegion>
             <div className="dialog-actions edit-metadata-actions">
               <BusyButton
                 type="submit"

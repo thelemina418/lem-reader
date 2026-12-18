@@ -289,6 +289,44 @@ describe("reprocessing an EPUB book", () => {
     expect(after.authors).toEqual(["An author"]);
   });
 
+  // The reader's chosen cover is theirs: a reprocess carries its name over
+  // and keeps its asset row, while the book's own cover is replaced by the
+  // reprocessed one.
+  it("keeps the reader's chosen cover and its picture", async () => {
+    const db = await seed();
+    const mine = new Uint8Array([82, 73, 70, 70, 9, 9, 9, 9]);
+    const readerCover = "img-7eade7c07e71";
+    await db.books.put({ ...book, readerCoverAssetId: readerCover });
+    await db.assets.put({
+      articleId: BOOK,
+      assetId: readerCover,
+      contentType: "image/webp",
+      byteLength: mine.byteLength,
+      data: new Blob([mine], { type: "image/webp" }),
+      createdAt: "2026-12-01T00:00:00.000Z",
+    });
+    const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
+    const cover = {
+      assetId: "img-c0c0c0c0c0c0",
+      contentType: "image/png" as const,
+      byteLength: bytes.byteLength,
+      bytes,
+    };
+    const { previewBookReprocess, applyBookReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+    const preview = await previewBookReprocess(BOOK, epub(), async () => {
+      const base = reingested();
+      return { ...base, book: { ...base.book, coverAssetId: cover.assetId }, cover };
+    });
+    expect(preview.proposedBook.readerCoverAssetId).toBe(readerCover);
+    await applyBookReprocess(preview, { acceptConsequences: true });
+    const after = BookSchema.parse(await db.books.get(BOOK));
+    expect(after.readerCoverAssetId).toBe(readerCover);
+    expect(after.coverAssetId).toBe(cover.assetId);
+    expect((await db.assets.get([BOOK, readerCover]))?.byteLength).toBe(mine.byteLength);
+    expect((await db.assets.get([BOOK, cover.assetId]))?.byteLength).toBe(bytes.byteLength);
+  });
+
   it("introduces no override on a book that had none", async () => {
     await seed();
     const { previewBookReprocess } = await import("../../../src/persistence/reprocessStore");
