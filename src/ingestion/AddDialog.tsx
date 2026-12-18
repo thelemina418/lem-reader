@@ -176,6 +176,11 @@ function reviewReason(doc: ReviewDocument): string {
   return "This PDF has no outline, so its headings were found from the text. Check them before adding.";
 }
 
+/** Issue #234 (ADR 0026) — the sentence under "Open in" when Printed pages
+ * are chosen: the storage consequence of the choice, said before saving. */
+export const PRINTED_PAGES_ADD_HINT =
+  "Keepbook keeps this PDF to show its pages. The text is always there too.";
+
 /** The sentence under "Add as" once the PDF's outline has been read. */
 function outlineHintFor(entries: readonly { title: string; depth: number }[]): string | null {
   if (entries.length === 0)
@@ -331,6 +336,9 @@ export function AddDialog({
   const [pickedKind, setPickedKind] = useState<PickedKind | null>(null);
   const [addAs, setAddAs] = useState<"article" | "book">("article");
   const addAsChosenRef = useRef(false);
+  // Issue #234 (ADR 0026) — "Open in" for a PDF: the text (the default) or
+  // its Printed pages. Never chosen for the reader; reset with every pick.
+  const [openIn, setOpenIn] = useState<"text" | "printed-pages">("text");
   const [outlineHint, setOutlineHint] = useState<string | null>(null);
   const peekTokenRef = useRef(0);
   const [review, setReview] = useState<ReviewState | null>(null);
@@ -419,6 +427,7 @@ export function AddDialog({
     setPickedKind(null);
     setAddAs("article");
     addAsChosenRef.current = false;
+    setOpenIn("text");
     setOutlineHint(null);
     peekTokenRef.current += 1;
     setReview(null);
@@ -443,6 +452,7 @@ export function AddDialog({
     setPickedKind(kind);
     setAddAs("article");
     addAsChosenRef.current = false;
+    setOpenIn("text");
     setOutlineHint(null);
     const token = (peekTokenRef.current += 1);
     if (file === undefined || kind !== "pdf" || file.size > PDF_MAX_BYTES) return;
@@ -877,6 +887,7 @@ export function AddDialog({
     setStatus("submitting");
     setMessage("Reading file…");
     const asBook = isEpub || (isPdf && addAs === "book");
+    const printedPages = isPdf && openIn === "printed-pages";
     if ((isPdf || isEpub) && (asked || reviewContentsChoice(settings.reviewContents) !== "never")) {
       const prepared = await prepareFile(file, asBook);
       if (prepared.outcome !== "prepared") {
@@ -896,7 +907,12 @@ export function AddDialog({
         return;
       }
       const outcome = await submit(
-        { kind: "prepared", prepared: prepared.prepared, edits: NO_EDITS },
+        {
+          kind: "prepared",
+          prepared: prepared.prepared,
+          edits: NO_EDITS,
+          ...(printedPages ? { printedPages: true } : {}),
+        },
         tagsValue,
       );
       resetFilePick();
@@ -906,7 +922,12 @@ export function AddDialog({
     // Issue #75 — the import-time tags ride the saved record here too (the
     // epub arm lands them on the BOOK record, D12-04).
     const outcome = await submit(
-      { kind: "file", file, ...(isPdf && asBook ? { asBook: true } : {}) },
+      {
+        kind: "file",
+        file,
+        ...(isPdf && asBook ? { asBook: true } : {}),
+        ...(printedPages ? { printedPages: true } : {}),
+      },
       tagsValue,
     );
     // Uniform reset contract (G2) — the pick clears at every terminal
@@ -938,7 +959,17 @@ export function AddDialog({
     }
     setStatus("submitting");
     setMessage("Adding…");
-    const outcome = await submit({ kind: "prepared", prepared: review.prepared, edits }, tagsValue);
+    const outcome = await submit(
+      {
+        kind: "prepared",
+        prepared: review.prepared,
+        edits,
+        ...(review.prepared.doc.kind === "pdf" && openIn === "printed-pages"
+          ? { printedPages: true }
+          : {}),
+      },
+      tagsValue,
+    );
     renderOutcome(outcome);
   }
 
@@ -1139,6 +1170,37 @@ export function AddDialog({
                 {outlineHint !== null && (
                   <p className="meta" id="add-as-hint">
                     {outlineHint}
+                  </p>
+                )}
+              </fieldset>
+            )}
+            {/* Issue #234 (ADR 0026) — a PDF opens in its text (the default,
+                exactly as before) or in its Printed pages, beside the text.
+                Keeping the file is the consequence, so the dialog says so. */}
+            {pickedKind === "pdf" && (
+              <fieldset
+                className="add-source-picker add-as-picker"
+                disabled={submitting}
+                aria-describedby={openIn === "printed-pages" ? "open-in-hint" : undefined}
+              >
+                <legend>Open in</legend>
+                <div className="add-source-segments add-as-segments">
+                  {(["text", "printed-pages"] as const).map((value) => (
+                    <label className="add-source-row" key={value}>
+                      <input
+                        type="radio"
+                        name="open-in"
+                        value={value}
+                        checked={openIn === value}
+                        onChange={() => setOpenIn(value)}
+                      />
+                      <span>{value === "text" ? "Text" : "Printed pages"}</span>
+                    </label>
+                  ))}
+                </div>
+                {openIn === "printed-pages" && (
+                  <p className="meta" id="open-in-hint">
+                    {PRINTED_PAGES_ADD_HINT}
                   </p>
                 )}
               </fieldset>

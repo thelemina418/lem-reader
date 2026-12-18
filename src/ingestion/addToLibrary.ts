@@ -55,6 +55,8 @@ import { renderPdfCover } from "./pdfClient";
 import { dexieLibrarySource } from "./LibrarySource";
 import { hasBook, saveBook } from "../persistence/booksStore";
 import type { BookAsset } from "../persistence/booksStore";
+import type { KeptFileRecordRow } from "../persistence/db";
+import { keptFileRow, pdfFingerprint, sourceFingerprintOf } from "../persistence/keptFilesStore";
 import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
 import { effectiveBookTitle } from "./library/effectiveMetadata";
@@ -87,10 +89,13 @@ export type AddToLibraryInput =
   | { kind: "paste"; html: string }
   // Issue #208 — `asBook`: a PDF the reader chose to add as a book (ADR
   // 0023). Absent or false, a PDF is one article, exactly as before.
-  | { kind: "file"; file: File; asBook?: boolean }
+  // Issue #234 (ADR 0026) — `printedPages`: the reader chose to open the PDF
+  // in Printed pages. Keepbook then keeps the file (one per book) in the
+  // same save. Absent, a PDF opens in the text, exactly as before.
+  | { kind: "file"; file: File; asBook?: boolean; printedPages?: boolean }
   // Issue #208 — a file already read for Contents review (prepareFile),
   // saved with the reader's edits (NO_EDITS = "Add now", the default save).
-  | { kind: "prepared"; prepared: PreparedFile; edits: ReviewEdits }
+  | { kind: "prepared"; prepared: PreparedFile; edits: ReviewEdits; printedPages?: boolean }
   // The youtube-bot-check fallback — the reader pasted the transcript text
   // from YouTube's transcript panel; `title` is the reader-provided name
   // (required — the dialog refuses an empty one, so ingest never fabricates
@@ -249,14 +254,22 @@ export async function addToLibrary(
   tags: readonly string[] = [],
 ): Promise<AddToLibraryOutcome> {
   try {
-    if (input.kind === "prepared") return await savePrepared(input.prepared, input.edits, tags);
+    if (input.kind === "prepared") {
+      return await savePrepared(input.prepared, input.edits, tags, input.printedPages === true);
+    }
     if (input.kind === "file" && /\.epub$/i.test(input.file.name)) {
       return await addEpubBook(input.file, tags);
     }
     if (input.kind === "file" && input.asBook === true && /\.pdf$/i.test(input.file.name)) {
       const prepared = await prepareFile(input.file, true);
       if (prepared.outcome !== "prepared") return prepared;
-      return await savePrepared(prepared.prepared, NO_EDITS, tags);
+      return await savePrepared(prepared.prepared, NO_EDITS, tags, input.printedPages === true);
+    }
+    if (input.kind === "file" && input.printedPages === true && /\.pdf$/i.test(input.file.name)) {
+      const bytes = new Uint8Array(await input.file.arrayBuffer());
+      const result = await ingestPdf(bytesToBase64(bytes), input.file.name);
+      const kept = await printedPagesSave(result.article, bytes);
+      return await saveArticle({ ...result, article: kept.article }, tags, [], kept.row);
     }
     return await saveArticle(await ingestArticleInput(input), tags);
   } catch (e) {
@@ -348,6 +361,7 @@ async function saveArticle(
   result: Pick<IngestionSuccess, "article" | "assets">,
   tags: readonly string[],
   corrections: readonly Correction[] = [],
+  keptFile?: KeptFileRecordRow,
 ): Promise<AddToLibraryOutcome> {
   const preQueryId = await savedPreQueryHashId(result.article);
   if (preQueryId !== null) {
@@ -364,11 +378,13 @@ async function saveArticle(
       existingArticleId: result.article.id,
     };
   }
-  const inserted = await dexieLibrarySource.saveIfAbsent(
-    withTags(result.article, tags),
-    result.assets,
-    corrections,
-  );
+  const article = withTags(result.article, tags);
+  // Only a PDF read in printed pages carries a kept file: every other save
+  // stays exactly the call it was.
+  const inserted =
+    keptFile === undefined
+      ? await dexieLibrarySource.saveIfAbsent(article, result.assets, corrections)
+      : await dexieLibrarySource.saveIfAbsent(article, result.assets, corrections, keptFile);
   if (!inserted) {
     return {
       outcome: "refused",
@@ -385,6 +401,25 @@ async function saveArticle(
     warnings: partialContentWarnings(result.article),
     degraded: annotationsNote(result.article),
     readingOrder: readingOrderNote(result.article),
+  };
+}
+
+/**
+ * printedPagesSave — issue #234 (ADR 0026): a PDF the reader chose to open
+ * in Printed pages. The kept file must be the file the text came from: the
+ * server's source fingerprint is checked against the bytes (a mismatch is a
+ * server fault, refused calmly with nothing saved). The article opens in
+ * Printed pages (its remembered view).
+ */
+async function printedPagesSave(
+  article: CanonicalArticle,
+  bytes: Uint8Array,
+): Promise<{ article: CanonicalArticle; row: KeptFileRecordRow }> {
+  const fingerprint = sourceFingerprintOf(article);
+  if ((await pdfFingerprint(bytes)) !== fingerprint) throw new IngestionError("server-error");
+  return {
+    article: { ...article, printedPages: true, lastView: "printed-pages" },
+    row: keptFileRow(article.id, fingerprint, bytes),
   };
 }
 
@@ -519,13 +554,26 @@ async function savePrepared(
   prepared: PreparedFile,
   edits: ReviewEdits,
   tags: readonly string[],
+  printedPages = false,
 ): Promise<AddToLibraryOutcome> {
   const { doc } = prepared;
   const save = buildReviewSave(doc, edits, {
     createdAt: new Date().toISOString(),
     newId: () => globalThis.crypto.randomUUID(),
   });
+  // Issue #234 — Printed pages apply to a PDF only (an EPUB has no pages to
+  // show), and need the bytes the file was read from.
+  const keepPdf = printedPages && doc.kind === "pdf" && prepared.bytes !== undefined;
   if (save.kind === "article") {
+    if (keepPdf) {
+      const kept = await printedPagesSave(save.article, prepared.bytes!);
+      return saveArticle(
+        { article: kept.article, assets: prepared.assets },
+        tags,
+        save.corrections,
+        kept.row,
+      );
+    }
     return saveArticle({ article: save.article, assets: prepared.assets }, tags, save.corrections);
   }
   if (await hasBook(save.book.id)) {
@@ -538,24 +586,37 @@ async function savePrepared(
   }
   let cover = prepared.cover;
   let book = save.book;
+  let chapters = save.articles;
+  let keptFile: KeptFileRecordRow | undefined;
   if (doc.kind === "pdf" && prepared.bytes !== undefined) {
     cover = (await renderPdfCover(prepared.bytes)) ?? undefined;
     if (cover !== undefined) book = { ...book, coverAssetId: cover.assetId };
   }
+  if (keepPdf) {
+    // One kept file for the whole book; every chapter opens in Printed
+    // pages, each showing the pages its text spans.
+    const fingerprint = book.originalFileHash;
+    if ((await pdfFingerprint(prepared.bytes!)) !== fingerprint) {
+      return { outcome: "refused", reason: "server-error" };
+    }
+    book = { ...book, printedPages: true };
+    chapters = chapters.map((chapter) => ({ ...chapter, lastView: "printed-pages" as const }));
+    keptFile = keptFileRow(book.id, fingerprint, prepared.bytes!);
+  }
   await saveBook(
     withTags(book, tags),
-    save.articles,
-    bookAssetsForChapters(save.articles, prepared.assets),
+    chapters,
+    bookAssetsForChapters(chapters, prepared.assets),
     cover,
     save.corrections,
+    keptFile,
   );
-  const liveIds = new Set(save.articles.map((article) => article.id));
+  const liveIds = new Set(chapters.map((article) => article.id));
   return {
     outcome: "saved-book",
     bookId: book.id,
     title: effectiveBookTitle(book),
     skippedChapterCount: prepared.skippedCount ?? save.skippedCount,
-    firstChapterArticleId:
-      book.chapterArticleIds.find((id) => liveIds.has(id)) ?? save.articles[0]?.id,
+    firstChapterArticleId: book.chapterArticleIds.find((id) => liveIds.has(id)) ?? chapters[0]?.id,
   };
 }
