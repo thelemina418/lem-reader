@@ -176,7 +176,12 @@ export function OverflowMenu({
         aria-expanded={open}
         aria-controls={menuId}
         aria-label={label}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={(event) => {
+          // Safari doesn't focus a clicked button; without focus here,
+          // Escape and Tab would never reach this menu after a click.
+          event.currentTarget.focus();
+          setOpen((prev) => !prev);
+        }}
       >
         {icon ?? <MoreIcon />}
       </button>

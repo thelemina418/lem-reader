@@ -5,7 +5,7 @@
 // placement and "opening never moves the page" are Playwright's
 // (tests/e2e/library/shelf.spec.ts).
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OverflowMenu, placeOverflowMenu } from "../../../src/ui/OverflowMenu";
 
@@ -102,6 +102,17 @@ describe("OverflowMenu", () => {
     await user.keyboard("{Escape}");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(trigger).toHaveFocus();
+  });
+
+  it("a click that doesn't focus the button (Safari) still lets Escape close it", async () => {
+    const user = userEvent.setup();
+    const trigger = setup();
+    // fireEvent.click dispatches the click without moving focus, as Safari does.
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("a press or focus outside closes it", async () => {
