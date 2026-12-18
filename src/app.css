@@ -2178,6 +2178,12 @@ dialog.add-dialog {
   max-height: calc(100dvh - var(--space-xl));
   overflow: auto;
 }
+/* Contents review of a long book needs room: the dialog widens while the
+   review is open (the add form's own measure is unchanged). */
+dialog.add-dialog.is-reviewing,
+dialog.reprocess-book.is-reviewing {
+  max-width: 60rem;
+}
 .add-dialog-inner {
   display: flex;
   flex-direction: column;
@@ -10096,6 +10102,7 @@ dialog.reprocess-book {
   padding: 0;
   width: calc(100vw - var(--space-xl)); /* safe at 320px */
   max-width: 560px;
+  max-height: calc(100dvh - var(--space-xl));
   overflow: auto;
 }
 .reprocess-book-inner {

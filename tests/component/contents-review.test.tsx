@@ -229,9 +229,25 @@ describe("when Contents review opens", () => {
   });
 });
 
-function Harness({ doc, initial = NO_EDITS }: { doc: ReviewDocument; initial?: ReviewEdits }) {
+function Harness({
+  doc,
+  initial = NO_EDITS,
+  headingEdits,
+}: {
+  doc: ReviewDocument;
+  initial?: ReviewEdits;
+  headingEdits?: boolean;
+}) {
   const [edits, setEdits] = useState(initial);
-  return <ContentsReview doc={doc} edits={edits} onChange={setEdits} reason={null} />;
+  return (
+    <ContentsReview
+      doc={doc}
+      edits={edits}
+      onChange={setEdits}
+      reason={null}
+      {...(headingEdits !== undefined ? { headingEdits } : {})}
+    />
+  );
 }
 
 describe("the review tree", () => {
@@ -333,5 +349,87 @@ describe("the review tree", () => {
     await user.click(screen.getByRole("button", { name: "Edit Notes on Sources" }));
     expect(screen.queryByRole("button", { name: "Leave out of book" })).toBeNull();
     expect(screen.getByText("A book keeps at least one chapter.")).toBeInTheDocument();
+  });
+
+  const chapterNames = () =>
+    within(screen.getByRole("list", { name: "Chapters" }))
+      .getAllByRole("button", { name: /^Edit / })
+      .filter((b) => b.closest("li")?.parentElement?.getAttribute("aria-label") === "Chapters")
+      .map((b) => b.getAttribute("aria-label")!.replace(/^Edit /, ""));
+
+  it("merges a chapter up in one click, focus moving on down the list", async () => {
+    const user = userEvent.setup();
+    render(<Harness doc={book} />);
+    await user.click(screen.getByRole("button", { name: "Merge The Sea into The River" }));
+    expect(chapterNames()).toEqual(["Opening pages", "The River", "Notes on Sources"]);
+    expect(screen.getByRole("status")).toHaveTextContent("The Sea is now part of The River.");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Edit Notes on Sources" })).toHaveFocus(),
+    );
+  });
+
+  it("walks the rows with the arrows and merges or starts chapters with M and S", async () => {
+    const user = userEvent.setup();
+    render(<Harness doc={book} />);
+    const river = screen.getByRole("button", { name: "Edit The River" });
+    expect(river).toHaveAttribute("aria-keyshortcuts", "M");
+    river.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("button", { name: "Edit At the ford" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("button", { name: "Edit The Sea" })).toHaveFocus();
+    await user.keyboard("m");
+    expect(chapterNames()).toEqual(["Opening pages", "The River", "Notes on Sources"]);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Edit Notes on Sources" })).toHaveFocus(),
+    );
+    await user.keyboard("m");
+    expect(chapterNames()).toEqual(["Opening pages", "The River"]);
+    // The last chapter merged: focus goes back to the one it joined.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Edit The River" })).toHaveFocus(),
+    );
+    screen.getByRole("button", { name: "Edit At the ford" }).focus();
+    await user.keyboard("s");
+    expect(chapterNames()).toEqual(["Opening pages", "The River", "At the ford"]);
+    expect(screen.getByRole("status")).toHaveTextContent("A chapter now starts at At the ford.");
+  });
+
+  it("undoes the last change, by button or Ctrl+Z", async () => {
+    const user = userEvent.setup();
+    render(<Harness doc={book} />);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Merge The Sea into The River" }));
+    await user.click(screen.getByRole("button", { name: "Merge Notes on Sources into The River" }));
+    expect(chapterNames()).toEqual(["Opening pages", "The River"]);
+    await user.click(undo);
+    expect(chapterNames()).toEqual(["Opening pages", "The River", "Notes on Sources"]);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Undone: Notes on Sources is now part of The River.",
+    );
+    screen.getByRole("button", { name: "Edit The River" }).focus();
+    await user.keyboard("{Control>}z{/Control}");
+    expect(chapterNames()).toEqual(["Opening pages", "The River", "The Sea", "Notes on Sources"]);
+    expect(undo).toBeDisabled();
+  });
+
+  it("can hide the headings inside chapters, to scan a long book", async () => {
+    const user = userEvent.setup();
+    render(<Harness doc={book} />);
+    expect(screen.getByText("4 chapters · 1 heading")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Show headings inside chapters" }));
+    expect(screen.queryByRole("button", { name: "Edit At the ford" })).toBeNull();
+  });
+
+  it("offers only chapter changes for a book already in the library", async () => {
+    const user = userEvent.setup();
+    render(<Harness doc={book} headingEdits={false} />);
+    await user.click(screen.getByRole("button", { name: "Edit At the ford" }));
+    const panel = screen.getByRole("group", { name: "Edit At the ford" });
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Raise level" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Start a chapter here" })).toBeEnabled();
+    expect(screen.queryByText("Turn a line into a heading")).toBeNull();
   });
 });

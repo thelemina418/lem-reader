@@ -4,13 +4,28 @@
 // fingerprint saved when the book was added; the preview shows chapters
 // before and after, added and removed chapters, highlight outcomes and every
 // chapter consequence; only "Apply reprocessing" writes, atomically.
+//
+// A PDF book can also be divided again: Change chapters reads the PDF once
+// and opens Contents review on it, seeded with the book's saved chapter
+// choice; the preview then divides the PDF the way the review now says.
+// Heading changes stay in the correction view (they are corrections).
 import { useEffect, useId, useRef, useState } from "react";
 import type { Book } from "../../content/schema";
 import {
   applyBookReprocess,
+  pdfBookCandidate,
   previewBookReprocess,
+  readOriginalPdf,
   type BookReprocessPreview,
+  type OriginalPdf,
 } from "../../persistence/reprocessStore";
+import { ContentsReview } from "../contents/ContentsReview";
+import {
+  choiceFromEdits,
+  editsFromChoice,
+  type ReviewDocument,
+  type ReviewEdits,
+} from "../contents/contentsReviewModel";
 import { StatusRegion } from "../../ui/StatusRegion";
 import { effectiveBookTitle } from "./effectiveMetadata";
 import { ConsequenceChecklist } from "../../ui/ConsequenceChecklist";
@@ -51,6 +66,13 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<BookReprocessPreview | null>(null);
   const [accepted, setAccepted] = useState<Set<number>>(new Set());
+  // PDF books: the PDF as read again (read once), and the chapter review.
+  const [original, setOriginal] = useState<OriginalPdf | null>(null);
+  const [review, setReview] = useState<{
+    doc: Extract<ReviewDocument, { kind: "pdf" }>;
+    edits: ReviewEdits;
+  } | null>(null);
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const { busy, error, setError, run } = useReprocessRun("book");
   // Issue #208 — a PDF book is reprocessed from its original PDF, divided
   // again where the reader chose its chapters.
@@ -64,6 +86,8 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
       setFile(null);
       setPreview(null);
       setAccepted(new Set());
+      setOriginal(null);
+      setReview(null);
       setError("");
       dlg.showModal();
     } else if (!open && dlg.open) {
@@ -87,8 +111,21 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
     };
   }, [onCancel, busy]);
 
+  const isPdf = fileKind === "PDF";
+  /** The PDF read again, once per chosen file. */
+  const readPdf = async (chosen: File): Promise<OriginalPdf> => {
+    if (original !== null) return original;
+    const read = await readOriginalPdf(chosen);
+    setOriginal(read);
+    return read;
+  };
+
   return (
-    <dialog ref={ref} className="reprocess-book" aria-labelledby="reprocess-book-heading">
+    <dialog
+      ref={ref}
+      className={review !== null ? "reprocess-book is-reviewing" : "reprocess-book"}
+      aria-labelledby="reprocess-book-heading"
+    >
       <div className="reprocess-book-inner pdf-repair-panel">
         <h2 id="reprocess-book-heading">Reprocess book</h2>
         {open && book && (
@@ -97,6 +134,8 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
               Process {effectiveBookTitle(book)} again with current ingestion, as a whole book.
               Keepbook does not keep original files, so choose the {fileKind} you added; it is
               checked against the fingerprint saved then. Previewing does not change this book.
+              {isPdf &&
+                " To change where its chapters begin, choose the PDF, then Change chapters."}
             </p>
             <label htmlFor={inputId}>Original {fileKind}</label>
             <input
@@ -108,9 +147,52 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                 setFile(event.target.files?.[0] ?? null);
                 setPreview(null);
                 setAccepted(new Set());
+                setOriginal(null);
+                setReview(null);
                 setError("");
               }}
             />
+            {isPdf && review === null && (
+              <button
+                type="button"
+                className="btn btn-quiet"
+                disabled={busy || !file}
+                onClick={() =>
+                  void run(async () => {
+                    if (!file) return;
+                    const read = await readPdf(file);
+                    const doc = {
+                      kind: "pdf" as const,
+                      article: read.article,
+                      ...(read.evidence !== undefined ? { evidence: read.evidence } : {}),
+                      asBook: true,
+                    };
+                    setPreview(null);
+                    setAccepted(new Set());
+                    setReview({ doc, edits: editsFromChoice(doc, book.chapterChoice) });
+                    requestAnimationFrame(() => reviewHeadingRef.current?.focus());
+                  })
+                }
+              >
+                Change chapters
+              </button>
+            )}
+            {review !== null && (
+              <ContentsReview
+                doc={review.doc}
+                edits={review.edits}
+                onChange={(edits) => {
+                  setReview({ ...review, edits });
+                  setPreview(null);
+                  setAccepted(new Set());
+                }}
+                reason={null}
+                disabled={busy}
+                headingRef={reviewHeadingRef}
+                headingEdits={false}
+                about={`Choose where the chapters of ${effectiveBookTitle(book)} begin. Nothing changes until you preview and apply. A chapter merged into another, or left out, leaves the book with its highlights and notes; the preview lists each one first.`}
+              />
+            )}
             <button
               type="button"
               className="btn btn-quiet"
@@ -120,7 +202,18 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                   if (!file) return;
                   setPreview(null);
                   setAccepted(new Set());
-                  setPreview(await previewBookReprocess(book.id, file));
+                  if (!isPdf) {
+                    setPreview(await previewBookReprocess(book.id, file));
+                    return;
+                  }
+                  const read = await readPdf(file);
+                  const choice =
+                    review !== null
+                      ? choiceFromEdits(review.doc, review.edits)
+                      : book.chapterChoice;
+                  setPreview(
+                    await previewBookReprocess(book.id, file, () => pdfBookCandidate(read, choice)),
+                  );
                 })
               }
             >
@@ -131,7 +224,10 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                 <h3>What will change</h3>
                 <p>
                   This is the {fileKind} you added. Only how it was processed changes.
-                  {fileKind === "PDF" && " Its chapters begin where you chose when you added it."}
+                  {isPdf &&
+                    (review !== null
+                      ? " Its chapters begin where you chose above."
+                      : " Its chapters begin where you chose when you added it.")}
                 </p>
                 <ChapterList label="Chapters before" titles={preview.chaptersBefore} />
                 <ChapterList label="Chapters after" titles={preview.chaptersAfter} />

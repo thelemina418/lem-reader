@@ -456,6 +456,55 @@ describe("reprocessing a PDF book (issue #208)", () => {
     expect(after.chapterArticleIds).toEqual(saved.book.chapterArticleIds);
   });
 
+  it("divides an added book again where the reader now chooses (Change chapters)", async () => {
+    const { db } = await import("../../../src/persistence/db");
+    const { choiceFromEdits, editsFromChoice } =
+      await import("../../../src/ingestion/contents/contentsReviewModel");
+    const { carryPdfChoice } = await import("../../../src/ingestion/contents/chapterChoiceCarry");
+    const { evidence, pdfArticle } = await import("../ingestion/pdfBookFixture");
+    const { previewBookReprocess, applyBookReprocess } =
+      await import("../../../src/persistence/reprocessStore");
+    const book = await addPdfBook();
+    const sea = book.chapterArticleIds[2]!;
+
+    // The review reopens on the saved choice; the reader merges "The Sea"
+    // into "The River".
+    const doc = {
+      kind: "pdf" as const,
+      article: pdfArticle(),
+      evidence: evidence(),
+      asBook: true,
+    };
+    const reopened = editsFromChoice(doc, book.chapterChoice);
+    const choice = choiceFromEdits(doc, {
+      ...reopened,
+      startsRemoved: new Set([...reopened.startsRemoved, 6]),
+    });
+    const preview = await previewBookReprocess(
+      book.id,
+      new File(["%PDF"], "calm.pdf"),
+      async () => {
+        const split = carryPdfChoice({ article: doc.article, evidence: doc.evidence, choice });
+        return { book: split.book, articles: split.articles, assets: [] };
+      },
+    );
+
+    expect(preview.chaptersBefore).toEqual([
+      "Opening pages",
+      "The River",
+      "The Sea",
+      "Notes on Sources",
+    ]);
+    expect(preview.chaptersAfter).toEqual(["Opening pages", "The River", "Notes on Sources"]);
+    // The merged chapter leaves the book, and the reader is asked first.
+    expect(preview.removed.map((c) => [c.articleId, c.title])).toEqual([[sea, "The Sea"]]);
+    expect(preview.consequences.map((c) => c.kind)).toContain("chapter-removed");
+    await applyBookReprocess(preview, { acceptConsequences: true });
+    const after = BookSchema.parse(await db.books.get(book.id));
+    expect(after.chapterArticleIds).toEqual(book.chapterArticleIds.filter((id) => id !== sea));
+    expect(after.chapterChoice).toEqual(choice);
+  });
+
   async function addPdfBook(unplaced?: UnplacedOutlineEntry[]) {
     const { saveBook } = await import("../../../src/persistence/booksStore");
     const { buildReviewSave, NO_EDITS } =
