@@ -86,7 +86,11 @@ async function storedLastView(page: Page): Promise<string | null> {
   );
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, browserName }) => {
+  test.skip(
+    browserName === "webkit",
+    "WebKit engine boundary: Playwright's WebKit cannot put Blob values into IndexedDB (tests/e2e/imagery/_helpers.ts), and turning printed pages on keeps the PDF as one; chromium/firefox carry the proof, as for the book cover upload",
+  );
   await wipeDatabase(page);
 });
 
