@@ -1,26 +1,27 @@
 import { seedStoreRows } from "./seedStoreRows";
 // tests/e2e/library/sort-control.spec.ts
-// Issue #115 — the library sort control (Recently added / Title / Recently
-// opened) in real browsers, across the 3-engine matrix:
-//   - the control renders in the toolbar band, defaults to Recently added,
-//     and is keyboard-reachable (a native select — one Tab stop);
-//   - Title orders mixed articles + books by READER-VISIBLE titles;
-//   - Recently opened orders by latest activity (article location / book's
-//     latest chapter location); an offset-ZERO location counts as opened
-//     (D14-18 Unread parity); never-opened items follow in Recently-added
-//     order;
-//   - the choice works on every reading-state view and composes with search
-//     and tag filtering (filters narrow, never reorder);
-//   - the choice persists across a reload (SettingsContext → Dexie);
-//   - high-zoom: at the 320 CSS px reflow target the control introduces no
-//     horizontal overflow and stays operable; 400% CSS zoom survives (the
-//     high-zoom.spec.ts load-bearing/secondary discipline).
+// Issue #115 — the library sort control; issue #241 — one per library
+// section (CONTEXT.md "Library section"), in real browsers:
+//   - Books (Recently read / Recently added / Title / Author) and Articles
+//     (the same plus Source) each sort from their own section header,
+//     defaulting to Recently added, independently of each other;
+//   - Recently read orders by latest activity (article location / book's
+//     latest chapter location); an offset-ZERO location counts; never-read
+//     items follow in Recently-added order;
+//   - Author and Source group the section under h3 headings with counts;
+//   - the choices compose with search and the tag filter (filters narrow,
+//     never reorder), hold on every view, and persist across a reload;
+//   - sections collapse from their heading, and stay collapsed across a
+//     reload; a section whose readings the filters hide keeps its heading
+//     with a filtered miss;
+//   - high zoom: at the 320 CSS px reflow target the headers wrap with no
+//     horizontal overflow and stay operable; 400% CSS zoom survives.
 //
 // Harness (cloned from reading-views.spec.ts — REUSE-DO-NOT-FORK): the seed
 // corpus is built in Node through the shipped Zod schemas, raw-put into
 // IndexedDB BEFORE the view opens, and the expected orderings are computed
-// in Node through the SAME policy modules the app renders
-// (orderLibraryEntries + the reading-state membership + the filters) —
+// in Node through the SAME policy modules the app renders (orderArticles /
+// orderBooks / the groups + the reading-state membership + the filters) —
 // structural agreement, never a hand-written expectation.
 import { test, expect, type Page } from "@playwright/test";
 import { libraryFixtures } from "../../../src/fixtures";
@@ -29,10 +30,12 @@ import { ArticleSchema, BookSchema, LocationRecordSchema } from "../../../src/co
 import type { Book, CanonicalArticle, LocationRecord } from "../../../src/content/schema";
 import { effectiveTitle } from "../../../src/ingestion/library/effectiveMetadata";
 import {
-  orderLibraryEntries,
-  type LibrarySortKind,
+  articleGroups,
+  orderArticles,
+  orderBooks,
 } from "../../../src/ingestion/library/libraryOrder";
-import { filterBooks, filterLibrary } from "../../../src/ingestion/library/libraryFilter";
+import type { ArticleSort, BookSort } from "../../../src/content/schema";
+import { filterLibrary } from "../../../src/ingestion/library/libraryFilter";
 import { articleReadingState, bookReadingState } from "../../../src/ingestion/library/readingState";
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 import { BASE } from "../_base";
@@ -241,14 +244,14 @@ const UNFINISHED_BOOKS = CORPUS_BOOKS.filter(
   (b) => bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf) !== "finished",
 );
 
-function expectedTitles(
-  sort: LibrarySortKind,
-  articles: readonly CanonicalArticle[],
-  books: readonly Book[],
-): string[] {
-  return orderLibraryEntries(articles, books, sort, {
-    latestLocationByArticleId: LATEST_BY_ARTICLE,
-  }).map((entry) => (entry.kind === "article" ? effectiveTitle(entry.article) : entry.book.title));
+const OPENED = { latestLocationByArticleId: LATEST_BY_ARTICLE };
+
+function expectedArticles(sort: ArticleSort, articles: readonly CanonicalArticle[]): string[] {
+  return orderArticles(articles, sort, OPENED).map(effectiveTitle);
+}
+
+function expectedBooks(sort: BookSort, books: readonly Book[]): string[] {
+  return orderBooks(books, sort, OPENED).map((book) => book.title);
 }
 
 const SEARCH_QUERY = "essay";
@@ -291,20 +294,41 @@ async function openView(page: Page, hash: string): Promise<void> {
   });
 }
 
-/** The row titles in DOM order — the main h2 of each top-level li
- * (articles use h2; book rows use h2 with chapter sub-rows at h3). */
-async function renderedTitles(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    return Array.from(document.querySelectorAll(".library-list > li")).map(
-      (li) => li.querySelector("h2")?.textContent?.trim() ?? "",
+/** A section's row titles in DOM order — the first heading of each row
+ * (h3 under the section's h2, h4 under a group h3; chapter sub-rows sit
+ * deeper, inside their book's li). */
+async function sectionTitles(page: Page, section: "books" | "articles"): Promise<string[]> {
+  return page.evaluate((id) => {
+    return Array.from(document.querySelectorAll(`.library-section-${id} .library-list > li`)).map(
+      (li) => li.querySelector("h3, h4")?.textContent?.trim() ?? "",
     );
-  });
+  }, section);
 }
 
-async function expectOrder(page: Page, expected: string[]): Promise<void> {
+async function expectOrder(
+  page: Page,
+  section: "books" | "articles",
+  expected: string[],
+): Promise<void> {
   // expect.poll retries — the settings hydration (mirror → Dexie) can land
   // a frame after first paint, so the order must be settled, not sampled.
-  await expect.poll(async () => renderedTitles(page), { timeout: 10_000 }).toEqual(expected);
+  await expect
+    .poll(async () => sectionTitles(page, section), { timeout: 10_000 })
+    .toEqual(expected);
+}
+
+const articlesSort = (page: Page) => page.getByRole("combobox", { name: "Sort articles by" });
+const booksSort = (page: Page) => page.getByRole("combobox", { name: "Sort books by" });
+
+/** Reload the current view and wait for it to settle. */
+async function reloadView(page: Page): Promise<void> {
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
+    timeout: 10_000,
+  });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -351,208 +375,181 @@ test.beforeEach(async ({ page }) => {
       req.onerror = () => resolve();
     });
   });
-  // The sort choice is PERSISTED (mirror + Dexie) — a previous test's
-  // localStorage mirror would leak its librarySort into this test's first
-  // paint. Clear it so every test starts from the schema default.
+  // The section settings are PERSISTED (mirror + Dexie) — a previous
+  // test's localStorage mirror would leak its sorts into this test's first
+  // paint. Clear it so every test starts from the defaults.
   await page.evaluate(() => window.localStorage.removeItem("lem-settings-mirror-v1"));
 });
 
-test.describe("library sort control (issue #115)", () => {
-  test("defaults to Recently added; switching to Title orders mixed rows by reader-visible title", async ({
-    page,
-  }) => {
+test.describe("library section sorts (issues #115, #241)", () => {
+  test("each section defaults to Recently added and sorts on its own", async ({ page }) => {
     await seedCorpus(page);
     await openView(page, "#/all");
 
-    const select = page.getByRole("combobox", { name: "Sort library by" });
-    await expect(select).toBeVisible();
-    await expect(select).toHaveValue("recently-added");
+    await expect(articlesSort(page)).toHaveValue("recently-added");
+    await expect(booksSort(page)).toHaveValue("recently-added");
+    await expectOrder(page, "articles", expectedArticles("recently-added", ALL_STANDALONE));
+    await expectOrder(page, "books", expectedBooks("recently-added", CORPUS_BOOKS));
 
-    // Recently added (default): descending addedAt — books first, then the
-    // essays, then the undated bundled fixtures in input order.
-    await expectOrder(page, expectedTitles("recently-added", ALL_STANDALONE, CORPUS_BOOKS));
+    // Articles by Title: the books keep their own order.
+    await articlesSort(page).selectOption({ label: "Title" });
+    await expectOrder(page, "articles", expectedArticles("title", ALL_STANDALONE));
+    await expectOrder(page, "books", expectedBooks("recently-added", CORPUS_BOOKS));
 
-    // Title: reader-visible titles ascending across BOTH kinds.
-    await select.selectOption({ label: "Title" });
-    await expectOrder(page, expectedTitles("title", ALL_STANDALONE, CORPUS_BOOKS));
+    // Books by Title: the articles keep theirs.
+    await booksSort(page).selectOption({ label: "Title" });
+    await expectOrder(page, "books", expectedBooks("title", CORPUS_BOOKS));
+    await expectOrder(page, "articles", expectedArticles("title", ALL_STANDALONE));
 
-    // The corpus must genuinely disagree across the three orders — a guard
-    // against a vacuous fixture set (Alpha leads by title but sits
-    // mid-pack by addedAt; Eta trails by title but leads by activity).
-    const byAdded = expectedTitles("recently-added", ALL_STANDALONE, CORPUS_BOOKS);
-    const byTitle = expectedTitles("title", ALL_STANDALONE, CORPUS_BOOKS);
-    const byOpened = expectedTitles("recently-opened", ALL_STANDALONE, CORPUS_BOOKS);
-    expect(new Set([byAdded.join("|"), byTitle.join("|"), byOpened.join("|")]).size).toBe(3);
+    // The corpus genuinely disagrees across the orders (no vacuous fixture).
+    const orders = (["recently-added", "title", "recently-opened"] as const).map((sort) =>
+      expectedArticles(sort, ALL_STANDALONE).join("|"),
+    );
+    expect(new Set(orders).size).toBe(3);
+    expect(expectedBooks("title", CORPUS_BOOKS)).not.toEqual(
+      expectedBooks("recently-added", CORPUS_BOOKS),
+    );
   });
 
-  test("Recently opened: latest activity first, offset-zero counts as opened, never-opened follow in Recently-added order", async ({
+  test("Recently read: latest activity first, offset-zero counts, never-read follow in Recently-added order", async ({
     page,
   }) => {
     await seedCorpus(page);
     await openView(page, "#/all");
 
-    const select = page.getByRole("combobox", { name: "Sort library by" });
-    await select.selectOption({ label: "Recently opened" });
-    await expectOrder(page, expectedTitles("recently-opened", ALL_STANDALONE, CORPUS_BOOKS));
+    await articlesSort(page).selectOption({ label: "Recently read" });
+    await expectOrder(page, "articles", expectedArticles("recently-opened", ALL_STANDALONE));
+    const titles = await sectionTitles(page, "articles");
+    // Eta (finished, 09-08) leads; the offset-zero Gamma and Beta follow
+    // before the never-read Alpha (09-04) and the undated fixtures.
+    expect(titles.slice(0, 3)).toEqual(["Eta Essay", "Gamma Essay", "Beta Essay"]);
+    expect(titles[3]).toBe("Alpha Essay");
 
-    // The pinned edges, asserted explicitly against the rendered sequence:
-    //   1. Eta (finished, 09-08) leads;
-    //   2. Gamma (offset 0, 09-07) outranks Delta's book (chapter, 09-06);
-    //   3. the never-opened tail rides addedAt (Zeta book 09-06 before
-    //      Alpha 09-04), with the undated fixtures last.
-    const titles = await renderedTitles(page);
-    expect(titles[0]).toBe("Eta Essay");
-    expect(titles.indexOf("Gamma Essay")).toBeLessThan(titles.indexOf("Delta Anthology"));
-    expect(titles.indexOf("Beta Essay")).toBeLessThan(titles.indexOf("Zeta Anthology"));
-    expect(titles.indexOf("Zeta Anthology")).toBeLessThan(titles.indexOf("Alpha Essay"));
-    // The offset-zero Gamma essay is NOT in the never-opened tail despite
-    // zero progress (recently opened means opened — it does not require
-    // In progress, issue #240).
-    expect(titles.indexOf("Gamma Essay")).toBeLessThan(titles.indexOf("Zeta Anthology"));
+    // A book's activity is its latest chapter location: Delta (read 09-06)
+    // leads the never-read Zeta, though Zeta was added later.
+    await booksSort(page).selectOption({ label: "Recently read" });
+    await expectOrder(page, "books", ["Delta Anthology", "Zeta Anthology"]);
   });
 
-  test("composes with search and the tag filter; the choice survives a view switch", async ({
+  test("Author and Source group the Articles section under counted h3 headings", async ({
+    page,
+  }) => {
+    await seedCorpus(page);
+    await openView(page, "#/all");
+    const section = page.locator(".library-section-articles");
+
+    for (const sort of ["author", "source"] as const) {
+      await articlesSort(page).selectOption(sort);
+      const ordered = orderArticles(ALL_STANDALONE, sort, OPENED);
+      await expectOrder(page, "articles", ordered.map(effectiveTitle));
+      const groups = articleGroups(ordered, sort)!;
+      // Each group is an h3 shown "<label> · <count>" (named "<label> <count>").
+      await expect(section.getByRole("heading", { level: 3 })).toHaveText(
+        groups.map((g) => `${g.label} · ${g.items.length}`),
+      );
+      await expect(
+        section.getByRole("heading", {
+          level: 3,
+          name: `${groups[0]!.label} ${groups[0]!.items.length}`,
+          exact: true,
+        }),
+      ).toBeVisible();
+      // One list per group keeps the list semantics valid; rows sit at h4.
+      await expect(section.locator(".library-list")).toHaveCount(groups.length);
+      await expect(section.locator(".library-list > li h4").first()).toBeVisible();
+    }
+    // Other orders show no group headings (the rows' own titles are the h3s).
+    await articlesSort(page).selectOption("title");
+    await expect(section.locator(".library-group-heading")).toHaveCount(0);
+    await expect(section.locator(".library-list > li h3").first()).toBeVisible();
+    await expect(section.locator(".library-list")).toHaveCount(1);
+  });
+
+  test("composes with search and the tag filter; the choice holds on every view", async ({
     page,
   }) => {
     await seedCorpus(page);
     await openView(page, "#/all");
 
-    const select = page.getByRole("combobox", { name: "Sort library by" });
-    await select.selectOption({ label: "Title" });
+    await articlesSort(page).selectOption({ label: "Title" });
     // The settings write is debounced (~400ms); let it land before the
-    // later reload — the persisted choice is the contract under test (an
-    // instant reload inside the debounce window loses ANY pending
-    // preference write, the pre-existing SettingsContext race every field
+    // later reload (an instant reload inside the debounce window loses ANY
+    // pending preference write — the SettingsContext race every field
     // shares; not this issue's scope).
     await page.waitForTimeout(700);
 
     // Search narrows to the essays; the title order among them holds.
     await page.locator("input#library-search").fill(SEARCH_QUERY);
-    await expect(page.locator(".library-list > li")).toHaveCount(visibleEssays.length);
-    await expectOrder(
-      page,
-      expectedTitles(
-        "title",
-        visibleEssays,
-        filterBooks(CORPUS_BOOKS, { query: SEARCH_QUERY, activeTag: null }, new Map()),
-      ),
-    );
+    await expectOrder(page, "articles", expectedArticles("title", visibleEssays));
 
-    // The tag filter composes on top (Alpha + Gamma carry "essay");
-    // clearing the query and activating the chip narrows to two rows,
-    // still in title order.
+    // The tag filter composes on top (Alpha + Gamma carry "essay").
     await page.locator("input#library-search").fill("");
     const essayChip = page.locator(".tag-filter .tag-chip").filter({ hasText: TAG });
-    await expect(essayChip).toBeVisible();
     await essayChip.click();
     await expect(essayChip).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".library-list > li")).toHaveCount(taggedEssays.length);
-    await expectOrder(
-      page,
-      expectedTitles(
-        "title",
-        taggedEssays,
-        filterBooks(CORPUS_BOOKS, { query: "", activeTag: TAG }, new Map()),
-      ),
-    );
+    await expectOrder(page, "articles", expectedArticles("title", taggedEssays));
 
-    // A reading-state view switch keeps the persisted sort (the choice is
-    // global, not per-view). The tag chip resets with the session filters
-    // on reload; the Unfinished membership renders in title order.
+    // A view switch keeps the persisted sort (per section, not per view).
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(select).toHaveValue("title");
-    await expectOrder(page, expectedTitles("title", UNFINISHED_ARTICLES, UNFINISHED_BOOKS));
+    await reloadView(page);
+    await expect(articlesSort(page)).toHaveValue("title");
+    await expectOrder(page, "articles", expectedArticles("title", UNFINISHED_ARTICLES));
+    await expectOrder(page, "books", expectedBooks("recently-added", UNFINISHED_BOOKS));
 
-    // The remaining view completes the every-view matrix (the corpus was
-    // designed so each reading-state view is non-empty): Finished holds the
-    // finished essay alone, rendering in the persisted Title order with the
-    // control live.
+    // Finished holds the finished essay alone; no book is finished, so the
+    // Books section is not drawn at all (spare-chrome silence).
     const FINISHED_ARTICLES = ALL_STANDALONE.filter(
       (a) =>
         articleReadingState(LATEST_BY_ARTICLE.get(a.id), textLengthOf(a.id) ?? 0) === "finished",
     );
-    const FINISHED_BOOKS = CORPUS_BOOKS.filter(
-      (b) => bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf) === "finished",
-    );
+    expect(
+      CORPUS_BOOKS.filter(
+        (b) => bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf) === "finished",
+      ),
+    ).toEqual([]);
     await page.evaluate(() => {
       window.location.hash = "#/finished";
     });
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(select).toHaveValue("title");
-    await expectOrder(page, expectedTitles("title", FINISHED_ARTICLES, FINISHED_BOOKS));
+    await reloadView(page);
+    await expect(articlesSort(page)).toHaveValue("title");
+    await expectOrder(page, "articles", expectedArticles("title", FINISHED_ARTICLES));
+    await expect(page.locator(".library-section-books")).toHaveCount(0);
   });
 
-  test("the choice persists across a reload (visits)", async ({ page }) => {
+  test("both choices persist across a reload (visits)", async ({ page }) => {
     await seedCorpus(page);
     await openView(page, "#/all");
 
-    const select = page.getByRole("combobox", { name: "Sort library by" });
-    await select.selectOption({ label: "Title" });
-    await expectOrder(page, expectedTitles("title", ALL_STANDALONE, CORPUS_BOOKS));
-
-    // The settings write is debounced (~400ms); let it land before the
-    // reload (the pagehide flush is the safety net, not the plan).
+    await articlesSort(page).selectOption({ label: "Source" });
+    await booksSort(page).selectOption({ label: "Title" });
     await page.waitForTimeout(700);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
-      timeout: 10_000,
-    });
+    await reloadView(page);
 
-    // The restored preference drives the restored order.
-    await expect(select).toHaveValue("title");
-    await expectOrder(page, expectedTitles("title", ALL_STANDALONE, CORPUS_BOOKS));
+    await expect(articlesSort(page)).toHaveValue("source");
+    await expect(booksSort(page)).toHaveValue("title");
+    await expectOrder(page, "articles", expectedArticles("source", ALL_STANDALONE));
+    await expectOrder(page, "books", expectedBooks("title", CORPUS_BOOKS));
   });
 
-  test("keyboard: the control is a reachable single Tab stop and commits the choice", async ({
+  test("keyboard: a section's sort follows its heading in Tab order and commits the choice", async ({
     page,
   }) => {
     await seedCorpus(page);
     await openView(page, "#/all");
 
-    // Native select = one keyboard stop. Walk Tab from the search field
-    // until the sort select focuses. Engine divergence (the 09-06
-    // panel-keyboard precedent — engine-honest, never weakened): Playwright's
-    // WebKit keeps Safari's sequential-focus default where Tab reaches FORM
-    // CONTROLS ONLY, so the tag-chip button is skipped there while
-    // chromium/firefox walk it. The bounded walk asserts the reachability
-    // contract on every engine without hard-coding the per-engine count.
-    const search = page.locator("input#library-search");
-    await search.focus();
-    const select = page.getByRole("combobox", { name: "Sort library by" });
-    for (
-      let tab = 0;
-      tab < 6 && !(await select.evaluate((el) => el === document.activeElement));
-      tab++
-    ) {
-      await page.keyboard.press("Tab");
-    }
-    await expect(select).toBeFocused();
-
-    // Commit the choice (selectOption models the committed selection; the
-    // native popup interaction is UA-owned) — the list reorders in place.
-    await select.selectOption({ label: "Title" });
-    await expectOrder(page, expectedTitles("title", ALL_STANDALONE, CORPUS_BOOKS));
+    // Native select = one keyboard stop, right after the section's
+    // disclosure button. (Playwright's WebKit keeps Safari's form-controls-
+    // only Tab default, which still lands on the select.)
+    await page.getByRole("button", { name: /^Books \d+$/ }).focus();
+    await page.keyboard.press("Tab");
+    await expect(booksSort(page)).toBeFocused();
+    await booksSort(page).selectOption({ label: "Title" });
+    await expectOrder(page, "books", expectedBooks("title", CORPUS_BOOKS));
   });
 
-  test("high zoom: no horizontal overflow at the 320px reflow target; operable; 400% zoom survival", async ({
+  test("high zoom: the section headers wrap at the 320px reflow target; operable; 400% zoom survival", async ({
     page,
   }) => {
     // LOAD-BEARING (the high-zoom.spec.ts discipline): the 320 CSS px
@@ -561,9 +558,8 @@ test.describe("library sort control (issue #115)", () => {
     await seedCorpus(page);
     await openView(page, "#/all");
 
-    const select = page.getByRole("combobox", { name: "Sort library by" });
-    await expect(select).toBeVisible();
-
+    await expect(articlesSort(page)).toBeVisible();
+    await expect(booksSort(page)).toBeVisible();
     const overflow = await page.evaluate(() => ({
       scrollW: document.body.scrollWidth,
       clientW: document.body.clientWidth,
@@ -573,16 +569,99 @@ test.describe("library sort control (issue #115)", () => {
       `body scrolls horizontally at 320px (scrollW ${overflow.scrollW} > clientW ${overflow.clientW})`,
     ).toBeLessThanOrEqual(overflow.clientW + 1);
 
-    // Operable at the reflow target: the choice reorders the list.
-    await select.selectOption({ label: "Title" });
-    await expectOrder(page, expectedTitles("title", ALL_STANDALONE, CORPUS_BOOKS));
+    await articlesSort(page).selectOption({ label: "Title" });
+    await expectOrder(page, "articles", expectedArticles("title", ALL_STANDALONE));
 
     // SECONDARY: 400% CSS zoom — survival only (engine-variable).
     await page.evaluate(() => {
       (document.body.style as unknown as { zoom: string }).zoom = "4";
     });
     await page.waitForTimeout(500);
-    await expect(select, "the sort control is lost after 400% zoom").toBeVisible();
-    await expect(select).toHaveValue("title");
+    await expect(articlesSort(page), "the sort control is lost after 400% zoom").toBeVisible();
+    await expect(articlesSort(page)).toHaveValue("title");
+  });
+});
+
+test.describe("library sections (issue #241)", () => {
+  test("headed sections in order, each counting what it shows", async ({ page }) => {
+    await seedCorpus(page);
+    await openView(page, "#/all");
+
+    const headings = page.locator("main .library-section-heading");
+    // (Each heading's text starts with its disclosure chevron.)
+    await expect(headings).toHaveText([
+      // Continue reading: the in-progress readings (Delta's book; the
+      // offset-zero essays are opened, not begun — issue #240).
+      /^▸Continue reading · \d+$/,
+      `▸Books · ${CORPUS_BOOKS.length}`,
+      `▸Articles · ${ALL_STANDALONE.length}`,
+    ]);
+    await expect(
+      page.getByRole("heading", {
+        level: 2,
+        name: `Articles ${ALL_STANDALONE.length}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+
+  test("a section collapses from its heading and stays collapsed across a reload", async ({
+    page,
+  }) => {
+    await seedCorpus(page);
+    await openView(page, "#/all");
+
+    const toggle = page.getByRole("button", { name: /^Articles \d+$/ });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const bodyId = await toggle.getAttribute("aria-controls");
+    expect(bodyId).toBeTruthy();
+    await expect(page.locator(`[id="${bodyId}"]`)).toBeVisible();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(`[id="${bodyId}"]`)).toBeHidden();
+    // The count stays in view while collapsed; the sort control steps away.
+    await expect(toggle).toHaveText(`▸Articles · ${ALL_STANDALONE.length}`);
+    await expect(articlesSort(page)).toHaveCount(0);
+    // The other sections are untouched.
+    await expect(page.getByRole("button", { name: /^Books \d+$/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    await page.waitForTimeout(700); // the debounced settings write
+    await reloadView(page);
+    await expect(page.getByRole("button", { name: /^Articles \d+$/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(page.locator(".library-section-articles .library-list")).toHaveCount(0);
+
+    // And opens again.
+    await page.getByRole("button", { name: /^Articles \d+$/ }).click();
+    await expectOrder(page, "articles", expectedArticles("recently-added", ALL_STANDALONE));
+  });
+
+  test("a section the filters empty keeps its heading with a filtered miss and a way back", async ({
+    page,
+  }) => {
+    await seedCorpus(page);
+    await openView(page, "#/all");
+
+    // "Anthology" names only the books: Articles keeps its heading at 0.
+    await page.locator("input#library-search").fill("Anthology");
+    const articles = page.locator(".library-section-articles");
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Articles 0", exact: true }),
+    ).toBeVisible();
+    await expect(articles.locator(".library-no-matches")).toHaveText(
+      /Nothing in this section matches your filters\./,
+    );
+    await expect(articles.locator(".library-list")).toHaveCount(0);
+    await expectOrder(page, "books", expectedBooks("recently-added", CORPUS_BOOKS));
+
+    await articles.getByRole("button", { name: "Clear search and filters" }).click();
+    await expect(page.locator("input#library-search")).toHaveValue("");
+    await expectOrder(page, "articles", expectedArticles("recently-added", ALL_STANDALONE));
   });
 });

@@ -59,7 +59,9 @@ test("deletion survives reload of an empty library and Settings restores it", as
   await expect(card).toBeVisible();
 });
 
-test("tag filter stays below sort and operable at narrow width and high zoom", async ({ page }) => {
+test("tag filter stays below search and operable at narrow width and high zoom", async ({
+  page,
+}) => {
   await seedRows(page, {
     articles: [{ ...starter, id: "tagged-starter", tags: ["reading", "accessibility"] }],
   });
@@ -69,17 +71,19 @@ test("tag filter stays below sort and operable at narrow width and high zoom", a
   await expect(filter).toBeVisible();
   const geometry = await page.locator(".library-toolbar").evaluate((toolbar) => {
     const filter = toolbar.querySelector(".tag-filter")!.getBoundingClientRect();
-    const sort = toolbar.querySelector("select")!.getBoundingClientRect();
+    // Issue #241 — the sorts moved to the section headers; the search is
+    // the toolbar's last control before the tag filter.
+    const search = toolbar.querySelector("input")!.getBoundingClientRect();
     return {
       filterTop: filter.top,
-      sortBottom: sort.bottom,
+      searchBottom: search.bottom,
       left: filter.left,
       right: filter.right,
       width: window.innerWidth,
       scrollWidth: document.body.scrollWidth,
     };
   });
-  expect(geometry.filterTop).toBeGreaterThanOrEqual(geometry.sortBottom);
+  expect(geometry.filterTop).toBeGreaterThanOrEqual(geometry.searchBottom);
   expect(geometry.left).toBeGreaterThanOrEqual(0);
   expect(geometry.right).toBeLessThanOrEqual(geometry.width);
   expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);

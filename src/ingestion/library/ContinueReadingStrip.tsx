@@ -62,77 +62,56 @@
 // only the rail-specific concerns: the ready gate, the D8-09 cap of 3,
 // and the card rendering. Membership, book-awareness, and sort live in
 // exactly one place now.
-import { useMemo } from "react";
+//
+// Issue #241 — Continue reading is a library section: LibraryView owns its
+// heading (with the count), the ready gate, and the search/tag narrowing
+// (the section ignores the view), and hands this component the entries to
+// show. It renders the cards only.
 import { ProgressHairline } from "../../reader/ProgressHairline";
 import { percentRead } from "./readingState";
 import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
-import type { LibrarySnapshot } from "./librarySnapshot";
-import { deriveResumeTargets, type ResumeTargetEntry } from "./resumeTarget";
+import type { ResumeTargetEntry } from "./resumeTarget";
 
 /** The cap on continue-reading cards (D8-09 — calm lower end). */
-const CONTINUE_READING_CAP = 3;
+export const CONTINUE_READING_CAP = 3;
 
 /**
- * ContinueReadingStrip — renders the first D8-09-cap of the ONE shared
- * resume-target derivation (Issue #82) from the ONE LibrarySnapshot
- * (Issue #3 — no own load, no own folds). Returns null while the snapshot
- * is not ready (initial load or load failure — fail quiet, the strip is
- * spare chrome) OR when the unfinished set is empty.
+ * ContinueReadingStrip — the cards for the entries LibraryView chose (the
+ * ONE shared resume-target derivation, narrowed and capped).
  */
-export function ContinueReadingStrip({
-  snapshot,
-  ready,
-}: {
-  /** The ONE library read model (from useLibrarySnapshot). */
-  snapshot: LibrarySnapshot;
-  /** True only when the snapshot has settled ready — gates the spare-chrome null. */
-  ready: boolean;
-}) {
-  const entries = useMemo<ResumeTargetEntry[] | null>(() => {
-    if (!ready) return null; // loading or failed — spare chrome either way
-    return deriveResumeTargets(snapshot).slice(0, CONTINUE_READING_CAP);
-    // The snapshot identity fully determines the derivation (every input —
-    // articles, locations, folds, books — settles together in one load).
-  }, [ready, snapshot]);
-
-  // null = not ready; [] = ready but empty → render nothing in both cases.
-  if (!entries || entries.length === 0) return null;
-
+export function ContinueReadingStrip({ entries }: { entries: readonly ResumeTargetEntry[] }) {
   return (
-    <section className="continue-reading-strip" aria-labelledby="cr-heading">
-      <h2 id="cr-heading">Continue reading</h2>
-      <ul className="continue-reading">
-        {entries.map((entry) =>
-          entry.kind === "article" ? (
-            <li key={`a-${entry.article.id}`} className="continue-reading-row">
-              {/* Plan 17-02 (D17-09) — the strip shows the ONE effective
-                  name (effectiveTitle); book entries below stay canonical
-                  (D17-05). The stretched title link IS the card (native
-                  navigation); % read + hairline under it (D8-11). */}
-              <a className="library-card-link" href={`#/article/${entry.articleId}`}>
-                {effectiveTitle(entry.article)}
-              </a>
-              <div className="continue-reading-progress">
-                <span className="meta">{percentRead(entry.progress)}% read</span>
-                <ProgressHairline progress={entry.progress} />
-              </div>
-            </li>
-          ) : (
-            <li key={`b-${entry.book.id}`} className="continue-reading-row">
-              {/* D12-02 — the book-level entry: ONE link resuming the
-                  last-read chapter, labeled with the book's own TOC
-                  numbering (D12-06 "Chapter N of M"). */}
-              <a className="library-card-link" href={`#/article/${entry.articleId}`}>
-                {effectiveBookTitle(entry.book)} — Chapter {entry.ordinal} of {entry.total}
-              </a>
-              <div className="continue-reading-progress">
-                <span className="meta">{percentRead(entry.progress)}% read</span>
-                <ProgressHairline progress={entry.progress} />
-              </div>
-            </li>
-          ),
-        )}
-      </ul>
-    </section>
+    <ul className="continue-reading">
+      {entries.map((entry) =>
+        entry.kind === "article" ? (
+          <li key={`a-${entry.article.id}`} className="continue-reading-row">
+            {/* Plan 17-02 (D17-09) — the strip shows the ONE effective
+                name (effectiveTitle); book entries below stay canonical
+                (D17-05). The stretched title link IS the card (native
+                navigation); % read + hairline under it (D8-11). */}
+            <a className="library-card-link" href={`#/article/${entry.articleId}`}>
+              {effectiveTitle(entry.article)}
+            </a>
+            <div className="continue-reading-progress">
+              <span className="meta">{percentRead(entry.progress)}% read</span>
+              <ProgressHairline progress={entry.progress} />
+            </div>
+          </li>
+        ) : (
+          <li key={`b-${entry.book.id}`} className="continue-reading-row">
+            {/* D12-02 — the book-level entry: ONE link resuming the
+                last-read chapter, labeled with the book's own TOC
+                numbering (D12-06 "Chapter N of M"). */}
+            <a className="library-card-link" href={`#/article/${entry.articleId}`}>
+              {effectiveBookTitle(entry.book)} — Chapter {entry.ordinal} of {entry.total}
+            </a>
+            <div className="continue-reading-progress">
+              <span className="meta">{percentRead(entry.progress)}% read</span>
+              <ProgressHairline progress={entry.progress} />
+            </div>
+          </li>
+        ),
+      )}
+    </ul>
   );
 }

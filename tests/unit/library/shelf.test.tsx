@@ -1,7 +1,6 @@
 // tests/unit/library/shelf.test.tsx
-// Issue #207 — the shelf (CONTEXT.md "Shelf"): its membership and order
-// (splitForShelf, the one place Covers/Rows divides the library list), and
-// a tile's contract — cover and title are ONE resume link named by the
+// Issue #207 — the shelf (CONTEXT.md "Shelf"): the Books section's order
+// carried onto it (issue #241), and a tile's contract — cover and title are ONE resume link named by the
 // title, the book actions are named for their book, and a book without a
 // cover (or whose cover fails to load) shows the typeset cover, never a
 // broken image.
@@ -15,10 +14,9 @@ vi.mock("../../../src/persistence/assetsStore", () => ({
 }));
 
 import { Shelf, ShelfTile } from "../../../src/ingestion/library/Shelf";
-import { booksShownAs, splitForShelf } from "../../../src/ingestion/library/booksShownAs";
-import type { LibraryListEntry } from "../../../src/ingestion/library/libraryOrder";
-import { orderLibraryEntries } from "../../../src/ingestion/library/libraryOrder";
-import { filterBooks, filterLibrary } from "../../../src/ingestion/library/libraryFilter";
+import { booksShownAs } from "../../../src/ingestion/library/booksShownAs";
+import { orderBooks } from "../../../src/ingestion/library/libraryOrder";
+import { filterBooks } from "../../../src/ingestion/library/libraryFilter";
 import { ArticleSchema, BookSchema, LocationRecordSchema } from "../../../src/content/schema";
 import type { Book, CanonicalArticle, LocationRecord } from "../../../src/content/schema";
 import { EMPTY_LIBRARY_SNAPSHOT } from "../../../src/ingestion/library/librarySnapshot";
@@ -63,31 +61,6 @@ function makeChapter(bookId: string, index: number, title: string): CanonicalArt
   });
 }
 
-function makeArticle(id: string, addedAt: string, tags: string[] = []): CanonicalArticle {
-  return ArticleSchema.parse({
-    id,
-    revision: 1,
-    lang: "en",
-    tags,
-    addedAt,
-    provenance: {
-      sourceUrl: `https://example.com/${id}`,
-      title: `Article ${id}`,
-      retrievedAt: "2026-01-01T00:00:00.000Z",
-      originalHtmlHash: HASH,
-    },
-    blocks: [{ kind: "paragraph", content: [{ text: `Body of ${id}.`, marks: [] }] }],
-    footnotes: [],
-    ingestionMeta: {
-      source: "url",
-      origin: "url",
-      sourceUrl: `https://example.com/${id}`,
-      originalHtmlHash: HASH,
-      extractionConfidence: "high",
-    },
-  });
-}
-
 function snapshotFor(
   book: Book,
   chapters: CanonicalArticle[],
@@ -117,57 +90,29 @@ const CHAPTERS = [
   makeChapter(BOOK.id, 1, "Chapter 2. Fog Signals"),
 ];
 
-const titlesOf = (entries: LibraryListEntry[]) =>
-  entries.map((e) => (e.kind === "book" ? e.book.title : e.article.id));
-
-describe("splitForShelf — the shelf's membership and order", () => {
+describe("the shelf's membership and order", () => {
   const older = makeBook("epub-shelf000002", "Older Book", { addedAt: "2026-01-02T00:00:00.000Z" });
   const newer = makeBook("epub-shelf000003", "Newer Book", { addedAt: "2026-01-04T00:00:00.000Z" });
-  const a1 = makeArticle("a1", "2026-01-01T00:00:00.000Z", ["essay"]);
-  const a2 = makeArticle("a2", "2026-01-03T00:00:00.000Z");
-  const a3 = makeArticle("a3", "2026-01-05T00:00:00.000Z", ["essay"]);
-  const ordered = orderLibraryEntries([a1, a2, a3], [older, newer], "recently-added", {
-    latestLocationByArticleId: new Map(),
-  });
 
-  it("Covers moves every book onto the shelf in the library's order and keeps articles as rows", () => {
-    expect(titlesOf(ordered)).toEqual(["a3", "Newer Book", "a2", "Older Book", "a1"]);
-    const { shelfBooks, listEntries } = splitForShelf(ordered, "covers");
-    expect(shelfBooks.map((b) => b.title)).toEqual(["Newer Book", "Older Book"]);
-    expect(titlesOf(listEntries)).toEqual(["a3", "a2", "a1"]);
-  });
-
-  it("Rows keeps today's merged list unchanged with an empty shelf", () => {
-    const { shelfBooks, listEntries } = splitForShelf(ordered, "rows");
-    expect(shelfBooks).toEqual([]);
-    expect(listEntries).toEqual(ordered);
-  });
-
-  it("follows the library's own sort (Title) and its filters", () => {
-    const byTitle = orderLibraryEntries([a1], [older, newer], "title", {
-      latestLocationByArticleId: new Map(),
-    });
-    expect(splitForShelf(byTitle, "covers").shelfBooks.map((b) => b.title)).toEqual([
+  it("follows the Books section's order and its filters", () => {
+    const opened = { latestLocationByArticleId: new Map() };
+    expect(orderBooks([older, newer], "recently-added", opened).map((b) => b.title)).toEqual([
+      "Newer Book",
+      "Older Book",
+    ]);
+    expect(orderBooks([newer, older], "title", opened).map((b) => b.title)).toEqual([
       "Newer Book",
       "Older Book",
     ]);
     // A tag filter narrows the shelf exactly as it narrows the rows.
-    const tagged = orderLibraryEntries(
-      filterLibrary([a1, a2, a3], { query: "", activeTag: "essay" }),
-      filterBooks(
-        [older, { ...newer, tags: ["essay"] }],
-        {
-          query: "",
-          activeTag: "essay",
-        },
-        new Map(),
-      ),
-      "recently-added",
-      { latestLocationByArticleId: new Map() },
+    const tagged = filterBooks(
+      [older, { ...newer, tags: ["essay"] }],
+      { query: "", activeTag: "essay" },
+      new Map(),
     );
-    const split = splitForShelf(tagged, "covers");
-    expect(split.shelfBooks.map((b) => b.title)).toEqual(["Newer Book"]);
-    expect(titlesOf(split.listEntries)).toEqual(["a3", "a1"]);
+    expect(orderBooks(tagged, "recently-added", opened).map((b) => b.title)).toEqual([
+      "Newer Book",
+    ]);
   });
 
   it("an absent setting means Covers", () => {
@@ -405,7 +350,7 @@ describe("ShelfTile — reader-owned book details (issue #220)", () => {
 });
 
 describe("Shelf", () => {
-  it("is a labelled section with one list item per book, and absent when there are no books", () => {
+  it("is one list item per book, and absent when there are no books", () => {
     const second = makeBook("epub-shelf000009", "Second Book");
     const snapshot = {
       ...snapshotFor(BOOK, CHAPTERS),
@@ -422,7 +367,7 @@ describe("Shelf", () => {
         onRemove={() => {}}
       />,
     );
-    const region = screen.getByRole("region", { name: "Books" });
+    const region = container.querySelector<HTMLElement>(".shelf")!;
     expect(
       within(region)
         .getAllByRole("listitem")
@@ -438,6 +383,17 @@ describe("Shelf", () => {
         .getAllByRole("heading", { level: 3 })
         .map((h) => h.textContent),
     ).toEqual(["The Lighthouse Keeper", "Second Book"]);
+    // Under a group heading (issue #241) the titles sit one level lower.
+    rerender(
+      <Shelf
+        books={[BOOK, second]}
+        headingLevel={4}
+        snapshot={snapshot}
+        onReprocess={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    expect(screen.getAllByRole("heading", { level: 4 })).toHaveLength(2);
     rerender(<Shelf books={[]} snapshot={snapshot} onReprocess={() => {}} onRemove={() => {}} />);
     expect(container.querySelector(".shelf")).toBeNull();
   });

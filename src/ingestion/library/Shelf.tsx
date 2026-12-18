@@ -1,8 +1,10 @@
 // src/ingestion/library/Shelf.tsx
 // Issue #207 (CONTEXT.md "Shelf") — the library's wrapping rows of book
-// covers, above the article rows, in Covers mode. The books arrive already
-// filtered and ordered by the library (the view's membership, search, tag,
-// and the ONE library order), so the shelf never sorts on its own.
+// covers, in the Books section (issue #241 — the section owns the heading),
+// in Covers mode. The books arrive already filtered and ordered by the
+// library (the view's membership, search, tag, and the Books section's
+// order), so the shelf never sorts on its own. Under a grouped order the
+// section shows one shelf per group.
 //
 // Each tile is one book: its cover and title are ONE link that resumes
 // reading (the last-read chapter, else the first — the book row's resume
@@ -19,8 +21,13 @@ import { summarizeBook } from "./bookSummary";
 import type { LibrarySnapshot } from "./librarySnapshot";
 import { RowProgress } from "./RowAnatomy";
 
+/** The tiles' title level: h3 under the section's h2, h4 under a group
+ * heading. */
+type ShelfHeadingLevel = 3 | 4;
+
 interface ShelfProps {
   books: readonly Book[];
+  headingLevel?: ShelfHeadingLevel;
   snapshot: LibrarySnapshot;
   onReprocess: (book: Book) => void;
   onRemove: (book: Book) => void;
@@ -29,18 +36,23 @@ interface ShelfProps {
   onEdit?: (book: Book, opener: HTMLElement) => void;
 }
 
-export function Shelf({ books, snapshot, onReprocess, onRemove, onEdit }: ShelfProps) {
+export function Shelf({
+  books,
+  headingLevel = 3,
+  snapshot,
+  onReprocess,
+  onRemove,
+  onEdit,
+}: ShelfProps) {
   if (books.length === 0) return null;
   return (
-    <section className="shelf" aria-labelledby="shelf-heading">
-      <h2 id="shelf-heading" className="shelf-heading">
-        Books
-      </h2>
+    <div className="shelf">
       <ul className="shelf-grid">
         {books.map((book) => (
           <ShelfTile
             key={book.id}
             book={book}
+            headingLevel={headingLevel}
             snapshot={snapshot}
             onReprocess={() => onReprocess(book)}
             onRemove={() => onRemove(book)}
@@ -48,19 +60,28 @@ export function Shelf({ books, snapshot, onReprocess, onRemove, onEdit }: ShelfP
           />
         ))}
       </ul>
-    </section>
+    </div>
   );
 }
 
 interface ShelfTileProps {
   book: Book;
+  headingLevel?: ShelfHeadingLevel;
   snapshot: LibrarySnapshot;
   onReprocess?: () => void;
   onRemove: () => void;
   onEdit?: (opener: HTMLElement) => void;
 }
 
-export function ShelfTile({ book, snapshot, onReprocess, onRemove, onEdit }: ShelfTileProps) {
+export function ShelfTile({
+  book,
+  headingLevel = 3,
+  snapshot,
+  onReprocess,
+  onRemove,
+  onEdit,
+}: ShelfTileProps) {
+  const Title = headingLevel === 3 ? "h3" : "h4";
   const summary = summarizeBook(book, snapshot.chaptersByBook.get(book.id) ?? [], snapshot);
   const titleId = `shelf-title-${book.id}`;
   const title = effectiveBookTitle(book);
@@ -68,9 +89,9 @@ export function ShelfTile({ book, snapshot, onReprocess, onRemove, onEdit }: She
   const face = (
     <>
       <BookCover book={book} />
-      <h3 id={titleId} className="shelf-title">
+      <Title id={titleId} className="shelf-title">
         {title}
-      </h3>
+      </Title>
     </>
   );
   return (

@@ -221,8 +221,12 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     // at the export's Zod read boundary (the seeded v2 record predates them).
     // Issue #169 — the export carries the CURRENT canonical record: the
     // seeded flat "dark" left the Dexie load as Reading Room pinned Dark.
+    // Issue #241 — the seeded single librarySort leaves the load as the
+    // Articles order.
+    const { librarySort, ...seededRest } = seededPrefs;
     expect(bundleJson.preferences).toEqual({
-      ...seededPrefs,
+      ...seededRest,
+      articleSort: librarySort,
       theme: "reading-room",
       appearance: "dark",
       showReadAloud: true,
@@ -527,7 +531,7 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     // The traveled location surfaces as the ONE book-level strip entry —
     // "BookTitle — Chapter N of M" resuming the last-read chapter (D12-02).
     await expect(
-      pageB.locator(".continue-reading-strip").getByRole("link", {
+      pageB.locator(".library-section-continue-reading").getByRole("link", {
         name: "The Synthetic Book — Chapter 2 of 4",
       }),
     ).toBeVisible({ timeout: 10_000 });

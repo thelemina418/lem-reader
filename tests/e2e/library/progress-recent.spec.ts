@@ -326,7 +326,7 @@ test.describe("SC#5 + LIB-06 — progress hairline + continue-reading strip + fi
     await openLibrary(page);
 
     // The ContinueReadingStrip section renders with the byte-stable heading.
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip).toBeVisible();
     await expect(strip).toContainText("Continue reading");
 
@@ -357,7 +357,7 @@ test.describe("SC#5 + LIB-06 — progress hairline + continue-reading strip + fi
     await openLibrary(page);
 
     // The strip shows only the UNFINISHED article (STRIP_FIXTURE_A).
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip).toBeVisible();
     const cards = strip.locator(".continue-reading-row");
     await expect(cards).toHaveCount(1);
@@ -395,7 +395,7 @@ test.describe("SC#5 + LIB-06 — progress hairline + continue-reading strip + fi
     await openLibrary(page);
 
     // The strip renders with both seeded entries.
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip).toBeVisible();
     await expect(strip.locator(".continue-reading-row")).toHaveCount(2);
 
@@ -421,7 +421,9 @@ test.describe("SC#5 + LIB-06 — progress hairline + continue-reading strip + fi
 
     // The probe survived the reload — same DOM node, no remount — and the
     // marked fixture never joined the strip: both seeded entries persist.
-    await expect(page.locator('.continue-reading-strip[data-flash-probe="alive"]')).toBeVisible();
+    await expect(
+      page.locator('.library-section-continue-reading[data-flash-probe="alive"]'),
+    ).toBeVisible();
     await expect(strip.locator(".continue-reading-row")).toHaveCount(2);
   });
 
@@ -433,7 +435,7 @@ test.describe("SC#5 + LIB-06 — progress hairline + continue-reading strip + fi
     await clearLocations(page);
     await openLibrary(page);
 
-    await expect(page.locator(".continue-reading-strip")).toHaveCount(0);
+    await expect(page.locator(".library-section-continue-reading")).toHaveCount(0);
 
     // The library list still renders fixtures (one row per fixture).
     await expect(page.locator(".library-list > li")).toHaveCount(libraryFixtures.length);

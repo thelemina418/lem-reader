@@ -145,5 +145,7 @@ export async function openLibrary(page: Page, hash = "#/"): Promise<void> {
   await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });
 }
 
-export const shelf = (page: Page) => page.getByRole("region", { name: "Books" });
+/** The Books section's shelf (issue #241 — one shelf under the default,
+ * ungrouped order). */
+export const shelf = (page: Page) => page.locator(".library-section-books .shelf");
 export const tileTitles = (page: Page) => shelf(page).locator(".shelf-title");

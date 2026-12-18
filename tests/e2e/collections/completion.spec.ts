@@ -554,7 +554,9 @@ test("whole-article corrections agree across collections, library rows, filters,
   await expect(row.locator(".finished-mark")).toBeVisible();
   await expect(page.getByRole("link", { name: "Finished (1)" })).toBeVisible();
   await expect(
-    page.locator(".continue-reading-strip").getByRole("link", { name: /A Chapterless Essay/ }),
+    page
+      .locator(".library-section-continue-reading")
+      .getByRole("link", { name: /A Chapterless Essay/ }),
   ).toHaveCount(0);
   expect(await readLocationOffset(page, ESSAY.id)).toBe(position);
 

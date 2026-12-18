@@ -35,7 +35,6 @@ function validSettings(overrides: Record<string, unknown> = {}): unknown {
     readingMode: "paginated",
     animatePageTurns: false,
     rate: 1,
-    librarySort: "recently-added",
     openAfterAdd: true,
     showReadAloud: true,
     speechNoticeDismissed: false,
@@ -66,7 +65,10 @@ describe("ReaderSettingsSchema accepts valid combinations", () => {
     expect(parsed).toEqual(DEFAULT_SETTINGS);
     expect(parsed.schemaVersion).toBe(11);
     expect(parsed.readingMode).toBe("paginated");
-    expect(parsed.librarySort).toBe("recently-added");
+    // Issue #241 — the section orders are additive optionals (absence reads
+    // as Recently added — librarySections.ts).
+    expect(parsed.bookSort).toBeUndefined();
+    expect(parsed.articleSort).toBeUndefined();
     expect(parsed.openAfterAdd).toBe(true);
   });
 
@@ -196,13 +198,14 @@ describe("ReaderSettingsSchema.parse rejects out-of-contract records", () => {
     // never reaching the renderer.
     ["unknown readingMode value (T-04-04)", { readingMode: "evil" }],
     ["readingMode as number", { readingMode: 0 }],
-    // librarySort — #115 closed enum (T-02-01 tampering reject). The
-    // .default hydrates "recently-added" only when the field is ABSENT; an
-    // explicit bad value must fail parse → STATE-05 routing, never reaching
-    // the renderer (the readingMode discipline).
-    ["unknown librarySort value (T-02-01)", { librarySort: "newest" }],
-    ["librarySort as number", { librarySort: 0 }],
-    ["librarySort as empty string", { librarySort: "" }],
+    // Issue #241 — the section orders and collapsed sections are closed
+    // enums (T-02-01 tampering reject): an explicit bad value fails parse →
+    // STATE-05 routing, never reaching the renderer. Books have no Source.
+    ["unknown articleSort value (T-02-01)", { articleSort: "newest" }],
+    ["articleSort as number", { articleSort: 0 }],
+    ["bookSort by source", { bookSort: "source" }],
+    ["unknown collapsed section", { collapsedLibrarySections: ["notes"] }],
+    ["collapsed sections as a string", { collapsedLibrarySections: "books" }],
   ])("throws when %s", (_label, override) => {
     expect(() => ReaderSettingsSchema.parse(validSettings(override))).toThrow();
   });
@@ -253,10 +256,11 @@ describe("ReaderSettingsSchema hydrates readingMode for legacy v1 rows (D4-12, P
     // default) and the 1× rate multiplier.
     expect(DEFAULT_SETTINGS.voice).toBeUndefined();
     expect(DEFAULT_SETTINGS.rate).toBe(1);
-    // Issue #115 — the library sort default IS the shipped pre-control
-    // order (issue #114's descending addedAt): existing readers see no
-    // behavior change on upgrade.
-    expect(DEFAULT_SETTINGS.librarySort).toBe("recently-added");
+    // Issue #241 — no section order or collapsed section is stored until
+    // the reader chooses one (absence reads as Recently added, all open).
+    expect(DEFAULT_SETTINGS.bookSort).toBeUndefined();
+    expect(DEFAULT_SETTINGS.articleSort).toBeUndefined();
+    expect(DEFAULT_SETTINGS.collapsedLibrarySections).toBeUndefined();
     // Issue #163 — the remembered add-dialog checkbox defaults CHECKED
     // (opening what you just added is the first-run expectation).
     expect(DEFAULT_SETTINGS.openAfterAdd).toBe(true);
@@ -324,7 +328,6 @@ describe("ReaderSettingsSchema hydrates openAfterAdd for legacy v1..v5 rows (iss
     expect(parsed.schemaVersion).toBe(1);
     expect(parsed.readingMode).toBe("paginated");
     expect(parsed.rate).toBe(1);
-    expect(parsed.librarySort).toBe("recently-added");
     expect(parsed.openAfterAdd).toBe(true);
   });
 
@@ -446,18 +449,30 @@ describe("ReaderSettingsSchema hydrates the highlight slots for legacy v1..v6 ro
   });
 });
 
-// ── Issue #115 — v3→v4 value-shape evolution (the library sort preference) ──
-// Pitfall 9 (the readingMode/voice/rate mechanism): a v1/v2/v3 row lacking
-// librarySort hydrates "recently-added" via the schema default on read;
-// schemaVersion is NOT mutated by parse. A v4 row carries the choice
-// explicitly; the closed enum rejects every other value at the read
-// boundary (T-02-01).
+// ── Issue #241 — the single librarySort becomes per-section orders ─────────
+// A stored row carrying the pre-#241 librarySort (every v4+ row) moves the
+// value VERBATIM onto articleSort pre-parse (migrateReaderSettings — the
+// settings-entry seams: store, mirror, import); the key is dropped. An
+// out-of-union value is not repaired — it fails the articleSort enum, the
+// honest corrupt routing librarySort had. schemaVersion is NOT mutated.
 
-describe("ReaderSettingsSchema hydrates librarySort for legacy v1..v3 rows (issue #115, Pitfall 9)", () => {
-  it("a v3 row missing librarySort hydrates 'recently-added' and keeps its version", () => {
-    // A real pre-#115 row written by the v3 canonical shape (issue #40).
+describe("migrateReaderSettings moves librarySort onto articleSort (issue #241)", () => {
+  it.each(["recently-added", "title", "recently-opened"] as const)(
+    "a v11 row's librarySort %s becomes the Articles order, Books keeping the default",
+    (choice) => {
+      const parsed = ReaderSettingsSchema.parse(
+        migrateReaderSettings(validSettings({ librarySort: choice })),
+      );
+      expect(parsed.schemaVersion).toBe(11);
+      expect(parsed.articleSort).toBe(choice);
+      expect(parsed.bookSort).toBeUndefined();
+      expect(parsed).not.toHaveProperty("librarySort");
+    },
+  );
+
+  it("a v4 row's librarySort migrates and keeps its version", () => {
     const legacyRow = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       font: "serif",
       size: 18,
       measure: 64,
@@ -465,38 +480,44 @@ describe("ReaderSettingsSchema hydrates librarySort for legacy v1..v3 rows (issu
       theme: "sepia",
       readingMode: "paginated",
       rate: 1,
+      librarySort: "title",
     };
     const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
-    expect(parsed.schemaVersion).toBe(3); // schemaVersion is NOT mutated by parse
-    expect(parsed.librarySort).toBe("recently-added"); // .default fires
+    expect(parsed.schemaVersion).toBe(4);
+    expect(parsed.articleSort).toBe("title");
   });
 
-  it("a v1 row missing every later field hydrates librarySort alongside readingMode/voice/rate", () => {
-    const legacyRow = {
-      schemaVersion: 1,
-      font: "serif",
-      size: 18,
-      measure: 64,
-      spacing: "comfortable",
-      theme: "sepia",
-    };
-    const parsed = ReaderSettingsSchema.parse(migrateReaderSettings(legacyRow));
-    expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.readingMode).toBe("paginated");
-    expect(parsed.rate).toBe(1);
-    expect(parsed.librarySort).toBe("recently-added");
+  it("an out-of-union librarySort still fails parse (never a silent fallback order)", () => {
+    for (const bad of ["newest", 0, ""]) {
+      expect(
+        ReaderSettingsSchema.safeParse(migrateReaderSettings(validSettings({ librarySort: bad })))
+          .success,
+      ).toBe(false);
+    }
   });
 
-  it.each(["title", "recently-opened"] as const)(
-    "a v4 row carries the explicit choice %s",
-    (choice) => {
-      const parsed = ReaderSettingsSchema.parse(
-        validSettings({ schemaVersion: 4, librarySort: choice }),
-      );
-      expect(parsed.schemaVersion).toBe(4);
-      expect(parsed.librarySort).toBe(choice);
-    },
-  );
+  it("a row already carrying articleSort keeps it; a row without librarySort is untouched", () => {
+    const both = migrateReaderSettings(
+      validSettings({ librarySort: "title", articleSort: "source" }),
+    ) as Record<string, unknown>;
+    expect(both.articleSort).toBe("source");
+    expect(both).not.toHaveProperty("librarySort");
+    const current = validSettings({ articleSort: "author", bookSort: "title" });
+    expect(migrateReaderSettings(current)).toBe(current);
+  });
+
+  it("parses explicit section orders and collapsed sections", () => {
+    const parsed = ReaderSettingsSchema.parse(
+      validSettings({
+        bookSort: "author",
+        articleSort: "source",
+        collapsedLibrarySections: ["books", "continue-reading"],
+      }),
+    );
+    expect(parsed.bookSort).toBe("author");
+    expect(parsed.articleSort).toBe("source");
+    expect(parsed.collapsedLibrarySections).toEqual(["books", "continue-reading"]);
+  });
 });
 
 // ── Issue #40 — v2→v3 value-shape evolution (read-aloud voice + rate) ───────
@@ -677,7 +698,6 @@ describe("applyTheme writes :root tokens from validated settings", () => {
         appearance: "dark",
         readingMode: "paginated",
         rate: 1,
-        librarySort: "recently-added",
         openAfterAdd: true,
         showMarginNotes: true, // issue #127
         showReadAloud: true,

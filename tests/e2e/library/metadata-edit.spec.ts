@@ -567,7 +567,7 @@ test.describe("D17-07 + D17-09 — search + strip consistency", () => {
 
     // Baseline: the strip shows the canonical title.
     await openLibrary(page);
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip).toBeVisible();
     await expect(strip.locator("a", { hasText: STRIP_OLD_TITLE })).toBeVisible();
 
@@ -636,7 +636,7 @@ test.describe("META-02 cross-surface — one effective name everywhere (17-05, D
     //    contract) and the saved-location entry carries the effective name.
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip.locator("a", { hasText: CROSS_EFFECTIVE_TITLE })).toBeVisible();
     await expect(strip.locator("a", { hasText: CROSS_CANONICAL_TITLE })).toHaveCount(0);
 

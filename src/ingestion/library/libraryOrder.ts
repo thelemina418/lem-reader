@@ -1,12 +1,12 @@
 // src/ingestion/library/libraryOrder.ts
 // Issue #114 — the ONE pure Recently-added order for the mixed library list;
 // issue #115 extends the same module with the Title and Recently-opened
-// orders (the ONE ordering home — no consumer forks a comparator). Every
-// Library reading-state view (All / Unread / In progress / Finished) shows
-// matching standalone articles AND books in ONE merged order chosen by the
-// reader's persisted librarySort preference; chapters never enter this list
-// (they stay inside their BookRow, the D12-01 partition — the caller passes
-// standalone articles only).
+// orders (the ONE ordering home — no consumer forks a comparator). The
+// orders are written over one merged article + book list; since issue #241
+// the library orders its Books and Articles sections separately through
+// orderBooks / orderArticles, each by its own persisted choice. Chapters
+// never enter these lists (they stay inside their BookRow, the D12-01
+// partition — the caller passes standalone articles only).
 //
 // The store-seam discipline (readingState.ts/bookProgress.ts): zero React,
 // zero Dexie — the caller owns the reads (LibraryView renders from the
@@ -50,17 +50,41 @@
 // items follow ALL opened ones in the Recently-added order (the library
 // default — no second tail policy to drift). Equal stamps tie stably
 // (articles before books, input order within a kind — the resumeTarget
-// discipline).
-import type { Book, CanonicalArticle, LocationRecord, ReaderSettings } from "../../content/schema";
-import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
+// discipline). The reader sees this order as "Recently read" (issue #241).
+//
+// Issue #241 — each library section sorts on its own (Books and Articles
+// are ordered separately; orderBooks / orderArticles), and two orders join:
+//   - Author: the author as shown (the effective author; a book's joined
+//     author line), case-insensitive, in locale order; readings without an
+//     author follow every authored one. Ties by title.
+//   - Source (articles only — CONTEXT.md "Source"): the site, named by its
+//     hostname without a leading "www.", in locale order; articles from
+//     files follow every site, by file kind (PDF, EPUB, Markdown, HTML),
+//     then pasted articles, then samples. Ties by title.
+// Both orders group (articleGroups / bookGroups): the section shows a small
+// heading over each run of one author or source.
+import type {
+  ArticleSort,
+  Book,
+  BookSort,
+  CanonicalArticle,
+  LocationRecord,
+} from "../../content/schema";
+import {
+  effectiveAuthor,
+  effectiveBookAuthor,
+  effectiveBookTitle,
+  effectiveSourceUrl,
+  effectiveTitle,
+} from "./effectiveMetadata";
+import { domainOf } from "./libraryFilter";
 
 /**
- * The Library sort vocabulary (issue #115) — DERIVED from the persisted
- * ReaderSettings.librarySort enum (the schema is the single source of
- * truth; a schema widening surfaces here as a type error, never a silent
- * drift).
+ * Every order the library offers (issue #241: the Articles section's set,
+ * which holds the Books section's) — DERIVED from the persisted schema
+ * enums, so a widening surfaces here as a type error, never a silent drift.
  */
-export type LibrarySortKind = ReaderSettings["librarySort"];
+export type LibrarySortKind = ArticleSort;
 
 /**
  * The reads the Recently-opened order consumes. ONE fold — the snapshot's
@@ -123,11 +147,210 @@ export function orderLibraryEntries(
   sort: LibrarySortKind = "recently-added",
   opened?: RecentlyOpenedContext,
 ): LibraryListEntry[] {
-  if (sort === "title") return orderByTitle(articles, books);
+  if (sort === "title") return orderByKey(articles, books, compareByTitle);
   if (sort === "recently-opened") {
     return orderByRecentlyOpened(articles, books, opened);
   }
+  if (sort === "author") return orderByKey(articles, books, compareByAuthor);
+  if (sort === "source") return orderByKey(articles, books, compareBySource);
   return orderByRecentlyAdded(articles, books);
+}
+
+/** Issue #241 — the Articles section's order. */
+export function orderArticles(
+  articles: readonly CanonicalArticle[],
+  sort: ArticleSort,
+  opened?: RecentlyOpenedContext,
+): CanonicalArticle[] {
+  return orderLibraryEntries(articles, [], sort, opened).flatMap((entry) =>
+    entry.kind === "article" ? [entry.article] : [],
+  );
+}
+
+/** Issue #241 — the Books section's order (books have no Source order). */
+export function orderBooks(
+  books: readonly Book[],
+  sort: BookSort,
+  opened?: RecentlyOpenedContext,
+): Book[] {
+  return orderLibraryEntries([], books, sort, opened).flatMap((entry) =>
+    entry.kind === "book" ? [entry.book] : [],
+  );
+}
+
+/** Case-insensitive locale order for authors and sites (accents still
+ * count: "Ångström" is not "Angstrom"). */
+const NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "accent" });
+
+/** The author as shown, or undefined when there is none to show. */
+function entryAuthor(entry: LibraryListEntry): string | undefined {
+  const author =
+    entry.kind === "article" ? effectiveAuthor(entry.article) : effectiveBookAuthor(entry.book);
+  const trimmed = author?.trim();
+  return trimmed === undefined || trimmed === "" ? undefined : trimmed;
+}
+
+/**
+ * Where an article came from, as the Source order ranks and names it: a
+ * site (rank 0, named by hostname without "www."), else the kind of file
+ * or input it was added from, in the fixed rank order below.
+ */
+export interface ArticleSource {
+  rank: number;
+  /** The group's stable identity (the hostname, or the input kind). */
+  key: string;
+  /** The group heading. */
+  label: string;
+}
+
+/** The non-site sources, in the order they follow the sites. */
+const NON_SITE_SOURCES: ReadonlyArray<{ kinds: readonly string[]; key: string; label: string }> = [
+  { kinds: ["pdf"], key: "pdf", label: "PDF files" },
+  { kinds: ["epub-chapter"], key: "epub", label: "EPUB files" },
+  { kinds: ["markdown"], key: "markdown", label: "Markdown files" },
+  { kinds: ["html-upload"], key: "html", label: "HTML files" },
+  { kinds: ["paste", "url", "youtube"], key: "pasted", label: "Pasted" },
+  { kinds: ["fixture"], key: "samples", label: "Samples" },
+];
+
+/** Issue #241 (CONTEXT.md "Source") — an article's source. A URL- or
+ * YouTube-sourced article always carries a source URL; the "Pasted" rank
+ * also catches one whose URL the reader cleared, rather than inventing a
+ * site. */
+export function articleSource(article: CanonicalArticle): ArticleSource {
+  const host = domainOf(effectiveSourceUrl(article)).replace(/^www\./, "");
+  if (host !== "") return { rank: 0, key: `site:${host}`, label: host };
+  const kind = article.ingestionMeta?.source ?? "fixture";
+  const index = NON_SITE_SOURCES.findIndex((source) => source.kinds.includes(kind));
+  const source = NON_SITE_SOURCES[index]!;
+  return { rank: index + 1, key: source.key, label: source.label };
+}
+
+/** A book has no source; under the Source order (offered for articles
+ * only) books would follow every article. */
+function entrySource(entry: LibraryListEntry): ArticleSource {
+  return entry.kind === "article"
+    ? articleSource(entry.article)
+    : { rank: NON_SITE_SOURCES.length + 1, key: "books", label: "Books" };
+}
+
+/** Author ascending (case-insensitive), authorless last; ties by title. */
+function compareByAuthor(a: LibraryListEntry, b: LibraryListEntry): number {
+  const aa = entryAuthor(a);
+  const bb = entryAuthor(b);
+  if (aa === undefined || bb === undefined) {
+    if (aa !== bb) return aa === undefined ? 1 : -1;
+  } else {
+    const byAuthor = NAME_COLLATOR.compare(aa, bb);
+    if (byAuthor !== 0) return byAuthor;
+  }
+  return compareByTitle(a, b);
+}
+
+/** Sites ascending, then file kinds in rank order; ties by title. */
+function compareBySource(a: LibraryListEntry, b: LibraryListEntry): number {
+  const sa = entrySource(a);
+  const sb = entrySource(b);
+  if (sa.rank !== sb.rank) return sa.rank - sb.rank;
+  const bySite = NAME_COLLATOR.compare(sa.label, sb.label);
+  if (bySite !== 0) return bySite;
+  return compareByTitle(a, b);
+}
+
+/** Merge both halves and sort them with `compare` (stable: full ties keep
+ * input order, articles before books). */
+function orderByKey(
+  articles: readonly CanonicalArticle[],
+  books: readonly Book[],
+  compare: (a: LibraryListEntry, b: LibraryListEntry) => number,
+): LibraryListEntry[] {
+  const merged: LibraryListEntry[] = [
+    ...articles.map((article): LibraryListEntry => ({ kind: "article", article })),
+    ...books.map((book): LibraryListEntry => ({ kind: "book", book })),
+  ];
+  return merged.sort(compare);
+}
+
+/** One run of a grouped order: its heading and its readings, in order. */
+export interface LibraryGroup<T> {
+  key: string;
+  label: string;
+  items: T[];
+}
+
+/** The heading for a run of one author ("No author" for the authorless). */
+function authorGroup(entry: LibraryListEntry): { key: string; label: string } {
+  const author = entryAuthor(entry);
+  return author === undefined
+    ? { key: "no-author", label: "No author" }
+    : { key: `author:${author.toLocaleLowerCase()}`, label: author };
+}
+
+/** Split an ordered list into runs of one group. Adjacent members compare
+ * equal by the order's own key, so each group is one contiguous run. */
+function groupRuns<T>(
+  items: readonly T[],
+  groupOf: (item: T) => { key: string; label: string },
+  sameGroup: (a: T, b: T) => boolean,
+): LibraryGroup<T>[] {
+  const groups: LibraryGroup<T>[] = [];
+  let previous: T | undefined;
+  for (const item of items) {
+    const last = groups[groups.length - 1];
+    if (last !== undefined && previous !== undefined && sameGroup(previous, item)) {
+      last.items.push(item);
+    } else {
+      groups.push({ ...groupOf(item), items: [item] });
+    }
+    previous = item;
+  }
+  return groups;
+}
+
+function sameAuthor(a: LibraryListEntry, b: LibraryListEntry): boolean {
+  const aa = entryAuthor(a);
+  const bb = entryAuthor(b);
+  if (aa === undefined || bb === undefined) return aa === bb;
+  return NAME_COLLATOR.compare(aa, bb) === 0;
+}
+
+/**
+ * Issue #241 — the Articles section's groups under the Author and Source
+ * orders (each a heading over its run); null under every other order (no
+ * group headings). `ordered` is the section's already-ordered list.
+ */
+export function articleGroups(
+  ordered: readonly CanonicalArticle[],
+  sort: ArticleSort,
+): LibraryGroup<CanonicalArticle>[] | null {
+  const entry = (article: CanonicalArticle): LibraryListEntry => ({ kind: "article", article });
+  if (sort === "author") {
+    return groupRuns(
+      ordered,
+      (a) => authorGroup(entry(a)),
+      (a, b) => sameAuthor(entry(a), entry(b)),
+    );
+  }
+  if (sort === "source") {
+    return groupRuns(
+      ordered,
+      (a) => articleSource(a),
+      (a, b) => articleSource(a).key === articleSource(b).key,
+    );
+  }
+  return null;
+}
+
+/** Issue #241 — the Books section's groups under the Author order; null
+ * under every other order. */
+export function bookGroups(ordered: readonly Book[], sort: BookSort): LibraryGroup<Book>[] | null {
+  if (sort !== "author") return null;
+  const entry = (book: Book): LibraryListEntry => ({ kind: "book", book });
+  return groupRuns(
+    ordered,
+    (b) => authorGroup(entry(b)),
+    (a, b) => sameAuthor(entry(a), entry(b)),
+  );
 }
 
 /**
@@ -182,30 +405,21 @@ function entryAddedAt(entry: LibraryListEntry): string | undefined {
   return entry.kind === "article" ? entry.article.addedAt : entry.book.addedAt;
 }
 
-/** The #115 Title order: effective title ascending (localeCompare), ties
- * through the Recently-added comparator (addedAt descending, undated
- * last), full ties stable (articles before books — merged input order). */
-function orderByTitle(
-  articles: readonly CanonicalArticle[],
-  books: readonly Book[],
-): LibraryListEntry[] {
-  const merged: LibraryListEntry[] = [
-    ...articles.map((article): LibraryListEntry => ({ kind: "article", article })),
-    ...books.map((book): LibraryListEntry => ({ kind: "book", book })),
-  ];
-  merged.sort((a, b) => {
-    const byTitle = entryTitle(a).localeCompare(entryTitle(b));
-    if (byTitle !== 0) return byTitle;
-    const aa = entryAddedAt(a);
-    const bb = entryAddedAt(b);
-    if (aa === undefined || bb === undefined) {
-      // Undated follows dated (the #114 discipline; both-undefined → 0,
-      // letting the stable sort keep input order).
-      return aa === bb ? 0 : aa === undefined ? 1 : -1;
-    }
-    return compareIsoDesc(normalizedStamp(aa), normalizedStamp(bb));
-  });
-  return merged;
+/** The #115 Title order's comparator: effective title ascending
+ * (localeCompare), ties through the Recently-added comparator (addedAt
+ * descending, undated last), full ties stable (articles before books —
+ * merged input order). Also every grouped order's tie-break. */
+function compareByTitle(a: LibraryListEntry, b: LibraryListEntry): number {
+  const byTitle = entryTitle(a).localeCompare(entryTitle(b));
+  if (byTitle !== 0) return byTitle;
+  const aa = entryAddedAt(a);
+  const bb = entryAddedAt(b);
+  if (aa === undefined || bb === undefined) {
+    // Undated follows dated (the #114 discipline; both-undefined → 0,
+    // letting the stable sort keep input order).
+    return aa === bb ? 0 : aa === undefined ? 1 : -1;
+  }
+  return compareIsoDesc(normalizedStamp(aa), normalizedStamp(bb));
 }
 
 /** A book's latest chapter activity — max savedAt across its chapter

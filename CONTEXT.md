@@ -49,7 +49,7 @@ One of the headed parts of the library page — Continue reading, Books, and Art
 _Avoid_: tab, panel, view (the views are Unfinished, Finished, and All)
 
 **Source**:
-Where an article came from: the site it was saved from (named by its address, without "www."), or, for an article added from a file, the kind of file. The reader can override it in Reading details. Articles can be ordered and grouped by source.
+Where an article came from: the site it was saved from (named by its address, without "www."), or, for an article added from a file, the kind of file. The reader can override it in Reading details. Articles can be ordered and grouped by source: sites first, then files by kind (PDF, EPUB, Markdown, HTML), then pasted articles, then the bundled samples.
 _Avoid_: origin, publisher (the site is not always the publisher), domain
 
 **Library name**:

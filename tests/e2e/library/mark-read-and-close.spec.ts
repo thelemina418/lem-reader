@@ -220,7 +220,7 @@ test.describe("Issue #2 — the Mark read and close completion gesture", () => {
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
       timeout: 10_000,
     });
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip.locator(`a.library-card-link[href="${ARTICLE_HREF}"]`)).toHaveCount(0);
 
     // Real reading on the opening page — 31 s of Time read (the starter

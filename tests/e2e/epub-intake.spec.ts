@@ -299,7 +299,8 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS + 1);
     await expect(bookRow(page)).toHaveCount(1);
     await expect(
-      bookRow(page).getByRole("heading", { level: 2, name: "The Synthetic Book" }),
+      // h3 under the Books section's h2 (issue #241).
+      bookRow(page).getByRole("heading", { level: 3, name: "The Synthetic Book" }),
     ).toBeVisible();
 
     // T-12-15 — real disclosure semantics BEFORE expanding: collapsed
@@ -315,9 +316,9 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await expect(bookRow(page).locator(".book-chapter-list > li")).toHaveCount(4);
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS + 1);
 
-    // The sub-rows reuse the LibraryRow anatomy at h3 (heading order).
+    // The sub-rows reuse the LibraryRow anatomy one level below (h4).
     await expect(
-      bookRow(page).getByRole("heading", { level: 3, name: "Chapter 1. Loomings" }),
+      bookRow(page).getByRole("heading", { level: 4, name: "Chapter 1. Loomings" }),
     ).toBeVisible();
 
     // No skip disclosure on the clean book (D12-11 — absent at 0).

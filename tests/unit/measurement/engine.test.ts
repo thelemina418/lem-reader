@@ -322,7 +322,6 @@ describe("MeasurementEngine — V7 error classification", () => {
 
 /** A deterministic ReaderSettings stub for the dispatch's geometry reads. */
 const settingsStub: ReaderSettings = {
-  librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
   showMarginNotes: true, // issue #127
   highlightSlots: defaultHighlightSlots(),

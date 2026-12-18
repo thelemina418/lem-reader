@@ -77,7 +77,6 @@ function v10Row(extra: Record<string, unknown> = {}): Record<string, unknown> {
     showReadAloud: true,
     speechNoticeDismissed: false,
     rate: 1,
-    librarySort: "recently-added",
     openAfterAdd: true,
     highlightSlots: DEFAULT_SETTINGS.highlightSlots,
     defaultHighlightSlotId: "slot-1",

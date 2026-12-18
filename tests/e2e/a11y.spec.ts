@@ -688,7 +688,7 @@ test("a11y #115/#125: the library under a non-default sort is axe-clean (mixed c
 
   await page.goto(`${BASE}/#/`);
   await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-  const sortSelect = page.locator("#library-sort");
+  const sortSelect = page.locator("#library-sort-articles");
   await expect(sortSelect).toBeVisible();
   await sortSelect.selectOption({ label: "Title" });
   await expect(sortSelect).toHaveValue("title");
@@ -962,10 +962,11 @@ test.describe("a11y 12-06 — library with a book", () => {
     // DOM order — focus it (focusability, ALL engines), then ONE real Tab
     // must land on the toggle (the DOM-order claim on chromium + firefox;
     // webkit skips links in sequential nav — the 09-06 engine-divergence
-    // precedent). The selector scopes to the book row's main-column h2 —
+    // precedent). The selector scopes to the book row's main-column title
+    // (h3 under the Books section's h2 — issue #241) —
     // chapter sub-row links share the .library-card-link class but live
     // inside the (hidden) disclosure region.
-    const resume = "li.book-row .book-card > .library-row-main > h2 .library-card-link";
+    const resume = "li.book-row .book-card > .library-row-main > h3 .library-card-link";
     await expect(page.locator(resume)).toBeVisible({ timeout: 10_000 });
     await page.locator(resume).focus();
     await expect(page.locator(resume)).toBeFocused();

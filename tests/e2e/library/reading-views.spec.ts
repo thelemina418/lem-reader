@@ -1114,16 +1114,20 @@ test.describe("LIB-09/LIB-10 — no-matches era: strip stability + counts-pure m
     // The pinned chrome never disappears when the reader switches views.
     for (const view of ["unfinished", "all", "finished"] as const) {
       await openView(page, VIEW_HREFS[view]);
-      await expect(page.locator(".library-section-continue")).toBeVisible();
-      await expect(page.locator(".continue-reading-strip")).toBeVisible();
-      await expect(page.locator(".continue-reading-strip")).toContainText("Continue reading");
+      // Issue #241 — Continue reading is a library section; it ignores
+      // the view.
+      const section = page.locator(".library-section-continue-reading");
+      await expect(section).toBeVisible();
+      await expect(
+        section.getByRole("heading", { level: 2, name: /^Continue reading \d+$/ }),
+      ).toBeVisible();
     }
 
     // Issue #240 — the strip holds real reading only: the lingered
     // standalone (31 s of Time read at offset 0) and the mid-article one
     // are there; the merely opened one — the corpus's MOST RECENT activity
     // — is not, nor is the never-opened one.
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     const card = (id: string) => strip.locator(`a.library-card-link[href="#/article/${id}"]`);
     await expect(card(STANDALONE_LINGERED.id)).toBeVisible();
     await expect(card(STANDALONE_PROGRESS.id)).toBeVisible();
@@ -1144,10 +1148,10 @@ test.describe("LIB-09/LIB-10 — no-matches era: strip stability + counts-pure m
     const unfinishedNameBefore = (await unfinishedLink.textContent())?.trim();
     expect(unfinishedNameBefore).toContain("Unfinished (");
 
-    // A zero-match query narrows the All view to zero rows — the
-    // no-matches line renders (D16-13)…
+    // A zero-match query narrows the view to zero rows — each section
+    // shows its filtered miss (D16-13, issue #241)…
     await page.locator("input#library-search").fill("zzzz-no-matches-query");
-    await expect(page.locator(".library-no-matches")).toBeVisible();
+    await expect(page.locator(".library-no-matches").first()).toBeVisible();
     await expect(page.locator(".library-list > li")).toHaveCount(0);
 
     // …and the captured accessible name is IDENTICAL after the list

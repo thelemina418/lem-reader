@@ -56,7 +56,11 @@ import { loadAllCorrectionRecords } from "../persistence/correctionsStore";
 import { loadSettings } from "../persistence/settingsStore";
 import { MAX_ARTICLE_ASSET_BYTES, MAX_ASSET_BYTES } from "../ingestion/types";
 import { DEFAULT_SETTINGS } from "../settings/defaults";
-import { hasLegacyTheme, migrateReaderSettings } from "../settings/settingsMigration";
+import {
+  hasLegacyLibrarySort,
+  hasLegacyTheme,
+  migrateReaderSettings,
+} from "../settings/settingsMigration";
 import { BUNDLE_WRITER_VERSION, ExportBundleSchema } from "./bundle";
 // Issue #45 — the build identity (version + commit) lives with the channel.
 import { resolveAppVersion } from "../channel/channel";
@@ -498,13 +502,17 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     (rawPrefs.customLightTheme !== undefined ||
       rawPrefs.customDarkTheme !== undefined ||
       legacyCustomApplied);
+  // Issue #241 — every pre-#241 preferences block carries the single
+  // librarySort; it moves pre-parse onto articleSort.
+  const legacyLibrarySortApplied = isRecord(rawPrefs) && hasLegacyLibrarySort(rawPrefs);
   if (
     isRecord(rawPrefs) &&
     (legacyMeasureApplied ||
       legacyCustomApplied ||
       legacySlotIdentityApplied ||
       legacyThemeApplied ||
-      legacyCustomMergeApplied)
+      legacyCustomMergeApplied ||
+      legacyLibrarySortApplied)
   ) {
     raw = {
       ...(raw as object),
@@ -609,7 +617,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       legacySlotFieldsAbsent ||
       legacySlotIdentityApplied ||
       legacySpeechPrefsAbsent ||
-      legacyMarginNotesAbsent) &&
+      legacyMarginNotesAbsent ||
+      legacyLibrarySortApplied) &&
     claimedBlocks.preferences !== recomputed.blocks.preferences
   ) {
     const p = parsed.data.preferences;
@@ -654,7 +663,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
         : { speechNoticeDismissed: p.speechNoticeDismissed }),
       voice: p.voice,
       rate: p.rate,
-      librarySort: p.librarySort,
+      // Issue #241 — the export-era librarySort, verbatim (it moved onto
+      // articleSort pre-parse).
+      librarySort: rawPrefs.librarySort,
       ...(legacyOpenAfterAddAbsent ? {} : { openAfterAdd: p.openAfterAdd }),
       // Issue #195 — the slot fields ride the export-era shape only when the
       // export actually carried them (pre-v7 blocks omit both; a claimed-v7
@@ -724,6 +735,12 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // Block stepping's scroll placement: an additive optional, present
       // only when the export carried it.
       blockStepScroll: p.blockStepScroll,
+      // Issue #241 — the section orders and collapsed sections: additive
+      // optionals. A block that carried librarySort predates them, so its
+      // articleSort is the migration's, never the export's.
+      bookSort: p.bookSort,
+      articleSort: legacyLibrarySortApplied ? undefined : p.articleSort,
+      collapsedLibrarySections: p.collapsedLibrarySections,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {

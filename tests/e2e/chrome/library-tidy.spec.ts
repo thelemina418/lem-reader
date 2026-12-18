@@ -45,12 +45,11 @@ async function tidyOrder(page: Page): Promise<{
     const before = (a: Element, b: Element): boolean =>
       (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     return {
-      // The ordered regions after issue #67 (locked IA, variant A):
-      // the header Add button → the toolbar band (search) → the continue
-      // rail → the library list. The rail is unconditionally mounted on
-      // EVERY view (chrome-stability rule — D16-14 superseded 2026-09-08),
-      // so its presence here needs no #/ landing justification.
-      searchBeforeContinue: before(q(".library-search"), q(".library-section-continue")),
+      // The ordered regions (issue #67, locked IA variant A; issue #241 —
+      // the body is headed library sections): the header Add button → the
+      // toolbar band (search) → the sections (Continue reading only while
+      // something is in progress, so the first one here is Articles).
+      searchBeforeContinue: before(q(".library-search"), q(".library-section")),
       addBeforeSearch: before(q(".library-add-button"), q(".library-search")),
       searchBeforeList: before(q(".library-search"), q("ul.library-list")),
       // The byte-stable .status load live region is re-homed as a DIRECT
@@ -81,7 +80,7 @@ test("library home renders the header row plus ordered regions (header → toolb
   const order = await tidyOrder(page);
   expect(
     order.searchBeforeContinue,
-    "the toolbar search precedes the continue rail (issue #67)",
+    "the toolbar search precedes the library sections (issues #67, #241)",
   ).toBe(true);
   expect(order.addBeforeSearch, "the header Add button precedes the search input").toBe(true);
   expect(order.searchBeforeList, "search input precedes the library list").toBe(true);

@@ -350,8 +350,12 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // The calm no-matches line + clear-filters affordance render.
     const noMatches = page.locator(".library-no-matches");
     await expect(noMatches).toBeVisible();
-    await expect(noMatches).toContainText("Nothing in this view matches your filters.");
+    await expect(noMatches).toContainText("Nothing in this section matches your filters.");
     await expect(page.getByRole("button", { name: "Clear search and filters" })).toBeVisible();
+    // Issue #241 — the section keeps its heading, counting zero.
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Articles 0", exact: true }),
+    ).toBeVisible();
 
     // Filtered-out is NOT an empty view (D14-26) — the All membership empty
     // heading must stay absent while the no-matches line shows.
@@ -417,7 +421,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     await expect(page.locator(".library-list > li")).toHaveCount(0);
     await expect(page.locator(".library-no-matches")).toBeVisible();
     await expect(page.locator(".library-no-matches")).toContainText(
-      "Nothing in this view matches your filters.",
+      "Nothing in this section matches your filters.",
     );
 
     // Membership is non-empty (the bundled fixtures are unread) — the

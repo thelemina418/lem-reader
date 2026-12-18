@@ -275,19 +275,16 @@ test.describe("issue #38 — the ambient reading-stats strip", () => {
     await expect(strip).not.toContainText("finished");
 
     // Document order (issue #67 IA): the strip sits in the HEADER BLOCK —
-    // header → strip → continue-reading section → list section.
+    // header → strip → the library sections (issue #241 — whichever
+    // section comes first).
     const order = await page.evaluate(() => {
       const header = document.querySelector(".library-header");
       const strip = document.querySelector(".library-stats-strip");
-      const continueSection = document.querySelector(".library-section-continue");
-      const list = document.querySelector(".library-section-list");
-      if (!header || !strip || !continueSection || !list) return false;
+      const firstSection = document.querySelector(".library-section");
+      if (!header || !strip || !firstSection) return false;
       return (
         Boolean(header.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        Boolean(
-          strip.compareDocumentPosition(continueSection) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ) &&
-        Boolean(continueSection.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)
+        Boolean(strip.compareDocumentPosition(firstSection) & Node.DOCUMENT_POSITION_FOLLOWING)
       );
     });
     expect(order).toBe(true);

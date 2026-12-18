@@ -40,7 +40,6 @@ const settingsGet = vi.mocked(db.settings.get);
 const settingsPut = vi.mocked(db.settings.put);
 
 const validSettings: ReaderSettings = {
-  librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
   highlightSlots: defaultHighlightSlots(),
   defaultHighlightSlotId: "slot-1",

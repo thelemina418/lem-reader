@@ -7,6 +7,9 @@ import { RowProgress, RowTags } from "./RowAnatomy";
 import { DetailsIcon, HighlighterIcon, TrashIcon } from "../../ui/icons";
 import { effectiveTitle, effectiveAuthor, videoDuration } from "./effectiveMetadata";
 
+/** h2 (the default) through h5 — see LibraryRowProps.headingLevel. */
+export type RowHeadingLevel = 2 | 3 | 4 | 5;
+
 interface LibraryRowProps {
   /** The article this row represents. */
   article: CanonicalArticle;
@@ -42,11 +45,11 @@ interface LibraryRowProps {
   onReadingStateChange?: (read: boolean) => Promise<void>;
   /**
    * Heading level for the row title (Plan 12-05 — BookRow chapter sub-rows).
-   * Default 2 keeps the standalone-row markup byte-stable (Pitfall 8-5);
-   * 3 nests chapter sub-rows inside an expanded book group (h2 book title →
-   * h3 chapter titles) so heading order is preserved within the group.
+   * One below whatever heads the row: the library's section h2 (issue
+   * #241) or a group h3 under it, a book's title for its chapter sub-rows,
+   * so heading order holds at every depth.
    */
-  headingLevel?: 2 | 3;
+  headingLevel?: RowHeadingLevel;
   /**
    * Issue #38 — the quiet "{duration} read here" meta line (the ambient
    * stats card enrichment). Undefined when the article has no accrued
@@ -102,11 +105,10 @@ export function LibraryRow({
   // progress block still needs it.
   const isFinished = articleReadingState(location, total, completion) === "finished";
   const tags = article.tags ?? [];
-  // Dynamic heading element (Plan 12-05): h2 (default — byte-stable for
-  // standalone rows) or h3 (chapter sub-rows inside a book group). The id
-  // contract (`title-{id}`) is identical at either level, so the
+  // Dynamic heading element (Plan 12-05, issue #241 — see headingLevel).
+  // The id contract (`title-{id}`) is identical at every level, so the
   // aria-labelledby open-link pairing is unchanged.
-  const Title = headingLevel === 2 ? "h2" : "h3";
+  const Title = (["h2", "h3", "h4", "h5"] as const)[headingLevel - 2]!;
   const title = effectiveTitle(article);
   // The review link needs stored highlights; at zero, a disabled action
   // keeps the cluster positions stable.

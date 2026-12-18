@@ -72,7 +72,6 @@ function v9Row(theme: string, extra: Record<string, unknown> = {}): Record<strin
     showReadAloud: true,
     speechNoticeDismissed: false,
     rate: 1,
-    librarySort: "recently-added",
     openAfterAdd: true,
     highlightSlots: defaultHighlightSlots(),
     defaultHighlightSlotId: "slot-1",

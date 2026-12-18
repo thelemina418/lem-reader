@@ -353,7 +353,7 @@ test.describe("POLISH-10 (D21-07) review-block token conformance (21-03)", () =>
     await seedCorpusAndOpenReview(page);
 
     // Section heading: the global h2 register — the 20px override was
-    // deleted (conform; the .continue-reading-strip h2 no-override
+    // deleted (conform; the .library-section-heading no-override
     // precedent, resolves RESEARCH A5). Computed-style assertions,
     // sub-pixel tolerance only.
     const h2 = await page

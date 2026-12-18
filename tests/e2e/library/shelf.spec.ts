@@ -355,6 +355,10 @@ test.describe("the shelf (issue #207)", () => {
     await openLibrary(page, "#/all");
     await expect(tileTitles(page)).toHaveCount(3);
     await page.getByRole("button", { name: "Book actions for Harbour Charts" }).click();
+    // Opening the menu scrolls the page just enough to show it, which can
+    // park the Books section's toggle under the sticky band — a scroll
+    // position, not a target size. Audit from the top with the menu open.
+    await page.evaluate(() => window.scrollTo(0, 0));
     let results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
     let serious = results.violations.filter((v) =>
       ["serious", "critical"].includes(v.impact ?? ""),
