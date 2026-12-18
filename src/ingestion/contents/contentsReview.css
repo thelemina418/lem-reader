@@ -91,12 +91,10 @@
 }
 
 /* Above the tree: counts, the chapters-only switch, Undo and the keys.
-   Sticky inside the scrolling dialog, so Undo stays in reach a hundred
-   rows down. */
+   Undo stays in reach a hundred rows down because the tree scrolls in its
+   own box below the toolbar (.contents-review-tree), never under it: a
+   sticky toolbar covered the rows scrolled beneath it (WCAG 2.5.8). */
 .contents-review-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -136,6 +134,9 @@
 }
 .contents-review-tree {
   border-top: 1px solid var(--hairline);
+  max-height: min(60dvh, 40rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .contents-review-tree ul {
   margin-inline-start: var(--space-md);
