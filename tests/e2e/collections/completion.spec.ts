@@ -809,7 +809,7 @@ test("outside collections, chapter status stays out of the library and the ToC (
   // Reading status dialog for a chaptered standalone work.
   const row = page.locator(".library-row", { hasText: "The Tide Ledger" });
   await expect(
-    row.getByRole("button", { name: "Reading details for The Tide Ledger" }),
+    row.getByRole("button", { name: "Edit reading details for The Tide Ledger" }),
   ).toBeVisible();
   await expect(row.getByRole("button", { name: /^Reading status for / })).toHaveCount(0);
   await row.getByRole("button", { name: "Mark as read: The Tide Ledger", exact: true }).click();

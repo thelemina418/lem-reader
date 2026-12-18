@@ -33,7 +33,7 @@ import type { CanonicalArticle } from "../../../src/content/schema";
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { BASE } from "../_base";
 import { seedStoreRows } from "../library/seedStoreRows";
-import { LIBRARY_HEADING } from "../_library";
+import { LIBRARY_HEADING, openRowMenu } from "../_library";
 
 // ── Node-side corpus builders (the chapter-assignments discipline) ─────────
 
@@ -296,7 +296,11 @@ test.describe("Deleting referenced works (issue #245)", () => {
       .filter({ hasText: "The Tide Ledger" })
       .first();
     await expect(workRow).toBeVisible();
-    await workRow.getByRole("button", { name: "Remove The Tide Ledger from library" }).click();
+    await (
+      await openRowMenu(workRow)
+    )
+      .getByRole("button", { name: "Remove The Tide Ledger from library" })
+      .click();
 
     // The disclosure names BOTH affected collections (alphabetical), and the
     // cancel path carries predictable focus (Pitfall 8 — the destructive
@@ -330,7 +334,11 @@ test.describe("Deleting referenced works (issue #245)", () => {
       .locator(".library-list > li")
       .filter({ hasText: "The Tide Ledger" })
       .first();
-    await workRow.getByRole("button", { name: "Remove The Tide Ledger from library" }).click();
+    await (
+      await openRowMenu(workRow)
+    )
+      .getByRole("button", { name: "Remove The Tide Ledger from library" })
+      .click();
     const dialog = page.locator("dialog.library-remove-confirm");
     await expect(dialog).toBeVisible();
     await dialog.locator(".library-remove-destructive").click();

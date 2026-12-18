@@ -57,7 +57,7 @@ for (const withConsequences of [false, true])
     const openRepair = async () => {
       await page
         .getByRole("button", {
-          name: `Reading details for ${legacy.provenance.title}`,
+          name: `Edit reading details for ${legacy.provenance.title}`,
           exact: true,
         })
         .click();

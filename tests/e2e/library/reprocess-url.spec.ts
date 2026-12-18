@@ -69,7 +69,10 @@ test("a reader previews, cancels, and applies reprocessing of a URL article", as
   await page.reload();
   const openReprocess = async () => {
     await page
-      .getByRole("button", { name: `Reading details for ${saved.provenance.title}`, exact: true })
+      .getByRole("button", {
+        name: `Edit reading details for ${saved.provenance.title}`,
+        exact: true,
+      })
       .click();
     await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
   };

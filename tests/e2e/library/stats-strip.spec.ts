@@ -25,7 +25,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
-import { LIBRARY_HEADING } from "../_library";
+import { LIBRARY_HEADING, openRowMenu } from "../_library";
 
 /** Build an ArticleSchema-valid standalone article from plain paragraphs
  * (library-restore.spec.ts makeStandalone discipline — schema-built in
@@ -354,11 +354,13 @@ test.describe("issue #38 — the ambient reading-stats strip", () => {
     const strip = page.locator(".library-stats-strip");
     await expect(strip).toContainText("You've read 5 min across 2 visits.");
 
-    // Remove A: row trash button → RemoveConfirm → "Remove article".
+    // Remove A: the row's ⋯ menu → Remove → RemoveConfirm → "Remove article".
     const rowA = page
       .locator(".library-list > li")
       .filter({ hasText: STATS_ARTICLE_A.provenance.title });
-    await rowA
+    await (
+      await openRowMenu(rowA)
+    )
       .getByRole("button", {
         name: `Remove ${STATS_ARTICLE_A.provenance.title} from library`,
       })

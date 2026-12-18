@@ -3,7 +3,7 @@ import { BASE } from "../_base";
 import { openSettings, prepareFreshPage, seedRows } from "../portability/_portability";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 import starter from "../../../src/fixtures/articles/getting-started.canonical.json" with { type: "json" };
-import { LIBRARY_HEADING } from "../_library";
+import { LIBRARY_HEADING, chooseRowRemove } from "../_library";
 
 test.beforeEach(async ({ page }) => {
   await prepareFreshPage(page);
@@ -45,7 +45,7 @@ for (const readingMode of ["paginated", "scrolling"] as const) {
 
 test("deletion survives reload of an empty library and Settings restores it", async ({ page }) => {
   const card = page.locator(".library-row").filter({ hasText: starter.provenance.title });
-  await card.locator(".library-row-remove").click();
+  await chooseRowRemove(card);
   await page.locator("dialog.library-remove-confirm .library-remove-destructive").click();
   await expect(card).toHaveCount(0);
   await page.reload();

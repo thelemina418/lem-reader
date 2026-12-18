@@ -38,7 +38,7 @@ import { test, expect, type Page } from "@playwright/test";
 // live behind the header Add button's modal).
 import { openAddDialog, pickSource, setOpenAfterAdding, awaitQuietClosed } from "./add-dialog";
 import { BASE } from "../_base";
-import { LIBRARY_HEADING } from "../_library";
+import { LIBRARY_HEADING, chooseRowRemove } from "../_library";
 
 // A representative paste-HTML article rich enough to clear the ING-06
 // confidence thresholds + the round-trip anchor gate. The ingested article's
@@ -298,7 +298,7 @@ test.describe("SC#2 + LIB-02 — cascade-remove + confirmation", () => {
       .locator(".library-list > li")
       .filter({ hasText: "Cascade-Remove Test Article" });
     await expect(ingestRow).toBeVisible();
-    await ingestRow.locator(".library-row-remove").click();
+    await chooseRowRemove(ingestRow);
 
     // 5. RemoveConfirm dialog opens (byte-stable class + role=alertdialog).
     const dialog = page.locator("dialog.library-remove-confirm");
@@ -389,7 +389,7 @@ test.describe("SC#2 + LIB-02 — cascade-remove + confirmation", () => {
     const ingestRow = page
       .locator(".library-list > li")
       .filter({ hasText: "Cascade-Remove Test Article" });
-    await ingestRow.locator(".library-row-remove").click();
+    await chooseRowRemove(ingestRow);
     const dialog = page.locator("dialog.library-remove-confirm");
     await expect(dialog).toBeVisible();
 

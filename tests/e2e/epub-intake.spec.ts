@@ -89,7 +89,7 @@ import { normalizeText, graphemeClusters } from "../../src/content/normalizeText
 import type { CanonicalArticle } from "../../src/content/types";
 import { showBooksAsRows } from "./library/booksAsRows";
 import { seedTimeRead } from "./library/seedStoreRows";
-import { LIBRARY_HEADING } from "./_library";
+import { LIBRARY_HEADING, chooseRowRemove } from "./_library";
 
 /** Baseline top-level rows after the wipe: the fresh-library starter
  * corpus (src/fixtures `fixtures` = libraryFixtures). The 7-article
@@ -651,10 +651,9 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     });
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expandBook(page);
-    // Issue #67 — the remove trigger is the row action cluster's trash
-    // icon (the shared .library-row-remove aria-label template); the
-    // chapter sub-rows carry no cluster, so this locates exactly one.
-    await bookRow(page).locator(".library-row-remove").click();
+    // Issue #245 — Remove sits in the book row's own ⋯ menu (the helper
+    // opens the book's menu, never a chapter sub-row's).
+    await chooseRowRemove(bookRow(page));
 
     const dialog = page.locator("dialog.book-remove-confirm");
     await expect(dialog).toBeVisible();

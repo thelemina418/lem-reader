@@ -15,14 +15,15 @@
 //
 // Issue #67 (locked IA, variant A) — the book row adopts the ONE row
 // anatomy (LibraryRow's): a MAIN column (title → metaline → tags →
-// progress/Finished → disclosure) plus the right-aligned ICON action
-// cluster (Reading details · Reprocess · trash — issue #221: the book's
-// Reading details edit its tags, title, author and date). The TITLE is
+// progress/Finished → disclosure) plus the right-aligned action cluster
+// (issue #245: the Reading details pencil and the book's ⋯ actions —
+// issue #221: the book's Reading details edit its tags, title, author and
+// date). The TITLE is
 // the resume affordance: it links to the D12-07 last-read chapter while
 // one exists, else to the first declared chapter (an unread book's title
 // opens the book at its start; D12-06 numbering shows in the metaline).
 // The old standalone "Resume" text link and the in-region "Remove book"
-// text button are superseded by the title link and the cluster trash
+// text button are superseded by the title link and the ⋯ menu's Remove
 // (BookRemoveConfirm still gates the sole removeBook call site — Task 2
 // wires the dialog; BookRow itself only fires the onRemove callback).
 //
@@ -57,7 +58,8 @@ import { LibraryRow } from "./LibraryRow";
 import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { RowProgress, RowTags } from "./RowAnatomy";
 import type { LibrarySnapshot } from "./librarySnapshot";
-import { DetailsIcon, ReprocessIcon, TrashIcon } from "../../ui/icons";
+import { EditIcon } from "../../ui/icons";
+import { BookActions } from "./BookActions";
 import { estimatedReadingTimeLabel } from "./readingStats";
 // Issue #163 — the D12-11 skip sentence's ONE copy home (the quiet-save
 // confirmation appends the SAME pair this row renders durably).
@@ -252,40 +254,34 @@ export function BookRow({
             )}
           </div>
         </div>
-        {/* Issue #67 — the icon action cluster. The BookRemoveConfirm
-            gating stays: this trigger fires the same onRemove callback. */}
+        {/* Issue #67 — the action cluster; issue #245 — the article row's
+            arrangement: the Reading details pencil stays visible, and the
+            book's secondary actions (Chapters, Reprocess, Remove) sit in
+            the same ⋯ menu the shelf tile uses (BookActions). The
+            BookRemoveConfirm gating stays: Remove fires the same onRemove
+            callback, after the menu has returned focus to its button. */}
         <div className="library-row-actions">
           {/* Issue #221 — the book's Reading details, the article row's
-              edit action twin (same icon, same name pattern). */}
+              edit action twin (same pencil, same name pattern). The menu
+              leaves it out: it is already one press away here. */}
           {onEdit && (
             <button
               type="button"
               className="btn btn-icon library-row-edit"
-              aria-label={`Reading details for ${title}`}
+              aria-label={`Edit reading details for ${title}`}
               aria-haspopup="dialog"
+              title="Edit reading details"
               onClick={(event) => onEdit(event.currentTarget)}
             >
-              <DetailsIcon />
+              <EditIcon />
             </button>
           )}
-          {onReprocess && (
-            <button
-              type="button"
-              className="btn btn-icon library-row-reprocess"
-              aria-label={`Reprocess ${title}`}
-              onClick={onReprocess}
-            >
-              <ReprocessIcon />
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-icon library-row-remove"
-            aria-label={`Remove ${title} from library`}
-            onClick={onRemove}
-          >
-            <TrashIcon />
-          </button>
+          <BookActions
+            bookId={book.id}
+            title={title}
+            onReprocess={onReprocess}
+            onRemove={onRemove}
+          />
         </div>
       </article>
     </li>

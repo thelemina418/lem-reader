@@ -47,6 +47,7 @@ import {
   buildBundleZip,
   makeArticle,
 } from "../portability/_portability";
+import { chooseRowRemove } from "../_library";
 
 /** Centering tolerance per axis in px (plan-suggested 24 — subpixel +
  * classic-scrollbar variance). */
@@ -97,7 +98,7 @@ async function openWipeConfirm(page: Page): Promise<Locator> {
   return dlg;
 }
 
-/** Library remove confirmation: the first library row's trash button opens
+/** Library remove confirmation: the first library row's ⋯ menu Remove opens
  * the cascade-remove consent dialog (the remove-cascade.spec.ts path). */
 async function openRemoveConfirm(page: Page): Promise<Locator> {
   await prepareFreshPage(page);
@@ -105,7 +106,7 @@ async function openRemoveConfirm(page: Page): Promise<Locator> {
   await expect(firstRow, "library must list at least one row").toBeVisible({
     timeout: 10_000,
   });
-  await firstRow.locator(".library-row-remove").click();
+  await chooseRowRemove(firstRow);
   const dlg = page.locator("dialog.library-remove-confirm");
   await expect(dlg).toBeVisible({ timeout: 10_000 });
   return dlg;

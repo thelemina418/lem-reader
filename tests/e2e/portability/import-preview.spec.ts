@@ -30,7 +30,7 @@ import {
   seedRows,
   settingsStatus,
 } from "./_portability";
-import { LIBRARY_HEADING } from "../_library";
+import { LIBRARY_HEADING, chooseRowRemove } from "../_library";
 
 /** The demo article both bundle highlights anchor into. */
 const DEMO_ARTICLE = makeArticle({
@@ -475,7 +475,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     });
 
     // The row renders under the effective name; remove it through the real
-    // library Remove flow (row trash → RemoveConfirm → Remove article).
+    // library Remove flow (row ⋯ → Remove → RemoveConfirm → Remove article).
     await page.goto(`${BASE}/#/`);
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
@@ -483,7 +483,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     });
     const row = page.locator(".library-list > li").filter({ hasText: "Doomed Renamed Title" });
     await expect(row).toBeVisible();
-    await row.locator(".library-row-remove").click();
+    await chooseRowRemove(row);
     const confirm = page.locator("dialog.library-remove-confirm");
     await expect(confirm).toBeVisible();
     await confirm.locator(".library-remove-destructive").click();

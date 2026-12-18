@@ -97,7 +97,7 @@ async function reloadLibrary(page: Page): Promise<void> {
 }
 
 function detailsTrigger(page: Page) {
-  return page.getByRole("button", { name: "Reading details for Row Tags Demo Article" });
+  return page.getByRole("button", { name: "Edit reading details for Row Tags Demo Article" });
 }
 
 /** A second stored row already carrying "stoic" — the persisted casing the

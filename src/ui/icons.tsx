@@ -57,20 +57,8 @@ export function MenuIcon(props: IconProps) {
   );
 }
 
-/** Highlighter — a library row's highlights count and review link. */
-export function HighlighterIcon(props: IconProps) {
-  return (
-    <Svg size={20} {...props}>
-      <path d="M9 11l-6 6v3h3l6-6" />
-      <path d="M12 8l4 4" />
-      <path d="M17 3l4 4-9 9-4-4 9-9z" />
-    </Svg>
-  );
-}
-
 /** Bookmark ribbon — Highlights and notes (the reader bar's drawer of this
- * reading's highlights and article notes). Library rows keep the
- * highlighter: their count and review link are about highlights. */
+ * reading's highlights and article notes). */
 export function BookmarkIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
@@ -95,20 +83,6 @@ export function TagIcon(props: IconProps) {
     <Svg size={20} {...props}>
       <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
       <circle cx="7.5" cy="7.5" r="0.5" fill="currentColor" />
-    </Svg>
-  );
-}
-
-/** A page with an "i" — Reading details (the article's tags and display
- * details) on library rows; the reader bar opens it from the pencil beside
- * the title. */
-export function DetailsIcon(props: IconProps) {
-  return (
-    <Svg size={20} {...props}>
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-      <path d="M14 3v5h5" />
-      <path d="M12 12v5" />
-      <circle cx="12" cy="9.5" r="0.5" fill="currentColor" />
     </Svg>
   );
 }
@@ -250,7 +224,8 @@ export function SpinnerIcon(props: IconProps) {
   );
 }
 
-/** Pencil — edit affordance (note edits, and the reader bar's Edit reading details). */
+/** Pencil — edit affordance (note edits, the library name, and Edit reading
+ * details in the reader bar and on library rows). */
 export function EditIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
@@ -346,18 +321,6 @@ export function ImageIcon(props: IconProps) {
       <rect x="3" y="3" width="18" height="18" rx="2" />
       <circle cx="9" cy="9" r="1.5" />
       <path d="m21 15-3.5-3.5-9 9" />
-    </Svg>
-  );
-}
-
-/** Reprocess — run a saved work through current ingestion again. */
-export function ReprocessIcon(props: IconProps) {
-  return (
-    <Svg size={24} {...props}>
-      <path d="M20 12a8 8 0 0 1-14.5 4.6" />
-      <path d="M4 12a8 8 0 0 1 14.5-4.6" />
-      <path d="M19 3v5h-5" />
-      <path d="M5 21v-5h5" />
     </Svg>
   );
 }

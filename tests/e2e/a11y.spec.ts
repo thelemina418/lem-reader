@@ -61,7 +61,7 @@ import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { BASE } from "./_base";
 import { showBooksAsRows } from "./library/booksAsRows";
-import { LIBRARY_HEADING } from "./_library";
+import { LIBRARY_HEADING, openRowMenu } from "./_library";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] as const;
 // Pure-string SVG stub (see open-every-fixture.spec.ts for rationale).
@@ -1038,19 +1038,30 @@ test.describe("a11y 12-06 — library with a book", () => {
         ),
         "Tab from the chapter toggle must reach the chapter sub-row open link",
       ).toBe(true);
-      // Continue the walk to the Remove book trigger (issue #67 — the
-      // cluster trash icon; chapter sub-rows carry no cluster, so this is
-      // the row's only remove affordance).
+      // Continue the walk to the book's own actions button (issue #245 —
+      // Remove sits in the book row's ⋯ menu; chapter sub-rows have their
+      // own ⋯ inside the chapter list, so the selector names the book's).
       expect(
         await tabWalkFrom(
           page,
           "li.book-row .book-chapter-list a[href^='#/article/']",
-          "li.book-row .library-row-remove",
+          "li.book-row > .book-card > .library-row-actions .overflow-menu-trigger",
           12,
         ),
-        "Tab must reach the Remove book button",
+        "Tab must reach the Book actions button",
       ).toBe(true);
-      // The focused Remove button also carries the visible focus ring.
+      // Enter opens the menu; Tab moves on into it and reaches Remove.
+      await page.keyboard.press("Enter");
+      expect(
+        await tabWalkFrom(
+          page,
+          "li.book-row > .book-card > .library-row-actions .overflow-menu-trigger",
+          "li.book-row > .book-card > .library-row-actions .book-actions-remove",
+          4,
+        ),
+        "Tab must reach the Remove book item",
+      ).toBe(true);
+      // The focused Remove item also carries the visible focus ring.
       const removeRing = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el) return "none";
@@ -1400,6 +1411,9 @@ test("expanded book chapter highlight actions fit at 320px", async ({ page }) =>
   await page.reload();
   await page.setViewportSize({ width: 320, height: 800 });
   await page.locator("li.book-row .book-toggle").click();
+  // Issue #245 — the chapter's review entry sits in its ⋯ menu.
+  const chapterRow = page.locator("li.book-row .book-chapter-list > li").first();
+  await openRowMenu(chapterRow);
   const link = page.getByRole("link", { name: /Review 1 highlight for Chapter 1/ });
   await expect(link).toBeVisible();
   const geometry = await page.evaluate(() => ({

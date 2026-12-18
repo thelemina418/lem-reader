@@ -4,7 +4,8 @@ import { ReadingStateButton } from "./ReadingStateButton";
 import { SourceBadge } from "./SourceBadge";
 import { articleReadingState } from "./readingState";
 import { RowProgress, RowTags } from "./RowAnatomy";
-import { DetailsIcon, HighlighterIcon, TrashIcon } from "../../ui/icons";
+import { EditIcon } from "../../ui/icons";
+import { OverflowMenu } from "../../ui/OverflowMenu";
 import { effectiveTitle, effectiveAuthor, videoDuration } from "./effectiveMetadata";
 
 /** h2 (the default) through h5 — see LibraryRowProps.headingLevel. */
@@ -29,14 +30,14 @@ interface LibraryRowProps {
    */
   total: number;
   /**
-   * Optional remove-trigger handler. When present, the row renders a quiet
-   * trash-glyph button (D8-13). Plan 04 (RemoveConfirm) wires this; Plan 03
-   * leaves it undefined (no remove affordance on the row by default).
+   * Optional remove-trigger handler. When present, the row's ⋯ menu carries
+   * Remove (D8-13; issue #245). Plan 04 (RemoveConfirm) wires this; absent,
+   * the row has no remove affordance.
    */
   onRemove?: () => void;
   /**
    * Optional edit-metadata trigger handler (Plan 17-02 — D17-01). When
-   * present, the row renders a quiet pencil-glyph button in the actions
+   * present, the row renders the quiet Reading details pencil in the actions
    * cluster; LibraryView passes it ONLY on top-level article rows that are
    * Dexie-persisted (`ingestionMeta !== undefined` — bundled Sample fixtures
    * and book/chapter rows never do; D17-05/D17-06).
@@ -68,9 +69,10 @@ interface LibraryRowProps {
   /**
    * Issue #76 (decision #72) — this article's stored highlight count (read
    * from the ONE snapshot fold `highlightCountByArticleId`). When ≥ 1 the
-   * row's action cluster gains the per-article review entry: an anchor to
-   * the URL-scoped review (#/highlights?article=<id>) with the count in the
-   * aria-label. Zero renders a disabled action, keeping the action positions stable.
+   * row's ⋯ menu carries the per-article review entry: a link to the
+   * URL-scoped review (#/notebook?article=<id>) with the count in its name.
+   * Zero renders a disabled "No highlights" item (issue #245 — the entry
+   * moved into the menu; its conditional behaviour is unchanged).
    * Book rows never receive it (chapters yes / books no — the locked entry
    * set); chapter sub-rows do.
    */
@@ -80,8 +82,8 @@ interface LibraryRowProps {
 /**
  * Issue #67 (locked IA, variant A) — the ONE row anatomy for every library
  * row (standalone article, chapter sub-row): a MAIN column (title → metaline
- * → tags → progress/Finished) plus a right-aligned ICON action cluster
- * (mark-read check, edit pencil, trash). The title's stretched link keeps
+ * → tags → progress/Finished) plus a right-aligned action cluster
+ * (issue #245: mark-read check, Reading details pencil, ⋯ more actions). The title's stretched link keeps
  * the whole surface native-navigable (the "Title-led cards" CSS layer);
  * the cluster buttons ride above it via the shared z-index rule.
  */
@@ -110,9 +112,6 @@ export function LibraryRow({
   // aria-labelledby open-link pairing is unchanged.
   const Title = (["h2", "h3", "h4", "h5"] as const)[headingLevel - 2]!;
   const title = effectiveTitle(article);
-  // The review link needs stored highlights; at zero, a disabled action
-  // keeps the cluster positions stable.
-  const hasHighlights = (highlightCount ?? 0) > 0;
   return (
     <li className="library-row" key={id}>
       <article>
@@ -158,8 +157,13 @@ export function LibraryRow({
               RowAnatomy piece. */}
           <RowProgress finished={isFinished} progress={ratio} />
         </div>
-        {/* Issue #67 — the icon action cluster: mark-read · edit · trash,
-            one arrangement for every row kind. Always includes the highlights action, disabled until highlights exist. */}
+        {/* Issue #67 — the action cluster; issue #245 — the reader bar's
+            family: the row's two direct actions stay visible as quiet
+            glyph squares (mark finished/unfinished, then the Reading
+            details pencil), and the secondary actions live in the row's ⋯
+            menu (RowMoreActions below), the shared OverflowMenu the shelf's
+            book actions use. One arrangement for every row kind; a row
+            shows only the actions it has. */}
         <div className="library-row-actions">
           {/* Issue #17 — the direct whole-reading toggle for every reading,
               chaptered or not; chapter status is corrected only on
@@ -168,67 +172,104 @@ export function LibraryRow({
             <ReadingStateButton title={title} isRead={isFinished} onChange={onReadingStateChange} />
           )}
           {/* Reading details (CONTEXT.md) — the ONE editor for the row's
-              article tags and display details (it replaced the separate
-              tags trigger and Edit metadata action; Plan 17-02's gate
-              holds: Dexie-persisted top-level rows only). The aria-label
-              names the action + the EFFECTIVE title (the one name the
-              reader sees). */}
+              article tags and display details (Plan 17-02's gate holds:
+              Dexie-persisted top-level rows only). Issue #245 — the reader
+              bar's pencil and name ("Edit reading details"), completed by
+              the EFFECTIVE title so a list never reads as identical
+              buttons; the tooltip carries the visible word for sighted
+              pointer users, as the mark-read button's does. */}
           {onEdit && (
             <button
               type="button"
               className="btn btn-icon library-row-edit"
-              aria-label={`Reading details for ${title}`}
+              aria-label={`Edit reading details for ${title}`}
               aria-haspopup="dialog"
+              title="Edit reading details"
               onClick={(event) => onEdit(event.currentTarget)}
             >
-              <DetailsIcon />
+              <EditIcon />
             </button>
           )}
-          {/* Issue #76 (decision #72) — the per-article review entry: an
-              anchor (native middle/new-tab semantics, the row-link
-              precedent) to the URL-scoped review. At zero, render a disabled button. The count is visible and
-              included in the accessible name; the glyph is decorative. Sits between edit
-              and remove so the destructive control stays last. */}
-          {hasHighlights ? (
-            <a
-              className="btn btn-icon library-row-highlights"
-              href={`#/notebook?article=${id}`}
-              aria-label={`Review ${highlightCount} ${
-                highlightCount === 1 ? "highlight" : "highlights"
-              } for ${title}`}
-            >
-              <HighlighterIcon />
-              <span className="library-highlight-count" aria-hidden="true">
-                {highlightCount}
-              </span>
-            </a>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-icon library-row-highlights"
-              disabled
-              aria-label={`No highlights for ${title}`}
-            >
-              <HighlighterIcon />
-            </button>
-          )}
-          {/* Remove affordance — only when onRemove is wired (Plan 04). The
-              glyph is the inline-SVG waste-bin below (Phase 13 G3 — real icon,
-              not an emoji character); aria-label carries the accessible name
-              and locates this button for the remove-cascade + dialog-centering
-              specs, so its template stays byte-stable. */}
-          {onRemove && (
-            <button
-              type="button"
-              className="btn btn-icon library-row-remove"
-              aria-label={`Remove ${title} from library`}
-              onClick={onRemove}
-            >
-              <TrashIcon />
-            </button>
-          )}
+          <RowMoreActions
+            id={id}
+            title={title}
+            highlightCount={highlightCount ?? 0}
+            onRemove={onRemove}
+          />
         </div>
       </article>
     </li>
+  );
+}
+
+/**
+ * Issue #245 — a row's secondary actions behind one quiet ⋯ button (the
+ * shared OverflowMenu, styled as the shelf's book actions). Items are
+ * listed in their reading order, the destructive Remove last; a later item
+ * (the next issue's "Add to list…") joins the list above Remove.
+ *
+ * Each item's accessible name starts with its visible words and ends with
+ * the reading's title (label-in-name), so a run of rows never reads as
+ * identical items. Remove runs through the menu's `choose`: the panel
+ * closes and focus returns to the ⋯ button BEFORE RemoveConfirm opens, so
+ * the dialog restores focus to a control that still exists.
+ */
+function RowMoreActions({
+  id,
+  title,
+  highlightCount,
+  onRemove,
+}: {
+  id: string;
+  title: string;
+  highlightCount: number;
+  onRemove?: () => void;
+}) {
+  return (
+    <OverflowMenu
+      label={`More actions for ${title}`}
+      className="library-row-more"
+      triggerClassName="library-row-more-toggle"
+      menuClassName="library-row-more-list"
+    >
+      {({ choose }) => (
+        <>
+          {/* Issue #76 (decision #72) — the per-article review entry: a
+              link (native middle-click / new-tab semantics) to the
+              URL-scoped review while highlights exist; at zero a disabled
+              item says there is nothing to review yet. */}
+          <li>
+            {highlightCount > 0 ? (
+              <a
+                className="btn overflow-menu-item library-row-highlights"
+                href={`#/notebook?article=${id}`}
+              >
+                Review {highlightCount} {highlightCount === 1 ? "highlight" : "highlights"}{" "}
+                <span className="visually-hidden">for {title}</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn overflow-menu-item library-row-highlights"
+                disabled
+              >
+                No highlights <span className="visually-hidden">for {title}</span>
+              </button>
+            )}
+          </li>
+          {onRemove && (
+            <li>
+              <button
+                type="button"
+                className="btn overflow-menu-item overflow-menu-item-destructive library-row-remove"
+                onClick={() => choose(onRemove)}
+              >
+                Remove <span className="visually-hidden">{title} from library</span>
+              </button>
+            </li>
+          )}
+        </>
+      )}
+    </OverflowMenu>
   );
 }
