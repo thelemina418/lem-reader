@@ -40,6 +40,8 @@ interface ShelfProps {
   /** Issue #221 — open the book's Reading details; the opener gets focus
    *  back on close. */
   onEdit?: (book: Book, opener: HTMLElement) => void;
+  /** Issue #246 — Add to list for the whole book. */
+  onAddToList?: (book: Book, opener: HTMLElement) => void;
 }
 
 export function Shelf({
@@ -50,6 +52,7 @@ export function Shelf({
   onReprocess,
   onRemove,
   onEdit,
+  onAddToList,
 }: ShelfProps) {
   if (books.length === 0) return null;
   const style = { "--shelf-cover": shelfCoverWidth(coverSize) } as CSSProperties;
@@ -65,6 +68,7 @@ export function Shelf({
             onReprocess={() => onReprocess(book)}
             onRemove={() => onRemove(book)}
             onEdit={onEdit ? (opener) => onEdit(book, opener) : undefined}
+            onAddToList={onAddToList ? (opener) => onAddToList(book, opener) : undefined}
           />
         ))}
       </ul>
@@ -79,6 +83,7 @@ interface ShelfTileProps {
   onReprocess?: () => void;
   onRemove: () => void;
   onEdit?: (opener: HTMLElement) => void;
+  onAddToList?: (opener: HTMLElement) => void;
 }
 
 export function ShelfTile({
@@ -88,6 +93,7 @@ export function ShelfTile({
   onReprocess,
   onRemove,
   onEdit,
+  onAddToList,
 }: ShelfTileProps) {
   const Title = headingLevel === 3 ? "h3" : "h4";
   const summary = summarizeBook(book, snapshot.chaptersByBook.get(book.id) ?? [], snapshot);
@@ -124,6 +130,7 @@ export function ShelfTile({
             onReprocess={onReprocess}
             onRemove={onRemove}
             onEdit={onEdit}
+            onAddToList={onAddToList}
           />
         </div>
       </article>

@@ -137,7 +137,7 @@ export function ReprocessPanel({
               Your reading position cannot be matched in the new version; it opens at the start.
             </p>
           )}
-          <p>Article notes, tags, collections, and completion carry over.</p>
+          <p>Article notes, tags, lists, and completion carry over.</p>
           <ConsequenceChecklist
             items={preview.consequences}
             accepted={accepted}

@@ -43,6 +43,12 @@ interface LibraryRowProps {
    * and book/chapter rows never do; D17-05/D17-06).
    */
   onEdit?: (opener: HTMLElement) => void;
+  /**
+   * Issue #246 — opens the Add to list dialog for this reading. When
+   * present, the row's ⋯ menu carries "Add to list…" above Remove; the
+   * ⋯ button is the opener focus returns to.
+   */
+  onAddToList?: (opener: HTMLElement) => void;
   onReadingStateChange?: (read: boolean) => Promise<void>;
   /**
    * Heading level for the row title (Plan 12-05 — BookRow chapter sub-rows).
@@ -94,6 +100,7 @@ export function LibraryRow({
   total,
   onRemove,
   onEdit,
+  onAddToList,
   onReadingStateChange,
   headingLevel = 2,
   timeReadLabel,
@@ -194,6 +201,7 @@ export function LibraryRow({
             id={id}
             title={title}
             highlightCount={highlightCount ?? 0}
+            onAddToList={onAddToList}
             onRemove={onRemove}
           />
         </div>
@@ -205,8 +213,8 @@ export function LibraryRow({
 /**
  * Issue #245 — a row's secondary actions behind one quiet ⋯ button (the
  * shared OverflowMenu, styled as the shelf's book actions). Items are
- * listed in their reading order, the destructive Remove last; a later item
- * (the next issue's "Add to list…") joins the list above Remove.
+ * listed in their reading order, the destructive Remove last; issue #246's
+ * "Add to list…" sits above Remove.
  *
  * Each item's accessible name starts with its visible words and ends with
  * the reading's title (label-in-name), so a run of rows never reads as
@@ -218,11 +226,13 @@ function RowMoreActions({
   id,
   title,
   highlightCount,
+  onAddToList,
   onRemove,
 }: {
   id: string;
   title: string;
   highlightCount: number;
+  onAddToList?: (opener: HTMLElement) => void;
   onRemove?: () => void;
 }) {
   return (
@@ -257,6 +267,18 @@ function RowMoreActions({
               </button>
             )}
           </li>
+          {onAddToList && (
+            <li>
+              <button
+                type="button"
+                className="btn overflow-menu-item library-row-add-to-list"
+                aria-haspopup="dialog"
+                onClick={() => choose(onAddToList)}
+              >
+                Add to list… <span className="visually-hidden">{title}</span>
+              </button>
+            </li>
+          )}
           {onRemove && (
             <li>
               <button

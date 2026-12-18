@@ -1,7 +1,7 @@
 // src/ingestion/library/BookActions.tsx
 // Issue #207 — a shelf tile's book actions: one quiet button that discloses
 // the actions for the whole book (Chapters → the book page, Reading
-// details, Reprocess, Remove). Issue #239 — the panel is the shared
+// details, Reprocess, Add to list…, Remove). Issue #239 — the panel is the shared
 // OverflowMenu (src/ui/OverflowMenu.tsx): it floats over the shelf below
 // the button instead of opening in flow, so opening it never pushes the
 // library down. Tab moves through the actions, Escape closes and returns
@@ -24,9 +24,19 @@ interface BookActionsProps {
   /** Issue #221 — open the book's Reading details; the actions button is
    *  the opener focus returns to. */
   onEdit?: (opener: HTMLElement) => void;
+  /** Issue #246 — open Add to list for the whole book; the actions button
+   *  is the opener focus returns to. */
+  onAddToList?: (opener: HTMLElement) => void;
 }
 
-export function BookActions({ bookId, title, onReprocess, onRemove, onEdit }: BookActionsProps) {
+export function BookActions({
+  bookId,
+  title,
+  onReprocess,
+  onRemove,
+  onEdit,
+  onAddToList,
+}: BookActionsProps) {
   return (
     <OverflowMenu
       label={`Book actions for ${title}`}
@@ -61,6 +71,18 @@ export function BookActions({ bookId, title, onReprocess, onRemove, onEdit }: Bo
                 onClick={() => choose(onReprocess)}
               >
                 Reprocess <span className="visually-hidden">{title}</span>
+              </button>
+            </li>
+          )}
+          {onAddToList && (
+            <li>
+              <button
+                type="button"
+                className="btn overflow-menu-item book-actions-item book-actions-add-to-list"
+                aria-haspopup="dialog"
+                onClick={() => choose(onAddToList)}
+              >
+                Add to list… <span className="visually-hidden">{title}</span>
               </button>
             </li>
           )}

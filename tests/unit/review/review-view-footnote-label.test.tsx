@@ -118,6 +118,7 @@ const snapshot: LibrarySnapshot = {
   timeReadSecondsByArticleId: new Map(),
   completionByTargetKey: new Map(),
   collectionCount: 0,
+  collections: [],
 };
 
 const row = (excerpt: string) =>

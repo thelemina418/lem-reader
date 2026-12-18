@@ -81,6 +81,8 @@ interface BookRowProps {
   /** Issue #221 — open the book's Reading details; the button is the
    *  opener focus returns to. */
   onEdit?: (opener: HTMLElement) => void;
+  /** Issue #246 — Add to list for the whole book (the ⋯ menu's item). */
+  onAddToList?: (opener: HTMLElement) => void;
   /** The book title's heading level (default h2); its chapter sub-rows sit
    * one level below. The library passes 3 or 4 (issue #241 — under its
    * section h2, or under a group h3). */
@@ -94,6 +96,7 @@ export function BookRow({
   onRemove,
   onReprocess,
   onEdit,
+  onAddToList,
   headingLevel = 2,
 }: BookRowProps) {
   const [open, setOpen] = useState(false);
@@ -281,6 +284,7 @@ export function BookRow({
             title={title}
             onReprocess={onReprocess}
             onRemove={onRemove}
+            onAddToList={onAddToList}
           />
         </div>
       </article>

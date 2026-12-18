@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { SettingsProvider } from "../../../src/settings/SettingsContext";
 import { Header } from "../../../src/reader/Header";
 
-type Destination = "library" | "discover" | "annotations" | "reader" | "collections";
+type Destination = "library" | "discover" | "annotations" | "reader";
 
 function renderHeader(
   opts: { destination?: Destination; readTarget?: { articleId: string } | null } = {},

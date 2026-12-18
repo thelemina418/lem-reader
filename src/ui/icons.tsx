@@ -314,6 +314,19 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
+/** List with a plus — Add to list (issue #246, the reader bar's button). */
+export function ListAddIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M4 6h11" />
+      <path d="M4 12h11" />
+      <path d="M4 18h7" />
+      <path d="M18 15v6" />
+      <path d="M15 18h6" />
+    </Svg>
+  );
+}
+
 /** Image — the refused/no-dims figure placeholder. */
 export function ImageIcon(props: IconProps) {
   return (

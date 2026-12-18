@@ -158,6 +158,7 @@ function makeSnapshot(): LibrarySnapshot {
     timeReadSecondsByArticleId: new Map(),
     completionByTargetKey: new Map(),
     collectionCount: 0,
+    collections: [],
   };
 }
 

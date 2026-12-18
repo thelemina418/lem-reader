@@ -38,7 +38,7 @@ export function CollectionEndNav({ context, placement, onNext }: CollectionEndNa
   return (
     <nav
       className={`collection-end-nav${placement === "page" ? " chapter-nav-page" : ""}`}
-      aria-label="Collection position"
+      aria-label="List position"
     >
       <p className="collection-end-line">
         From “{context.collectionName}” · reading {context.position} of {context.count}
@@ -60,7 +60,7 @@ export function CollectionEndNav({ context, placement, onNext }: CollectionEndNa
       ) : context.allFinished ? (
         // Final-entry completion: the plan is done — show completion instead
         // of offering a next step (never a silent restart).
-        <p className="collection-end-complete">You’ve finished this collection.</p>
+        <p className="collection-end-complete">You’ve finished this list.</p>
       ) : null}
     </nav>
   );

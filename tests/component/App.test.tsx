@@ -240,6 +240,26 @@ describe("parseHash — route parser (unit)", () => {
     history.replaceState(null, "", "#/feed/x");
     expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
+
+  // Issue #246 — a list opens IN PLACE on the library: '#/lists/<id>' is
+  // the library alternative carrying the list id (the same LibraryView
+  // instance — no second load); the former '#/collections/<id>' parses the
+  // same (canonicalLegacyHash rewrites its URL).
+  it.each(["#/lists/list-7", "#/collections/list-7"])(
+    "maps '%s' to the library view showing that list in place",
+    (hash) => {
+      history.replaceState(null, "", hash);
+      expect(parseHash()).toEqual({ name: "list", view: "unfinished", listId: "list-7" });
+    },
+  );
+
+  it.each(["#/lists", "#/collections", "#/lists/", "#/lists/Bad_Id", "#/lists/a/b"])(
+    "maps '%s' to the plain library (no list)",
+    (hash) => {
+      history.replaceState(null, "", hash);
+      expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
+    },
+  );
 });
 
 describe("canonicalLegacyHash — old destination links normalize", () => {
@@ -252,6 +272,10 @@ describe("canonicalLegacyHash — old destination links normalize", () => {
     ["#/discover", "#/feed"],
     ["#/unread", "#/"],
     ["#/in-progress", "#/"],
+    // Issue #246 — collections became lists, shown in place on the library.
+    ["#/collections", "#/"],
+    ["#/lists", "#/"],
+    ["#/collections/list-7", "#/lists/list-7"],
   ])("rewrites '%s' to '%s'", (legacy, canonical) => {
     expect(canonicalLegacyHash(legacy)).toBe(canonical);
   });
@@ -265,6 +289,7 @@ describe("canonicalLegacyHash — old destination links normalize", () => {
     "#/all",
     "#/annotations/x",
     "#/discover?x",
+    "#/lists/list-7",
   ])("leaves '%s' alone", (hash) => {
     expect(canonicalLegacyHash(hash)).toBeNull();
   });

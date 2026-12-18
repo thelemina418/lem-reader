@@ -48,6 +48,10 @@ _Avoid_: rail, recent, In progress view (there is no such view)
 One of the headed parts of the library page — Continue reading, Books, and Articles — each of which the reader can collapse and expand. Which sections are collapsed is a device setting.
 _Avoid_: tab, panel, view (the views are Unfinished, Finished, and All)
 
+**Lists strip**:
+The slim row of chips under the library's masthead: All readings, one chip per list (its name and how many readings it holds), and New list. Choosing a list shows that list's readings in order in place of the library sections, on the same page; All readings brings the sections back. The strip is not drawn while the reader has no list (spare-chrome silence) — the first list is made from a reading's Add to list.
+_Avoid_: collections page, tabs, playlist bar
+
 **Source**:
 Where an article came from: the site it was saved from (named by its address, without "www."), or, for an article added from a file, the kind of file. The reader can override it in Reading details. Articles can be ordered and grouped by source: sites first, then files by kind (PDF, EPUB, Markdown, HTML), then pasted articles, then the bundled samples.
 _Avoid_: origin, publisher (the site is not always the publisher), domain
@@ -105,7 +109,7 @@ The surface's answer to "your filters matched nothing" — states the miss and o
 _Avoid_: no results (when filters are the cause), empty state
 
 **Spare-chrome silence**:
-The deliberate choice to render nothing at zero for incidental chrome (rail, stats line, tag filter, nav destinations). Silence is the empty state; no backfill copy.
+The deliberate choice to render nothing at zero for incidental chrome (rail, stats line, tag filter, lists strip, nav destinations). Silence is the empty state; no backfill copy.
 _Avoid_: hidden state, missing empty state
 
 **Refusal**:

@@ -5281,9 +5281,6 @@ mark.highlight[data-located] {
   display: flex;
   gap: var(--space-sm);
 }
-.collections-back {
-  margin-block-end: var(--space-md);
-}
 /* Plan 16-03 (D16-03) — the Add to Library trigger, BESIDE the h1 in the
    header row: the sole entry into the focused Add dialog (D16-02 — never
    a shell-header trigger). Secondary-button treatment (the quiet-chrome
@@ -9755,55 +9752,115 @@ dialog.annotation-panel[open] {
   margin: 0;
 }
 
-/* ── Collections (issue #242 — non-owning ordered groupings of whole
-   readings; ADR 0011) ────────────────────────────────────────────────────
-   The CollectionsView/CollectionDetailView surfaces ride the established
-   page vocabulary: the .library-header h1 row, the shared 1100px centered
-   measure, the .status card (its :empty collapse is the idle state), and
-   the five-part dialog grammar's dialog anatomy (dialog.edit-metadata —
-   the modal centering + safe-width rules). Token-only; zero motion
-   properties (A11Y-06). */
+/* ── Lists (issue #246; stored as collections — issue #242, ADR 0011) ─────
+   The lists strip and the in-place list view ride the library page's
+   vocabulary: the shared 1100px centered measure, the .status card (its
+   :empty collapse is the idle state), pill chips (the tag-chip anatomy),
+   and the five-part dialog grammar's dialog anatomy. Token-only; zero
+   motion properties (A11Y-06). */
 
-/* The create form — the Discover subscribe-form anatomy: always visible,
-   the surface's first action; column on phones, input+button row from
-   640px. */
-.collections-create-form {
+/* The lists strip (CONTEXT.md "Lists strip") — one wrapping row of pill
+   chips under the masthead: All readings, one chip per list, New list.
+   The current chip is the accent outline plus weight — never color alone
+   (aria-current carries the state in forced colors). */
+.lists-strip {
   max-width: 1100px;
-  margin: var(--space-lg) auto 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
+  margin: var(--space-md) auto 0 auto;
 }
-.collections-create-controls {
+.lists-strip-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--space-sm);
 }
-.collections-create-controls input {
-  width: 100%;
+.lists-strip-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
   min-height: var(--touch);
-  padding: var(--space-sm);
-  background: var(--surface);
+  max-width: 100%;
+  padding: var(--space-xs) var(--space-md);
+  background: var(--surface-raised);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
   color: var(--ink);
-  /* :focus-visible inherits the global 2px ring rule (app.css). */
+  text-decoration: none;
+  cursor: pointer;
+  /* :focus-visible inherits the global 2px ring. */
 }
-@media (min-width: 640px) {
-  .collections-create-controls {
-    flex-direction: row;
-    align-items: stretch;
-  }
-  .collections-create-controls input {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .collections-create-button {
-    flex: 0 0 auto;
-  }
+.lists-strip-chip:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.lists-strip-chip[aria-current] {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.lists-strip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lists-strip-count {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.lists-strip-new {
+  color: var(--ink-soft);
+  border-style: dashed;
+}
+.lists-strip-new-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* The in-place list view: the list's name (an h2 under the library's h1)
+   with Rename and Delete beside it, then the entries head and the ordered
+   entries on the same measure. */
+.list-view {
+  max-width: 1100px;
+  margin: var(--space-xl) auto 0 auto;
+}
+.list-view-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+}
+.list-view-head h2 {
+  margin-block: 0;
+  overflow-wrap: anywhere;
+}
+.list-view-manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.list-view > .status:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.list-view .collection-entries-head {
+  margin-block-start: var(--space-lg);
+}
+.list-view-missing {
+  max-width: 1100px;
+  margin: var(--space-xl) auto 0 auto;
+}
+.list-view-missing h2 {
+  margin-block-start: 0;
 }
 
 /* The no-content states — the .discover-empty transparent variant (the
@@ -9820,49 +9877,9 @@ dialog.annotation-panel[open] {
   margin-block-start: 0;
 }
 
-/* The collection list — the .library-list single-column row anatomy. */
-.collections-list {
-  list-style: none;
-  margin: var(--space-md) auto var(--space-xl) auto;
-  padding: 0;
-  max-width: 1100px;
-  display: grid;
-  gap: var(--space-sm);
-}
-.collection-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-sm) var(--space-md);
-  padding: var(--space-lg);
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-}
-.collection-card-main {
-  min-width: 0;
-}
-.collection-card h3 {
-  margin-block: 0;
-  font-size: 1.05rem;
-  line-height: 1.45;
-}
-.collection-card-link {
-  color: var(--ink);
-  /* :focus-visible inherits the global 2px ring rule. */
-}
-.collection-card-link:hover {
-  color: var(--accent);
-}
-.collection-card .meta {
-  margin-block: var(--space-xs) 0;
-}
-
 /* The section heads — the .discover-timeline-head shape (heading + the
    row's action riding the shared measure; flex-wrap drops the action
    under the heading on tight bands). */
-.collections-list-heading,
 .collection-entries-head {
   max-width: 1100px;
   margin: var(--space-xl) auto 0 auto;
@@ -9877,7 +9894,7 @@ dialog.annotation-panel[open] {
 .collection-entries-head h2 {
   margin-block: 0;
 }
-/* Issue #15 — Add readings + Import into collection travel as one group
+/* Issue #15 — Add readings + Import into list travel as one group
    (wrapping together under the heading on tight bands). */
 .collection-add-actions {
   display: flex;
@@ -10067,14 +10084,6 @@ dialog.annotation-panel[open] {
 .collection-entry-remove {
   white-space: nowrap;
 }
-/* The card actions (issue #243): Rename + Delete ride one quiet row. */
-.collection-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  flex: 0 0 auto;
-}
 
 /* The delete-collection confirm — the BookRemoveConfirm shell (centered
    modal; its OWN class hooks keep dialog locators strict-mode-unique
@@ -10107,10 +10116,111 @@ dialog.delete-collection-confirm {
   background: transparent;
 }
 
-/* The quiet Collections link in the Library header row (issue #242 — the
-   discoverable entry; secondary to the Add primary beside it). */
-.library-collections-link {
-  text-decoration: none;
+/* ── The Add to list dialog (issue #246) — the rename dialog's anatomy: a
+   checkbox per list (44px rows), the New list field, the status line, and
+   Done. */
+dialog.add-to-list {
+  margin: auto; /* UA dialog:modal centering (D13-14) */
+  padding: 0;
+  width: calc(100vw - var(--space-xl)); /* safe at 320px */
+  max-width: 420px;
+  overflow: auto;
+}
+.add-to-list-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+}
+.add-to-list-inner h2,
+.add-to-list-reading,
+.add-to-list-state {
+  margin-block: 0;
+}
+.add-to-list-reading {
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.add-to-list-lists {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.add-to-list-lists ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-xs);
+}
+.add-to-list-lists li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--touch);
+}
+.add-to-list-lists input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+.add-to-list-lists label {
+  flex: 1 1 auto;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.add-to-list-new-button {
+  align-self: flex-start;
+}
+.add-to-list-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.add-to-list-new label {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--ink);
+}
+.add-to-list-new-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.add-to-list-new-controls input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+/* The outcome line is quiet text under the lists, not a card. */
+.add-to-list-status {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.add-to-list-status p {
+  margin-block: 0;
 }
 
 /* ── The rename dialog (the dialog.edit-metadata anatomy clone). */

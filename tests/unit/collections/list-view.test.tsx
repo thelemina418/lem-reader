@@ -1,10 +1,55 @@
+// Issue #246 — the in-place list view (formerly the #/collections/<id>
+// detail page). LibraryView resolves the list from its ONE snapshot and
+// hands it in; the harness below stands in for that host: it reads the row
+// once (getCollection) and the snapshot from the mocked hook, and swaps in
+// every fresh row the view hands back.
+import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ArticleSchema, CollectionSchema } from "../../../src/content/schema";
 import { EMPTY_LIBRARY_SNAPSHOT } from "../../../src/ingestion/library/librarySnapshot";
 import { useLibrarySnapshot } from "../../../src/ingestion/library/useLibrarySnapshot";
 import { getCollection } from "../../../src/persistence/collectionsStore";
-import { CollectionDetailView } from "../../../src/routes/collections/CollectionDetailView";
+import { ListView } from "../../../src/routes/collections/ListView";
+import type { Collection } from "../../../src/content/schema";
+import type { CollectionImportDestination } from "../../../src/routes/collections/importIntoCollection";
+
+/** The host stand-in: resolve the row, render the list view in place. */
+function CollectionDetailView({
+  collectionId,
+  hasAppHistory,
+  onImportIntoCollection,
+}: {
+  collectionId: string;
+  hasAppHistory: boolean;
+  onImportIntoCollection?: (destination: CollectionImportDestination) => void;
+}) {
+  const { status, snapshot } = useLibrarySnapshot();
+  const [list, setList] = useState<Collection | null | undefined>(undefined);
+  useEffect(() => {
+    let current = true;
+    void getCollection(collectionId).then((loaded) => {
+      if (current) setList(loaded);
+    });
+    return () => {
+      current = false;
+    };
+  }, [collectionId]);
+  if (list === undefined) return null;
+  if (list === null) return <p>This list doesn&apos;t exist.</p>;
+  if (list.id !== collectionId) return null;
+  return (
+    <ListView
+      collection={list}
+      snapshot={snapshot}
+      libraryStatus={status}
+      focusHeadingOnMount={hasAppHistory}
+      onCollectionChange={(updated) => setList(updated)}
+      onDeleted={() => {}}
+      onImportIntoCollection={onImportIntoCollection}
+    />
+  );
+}
 
 vi.mock("../../../src/ingestion/library/useLibrarySnapshot", () => ({
   useLibrarySnapshot: vi.fn(),
@@ -132,16 +177,12 @@ describe("collection detail library resolution", () => {
         snapshot: EMPTY_LIBRARY_SNAPSHOT,
       });
       render(<CollectionDetailView collectionId={collection.id} hasAppHistory={false} />);
-      await screen.findByRole("heading", { level: 1, name: collection.name });
+      await screen.findByRole("heading", { level: 2, name: collection.name });
       expect(screen.queryAllByText("No longer in your library")).toHaveLength(0);
       expect(screen.queryByRole("button", { name: "Add readings" })).not.toBeInTheDocument();
-      expect(
-        screen.getByText(
-          status === "loading"
-            ? "Checking your readings…"
-            : "Couldn't check your library. Reload the page to try again.",
-        ),
-      ).toBeInTheDocument();
+      // The library page's own load region speaks for the library's state;
+      // the list view adds no second "checking" line (no second load).
+      expect(screen.queryByText("Checking your readings…")).not.toBeInTheDocument();
     },
   );
 
@@ -190,7 +231,7 @@ describe("membership-edit honest failures (issue #243)", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Move this reading up — position 2 of 2" }));
     // The announcement is the announcement region's ONLY child at this point.
-    await screen.findByText("This collection's data couldn't be read. Reload the page.");
+    await screen.findByText("This list's data couldn't be read. Reload the page.");
     // No success lie: the row is untouched and no write swapped in.
     expect(screen.getByRole("button", { name: "Move this reading up — position 2 of 2" }));
   });
@@ -199,9 +240,7 @@ describe("membership-edit honest failures (issue #243)", () => {
     renderEditingView();
     await screen.findByRole("heading", { name: "Readings in order" });
     vi.mocked(removeCollectionEntry).mockRejectedValue(new Error("storage unavailable"));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove My reading title from this collection" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove My reading title from this list" }));
     await screen.findByText("Couldn't remove “My reading title”. Try again.");
     // The view's copy of the collection was NOT swapped (issue #98 — never
     // a success lie): both entry rows still render.
@@ -384,7 +423,7 @@ describe("collection detail Continue collection (issue #247)", () => {
       updatedAt: "2026-10-02T00:00:00.000Z",
     });
     render(<CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />);
-    const button = await screen.findByRole("button", { name: "Continue this collection" });
+    const button = await screen.findByRole("button", { name: "Continue this list" });
     fireEvent.click(button);
     // The reader lands on the resumed entry's route (the async handler's
     // memory write + navigation settle before the library re-derives).
@@ -416,7 +455,7 @@ describe("collection detail Continue collection (issue #247)", () => {
     const { unmount } = render(
       <CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Continue this collection" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue this list" }));
     await waitFor(() => expect(setCollectionActiveEntry).toHaveBeenCalled());
     window.location.hash = "#/collections";
     unmount();
@@ -430,7 +469,7 @@ describe("collection detail Continue collection (issue #247)", () => {
   it("Continue falls back to the FIRST unfinished entry when nothing usable is remembered", async () => {
     vi.mocked(getCollectionActiveEntry).mockResolvedValue(null);
     render(<CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />);
-    const button = await screen.findByRole("button", { name: "Continue this collection" });
+    const button = await screen.findByRole("button", { name: "Continue this list" });
     fireEvent.click(button);
     await screen.findByText("1 of 2 finished");
     expect(setCollectionActiveEntry).toHaveBeenCalledWith(continuingCollection.id, "entry-2");
@@ -462,8 +501,8 @@ describe("collection detail Continue collection (issue #247)", () => {
     });
     render(<CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />);
     await screen.findByText("2 of 2 finished");
-    expect(screen.getByText("You’ve finished this collection.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue this collection" })).toBeNull();
+    expect(screen.getByText("You’ve finished this list.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue this list" })).toBeNull();
     expect(window.location.hash).toBe(""); // no navigation happened
   });
 
@@ -472,8 +511,8 @@ describe("collection detail Continue collection (issue #247)", () => {
       CollectionSchema.parse({ ...collection, entries: [] }),
     );
     render(<CollectionDetailView collectionId={collection.id} hasAppHistory={false} />);
-    await screen.findByText("No readings in this collection yet.");
-    expect(screen.queryByRole("button", { name: "Continue this collection" })).toBeNull();
+    await screen.findByText("No readings in this list yet.");
+    expect(screen.queryByRole("button", { name: "Continue this list" })).toBeNull();
   });
 
   it("a BLOCKED plan announces the honest refusal — an unfinished reading is no longer in the library", async () => {
@@ -492,7 +531,7 @@ describe("collection detail Continue collection (issue #247)", () => {
     vi.mocked(getCollection).mockResolvedValue(blocked);
     vi.mocked(getCollectionActiveEntry).mockResolvedValue(null);
     render(<CollectionDetailView collectionId={blocked.id} hasAppHistory={false} />);
-    const button = await screen.findByRole("button", { name: "Continue this collection" });
+    const button = await screen.findByRole("button", { name: "Continue this list" });
     fireEvent.click(button);
     await screen.findByText("The next unfinished reading is no longer in your library.");
     expect(setCollectionActiveEntry).not.toHaveBeenCalled();
@@ -538,9 +577,7 @@ describe("import into collection (issue #15)", () => {
     standaloneArticles: [article],
   };
 
-  type Destination = Parameters<
-    NonNullable<Parameters<typeof CollectionDetailView>[0]["onImportIntoCollection"]>
-  >[0];
+  type Destination = CollectionImportDestination;
 
   async function openImport(): Promise<Destination> {
     const onImportIntoCollection = vi.fn<(destination: Destination) => void>();
@@ -551,7 +588,7 @@ describe("import into collection (issue #15)", () => {
         onImportIntoCollection={onImportIntoCollection}
       />,
     );
-    const button = await screen.findByRole("button", { name: "Import into collection" });
+    const button = await screen.findByRole("button", { name: "Import into list" });
     expect(button).toHaveAttribute("aria-haspopup", "dialog");
     fireEvent.click(button);
     expect(onImportIntoCollection).toHaveBeenCalledTimes(1);
@@ -645,7 +682,7 @@ describe("import into collection — navigation mid-import (issue #15 review)", 
         onImportIntoCollection={onImportIntoCollection}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Import into collection" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Import into list" }));
     const destination = onImportIntoCollection.mock.calls[0]![0];
 
     // Browser Back to another collection while the import is in flight.
@@ -657,7 +694,7 @@ describe("import into collection — navigation mid-import (issue #15 review)", 
         onImportIntoCollection={onImportIntoCollection}
       />,
     );
-    await screen.findByRole("heading", { level: 1, name: "Other" });
+    await screen.findByRole("heading", { level: 2, name: "Other" });
 
     act(() =>
       destination.onImported({
