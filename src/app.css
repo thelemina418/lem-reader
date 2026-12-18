@@ -9824,27 +9824,34 @@ dialog.annotation-panel[open] {
 }
 
 /* The in-place list view: the list's name (an h2 under the library's h1)
-   with Rename and Delete beside it, then the entries head and the ordered
-   entries on the same measure. */
+   with the quiet Rename pencil and the list's ⋯ beside it (the masthead's
+   .library-name voice), then the entries head and the ordered entries on
+   the same measure. */
 .list-view {
   max-width: 1100px;
   margin: var(--space-xl) auto 0 auto;
 }
 .list-view-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm) var(--space-md);
+  gap: var(--space-xs);
+  min-width: 0;
 }
 .list-view-head h2 {
   margin-block: 0;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-.list-view-manage {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
+/* The pencil and the ⋯ speak the library-name pencil's quiet icon voice:
+   the glyph alone on the page ground, the brass edge on hover / open. */
+.list-view-head .btn-icon {
+  flex: none;
+  background: transparent;
+  border-color: transparent;
+}
+.list-view-head .btn-icon:hover:not(:disabled),
+.list-view-head .btn-icon[aria-expanded="true"] {
+  border-color: var(--brass);
 }
 .list-view > .status:empty {
   margin: 0;
@@ -9894,11 +9901,12 @@ dialog.annotation-panel[open] {
 .collection-entries-head h2 {
   margin-block: 0;
 }
-/* Issue #15 — Add readings + Import into list travel as one group
+/* Continue (the one primary) + Add readings travel as one group
    (wrapping together under the heading on tight bands). */
 .collection-add-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-sm);
 }
 /* Issue #246 — the completion progress line rides the entries head (the
@@ -9982,107 +9990,53 @@ dialog.annotation-panel[open] {
   color: var(--accent);
   align-self: center;
 }
-/* Issue #246 — the shared completion mark on a finished row (the quiet
-   chip register the library rows' "Finished" uses). */
-.collection-entry-finished {
-  margin-block: var(--space-xs) 0;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent);
-}
-/* Issue #246 — the row correction control's error line keeps the inline
-   register beside its control (the library row's .reading-state-control
-   rules strip the card chrome). */
-.collection-entry-actions .reading-state-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-/* The ordered entries — the ORDERED LIST marker IS the collection order
-   (issue #242: no separate numbering control; issue #243 adds the per-row
-   membership controls beside it). */
+/* The ordered entries (issue #246 — the library row's family: each entry
+   IS a .library-row card — title over one quiet metaline, the check and ⋯
+   on the inline end — so the shared row rules carry the look). The
+   ORDERED LIST marker IS the order (issue #242: no separate numbering
+   control): a quiet tabular counter leads each card. */
 .collection-entries {
   max-width: 1100px;
   margin: var(--space-md) auto var(--space-xl) auto;
   padding: 0;
-  padding-inline-start: 0;
   list-style: none;
   counter-reset: collection-entry;
   display: grid;
   gap: var(--space-sm);
 }
-.collection-entry {
+.library-row.collection-entry {
   counter-increment: collection-entry;
-  display: grid;
-  grid-template-columns: 2.25rem 1fr auto;
-  align-items: center;
-  gap: var(--space-xs) var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
 }
-/* Below 640px the action cluster wraps UNDER the title (the row keeps its
-   orientation: counter, then reading, then its controls). */
-@media (max-width: 639px) {
-  .collection-entry {
-    grid-template-columns: 2.25rem 1fr;
-  }
-  .collection-entry-actions {
-    grid-column: 2;
-    justify-self: start;
-  }
-}
-.collection-entry::before {
+.library-row.collection-entry > article::before {
   content: counter(collection-entry);
+  flex: 0 0 1.5rem;
   font-family: var(--font-ui);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.45;
+  font-size: 13px;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
-  align-self: start;
 }
-.collection-entry-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.collection-entry-link {
-  color: var(--ink);
-  justify-self: start;
-  overflow-wrap: anywhere;
-  /* :focus-visible inherits the global 2px ring rule. */
-}
-.collection-entry-link:hover {
-  color: var(--accent);
-}
+/* The entry title is a heading (h4 under "Readings in order") wearing the
+   library row title's register. */
 .collection-entry-unavailable {
   color: var(--ink-soft);
   font-style: italic;
-  overflow-wrap: anywhere;
 }
-.collection-entry .meta {
-  margin-block: var(--space-xs) 0;
+.collection-entry-unavailable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-/* The membership controls (issue #243) — one quiet cluster per row; the
-   arrow glyph is aria-hidden (the accessible name carries title + target
-   + position), so the glyphs decorate only. */
-.collection-entry-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-}
-.collection-entry-actions .btn {
-  font-size: 13px;
-}
-.collection-entry-move,
-.collection-entry-remove {
-  white-space: nowrap;
+/* Narrow screens keep the counter, the reading, and its two glyphs on one
+   band (unlike the library rows, an entry carries only the check and the
+   ⋯ — the cluster stays on the inline end). */
+@media (max-width: 559px) {
+  .library-row.collection-entry > article {
+    flex-direction: row;
+    align-items: center;
+    gap: 0 var(--space-sm);
+  }
+  .library-row.collection-entry .library-row-actions {
+    align-self: center;
+  }
 }
 
 /* The delete-collection confirm — the BookRemoveConfirm shell (centered

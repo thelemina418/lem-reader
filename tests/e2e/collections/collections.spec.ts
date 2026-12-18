@@ -47,10 +47,16 @@ import { restoredScrollY } from "../location-readiness";
 import { LIBRARY_HEADING } from "../_library";
 import {
   addReadingsToOpenList,
+  chooseEntryAction,
+  chooseListAction,
   createList,
+  entryActionsButton,
+  entryRow,
+  listActionsButton,
   listChip,
   listHeading,
   listsStrip,
+  openEntryActions,
   openList,
 } from "../_lists";
 
@@ -459,8 +465,11 @@ test.describe("Lists (issues #242, #246)", () => {
     await expect(entries).toHaveCount(2);
     await expect(entries.nth(0).getByRole("link", { name: ARTICLE_TITLE })).toBeVisible();
     await expect(entries.nth(1).getByRole("link", { name: BOOK_TITLE })).toBeVisible();
-    // The kind lines are honest.
-    await expect(entries.nth(0).getByText("Article", { exact: true })).toBeVisible();
+    // The metalines are the library row's (issue #246): a whole article
+    // shows its source badge (no "Article" word, as in the library), the
+    // book its honest kind.
+    await expect(entries.nth(0).locator(".source-badge")).toBeVisible();
+    await expect(entries.nth(0).getByText("Article", { exact: true })).toHaveCount(0);
     await expect(entries.nth(1).getByText("Book", { exact: true })).toBeVisible();
 
     // The list itself persists across reload (ordered membership).
@@ -601,15 +610,15 @@ test.describe("Lists (issues #242, #246)", () => {
 
 // ── Issue #243 — editing the arrangement: reorder, remove, delete ──────────
 //
-//   - DISC-243-01 — KEYBOARD reorder: Enter on a row's Move control flips
-//     the order, the ONE polite region announces the outcome WITH the new
-//     position, focus stays on the same entry's control (the reader can
-//     keep pressing), and the flipped order persists across reload. The
-//     accessible names carry position ("position 1 of 2") — orientation
-//     feedback in the ONE name the screen reader speaks.
-//   - DISC-243-02 — POINTER reorder: the same controls by click; the
-//     first/last boundaries DISABLE their control visibly (Move up on the
-//     first row, Move down on the last).
+//   - DISC-243-01 — KEYBOARD reorder: Enter on a row's ⋯, then on its Move
+//     item, flips the order, the ONE polite region announces the outcome
+//     WITH the new position, focus follows the moved entry's ⋯ (the reader
+//     can keep pressing), and the flipped order persists across reload.
+//     The accessible names carry position ("position 1 of 2") —
+//     orientation feedback in the ONE name the screen reader speaks.
+//   - DISC-243-02 — POINTER reorder: the same items by click; the
+//     first/last boundaries leave the move OUT of the menu (no Move up on
+//     the first row, no Move down on the last — issue #246).
 //   - DISC-243-03 — reorder + membership edits NEVER touch reading state:
 //     after a move and a removal the article still opens at its seeded
 //     position with its seeded highlight rendering (ADR 0001/0011 — the
@@ -706,11 +715,7 @@ test.describe("Collections editing (issue #243)", () => {
     await addReadingsToOpenList(page, titles);
   }
 
-  function entryRow(page: Page, title: string): Locator {
-    return page.locator(".collection-entry", { hasText: title });
-  }
-
-  test("keyboard reorder: Enter moves, the announcement carries the new position, focus stays, reload persists (DISC-243-01)", async ({
+  test("keyboard reorder: Enter moves from the ⋯ menu, the announcement carries the new position, focus follows the entry, reload persists (DISC-243-01)", async ({
     page,
   }) => {
     await seedLibrary(page);
@@ -722,23 +727,29 @@ test.describe("Collections editing (issue #243)", () => {
     await expect(entries.nth(0).getByRole("link", { name: ARTICLE_TITLE })).toBeVisible();
 
     // The accessible names carry the position — orientation feedback in
-    // the ONE name the screen reader speaks.
-    const moveDown = entryRow(page, ARTICLE_TITLE).getByRole("button", {
-      name: `Move ${ARTICLE_TITLE} down — position 1 of 2`,
-    });
+    // the ONE name the screen reader speaks. The boundary rules a move OUT
+    // of the menu: the first row offers no Move up, the last no Move down.
+    const firstMenu = await openEntryActions(page, ARTICLE_TITLE);
+    await expect(
+      firstMenu.getByRole("button", { name: `Move down: ${ARTICLE_TITLE}, position 1 of 2` }),
+    ).toBeVisible();
+    await expect(firstMenu.getByRole("button", { name: /^Move up/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(entryActionsButton(page, ARTICLE_TITLE)).toBeFocused();
+    const lastMenu = await openEntryActions(page, BOOK_TITLE);
+    await expect(lastMenu.getByRole("button", { name: /^Move down/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // KEYBOARD: Enter on the first row's ⋯, Tab to Move down, Enter.
+    const firstTrigger = entryActionsButton(page, ARTICLE_TITLE);
+    await firstTrigger.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
     await expect(
       entryRow(page, ARTICLE_TITLE).getByRole("button", {
-        name: `Move ${ARTICLE_TITLE} up — position 1 of 2`,
+        name: `Move down: ${ARTICLE_TITLE}, position 1 of 2`,
       }),
-    ).toBeDisabled();
-    await expect(
-      entryRow(page, BOOK_TITLE).getByRole("button", {
-        name: `Move ${BOOK_TITLE} down — position 2 of 2`,
-      }),
-    ).toBeDisabled();
-
-    // KEYBOARD: focus the first row's Move down control, press Enter.
-    await moveDown.focus();
+    ).toBeFocused();
     await page.keyboard.press("Enter");
 
     // The ONE polite region announces the outcome WITH the new position.
@@ -748,16 +759,18 @@ test.describe("Collections editing (issue #243)", () => {
     // The order flipped.
     await expect(entries.nth(0).getByRole("link", { name: BOOK_TITLE })).toBeVisible();
     await expect(entries.nth(1).getByRole("link", { name: ARTICLE_TITLE })).toBeVisible();
-    // FOCUS STAYS on the moved entry — the entry landed LAST so its Move
-    // down disabled itself (Chromium blurs a freshly-disabled control),
-    // and the handoff lands its OPPOSITE control: the enabled Move up.
-    const movedRow = entryRow(page, ARTICLE_TITLE);
+    // FOCUS FOLLOWS the moved entry: its ⋯ button (now in the last row),
+    // whose menu now offers Move up at the new position and no Move down.
     await expect(
-      movedRow.getByRole("button", { name: `Move ${ARTICLE_TITLE} up — position 2 of 2` }),
+      entries.nth(1).getByRole("button", { name: `More actions for ${ARTICLE_TITLE}` }),
     ).toBeFocused();
+    await page.keyboard.press("Enter");
+    const movedMenu = entryRow(page, ARTICLE_TITLE).locator(".overflow-menu-list");
     await expect(
-      movedRow.getByRole("button", { name: `Move ${ARTICLE_TITLE} down — position 2 of 2` }),
-    ).toBeDisabled();
+      movedMenu.getByRole("button", { name: `Move up: ${ARTICLE_TITLE}, position 2 of 2` }),
+    ).toBeVisible();
+    await expect(movedMenu.getByRole("button", { name: /^Move down/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     // PERSISTENCE: the flipped order survives a reload.
     await page.reload();
     await expect(listHeading(page, "Order practice")).toBeVisible();
@@ -770,33 +783,32 @@ test.describe("Collections editing (issue #243)", () => {
     ).toBeVisible();
   });
 
-  test("pointer reorder: click moves the last entry up; boundary controls stay disabled (DISC-243-02)", async ({
+  test("pointer reorder: click moves the last entry up; boundary moves are absent from the menu (DISC-243-02)", async ({
     page,
   }) => {
     await seedLibrary(page);
     await createListWith(page, "Click order", [ARTICLE_TITLE, BOOK_TITLE]);
     const entries = page.locator(".collection-entry");
 
-    // POINTER: click the SECOND (last) row's Move up control.
-    await entryRow(page, BOOK_TITLE)
-      .getByRole("button", { name: `Move ${BOOK_TITLE} up — position 2 of 2` })
-      .click();
+    // POINTER: click the SECOND (last) row's ⋯, then Move up.
+    await chooseEntryAction(page, BOOK_TITLE, `Move up: ${BOOK_TITLE}, position 2 of 2`);
 
     await expect(
       page.getByText(`Moved up — “${BOOK_TITLE}” is now position 1 of 2.`),
     ).toBeVisible();
     await expect(entries.nth(0).getByRole("link", { name: BOOK_TITLE })).toBeVisible();
-    // The same control now sits at position 1 with Move up disabled (the
-    // first-row boundary), and the article's Move up re-enabled.
+    // Focus follows the moved entry's ⋯; its menu at position 1 has no
+    // Move up (the first-row boundary), and the article's gains Move up.
+    await expect(entryActionsButton(page, BOOK_TITLE)).toBeFocused();
+    const bookMenu = await openEntryActions(page, BOOK_TITLE);
     await expect(
-      entryRow(page, BOOK_TITLE).getByRole("button", {
-        name: "Move Collected Harbor Works up — position 1 of 2",
-      }),
-    ).toBeDisabled();
+      bookMenu.getByRole("button", { name: "Move down: Collected Harbor Works, position 1 of 2" }),
+    ).toBeVisible();
+    await expect(bookMenu.getByRole("button", { name: /^Move up/ })).toHaveCount(0);
+    await entryActionsButton(page, BOOK_TITLE).click(); // the button toggles the menu shut
+    const articleMenu = await openEntryActions(page, ARTICLE_TITLE);
     await expect(
-      entryRow(page, ARTICLE_TITLE).getByRole("button", {
-        name: `Move ${ARTICLE_TITLE} up — position 2 of 2`,
-      }),
+      articleMenu.getByRole("button", { name: `Move up: ${ARTICLE_TITLE}, position 2 of 2` }),
     ).toBeEnabled();
   });
 
@@ -836,23 +848,19 @@ test.describe("Collections editing (issue #243)", () => {
     await createListWith(page, "Edit target", [KEEPER_TITLE]);
     await createListWith(page, "Keeper", [KEEPER_TITLE]);
     await openList(page, "Edit target");
-    // Reorder needs a second entry (a sole entry's controls are boundary-
-    // disabled): add the book, move the keeper reading down, remove it.
+    // Reorder needs a second entry (a sole entry's menu offers no move):
+    // add the book, move the keeper reading down, remove it.
     await page.getByRole("button", { name: "Add readings" }).click();
     const dialog = page.getByRole("dialog");
     await page.fill("#add-reading-search", BOOK_TITLE);
     await dialog.getByRole("button", { name: `Add ${BOOK_TITLE}` }).click();
     await dialog.getByRole("button", { name: "Done" }).click();
-    await entryRow(page, KEEPER_TITLE)
-      .getByRole("button", { name: new RegExp(`Move ${KEEPER_TITLE} down — position 1 of 2`) })
-      .click();
+    await chooseEntryAction(page, KEEPER_TITLE, `Move down: ${KEEPER_TITLE}, position 1 of 2`);
     await expect(
       page.getByText(`Moved down — “${KEEPER_TITLE}” is now position 2 of 2.`),
     ).toBeVisible();
     // REMOVE the keeper entry from this list.
-    await entryRow(page, KEEPER_TITLE)
-      .getByRole("button", { name: `Remove ${KEEPER_TITLE} from this list` })
-      .click();
+    await chooseEntryAction(page, KEEPER_TITLE, `Remove from list: ${KEEPER_TITLE}`);
     await expect(
       page.getByText(`Removed “${KEEPER_TITLE}” from this list. It stays in your library.`),
     ).toBeVisible();
@@ -880,9 +888,7 @@ test.describe("Collections editing (issue #243)", () => {
     await createListWith(page, "Shared keeper", [ARTICLE_TITLE]);
     await openList(page, "Trim me");
     // REMOVE the first entry (the article) — pointer path.
-    await entryRow(page, ARTICLE_TITLE)
-      .getByRole("button", { name: `Remove ${ARTICLE_TITLE} from this list` })
-      .click();
+    await chooseEntryAction(page, ARTICLE_TITLE, `Remove from list: ${ARTICLE_TITLE}`);
 
     // The announcement names the preservation honestly.
     await expect(
@@ -912,9 +918,10 @@ test.describe("Collections editing (issue #243)", () => {
     await seedLibrary(page);
     await createListWith(page, "One and only", [ARTICLE_TITLE]);
 
-    await entryRow(page, ARTICLE_TITLE)
-      .getByRole("button", { name: `Remove ${ARTICLE_TITLE} from this list` })
-      .click();
+    // A sole entry's menu offers no move at all — only Remove from list.
+    const soleMenu = await openEntryActions(page, ARTICLE_TITLE);
+    await expect(soleMenu.getByRole("button", { name: /^Move/ })).toHaveCount(0);
+    await soleMenu.getByRole("button", { name: `Remove from list: ${ARTICLE_TITLE}` }).click();
     await expect(
       page.getByText(`Removed “${ARTICLE_TITLE}” from this list. It stays in your library.`),
     ).toBeVisible();
@@ -938,12 +945,17 @@ test.describe("Collections editing (issue #243)", () => {
     await createListWith(page, "Doomed plan", [ARTICLE_TITLE]);
     await createListWith(page, "Survivor plan", [ARTICLE_TITLE]);
     await openList(page, "Doomed plan");
-    const trigger = page.getByRole("button", { name: "Delete list", exact: true });
+    // Delete list lives in the list's ⋯ menu (issue #246); the menu hands
+    // focus back to its ⋯ button before the confirm opens, so that button
+    // is the trigger focus returns to.
+    const trigger = listActionsButton(page, "Doomed plan");
+    await expect(page.getByRole("button", { name: "Delete list", exact: true })).toHaveCount(0);
 
     // CANCEL: the confirm opens focused on the SAFE action (Keep list —
     // Pitfall 8); Esc keeps everything and restores the trigger's focus.
     await trigger.focus();
     await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Delete list", exact: true }).press("Enter");
     // role="alertdialog" — the destructive-confirm ARIA role (the
     // BookRemoveConfirm discipline; getByRole("dialog") must not match).
     const dialog = page.getByRole("alertdialog");
@@ -962,7 +974,7 @@ test.describe("Collections editing (issue #243)", () => {
 
     // CONFIRM: the destructive button is the ONLY deleteCollection call
     // site (Pitfall 8); deleting the list preserves the reading.
-    await trigger.click();
+    await chooseListAction(page, "Doomed plan", "Delete list");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Delete list", exact: true }).click();
     // The announcement names the preservation; the library sections return
@@ -986,7 +998,7 @@ test.describe("Collections editing (issue #243)", () => {
     await seedLibrary(page);
     await createListWith(page, "Last plan", [ARTICLE_TITLE]);
 
-    await page.getByRole("button", { name: "Delete list", exact: true }).click();
+    await chooseListAction(page, "Last plan", "Delete list");
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Delete list", exact: true })
@@ -1073,20 +1085,26 @@ test.describe("Collections editing (issue #243)", () => {
     const entries = page.locator(".collection-entry");
 
     // MOVE failure: the abort rolls the reorder back — the announcement is
-    // the honest error, the seeded order is untouched, and the pressed
-    // control keeps focus for retry.
+    // the honest error, the seeded order is untouched, and the entry's ⋯
+    // (where the menu returned focus) keeps it for retry.
     await armPut();
-    const retryMove = entryRow(page, BOOK_TITLE).getByRole("button", {
-      name: `Move ${BOOK_TITLE} up — position 2 of 2`,
+    const retryTrigger = entryActionsButton(page, BOOK_TITLE);
+    const moveUpItem = entryRow(page, BOOK_TITLE).getByRole("button", {
+      name: `Move up: ${BOOK_TITLE}, position 2 of 2`,
     });
-    await retryMove.focus();
+    await retryTrigger.focus();
     await page.keyboard.press("Enter");
+    await moveUpItem.press("Enter");
     await expect(page.getByText(`Couldn't move “${BOOK_TITLE}”. Try again.`)).toBeVisible();
-    await expect(retryMove).toBeFocused();
+    await expect(retryTrigger).toBeFocused();
     await expect(entries).toHaveCount(2);
     await expect(entries.nth(0).getByRole("link", { name: ARTICLE_TITLE })).toBeVisible();
 
-    // The calm next step WORKS without finding the control again.
+    // The calm next step WORKS without finding the control again: Enter
+    // reopens the same menu, Tab reaches Move up, Enter retries.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(moveUpItem).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(
       page.getByText(`Moved up — “${BOOK_TITLE}” is now position 1 of 2.`),
@@ -1094,19 +1112,20 @@ test.describe("Collections editing (issue #243)", () => {
 
     // REMOVE failure: the abort leaves the entry in place, honestly named.
     await armPut();
-    const retryRemove = entryRow(page, ARTICLE_TITLE).getByRole("button", {
-      name: `Remove ${ARTICLE_TITLE} from this list`,
-    });
-    await retryRemove.focus();
+    const removeTrigger = entryActionsButton(page, ARTICLE_TITLE);
+    await removeTrigger.focus();
     await page.keyboard.press("Enter");
+    await entryRow(page, ARTICLE_TITLE)
+      .getByRole("button", { name: `Remove from list: ${ARTICLE_TITLE}` })
+      .press("Enter");
     await expect(page.getByText(`Couldn't remove “${ARTICLE_TITLE}”. Try again.`)).toBeVisible();
-    await expect(retryRemove).toBeFocused();
+    await expect(removeTrigger).toBeFocused();
     await expect(entries).toHaveCount(2);
 
     // DELETE failure: the confirm dialog STAYS OPEN with its error line —
     // never a success lie (issue #98); canceling then leaves the list in
     // place.
-    await page.getByRole("button", { name: "Delete list", exact: true }).click();
+    await chooseListAction(page, "Fragile plan", "Delete list");
     const alert = page.getByRole("alertdialog");
     await expect(alert).toBeVisible();
     await armDelete();
@@ -1177,8 +1196,9 @@ test.describe("Collections editing (issue #243)", () => {
     await addDialog.getByRole("button", { name: "Done" }).click();
     await expect(addDialog).not.toBeVisible();
     await expect(addReadings).toBeFocused();
+    await entryActionsButton(page, ARTICLE_TITLE).press("Enter");
     await entryRow(page, ARTICLE_TITLE)
-      .getByRole("button", { name: `Remove ${ARTICLE_TITLE} from this list` })
+      .getByRole("button", { name: `Remove from list: ${ARTICLE_TITLE}` })
       .press("Enter");
     await expect(
       page.getByText(`Removed “${ARTICLE_TITLE}” from this list. It stays in your library.`),
@@ -1188,9 +1208,10 @@ test.describe("Collections editing (issue #243)", () => {
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Add readings" })).toBeFocused();
 
-    // KEYBOARD delete: Enter on Delete list, then Enter on the
-    // alertdialog's destructive action. Focus lands on the library h1 and
-    // the reading itself stays in the library.
+    // KEYBOARD delete: Enter on the list's ⋯, Enter on Delete list, then
+    // Enter on the alertdialog's destructive action. Focus lands on the
+    // library h1 and the reading itself stays in the library.
+    await listActionsButton(page, "Keyboard exit").press("Enter");
     await page.getByRole("button", { name: "Delete list", exact: true }).press("Enter");
     const alert = page.getByRole("alertdialog");
     await expect(alert).toBeVisible();

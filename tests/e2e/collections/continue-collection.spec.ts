@@ -44,7 +44,7 @@ import { wipeDatabase } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { readPagination, waitForPaginationSettled } from "../pagination/_harness";
 import { LIBRARY_HEADING } from "../_library";
-import { gotoList, listHeading } from "../_lists";
+import { chooseEntryAction, chooseListAction, gotoList, listHeading } from "../_lists";
 
 // ── Node-side corpus builders (the completion-spec corpus shape) ────────────
 
@@ -440,10 +440,10 @@ test.describe("continue collection (issue #247)", () => {
     await page.locator('a.collection-entry-link[href*="winter-essay-b"]').click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);
     // …then REORDER the plan from the detail view: B moves to position 1
-    // (the keyboard control — the AC's both-interactions discipline).
+    // (the entry's ⋯ menu Move up — the AC's both-interactions discipline).
     await page.goto(`${BASE}/#/lists/${planId}`);
     await expect(listHeading(page, "Winter plan")).toBeVisible();
-    await page.getByRole("button", { name: /Move Second Harbor Essay up/ }).click();
+    await chooseEntryAction(page, "Second Harbor Essay", /^Move up: Second Harbor Essay,/);
     await expect(page.locator(".collection-entry-link").first()).toContainText(
       "Second Harbor Essay",
     );
@@ -604,7 +604,7 @@ test.describe("continue collection (issue #247)", () => {
     // dialog (the write is grep-isolated in the dialog — issue #243's
     // Pitfall 8).
     await gotoList(page, planId, "Winter plan");
-    await page.getByRole("button", { name: "Delete list", exact: true }).click();
+    await chooseListAction(page, "Winter plan", "Delete list");
     // role="alertdialog" — the destructive-confirm ARIA role (the DISC-243-06 shape).
     await page
       .getByRole("alertdialog")

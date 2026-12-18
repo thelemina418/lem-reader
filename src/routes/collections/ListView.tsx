@@ -22,24 +22,27 @@
 //     your library") — never a dead link, never a silent omission.
 //   - Membership outcomes announce through the view's ONE StatusRegion.
 //
-// Issue #243 — membership editing:
-//   - Each entry row carries its own Move up / Move down / Remove controls
-//     — buttons work identically by pointer AND keyboard (drag is
-//     deliberately NOT offered — it cannot be the only method, and buttons
-//     are the one method both inputs share, with per-control position in
+// Issue #243 — membership editing (issue #246 — in the library row's
+// family: each entry row shows the quiet mark-finished check and one ⋯
+// menu, the shared OverflowMenu the library rows use):
+//   - Each entry's ⋯ menu carries Move up / Move down / Remove from list —
+//     ordinary buttons that work identically by pointer AND keyboard (drag
+//     is deliberately NOT offered — it cannot be the only method, and
+//     buttons are the one method both inputs share, with the position in
 //     the accessible name as the orientation feedback).
-//   - Boundary honesty: the first row's Move up and the last row's Move
-//     down are DISABLED (the boundary is visible before it is pressed).
+//   - Boundary honesty: the first row's menu has no Move up and the last
+//     row's no Move down (an unavailable move is absent, not offered).
 //   - The move/remove writes go through the store seam's ONE transaction
 //     (moveCollectionEntry / removeCollectionEntry) — list-row-only writes
 //     (ADR 0011): editing the arrangement can never touch a reading,
 //     position, highlight, note, or completion row.
-//   - Focus after a MOVE stays on the same control; focus after a REMOVE
-//     hands off to the neighbor row's TITLE LINK (never a destructive
-//     control), else the previous row, else — the list just emptied — the
-//     stable Add affordance.
+//   - Focus after a MOVE follows the moved entry's ⋯ button (the menu's
+//     choose() put it there; the keyed row reorder can drop it, so the
+//     handoff re-lands it); focus after a REMOVE hands off to the neighbor
+//     row's TITLE LINK (never a destructive control), else the previous
+//     row, else — the list just emptied — the stable Add affordance.
 //
-// Issue #15 — "Import into list" beside Add readings opens the app's ONE
+// Issue #15 — "Import into list…" in the list's ⋯ menu opens the app's ONE
 // ordinary import dialog aimed at this list. The landed outcome comes back
 // here: this view owns the status announcement and the focus handoff to the
 // new entry. A NEW save waits for the invalidated library snapshot before
@@ -70,6 +73,9 @@ import { collectionProgress, type EntryCompletionInputs } from "../../content/co
 import { recordCompletion } from "../../persistence/completionsStore";
 import { invalidateLibrarySnapshot } from "../../ingestion/library/librarySnapshotBus";
 import { ReadingStateButton } from "../../ingestion/library/ReadingStateButton";
+import { SourceBadge } from "../../ingestion/library/SourceBadge";
+import { OverflowMenu } from "../../ui/OverflowMenu";
+import { CheckIcon, EditIcon } from "../../ui/icons";
 // Issue #247 — the remembered active entry (navigation context — ADR 0011,
 // never a second saved position) and the ONE Continue selection algebra.
 import {
@@ -197,16 +203,14 @@ export function ListView({
   // edit controls are disabled (a calm, serial editing session — a
   // collection put is a few milliseconds; no reader-visible queueing).
   const [editPending, setEditPending] = useState(false);
-  // The post-commit focus handoff. Chromium BLURS a focused button the
-  // moment it becomes disabled — so a move that lands its entry at a
-  // boundary (disabling the pressed control) must re-focus deliberately:
-  // the same entry's control in the direction of travel, or — when that
-  // one disabled itself — its opposite control. Removal hands to the
-  // captured neighbor's title link. Set after the write lands; consumed
-  // by the effect BELOW once React commits the reorder (effects run after
-  // the DOM update — never a race against the keyed row swap).
+  // The post-commit focus handoff. A move re-lands focus on the moved
+  // entry's ⋯ button (the keyed row reorder moves its <li>, which can drop
+  // focus to the body). Removal hands to the captured neighbor's title
+  // link. Set after the write lands; consumed by the effect BELOW once
+  // React commits the reorder (effects run after the DOM update — never a
+  // race against the keyed row swap).
   type FocusHandoff =
-    | { kind: "move"; entryId: string; direction: "up" | "down" }
+    | { kind: "move"; entryId: string }
     | { kind: "removed" }
     | { kind: "imported"; entryId: string }
     | { kind: "retry"; trigger: HTMLButtonElement };
@@ -238,28 +242,17 @@ export function ListView({
     addButtonRef.current?.focus();
   }, []);
 
-  // Consume the handoff AFTER the commit. The move branch prefers the
-  // control in the direction of travel while it is enabled; at the landed
-  // boundary it disabled itself, so the OPPOSITE control (always enabled
-  // there) takes focus — the reader stays on their entry either way.
+  // Consume the handoff AFTER the commit. The move branch lands on the
+  // moved entry's ⋯ button — the same control the reader pressed through,
+  // so a second Enter reopens the menu for the next step of travel.
   useEffect(() => {
     if (focusHandoff === null) return;
     if (focusHandoff.kind === "move") {
-      const row = document.querySelector<HTMLElement>(
-        `li.collection-entry[data-entry-id="${focusHandoff.entryId}"]`,
-      );
-      const other = focusHandoff.direction === "up" ? "down" : "up";
-      const preferred = row?.querySelector<HTMLButtonElement>(
-        `[data-direction="${focusHandoff.direction}"]`,
-      );
-      const fallback = row?.querySelector<HTMLButtonElement>(`[data-direction="${other}"]`);
-      const target =
-        preferred !== null && preferred?.disabled === false
-          ? preferred
-          : fallback !== null && fallback?.disabled === false
-            ? fallback
-            : null;
-      target?.focus();
+      document
+        .querySelector<HTMLButtonElement>(
+          `li.collection-entry[data-entry-id="${focusHandoff.entryId}"] .collection-entry-more-toggle`,
+        )
+        ?.focus();
     } else if (focusHandoff.kind === "removed") {
       focusNearRemovedEntry();
     } else if (focusHandoff.kind === "imported") {
@@ -308,8 +301,8 @@ export function ListView({
         setCollection(result.collection);
         setAnnouncement(announceMoved(result.collection));
       } else if (result.outcome === "no-move") {
-        // The boundary controls are disabled at the edges, so this path
-        // is defensive — honesty still: a calm already-there line, and
+        // The boundary moves are absent at the edges, so this path is
+        // defensive — honesty still: a calm already-there line, and
         // NO write (the seam never bumped updatedAt for it).
         setAnnouncement("That reading is already at that position.");
       } else {
@@ -357,9 +350,9 @@ export function ListView({
       `Couldn't move “${title}”. Try again.`,
     ).then((result) => {
       // Only a LANDED move hands focus (see the FocusHandoff effect): the
-      // pressed control may have disabled itself at the landed boundary.
+      // keyed reorder can drop focus from the moved entry's ⋯ button.
       if (result?.outcome === "moved") {
-        setFocusHandoff({ kind: "move", entryId: entry.id, direction });
+        setFocusHandoff({ kind: "move", entryId: entry.id });
       }
     });
   }
@@ -540,30 +533,61 @@ export function ListView({
 
   return (
     <section className="list-view" aria-labelledby="list-view-heading">
+      {/* Issue #246 — the list's own head in the masthead's voice: the name
+          as the heading, a quiet pencil to rename it (the masthead's Rename
+          library glyph), and one ⋯ menu for the less frequent actions. */}
       <div className="list-view-head">
         <h2 id="list-view-heading" ref={headingRef} tabIndex={-1}>
           {collection.name}
         </h2>
-        <div className="list-view-manage">
-          <button
-            type="button"
-            className="btn btn-quiet list-rename-button"
-            onClick={() => setRenameOpen(true)}
-            aria-haspopup="dialog"
-          >
-            Rename <span className="visually-hidden">list</span>
-          </button>
-          {/* The deleteCollection write is grep-isolated inside
-              DeleteCollectionConfirm (Pitfall 8). */}
-          <button
-            type="button"
-            className="btn btn-quiet list-delete-button"
-            onClick={() => setDeleteOpen(true)}
-            aria-haspopup="dialog"
-          >
-            Delete <span className="visually-hidden">list</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn btn-icon list-rename-button"
+          onClick={() => setRenameOpen(true)}
+          aria-haspopup="dialog"
+          aria-label="Rename list"
+          title="Rename list"
+        >
+          <EditIcon />
+        </button>
+        <OverflowMenu
+          label={`List actions for ${collection.name}`}
+          className="list-view-more"
+          triggerClassName="list-view-more-toggle"
+        >
+          {({ choose }) => (
+            <>
+              {/* Issue #15 — bring something new straight into this list
+                  (the ordinary import flow, aimed here). */}
+              {onImportIntoCollection !== undefined && (
+                <li>
+                  <button
+                    type="button"
+                    className="btn overflow-menu-item collection-import-button"
+                    aria-haspopup="dialog"
+                    onClick={() => choose(handleOpenImport)}
+                  >
+                    Import into list…
+                  </button>
+                </li>
+              )}
+              {/* The deleteCollection write is grep-isolated inside
+                  DeleteCollectionConfirm (Pitfall 8). choose() returns
+                  focus to the ⋯ button first, so the confirm restores
+                  focus to a control that still exists. */}
+              <li>
+                <button
+                  type="button"
+                  className="btn overflow-menu-item overflow-menu-item-destructive list-delete-button"
+                  aria-haspopup="dialog"
+                  onClick={() => choose(() => setDeleteOpen(true))}
+                >
+                  Delete list
+                </button>
+              </li>
+            </>
+          )}
+        </OverflowMenu>
       </div>
       <StatusRegion>
         {announcement !== null &&
@@ -585,48 +609,35 @@ export function ListView({
                 {progress.finished} of {progress.total} finished
               </p>
             </div>
-            {/* Issue #247 — the Continue control: the plan's primary action
-            (the resume rules re-derive at press time). A COMPLETED plan shows
-            completion instead of silently restarting; an EMPTY collection
-            shows neither — the no-content state below is its answer
-            (distinct outcomes, issue #247 AC). */}
-            {entries.length > 0 ? (
-              planComplete ? (
-                <p className="collection-complete">You’ve finished this list.</p>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary collection-continue-button"
-                  aria-label="Continue this list"
-                  onClick={() => void handleContinue()}
-                >
-                  Continue
-                </button>
-              )
-            ) : null}
-            {/* Issue #15 — the two ways in sit together: pick from the
-                library (Add readings) or bring in something new (Import
-                into collection — the ordinary import flow). */}
             <div className="collection-add-actions">
+              {/* Issue #247 — the Continue control: the list's ONE primary
+                  action (the resume rules re-derive at press time). A
+                  COMPLETED list shows completion instead of silently
+                  restarting; an EMPTY list shows neither — the no-content
+                  state below is its answer (distinct outcomes, #247 AC). */}
+              {entries.length > 0 ? (
+                planComplete ? (
+                  <p className="collection-complete">You’ve finished this list.</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary collection-continue-button"
+                    aria-label="Continue this list"
+                    onClick={() => void handleContinue()}
+                  >
+                    Continue
+                  </button>
+                )
+              ) : null}
               <button
                 type="button"
                 ref={addButtonRef}
-                className="btn btn-primary collection-add-button"
+                className="btn btn-quiet collection-add-button"
                 onClick={() => setAddOpen(true)}
                 aria-haspopup="dialog"
               >
                 Add readings
               </button>
-              {onImportIntoCollection !== undefined && (
-                <button
-                  type="button"
-                  className="btn btn-quiet collection-import-button"
-                  onClick={handleOpenImport}
-                  aria-haspopup="dialog"
-                >
-                  Import into list
-                </button>
-              )}
             </div>
           </div>
           {entries.length === 0 ? (
@@ -640,108 +651,163 @@ export function ListView({
             <div className="list-view-entries">
               <ol className="collection-entries" aria-labelledby="collection-entries-heading">
                 {entries.map((entry, i) => {
-                  // The ONE resolution — title, kind line, link, and the
-                  // shared finished truth derive together (issues #244/#246;
-                  // chapter entries carry their parent work/book in the kind
-                  // line, stale destinations their own honesty line).
-                  const { href, title, kindLine, finished } = resolveCollectionEntry(entry, lookup);
+                  // The ONE resolution — title, kind line, link, author,
+                  // and the shared finished truth derive together (issues
+                  // #244/#246; chapter entries carry their parent work/book
+                  // in the kind line, stale destinations their own honesty
+                  // line).
+                  const { href, title, kindLine, finished, author, sourceArticle } =
+                    resolveCollectionEntry(entry, lookup);
                   // The accessible-name title: entries whose target left
                   // the library still deserve a named control.
                   const rowTitle = title ?? "this reading";
+                  const position = `position ${i + 1} of ${entries.length}`;
                   return (
-                    <li key={entry.id} className="collection-entry" data-entry-id={entry.id}>
-                      <div className="collection-entry-main">
-                        {href !== null ? (
-                          <a
-                            className="collection-entry-link"
-                            href={`${href}${collectionContextSuffix({
-                              collectionId: collection.id,
-                              entryId: entry.id,
-                            })}`}
-                            onClick={() => {
-                              // Issue #247 — opening a row IS reading within
-                              // the collection: remember the entry (navigation
-                              // context — ADR 0011, never a passage position).
-                              // Fire-and-forget: a failed write degrades
-                              // Continue to its first-unfinished fallback.
-                              void setCollectionActiveEntry(collection.id, entry.id).catch(
-                                () => {},
-                              );
-                            }}
+                    <li
+                      key={entry.id}
+                      className="library-row collection-entry"
+                      data-entry-id={entry.id}
+                    >
+                      {/* Issue #246 — the library row's anatomy (LibraryRow):
+                          the title over ONE quiet metaline, the action
+                          cluster on the inline end. The ordered list's
+                          marker (a quiet counter) is the order. */}
+                      <article>
+                        <div className="library-row-main collection-entry-main">
+                          <h4>
+                            {href !== null ? (
+                              <a
+                                className="library-card-link collection-entry-link"
+                                href={`${href}${collectionContextSuffix({
+                                  collectionId: collection.id,
+                                  entryId: entry.id,
+                                })}`}
+                                onClick={() => {
+                                  // Issue #247 — opening a row IS reading
+                                  // within the list: remember the entry
+                                  // (navigation context — ADR 0011, never a
+                                  // passage position). Fire-and-forget: a
+                                  // failed write degrades Continue to its
+                                  // first-unfinished fallback.
+                                  void setCollectionActiveEntry(collection.id, entry.id).catch(
+                                    () => {},
+                                  );
+                                }}
+                              >
+                                {title ?? "Untitled"}
+                              </a>
+                            ) : (
+                              // tabIndex=-1 — the removal focus handoff's
+                              // honest neighbor target (focusable when
+                              // handed focus, out of the Tab order
+                              // otherwise).
+                              <span className="collection-entry-unavailable" tabIndex={-1}>
+                                {title ?? "No longer in your library"}
+                              </span>
+                            )}
+                          </h4>
+                          {/* The library row's metaline: author, then the
+                              source badge for a whole article (its kind
+                              needs no word — the library rows say none),
+                              else the honest kind line (Book, the chapter's
+                              parent work/book, or the stale-target line). */}
+                          <div className="library-card-meta">
+                            {href !== null && author && (
+                              <p className="meta library-row-author">{author}</p>
+                            )}
+                            {href !== null && sourceArticle ? (
+                              <SourceBadge article={sourceArticle} />
+                            ) : (
+                              <p className="meta collection-entry-kind">{kindLine}</p>
+                            )}
+                          </div>
+                          {/* Issue #246 — the shared completion mark: the
+                              library rows' quiet "Finished" pill on finished
+                              rows; unfinished rows stay silent here (their
+                              check's name says the action). */}
+                          {finished && (
+                            <p className="meta finished-mark collection-entry-finished">
+                              <CheckIcon />
+                              Finished
+                            </p>
+                          )}
+                        </div>
+                        <div className="library-row-actions collection-entry-actions">
+                          {/* Issue #246 — the explicit finished/unfinished
+                              correction (THE ONE shared record — the
+                              correction propagates to every list
+                              referencing the target by construction), as
+                              the library row's quiet check. Linked rows
+                              only: a target absent from the library has
+                              nothing to correct. */}
+                          {href !== null && (
+                            <ReadingStateButton
+                              labels={{ mark: "Mark finished", unmark: "Mark unfinished" }}
+                              title={rowTitle}
+                              isRead={finished}
+                              onChange={(read) => handleCompletionToggle(entry, rowTitle, read)}
+                            />
+                          )}
+                          {/* The per-entry membership actions (issue #243)
+                              behind one ⋯: each name starts with its visible
+                              words (label-in-name — the reading-state
+                              check's "Mark finished: <title>" shape), then
+                              the entry title AND its position
+                              (the orientation feedback, in the ONE name the
+                              screen reader speaks). A move the boundary
+                              rules out is absent. */}
+                          <OverflowMenu
+                            label={`More actions for ${rowTitle}`}
+                            className="library-row-more"
+                            triggerClassName="library-row-more-toggle collection-entry-more-toggle"
+                            menuClassName="library-row-more-list"
                           >
-                            {title ?? "Untitled"}
-                          </a>
-                        ) : (
-                          // tabIndex=-1 — the removal focus handoff's
-                          // honest neighbor target (focusable when handed
-                          // focus, out of the Tab order otherwise).
-                          <span className="collection-entry-unavailable" tabIndex={-1}>
-                            {title ?? "No longer in your library"}
-                          </span>
-                        )}
-                        <span className="meta">{kindLine}</span>
-                        {/* Issue #246 — the shared completion mark: a quiet
-                            "Finished" chip on finished rows; unfinished rows
-                            stay silent here (their control's label names the
-                            action — spare-chrome silence at zero). */}
-                        {finished && <span className="collection-entry-finished">Finished</span>}
-                      </div>
-                      {/* The per-row membership controls (issue #243): the
-                          visible labels name the honest action; the
-                          accessible names carry the entry title AND the
-                          position (the AC's orientation feedback, in the
-                          ONE name the screen reader speaks). The first /
-                          last boundaries disable their control visibly
-                          BEFORE it is pressed. */}
-                      <div className="collection-entry-actions">
-                        {/* Issue #246 — the explicit finished/unfinished
-                            correction control (THE ONE shared record — the
-                            correction propagates to every collection
-                            referencing the target by construction). Linked
-                            rows only: a target absent from the library has
-                            nothing to correct. The accessible name carries
-                            the entry title (the ONE name the screen reader
-                            speaks); the optimistic label + honest failure
-                            line are the library row's own machinery. */}
-                        {href !== null && (
-                          <ReadingStateButton
-                            variant="text"
-                            labels={{ mark: "Mark finished", unmark: "Mark unfinished" }}
-                            title={rowTitle}
-                            isRead={finished}
-                            onChange={(read) => handleCompletionToggle(entry, rowTitle, read)}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          data-direction="up"
-                          className="btn btn-quiet collection-entry-move"
-                          disabled={editPending || i === 0}
-                          aria-label={`Move ${rowTitle} up — position ${i + 1} of ${entries.length}`}
-                          onClick={() => handleMove(entry, i - 1)}
-                        >
-                          <span aria-hidden="true">↑</span> Move up
-                        </button>
-                        <button
-                          type="button"
-                          data-direction="down"
-                          className="btn btn-quiet collection-entry-move"
-                          disabled={editPending || i === entries.length - 1}
-                          aria-label={`Move ${rowTitle} down — position ${i + 1} of ${entries.length}`}
-                          onClick={() => handleMove(entry, i + 1)}
-                        >
-                          <span aria-hidden="true">↓</span> Move down
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-quiet collection-entry-remove"
-                          disabled={editPending}
-                          aria-label={`Remove ${rowTitle} from this list`}
-                          onClick={(e) => handleRemove(entry, e.currentTarget)}
-                        >
-                          Remove
-                        </button>
-                      </div>
+                            {({ choose }) => (
+                              <>
+                                {i > 0 && (
+                                  <li>
+                                    <button
+                                      type="button"
+                                      className="btn overflow-menu-item collection-entry-move"
+                                      disabled={editPending}
+                                      aria-label={`Move up: ${rowTitle}, ${position}`}
+                                      onClick={() => choose(() => handleMove(entry, i - 1))}
+                                    >
+                                      Move up
+                                    </button>
+                                  </li>
+                                )}
+                                {i < entries.length - 1 && (
+                                  <li>
+                                    <button
+                                      type="button"
+                                      className="btn overflow-menu-item collection-entry-move"
+                                      disabled={editPending}
+                                      aria-label={`Move down: ${rowTitle}, ${position}`}
+                                      onClick={() => choose(() => handleMove(entry, i + 1))}
+                                    >
+                                      Move down
+                                    </button>
+                                  </li>
+                                )}
+                                <li>
+                                  <button
+                                    type="button"
+                                    className="btn overflow-menu-item overflow-menu-item-destructive collection-entry-remove"
+                                    disabled={editPending}
+                                    aria-label={`Remove from list: ${rowTitle}`}
+                                    onClick={() =>
+                                      choose((trigger) => handleRemove(entry, trigger))
+                                    }
+                                  >
+                                    Remove from list
+                                  </button>
+                                </li>
+                              </>
+                            )}
+                          </OverflowMenu>
+                        </div>
+                      </article>
                     </li>
                   );
                 })}

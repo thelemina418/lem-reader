@@ -87,3 +87,51 @@ export async function gotoList(page: Page, id: string, name: string): Promise<vo
   if (await missing.isVisible()) await page.reload();
   await expect(heading).toBeVisible();
 }
+
+/** The open list's ⋯ button ("List actions for <name>") — Import into
+ * list… and Delete list live behind it (issue #246). */
+export function listActionsButton(page: Page, name: string): Locator {
+  return page.getByRole("button", { name: `List actions for ${name}`, exact: true });
+}
+
+/** Open the list's ⋯ menu and press one of its items ("Delete list",
+ * "Import into list…"). The menu's choose() returns focus to the ⋯ button
+ * before the item's dialog opens. */
+export async function chooseListAction(page: Page, name: string, item: string): Promise<void> {
+  await listActionsButton(page, name).click();
+  await page.getByRole("button", { name: item, exact: true }).click();
+}
+
+/** One entry row of the open list, found by its reading's title. */
+export function entryRow(page: Page, title: string): Locator {
+  return page.locator(".collection-entry", { hasText: title });
+}
+
+/** One entry's ⋯ button ("More actions for <title>"). */
+export function entryActionsButton(page: Page, title: string): Locator {
+  return entryRow(page, title).getByRole("button", {
+    name: `More actions for ${title}`,
+    exact: true,
+  });
+}
+
+/** Open an entry's ⋯ menu and return its open panel. Item names start with
+ * the visible words and carry the title and position: "Move up: <title>,
+ * position 2 of 2", "Move down: …", "Remove from list: <title>". A move the
+ * boundary rules out is absent from the panel. */
+export async function openEntryActions(page: Page, title: string): Promise<Locator> {
+  await entryActionsButton(page, title).click();
+  const panel = entryRow(page, title).locator(".overflow-menu-list");
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Open an entry's ⋯ menu and press one item by its accessible name. */
+export async function chooseEntryAction(
+  page: Page,
+  title: string,
+  item: string | RegExp,
+): Promise<void> {
+  const panel = await openEntryActions(page, title);
+  await panel.getByRole("button", { name: item }).click();
+}
