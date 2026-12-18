@@ -383,9 +383,11 @@ test.describe("Block stepping (issue #211)", () => {
     let centered = 0;
     for (let i = 0; i < 25; i++) {
       await page.keyboard.press(i % 5 === 4 ? "ArrowUp" : "ArrowDown");
+      // The step reached the block (a re-render that replaces it hands
+      // focus back a frame later, so poll).
+      await expect.poll(async () => (await current(page)).focused).toBe(true);
       const c = await current(page);
       if (c.count !== 1) throw new Error("no marker");
-      expect(c.focused).toBe(true);
       const [scrollY, maxScroll] = await page.evaluate(() => [
         window.scrollY,
         document.documentElement.scrollHeight - window.innerHeight,
