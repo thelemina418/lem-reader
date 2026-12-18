@@ -1446,7 +1446,8 @@ export interface PdfToBlocksResult {
   unplacedOutlineEntries: UnplacedOutlineEntry[];
   /** Issue #208 — the 1-based page each block came from (one per block),
    * so a chapter of a PDF book keeps the reading-order flags of its own
-   * pages. Rides the ingest response only. */
+   * pages. Since issue #234 the orchestrator also stores it as ingest
+   * evidence (`ingestionMeta.blockPages`, ADR 0026). */
   blockPages: number[];
 }
 

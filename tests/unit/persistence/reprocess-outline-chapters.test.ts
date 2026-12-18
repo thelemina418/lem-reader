@@ -157,3 +157,29 @@ describe("reprocessing and PDF outline chapters (issue #134)", () => {
     );
   });
 });
+
+describe("reprocessing and each block's page (issue #234)", () => {
+  it("takes the fresh ingest's block pages, and gives a legacy article its first", async () => {
+    const { previewReprocess } = await import("../../../src/persistence/reprocessStore");
+    // `saved` predates #234 and has no page evidence; the fresh ingest does.
+    expect(Object.keys(saved.ingestionMeta!)).not.toContain("blockPages");
+    const fresh = freshIngest(FRESH);
+    const withPages = ArticleSchema.parse({
+      ...fresh.article,
+      ingestionMeta: { ...fresh.article.ingestionMeta, blockPages: [1, 1, 2, 2, 3, 3] },
+    });
+    const preview = await previewReprocess(saved.id, { ...fresh, article: withPages });
+    expect(preview.proposed.ingestionMeta?.blockPages).toEqual([1, 1, 2, 2, 3, 3]);
+  });
+
+  it("never carries saved block pages the fresh ingest no longer has", async () => {
+    const { previewReprocess } = await import("../../../src/persistence/reprocessStore");
+    const { db } = await import("../../../src/persistence/db");
+    await db.articles.put({
+      ...saved,
+      ingestionMeta: { ...saved.ingestionMeta!, blockPages: [9, 9, 9, 9] },
+    });
+    const preview = await previewReprocess(saved.id, freshIngest(FRESH));
+    expect(Object.keys(preview.proposed.ingestionMeta ?? {})).not.toContain("blockPages");
+  });
+});

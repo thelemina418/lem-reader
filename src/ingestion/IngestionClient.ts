@@ -100,6 +100,22 @@ export function pdfEvidenceFor(raw: unknown, article: CanonicalArticle): PdfEvid
   return parsed.data;
 }
 
+/**
+ * withCheckedBlockPages — issue #234 (ADR 0026): a PDF article's page
+ * evidence must name exactly one page per block. Evidence that does not fit
+ * is dropped on purpose, never trusted in part: the article still saves and
+ * reads; Printed pages then open on the first page instead of the reader's
+ * place, as for a PDF added before the evidence existed.
+ */
+export function withCheckedBlockPages(article: CanonicalArticle): CanonicalArticle {
+  const meta = article.ingestionMeta;
+  if (meta?.blockPages === undefined || meta.blockPages.length === article.blocks.length) {
+    return article;
+  }
+  const { blockPages: _dropped, ...rest } = meta;
+  return { ...article, ingestionMeta: rest };
+}
+
 /** ValidatedAsset — one envelope asset that crossed the network boundary and
  * passed the full re-validation chain. `bytes` are the decoded pixels keyed
  * by the content-hash assetId (identical bytes self-identify — D7-07). */
@@ -513,7 +529,7 @@ async function ingest(
   // malformed article; the caller's catch-all surfaces "Something went
   // went wrong. Try again." (server-error copy). This is the load-bearing
   // defense against a tampered or buggy server response.
-  const article = ArticleSchema.parse(json.article);
+  const article = withCheckedBlockPages(ArticleSchema.parse(json.article));
 
   // Phase 20 (20-02 Task 3) — the SAME discipline for the asset envelope:
   // the single-article path narrows by key (it never runs the full

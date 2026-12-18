@@ -527,6 +527,16 @@ export const IngestionMetaSchema = z.object({
     .array(UnplacedOutlineEntrySchema)
     .max(MAX_UNPLACED_OUTLINE_ENTRIES)
     .optional(),
+  // Issue #234 / ADR 0026 — the 1-based PDF page each block came from, one
+  // entry per block of the STORED (uncorrected) article, in block order.
+  // Ingest evidence: Printed pages use it to keep the reader's place when
+  // they switch between the text and the PDF's own pages. Reprocessing
+  // re-derives it (adoptCandidate takes the fresh ingestionMeta whole);
+  // corrections never rewrite it (they layer over the original, ADR 0014).
+  // Positions ON the page stay out of the text model. Additive-optional
+  // (Pitfall 9): absent = a PDF added before #234 (it gains the evidence
+  // only through reprocessing) and every non-PDF source.
+  blockPages: z.array(z.number().int().min(1)).optional(),
   // Phase 12 (Plan 12-01 Task 2) — ARCHITECTURE L401-402: epub-chapter
   // articles carry their book + position within it. Additive-optional;
   // existing rows parse unchanged (absent fields — Pitfall 9 backward-compat,

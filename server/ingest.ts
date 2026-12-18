@@ -1221,6 +1221,11 @@ export async function ingest(
         // Issue #39 — the youtube branch's block-keyed timing metadata.
         // Absent for every other source (Pitfall 9 additive-optional).
         ...(transcriptMeta !== undefined ? { transcript: transcriptMeta } : {}),
+        // Issue #234 (ADR 0026) — the page each block came from, kept as
+        // ingest evidence so Printed pages can keep the reader's place. One
+        // per FINAL block (already shifted past the consumed title). Absent
+        // for every other source.
+        ...(pdfEvidence !== undefined ? { blockPages: pdfEvidence.blockPages } : {}),
       },
     };
 
