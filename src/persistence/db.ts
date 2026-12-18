@@ -120,6 +120,24 @@ export interface AssetRecordRow {
   createdAt: string; // ISO-8601
 }
 
+/** Shape of a row in the `keptFiles` store (issue #234 — ADR 0027). The
+ * original PDF of an article (ownerId = the article id) or of a PDF book
+ * (ownerId = the book id), kept ONLY while the reader has Printed pages
+ * turned on for it: turning them off deletes the row, and removing the
+ * article or book deletes it with them. Mirrors KeptFileRecordSchema
+ * (src/persistence/keptFilesStore.ts — the AssetRecordRow twin discipline).
+ * `fingerprint` is the source fingerprint saved when it was added (the
+ * article's originalHtmlHash, the book's originalFileHash), so a kept file
+ * is always the file the text came from. */
+export interface KeptFileRecordRow {
+  ownerId: string; // FK → articles.id or books.id
+  contentType: "application/pdf";
+  fingerprint: string;
+  byteLength: number;
+  data: Blob;
+  keptAt: string; // ISO-8601
+}
+
 /** Shape of a row in the `readingSessions` store (issue #34 — reading-history
  * milestone). ONE append-only row per visit (decision #24): mirrors
  * ReadingSessionRecordSchema (src/content/schema.ts — the
@@ -220,6 +238,10 @@ export class LemReaderDB extends Dexie {
       // Spec #68 / #78 — a PDF-repaired original's text identity (plain
       // non-indexed field, NO version bump; see ArticleSchema).
       repairStamp?: string;
+      // Issue #234 (ADR 0027) — Printed pages on, and the view last read
+      // in: reader choices, plain non-indexed fields (NO version bump).
+      printedPages?: true;
+      lastView?: "printed-pages";
     },
     string
   >;
@@ -286,6 +308,9 @@ export class LemReaderDB extends Dexie {
   // 0011/0001). Typed directly by CollectionActiveEntry (z.infer of
   // CollectionActiveEntrySchema — schema.ts is the single source of truth).
   collectionActiveEntries!: Table<CollectionActiveEntry, string>;
+  // Issue #234 (ADR 0027): a PDF kept for Printed pages, one row per owning
+  // article or PDF book, keyed by that owner's id (v16 below).
+  keptFiles!: Table<KeptFileRecordRow, string>;
 
   constructor() {
     super("lem-reader");
@@ -552,6 +577,14 @@ export class LemReaderDB extends Dexie {
     // row survives untouched (tests/unit/persistence/corrections-migration.spec.ts).
     this.version(15).stores({
       corrections: "articleId",
+    });
+    // Issue #234 (ADR 0027) — the kept-files store: primary key `ownerId`
+    // (an article id or a PDF book id, 1:1 with its owner), no secondary
+    // index. Delta declaration, NO `.upgrade()` callback — a new store that
+    // starts EMPTY; every existing row survives untouched
+    // (tests/unit/persistence/kept-files-migration.spec.ts).
+    this.version(16).stores({
+      keptFiles: "ownerId",
     });
   }
 }

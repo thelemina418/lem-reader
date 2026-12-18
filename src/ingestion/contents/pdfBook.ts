@@ -16,7 +16,8 @@
 //   - the PDF's text, sanitized once at ingest — the split only slices the
 //     block list, it never builds content of its own;
 //   - its own ingest evidence: the reading-order flags of its own pages,
-//     its own unsupported-part count, and its own round-trip anchor probe
+//     the page each of its blocks came from (issue #234, so Printed pages
+//     show the pages its text spans), its own unsupported-part count, and its own round-trip anchor probe
 //     (a chapter the probe can't anchor is skipped and counted, never
 //     admitted silently — the EPUB rule).
 // The PDF's confidence is the whole document's (it is a property of how the
@@ -234,6 +235,9 @@ export function splitPdfBook(input: {
   const keys = sourceKeys(article, planned);
   const uncertain = meta?.readingOrderUncertainPages ?? [];
   const unplaced = meta?.unplacedOutlineEntries;
+  // Issue #234 — the stored page evidence, or (an older server) the
+  // response's; both name one page per block of the whole PDF.
+  const blockPages = meta?.blockPages ?? evidence?.blockPages;
   const articles: CanonicalArticle[] = [];
   const chapters: (PlannedChapter & { articleId: string | null; offset: number })[] = [];
   let skippedCount = 0;
@@ -249,7 +253,11 @@ export function splitPdfBook(input: {
     // The chapter's pages (its title heading's page included). Without the
     // page evidence the chapter can't be placed, so it carries every flag.
     const pages =
-      evidence !== undefined ? new Set(evidence.blockPages.slice(chapter.from, chapter.to)) : null;
+      blockPages !== undefined ? new Set(blockPages.slice(chapter.from, chapter.to)) : null;
+    // Issue #234 — the chapter's own blocks' pages (its consumed title
+    // heading excluded, as its blocks exclude it): the pages Printed pages
+    // show for this chapter.
+    const chapterPages = blockPages?.slice(offset, chapter.to);
     const flagged = pages === null ? uncertain : uncertain.filter((p) => pages.has(p));
     const source = keys[n]!;
     try {
@@ -285,6 +293,9 @@ export function splitPdfBook(input: {
             blocks.filter((b) => b.kind === "unsupported").length,
           ),
           ...(flagged.length > 0 ? { readingOrderUncertainPages: flagged } : {}),
+          ...(chapterPages !== undefined && chapterPages.length === blocks.length
+            ? { blockPages: chapterPages }
+            : {}),
           bookId,
           chapterIndex: articles.length,
         },

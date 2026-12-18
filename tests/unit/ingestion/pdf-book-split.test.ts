@@ -73,6 +73,30 @@ describe("splitPdfBook", () => {
     ]);
   });
 
+  it("gives each chapter the page of each of its own blocks (issue #234)", () => {
+    // Chapter blocks exclude their consumed title heading, so do their pages.
+    expect(split.articles.map((a) => a.ingestionMeta!.blockPages)).toEqual([
+      [1],
+      [2, 3, 3, 3],
+      [4],
+      [5],
+    ]);
+    for (const chapter of split.articles) {
+      expect(chapter.ingestionMeta!.blockPages).toHaveLength(chapter.blocks.length);
+    }
+  });
+
+  it("takes the pages stored on the article when the response's evidence is absent", () => {
+    const stored = pdfArticle(undefined, { blockPages: BOOK.map((b) => b.page) });
+    const fromStored = splitPdfBook({ article: stored, plan: PLAN });
+    expect(fromStored.articles.map((a) => a.ingestionMeta!.blockPages)).toEqual([
+      [1],
+      [2, 3, 3, 3],
+      [4],
+      [5],
+    ]);
+  });
+
   it("counts each chapter's own unsupported parts", () => {
     expect(split.articles.map((a) => a.ingestionMeta!.extractionWarnings)).toEqual([
       [],

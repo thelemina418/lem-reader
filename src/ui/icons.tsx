@@ -130,6 +130,17 @@ export function ContentsIcon(props: IconProps) {
   );
 }
 
+/** Printed pages (issue #234) — two pages side by side, an open document. */
+export function PrintedPagesIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <rect x="3" y="4" width="8" height="16" rx="1" />
+      <rect x="13" y="4" width="8" height="16" rx="1" />
+      <path d="M5.5 8h3M5.5 11h3M5.5 14h2M15.5 8h3M15.5 11h3M15.5 14h2" />
+    </Svg>
+  );
+}
+
 /** More tools — the band's overflow disclosure (three dots). */
 export function MoreIcon(props: IconProps) {
   return (
