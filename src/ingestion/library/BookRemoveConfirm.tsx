@@ -204,15 +204,15 @@ export function BookRemoveConfirm({
           </p>
           {affectedCollectionNames.length > 0 && (
             <div className="book-remove-affected">
-              <p>It appears in these collections:</p>
+              <p>It appears in these lists:</p>
               <ul>
                 {affectedCollectionNames.map((name, index) => (
                   <li key={`${name}-${index}`}>{name}</li>
                 ))}
               </ul>
               <p>
-                Entries that point at this book or one of its chapters will be removed. The
-                collections themselves stay.
+                Entries that point at this book or one of its chapters will be removed. The lists
+                themselves stay.
               </p>
             </div>
           )}
@@ -226,8 +226,8 @@ export function BookRemoveConfirm({
           {writeError && <p>Couldn't remove this book. Try again.</p>}
           {!writeError && collectionsCheckFailed && (
             <p>
-              Couldn&apos;t check your collections. If you confirm, entries that point at this book
-              or its chapters will still be removed.
+              Couldn&apos;t check your lists. If you confirm, entries that point at this book or its
+              chapters will still be removed.
             </p>
           )}
         </StatusRegion>

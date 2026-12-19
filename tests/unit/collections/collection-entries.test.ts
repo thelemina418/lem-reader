@@ -181,6 +181,35 @@ describe("collectionEntryHref (issue #242)", () => {
     expect(collectionEntryHref(bookEntry("epub-empty"), lookup)).toBeNull();
     expect(collectionEntryHref(bookEntry("epub-ghost"), lookup)).toBeNull();
   });
+
+  it("resolves the library row's metaline inputs: author + source article for an article, author for a book", () => {
+    const essay = ArticleSchema.parse({
+      ...article("essay", "An Essay"),
+      provenance: { ...article("essay", "An Essay").provenance, author: "E. Writer" },
+    });
+    const bk = book("epub-1", ["ch-a"]);
+    const lookup: CollectionEntryLookup = {
+      articlesById: new Map([
+        ["essay", essay],
+        ["ch-a", chapter("ch-a", "epub-1", 0)],
+      ]),
+      booksById: new Map([["epub-1", bk]]),
+      chaptersByBookId: new Map([["epub-1", [chapter("ch-a", "epub-1", 0)]]]),
+      latestLocationByArticleId: new Map(),
+      completionByKey: new Map(),
+      textLengthOf: () => undefined,
+    };
+    const essayRow = resolveCollectionEntry(articleEntry("essay"), lookup);
+    expect(essayRow.author).toBe("E. Writer");
+    expect(essayRow.sourceArticle?.id).toBe("essay");
+    const bookRow = resolveCollectionEntry(bookEntry("epub-1"), lookup);
+    expect(bookRow.author).toBe("A. Author");
+    expect(bookRow.sourceArticle).toBeUndefined();
+    // An absent target carries neither (its honesty line stands alone).
+    const ghost = resolveCollectionEntry(articleEntry("ghost-article"), lookup);
+    expect(ghost.author).toBeUndefined();
+    expect(ghost.sourceArticle).toBeUndefined();
+  });
 });
 
 // Issue #244 — chapter entries resolve to the reader route CARRYING the

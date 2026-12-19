@@ -16,6 +16,7 @@ import {
   type HeavyLibrary,
   type HeavyLibraryOptions,
 } from "../fixtures/heavyLibrary";
+import { LIBRARY_HEADING } from "./_library";
 
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 
@@ -56,7 +57,7 @@ export async function seedHeavyLibrary(
   );
   // A REAL reload so Dexie reopens and creates the stores.
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
   const stores: Record<string, unknown[]> = {
     articles: lib.articles,
@@ -97,7 +98,7 @@ export async function seedHeavyLibrary(
 
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   // The switcher's All count is the whole seed (the list itself draws in
   // "Show more" batches, so a given row need not be on the page).
   // (the bundled starter article may ride along, so at least the seed).

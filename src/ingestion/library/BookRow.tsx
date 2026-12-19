@@ -15,19 +15,20 @@
 //
 // Issue #67 (locked IA, variant A) — the book row adopts the ONE row
 // anatomy (LibraryRow's): a MAIN column (title → metaline → tags →
-// progress/Finished → disclosure) plus the right-aligned ICON action
-// cluster (Reading details · Reprocess · trash — issue #221: the book's
-// Reading details edit its tags, title, author and date). The TITLE is
+// progress/Finished → disclosure) plus the right-aligned action cluster
+// (issue #245: the Reading details pencil and the book's ⋯ actions —
+// issue #221: the book's Reading details edit its tags, title, author and
+// date). The TITLE is
 // the resume affordance: it links to the D12-07 last-read chapter while
 // one exists, else to the first declared chapter (an unread book's title
 // opens the book at its start; D12-06 numbering shows in the metaline).
 // The old standalone "Resume" text link and the in-region "Remove book"
-// text button are superseded by the title link and the cluster trash
+// text button are superseded by the title link and the ⋯ menu's Remove
 // (BookRemoveConfirm still gates the sole removeBook call site — Task 2
 // wires the dialog; BookRow itself only fires the onRemove callback).
 //
-// Expanded region: the chapter sub-list (LibraryRow anatomy at headingLevel
-// 3) and the D12-11 skip disclosure when skippedChapterCount > 0. The book's
+// Expanded region: the chapter sub-list (LibraryRow anatomy one heading
+// level below the book's title) and the D12-11 skip disclosure when skippedChapterCount > 0. The book's
 // tags (D12-04 — they live on the BOOK record) show read-only on the row,
 // as article rows' do; they are edited in the book's Reading details
 // (issue #221).
@@ -57,7 +58,8 @@ import { LibraryRow } from "./LibraryRow";
 import { effectiveBookAuthor, effectiveBookTitle } from "./effectiveMetadata";
 import { RowProgress, RowTags } from "./RowAnatomy";
 import type { LibrarySnapshot } from "./librarySnapshot";
-import { DetailsIcon, ReprocessIcon, TrashIcon } from "../../ui/icons";
+import { EditIcon } from "../../ui/icons";
+import { BookActions } from "./BookActions";
 import { estimatedReadingTimeLabel } from "./readingStats";
 // Issue #163 — the D12-11 skip sentence's ONE copy home (the quiet-save
 // confirmation appends the SAME pair this row renders durably).
@@ -79,10 +81,26 @@ interface BookRowProps {
   /** Issue #221 — open the book's Reading details; the button is the
    *  opener focus returns to. */
   onEdit?: (opener: HTMLElement) => void;
+  /** Issue #246 — Add to list for the whole book (the ⋯ menu's item). */
+  onAddToList?: (opener: HTMLElement) => void;
+  /** The book title's heading level (default h2); its chapter sub-rows sit
+   * one level below. The library passes 3 or 4 (issue #241 — under its
+   * section h2, or under a group h3). */
+  headingLevel?: 2 | 3 | 4;
 }
 
-export function BookRow({ book, chapters, snapshot, onRemove, onReprocess, onEdit }: BookRowProps) {
+export function BookRow({
+  book,
+  chapters,
+  snapshot,
+  onRemove,
+  onReprocess,
+  onEdit,
+  onAddToList,
+  headingLevel = 2,
+}: BookRowProps) {
   const [open, setOpen] = useState(false);
+  const Title = (["h2", "h3", "h4"] as const)[headingLevel - 2]!;
 
   // D12-03 book progress + D12-07 resume target — pure derivations, zero
   // new measurement (bookProgress.ts owns the algebra; the text-length
@@ -153,9 +171,9 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess, onEdi
       <article className="book-card">
         <div className="library-row-main">
           {/* Issue #67 — the title IS the resume link (aria-labelledby → the
-              h2 keeps the accessible name = the book title). Unlinked only
+              heading keeps the accessible name = the book title). Unlinked only
               when no chapter row is live. */}
-          <h2 id={`title-${book.id}`}>
+          <Title id={`title-${book.id}`}>
             {titleTarget !== null ? (
               <a className="library-card-link" href={`#/article/${titleTarget}`}>
                 {title}
@@ -163,7 +181,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess, onEdi
             ) : (
               title
             )}
-          </h2>
+          </Title>
           {/* Issue #67 — ONE metaline: kind+TOC size · authors · position.
               Issue #201 — the kind+TOC-size text IS the disclosure toggle
               (an icon-only chevron went unfound): a REAL <button> with
@@ -217,7 +235,7 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess, onEdi
                 <LibraryRow
                   key={chapter.id}
                   article={chapter}
-                  headingLevel={3}
+                  headingLevel={(headingLevel + 1) as 3 | 4 | 5}
                   location={snapshot.latestLocationByArticleId.get(chapter.id)}
                   completion={snapshot.completionByTargetKey.get(
                     completionTargetKey({ kind: "article", articleId: chapter.id }),
@@ -239,40 +257,35 @@ export function BookRow({ book, chapters, snapshot, onRemove, onReprocess, onEdi
             )}
           </div>
         </div>
-        {/* Issue #67 — the icon action cluster. The BookRemoveConfirm
-            gating stays: this trigger fires the same onRemove callback. */}
+        {/* Issue #67 — the action cluster; issue #245 — the article row's
+            arrangement: the Reading details pencil stays visible, and the
+            book's secondary actions (Chapters, Reprocess, Remove) sit in
+            the same ⋯ menu the shelf tile uses (BookActions). The
+            BookRemoveConfirm gating stays: Remove fires the same onRemove
+            callback, after the menu has returned focus to its button. */}
         <div className="library-row-actions">
           {/* Issue #221 — the book's Reading details, the article row's
-              edit action twin (same icon, same name pattern). */}
+              edit action twin (same pencil, same name pattern). The menu
+              leaves it out: it is already one press away here. */}
           {onEdit && (
             <button
               type="button"
               className="btn btn-icon library-row-edit"
-              aria-label={`Reading details for ${title}`}
+              aria-label={`Edit reading details for ${title}`}
               aria-haspopup="dialog"
+              title="Edit reading details"
               onClick={(event) => onEdit(event.currentTarget)}
             >
-              <DetailsIcon />
+              <EditIcon />
             </button>
           )}
-          {onReprocess && (
-            <button
-              type="button"
-              className="btn btn-icon library-row-reprocess"
-              aria-label={`Reprocess ${title}`}
-              onClick={onReprocess}
-            >
-              <ReprocessIcon />
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-icon library-row-remove"
-            aria-label={`Remove ${title} from library`}
-            onClick={onRemove}
-          >
-            <TrashIcon />
-          </button>
+          <BookActions
+            bookId={book.id}
+            title={title}
+            onReprocess={onReprocess}
+            onRemove={onRemove}
+            onAddToList={onAddToList}
+          />
         </div>
       </article>
     </li>

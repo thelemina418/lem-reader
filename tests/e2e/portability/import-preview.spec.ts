@@ -30,6 +30,7 @@ import {
   seedRows,
   settingsStatus,
 } from "./_portability";
+import { LIBRARY_HEADING, chooseRowRemove } from "../_library";
 
 /** The demo article both bundle highlights anchor into. */
 const DEMO_ARTICLE = makeArticle({
@@ -104,7 +105,7 @@ test.describe("PORT-02 — import preview dialog flow", () => {
     const preview = page.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 1 article, 2 highlights (1 new), 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "This bundle contains 1 article, 2 highlights (1 new), 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
     );
     await expect(preview).toContainText("1 conflicting highlight");
     await expect(preview.getByRole("button", { name: "Cancel import" })).toHaveAttribute(
@@ -137,7 +138,7 @@ test.describe("PORT-02 — import preview dialog flow", () => {
     // Proceed with ALL defaults (skip-by-default, D9-14).
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(page)).toContainText(
-      "Imported 1 article, 1 highlight, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 1 article, 1 highlight, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
     await expect(settingsStatus(page)).toContainText("1 item was skipped.");
@@ -178,7 +179,7 @@ test.describe("PORT-02 — import preview dialog flow", () => {
 
     // 1 article + BOTH highlights import (conflict minted + fresh); no skips.
     await expect(settingsStatus(page)).toContainText(
-      "Imported 1 article, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 1 article, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -299,7 +300,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     // KEEP-LOCAL DEFAULT: Proceed without touching any choice.
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(page)).toContainText(
-      "Imported 0 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 0 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
     await expect(settingsStatus(page)).toContainText("2 items were skipped.");
@@ -365,7 +366,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
       .selectOption("use-imported");
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(page)).toContainText(
-      "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -384,7 +385,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     await page.keyboard.press("Escape");
     await expect(panel).not.toBeVisible();
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.locator("#title-md-metatake01")).toHaveText("Incoming Machine Name");
@@ -445,7 +446,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
       .selectOption("overwrite");
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(page)).toContainText(
-      "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -474,15 +475,15 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
     });
 
     // The row renders under the effective name; remove it through the real
-    // library Remove flow (row trash → RemoveConfirm → Remove article).
+    // library Remove flow (row ⋯ → Remove → RemoveConfirm → Remove article).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     const row = page.locator(".library-list > li").filter({ hasText: "Doomed Renamed Title" });
     await expect(row).toBeVisible();
-    await row.locator(".library-row-remove").click();
+    await chooseRowRemove(row);
     const confirm = page.locator("dialog.library-remove-confirm");
     await expect(confirm).toBeVisible();
     await confirm.locator(".library-remove-destructive").click();
@@ -630,7 +631,7 @@ test("a bundle missing one asset entry warns verbatim and imports the OTHER arti
   const preview = page.locator("dialog.import-preview");
   await expect(preview).toBeVisible({ timeout: 15_000 });
   await expect(preview).toContainText(
-    "This bundle contains 2 articles (1 new), 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+    "This bundle contains 2 articles (1 new), 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
   );
   await expect(preview).toContainText(
     "1 article will be skipped because its images aren't included in the bundle.",
@@ -638,7 +639,7 @@ test("a bundle missing one asset entry warns verbatim and imports the OTHER arti
 
   await preview.getByRole("button", { name: "Import", exact: true }).click();
   await expect(settingsStatus(page)).toContainText(
-    "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+    "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
     { timeout: 15_000 },
   );
   await expect(settingsStatus(page)).toContainText("1 item was skipped.");

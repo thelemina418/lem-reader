@@ -77,6 +77,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The DEV pagination hook's committed shape (corpus-spec precedent). */
 interface PaginationDev {
@@ -236,11 +237,11 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 collections.",
+      "This bundle contains 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 lists.",
     );
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 collections.",
+      "Imported 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -298,7 +299,7 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
       window.location.hash = "#/all";
     });
     await pageB.reload();
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // The row-title contract (Plan 12-05, kept by the variant-A anatomy):

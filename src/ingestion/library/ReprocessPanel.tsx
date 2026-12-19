@@ -27,7 +27,8 @@ const ORIGINAL_ACCEPT: Record<string, string> = {
  * dialog, beside the PDF repair precedent. Fetching, choosing a file and
  * previewing never change the article; only "Apply reprocessing" does, and
  * cancelling the dialog discards the preview. An uploaded article asks for
- * its original file again (Lem Reader keeps no originals), which must match
+ * its original file again (Keepbook keeps an original only for a PDF read
+ * in printed pages — ADR 0027), which must match
  * the fingerprint saved when it was added. */
 export function ReprocessPanel({
   article,
@@ -51,9 +52,9 @@ export function ReprocessPanel({
       {upload ? (
         <>
           <p>
-            Process this article again with current ingestion. Keepbook does not keep original
-            files, so choose the file you added; it is checked against the fingerprint saved then.
-            Previewing does not change this article.
+            Process this article again with current ingestion. Keepbook keeps an original file only
+            for a PDF read in printed pages, so choose the file you added; it is checked against the
+            fingerprint saved then. Previewing does not change this article.
           </p>
           <label htmlFor={inputId}>Original file</label>
           <input
@@ -137,7 +138,7 @@ export function ReprocessPanel({
               Your reading position cannot be matched in the new version; it opens at the start.
             </p>
           )}
-          <p>Article notes, tags, collections, and completion carry over.</p>
+          <p>Article notes, tags, lists, and completion carry over.</p>
           <ConsequenceChecklist
             items={preview.consequences}
             accepted={accepted}

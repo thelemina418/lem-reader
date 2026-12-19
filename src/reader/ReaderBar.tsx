@@ -3,7 +3,8 @@
 // top of the reading view. It holds the way back, the reading's title with
 // Reading details beside it (the pencil), and the reading tools — Contents,
 // Highlights and notes, read-aloud, the Correction view toggle (opt-in),
-// the reading-mode toggle and Full page. Reading tools live with the
+// the reading-mode toggle, Add to list (issue #246) and Full page. Reading
+// tools live with the
 // reading; the Settings gear stays where it lives everywhere else, in the
 // app's header — the bar carries its own gear only in Full-page reading,
 // where the header has left.
@@ -26,7 +27,8 @@
 // Contents, Highlights and notes, the "More reading tools" disclosure and the
 // reading mode stay in the row beside the back arrow and the
 // pencil (the title steps out below 480px, where the row has no room left
-// for it); read-aloud, the Correction view toggle and Full page fold into a
+// for it); read-aloud, the Correction view toggle, Add to list and Full page
+// fold into a
 // board-voiced panel under the bar, each named beside its icon. From 640px
 // up the overflow wrapper is display:contents and every tool sits inline.
 //
@@ -45,9 +47,11 @@ import { readerBarLook } from "./readerBarLook";
 import {
   BookmarkIcon,
   ContentsIcon,
+  PrintedPagesIcon,
   EditIcon,
   FullPageIcon,
   GearIcon,
+  ListAddIcon,
   MoreIcon,
   ReadAloudIcon,
 } from "../ui/icons";
@@ -81,6 +85,9 @@ interface ReaderBarProps {
    * enter/leave path the C shortcut shares. */
   correctionViewActive: boolean;
   onToggleCorrectionView: () => void;
+  /** Issue #234 (ADR 0027) — Printed pages, offered while they are on for
+   * this PDF: up or not, and the enter/leave path. Absent otherwise. */
+  printedPages?: { active: boolean; onToggle: () => void };
   /** "hidden" when read-aloud is off or speech is unavailable; "idle" /
    * "active" drive aria-pressed. */
   readAloudEntry: ReadAloudEntry;
@@ -92,6 +99,9 @@ interface ReaderBarProps {
    * otherwise): the gear's aria-expanded, and the opener. */
   settingsOpen: boolean;
   onOpenSettings: () => void;
+  /** Issue #246 — Add to list: the dialog's open state, and its opener. */
+  addToListOpen?: boolean;
+  onAddToList?: () => void;
 }
 
 export function ReaderBar({
@@ -108,11 +118,14 @@ export function ReaderBar({
   onToggleMode,
   correctionViewActive,
   onToggleCorrectionView,
+  printedPages,
   readAloudEntry,
   onToggleReadAloud,
   onToggleFullPage,
   settingsOpen,
   onOpenSettings,
+  addToListOpen = false,
+  onAddToList,
 }: ReaderBarProps) {
   const { settings } = useSettings();
   // The narrow bar's overflow ("More reading tools"). Below 640px CSS shows
@@ -307,6 +320,27 @@ export function ReaderBar({
                   onToggle={onToggleCorrectionView}
                 />
               )}
+              {/* Issue #246 — Add to list: the reading being read (the
+                chapter, when one is) joins a list. Folds with the other
+                occasional tools on narrow bars. */}
+              {onAddToList !== undefined && (
+                <button
+                  type="button"
+                  className="btn btn-icon add-to-list-trigger"
+                  aria-label="Add to list"
+                  aria-haspopup="dialog"
+                  aria-expanded={addToListOpen}
+                  title="Add to list"
+                  onClick={(event) => {
+                    // WebKit does not focus a clicked button; the dialog
+                    // returns focus to the control it captured on open.
+                    event.currentTarget.focus();
+                    onAddToList();
+                  }}
+                >
+                  <ListAddIcon />
+                </button>
+              )}
               {/* Issue #195 — Full page (CONTEXT.md "Full-page reading"). It
                 only enters: while the mode is on CSS hides it and the ✕
                 that takes its place, F and Escape leave. */}
@@ -328,10 +362,33 @@ export function ReaderBar({
           {/* The reading mode closes the row at every width. The gear beside
             it renders only in Full-page reading (app.css): the app header,
             Settings' one seat on every surface, has left the screen there. */}
+          {/* Issue #234 — Printed pages sit beside the reading mode they
+            step out of, never folded away: pressed, it is the view's way
+            back to the text. While they are up the mode toggle is disabled
+            (they are not a reading mode). */}
+          {printedPages && !correctionViewActive && (
+            <button
+              type="button"
+              className="btn btn-icon printed-pages-toggle"
+              aria-label="Printed pages"
+              aria-pressed={printedPages.active}
+              title={
+                printedPages.active
+                  ? "Printed pages: back to the text"
+                  : "Printed pages: see this PDF as it was laid out"
+              }
+              onClick={(event) => {
+                event.currentTarget.focus();
+                printedPages.onToggle();
+              }}
+            >
+              <PrintedPagesIcon />
+            </button>
+          )}
           <ModeToggle
             mode={settings.readingMode}
             onToggle={onToggleMode}
-            disabled={correctionViewActive}
+            disabled={correctionViewActive || printedPages?.active === true}
           />
           <button
             type="button"

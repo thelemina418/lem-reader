@@ -79,6 +79,7 @@ import {
   awaitAutoOpened,
   skipContentsReview,
 } from "./library/add-dialog";
+import { LIBRARY_HEADING } from "./_library";
 
 /** Load a committed synthetic PDF fixture's bytes (11-01 corpus). */
 function pdfFixture(name: string): Buffer {
@@ -136,7 +137,7 @@ async function uploadPdf(
 /** Upload the single-column fixture and wait for the article to settle. */
 async function uploadAndOpen(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF);
   // Issue #112 — "Open article" on the result screen navigates.
   await awaitAutoOpened(page, /#\/article\/pdf-/);
@@ -176,6 +177,14 @@ async function waitForOpenedArticle(page: Page): Promise<void> {
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // The wipe deletes the database under the running app, and every test's
+  // first navigation (#/) is a same-document hash change — so without this
+  // the app would go on with the Dexie connection the delete force-closed.
+  // On WebKit the upload's save through that connection intermittently
+  // fails ("Something went wrong. Try again." with the dialog left open — the
+  // webkit deleteDatabase race other specs dodge with clear-rows). Leaving
+  // the document makes each test's first goto a fresh load on a fresh DB.
+  await page.goto("about:blank");
 });
 
 test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
@@ -183,7 +192,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF, { skipReview: false });
 
@@ -240,7 +249,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(pdfLibraryRows(page)).toHaveCount(1);
   });
 
@@ -248,7 +257,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Same D11-09 filename discipline as the ingest regression: the
     // synthetic fixtures carry no /Info title, so the title chain lands on
@@ -299,7 +308,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(pdfLibraryRows(page)).toHaveCount(1);
   });
 
@@ -307,7 +316,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadPdf(page, "scanned-document.pdf", SCANNED_PDF);
 
@@ -328,7 +337,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadPdf(page, "journal-spread.pdf", TWO_COLUMN_PDF);
     await awaitAutoOpened(page, /#\/article\/pdf-/);
@@ -351,7 +360,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
 
   test("corrupt refusal: non-PDF bytes refuse with the unreadable copy", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadPdf(page, "broken.pdf", CORRUPT_PDF);
 
@@ -370,7 +379,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // First upload — succeeds; "Open article" navigates to #/article/pdf-<id>
     // (issue #112 result screen).
@@ -383,7 +392,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS + 1);
 
     // Second upload — IDENTICAL buffer (content-hash id collides; the

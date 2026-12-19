@@ -39,6 +39,7 @@ import {
   makeArticle,
   seedRows,
 } from "./portability/_portability";
+import { LIBRARY_HEADING } from "./_library";
 
 // Re-export the reusable harness so every edge spec imports from ONE place
 // (mirrors annotations/_fixtures.ts re-exporting FIXTURES). These are the
@@ -336,7 +337,7 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
   // wipeDatabase's own goto left the app mounted against the deleted DB —
   // reload so Dexie re-declares the schema before any seeding (10-03).
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   // Library readiness gate before seeding (the RECV-01.i discipline): the
   // composite list must have actually loaded its rows — the first bundled
   // fixture's title is the deterministic sentinel.
@@ -358,7 +359,7 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
     // row joins the composite list (the 08-05 openLibrary discipline:
     // page.reload() forces the remount after a Dexie seed).
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("The Harbor Master's Ledger").first()).toBeVisible();
     return;
   }
@@ -442,7 +443,7 @@ export async function assertDestinationInvariant(
   const required: Array<{ desc: string; locator: Locator; shellNav?: true }> = [];
   if (destination === "library") {
     await expect(
-      page.getByRole("heading", { level: 1, name: "Saved articles" }),
+      page.getByRole("heading", { level: 1, name: LIBRARY_HEADING }),
       `${label}: library h1 missing`,
     ).toBeVisible();
     required.push(

@@ -71,6 +71,8 @@ import {
 } from "../pagination/_harness";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readLocationOffset } from "../readaloud/_harness";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoList, listHeading } from "../_lists";
 
 // ── Node-side corpus builders (the chapter-assignments corpus shape) ────────
 
@@ -273,10 +275,9 @@ async function seedCollection(
   return id;
 }
 
-/** Open a collection's detail view and wait for the ready rows. */
+/** Open a list's in-place view and wait for the ready rows. */
 async function openCollection(page: Page, id: string, name: string): Promise<void> {
-  await page.goto(`${BASE}/#/collections/${id}`);
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await gotoList(page, id, name);
   await expect(page.locator(".collection-entry-link").first()).toBeVisible();
 }
 
@@ -340,7 +341,7 @@ test.beforeEach(async ({ page }) => {
   // database — the chapter-assignments precedent).
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedCorpus(page);
 });
 
@@ -483,7 +484,7 @@ test("a one-page assignment does not complete on open; the explicit correction c
 
   // The correction survives a reload.
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Interlude plan" })).toBeVisible();
+  await expect(listHeading(page, "Interlude plan")).toBeVisible();
   await expect(page.locator(".collection-progress")).toHaveText("1 of 1 finished");
 });
 
@@ -554,7 +555,9 @@ test("whole-article corrections agree across collections, library rows, filters,
   await expect(row.locator(".finished-mark")).toBeVisible();
   await expect(page.getByRole("link", { name: "Finished (1)" })).toBeVisible();
   await expect(
-    page.locator(".continue-reading-strip").getByRole("link", { name: /A Chapterless Essay/ }),
+    page
+      .locator(".library-section-continue-reading")
+      .getByRole("link", { name: /A Chapterless Essay/ }),
   ).toHaveCount(0);
   expect(await readLocationOffset(page, ESSAY.id)).toBe(position);
 
@@ -806,7 +809,7 @@ test("outside collections, chapter status stays out of the library and the ToC (
   // Reading status dialog for a chaptered standalone work.
   const row = page.locator(".library-row", { hasText: "The Tide Ledger" });
   await expect(
-    row.getByRole("button", { name: "Reading details for The Tide Ledger" }),
+    row.getByRole("button", { name: "Edit reading details for The Tide Ledger" }),
   ).toBeVisible();
   await expect(row.getByRole("button", { name: /^Reading status for / })).toHaveCount(0);
   await row.getByRole("button", { name: "Mark as read: The Tide Ledger", exact: true }).click();

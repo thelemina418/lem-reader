@@ -29,6 +29,7 @@ import {
   seedRows,
   type SeedRows,
 } from "../portability/_portability";
+import { LIBRARY_HEADING } from "../_library";
 
 const A_ID = "review-empty-alpha";
 const B_ID = "review-empty-zeta";
@@ -73,7 +74,7 @@ test.beforeEach(async ({ page }) => {
 async function seedAndOpenReview(page: Page, rows: SeedRows): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
   await page.goto(`${BASE}/#/notebook`);

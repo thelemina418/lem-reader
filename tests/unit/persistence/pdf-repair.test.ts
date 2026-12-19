@@ -486,3 +486,24 @@ describe("explicit PDF structural repair", () => {
     expect(Object.keys(preview.proposed.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
   });
 });
+
+describe("PDF repair and each block's page (issue #234)", () => {
+  it("takes the candidate's block pages, giving a legacy article its first", async () => {
+    const { db } = await import("../../../src/persistence/db");
+    const { previewPdfRepair } = await import("../../../src/persistence/pdfRepairStore");
+    const meta = {
+      source: "pdf" as const,
+      originalHtmlHash: "same-source-bytes",
+      extractionConfidence: "high" as const,
+      extractionWarnings: [],
+    };
+    const legacy = ArticleSchema.parse({ ...original, ingestionMeta: meta });
+    await db.articles.put(legacy);
+    const candidate = ArticleSchema.parse({
+      ...corrected,
+      ingestionMeta: { ...meta, blockPages: [1, 2] },
+    });
+    const preview = await previewPdfRepair(legacy.id, candidate);
+    expect(preview.proposed.ingestionMeta?.blockPages).toEqual([1, 2]);
+  });
+});

@@ -51,6 +51,7 @@ import {
   type ReviewEdits,
 } from "../../src/ingestion/contents/contentsReviewModel";
 import { evidence, pdfArticle } from "../unit/ingestion/pdfBookFixture";
+import { pdfFingerprint } from "../../src/persistence/keptFilesStore";
 
 const events: string[] = [];
 
@@ -152,6 +153,53 @@ describe("Add as, for a picked PDF", () => {
     await user.upload(screen.getByLabelText("Upload a file"), new File(["PK"], "b.epub"));
     expect(screen.queryByRole("group", { name: "Add as" })).toBeNull();
     expect(screen.getByText("An EPUB is added as a book.")).toBeInTheDocument();
+  });
+});
+
+describe("Open in, for a picked PDF (issue #234)", () => {
+  it("offers Text and Printed pages, Text chosen, saying nothing about keeping files", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await pickPdf(user);
+    const group = screen.getByRole("group", { name: "Open in" });
+    expect(within(group).getByRole("radio", { name: "Text" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "Printed pages" })).not.toBeChecked();
+    expect(group).not.toHaveAccessibleDescription();
+  });
+
+  it("says the PDF is kept once Printed pages is chosen, and saves it with the article", async () => {
+    const hash = await pdfFingerprint(new Uint8Array([37, 80, 68, 70]));
+    const base = pdfArticle();
+    vi.mocked(ingestPdf).mockResolvedValue({
+      article: {
+        ...base,
+        provenance: { ...base.provenance, originalHtmlHash: hash },
+        ingestionMeta: { ...base.ingestionMeta, originalHtmlHash: hash },
+      },
+      assets: [],
+      pdf: evidence(),
+    } as never);
+    const user = userEvent.setup();
+    renderDialog();
+    await pickPdf(user);
+    const group = screen.getByRole("group", { name: "Open in" });
+    await user.click(within(group).getByRole("radio", { name: "Printed pages" }));
+    expect(group).toHaveAccessibleDescription(
+      "Keepbook keeps this PDF to show its pages. The text is always there too.",
+    );
+    await user.click(screen.getByRole("button", { name: "Add file" }));
+    await waitFor(() => expect(events).toContain("saved"));
+    const [saved, , , kept] = vi.mocked(dexieLibrarySource.saveIfAbsent).mock.calls[0]!;
+    expect(saved.printedPages).toBe(true);
+    expect(kept?.ownerId).toBe(saved.id);
+  });
+
+  it("shows no Open in choice for an EPUB", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole("radio", { name: "Upload file" }));
+    await user.upload(screen.getByLabelText("Upload a file"), new File(["PK"], "b.epub"));
+    expect(screen.queryByRole("group", { name: "Open in" })).toBeNull();
   });
 });
 

@@ -5,7 +5,7 @@
 // (switcher + search + tags) → the continue-reading rail → the library
 // list, with the library-load status card following the list. This spec
 // pins the DOM ORDER and the byte-stable anchors (Pitfall 8-5): main with
-// id "main" (skip-link target), the h1 "Saved articles", the .status live
+// id "main" (skip-link target), the library h1, the .status live
 // region (role=status + aria-live=polite), and the ul.library-list rows.
 //
 // Plan 16-03 re-anchor (same commit as the DOM change — Pitfall 1): the
@@ -26,6 +26,7 @@
 // state with the fixture corpus listed).
 import { test, expect, type Page } from "@playwright/test";
 import { prepareFreshPage } from "../portability/_portability";
+import { LIBRARY_HEADING } from "../_library";
 
 /** DOM-order predicate bundle evaluated in the live page. compareDocumentPosition
  * is the authoritative order check (visual position can differ under CSS). */
@@ -45,12 +46,11 @@ async function tidyOrder(page: Page): Promise<{
     const before = (a: Element, b: Element): boolean =>
       (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     return {
-      // The ordered regions after issue #67 (locked IA, variant A):
-      // the header Add button → the toolbar band (search) → the continue
-      // rail → the library list. The rail is unconditionally mounted on
-      // EVERY view (chrome-stability rule — D16-14 superseded 2026-09-08),
-      // so its presence here needs no #/ landing justification.
-      searchBeforeContinue: before(q(".library-search"), q(".library-section-continue")),
+      // The ordered regions (issue #67, locked IA variant A; issue #241 —
+      // the body is headed library sections): the header Add button → the
+      // toolbar band (search) → the sections (Continue reading only while
+      // something is in progress, so the first one here is Articles).
+      searchBeforeContinue: before(q(".library-search"), q(".library-section")),
       addBeforeSearch: before(q(".library-add-button"), q(".library-search")),
       searchBeforeList: before(q(".library-search"), q("ul.library-list")),
       // The byte-stable .status load live region is re-homed as a DIRECT
@@ -81,7 +81,7 @@ test("library home renders the header row plus ordered regions (header → toolb
   const order = await tidyOrder(page);
   expect(
     order.searchBeforeContinue,
-    "the toolbar search precedes the continue rail (issue #67)",
+    "the toolbar search precedes the library sections (issues #67, #241)",
   ).toBe(true);
   expect(order.addBeforeSearch, "the header Add button precedes the search input").toBe(true);
   expect(order.searchBeforeList, "search input precedes the library list").toBe(true);
@@ -95,7 +95,7 @@ test("library home renders the header row plus ordered regions (header → toolb
 test("byte-stable library anchors survive the tidy (Pitfall 8-5)", async ({ page }) => {
   await prepareFreshPage(page);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Saved articles" }),
+    page.getByRole("heading", { level: 1, name: LIBRARY_HEADING }),
     "h1 text is the SC#1 regression target",
   ).toBeVisible({ timeout: 10_000 });
 

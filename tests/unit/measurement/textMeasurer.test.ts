@@ -83,7 +83,6 @@ import {
 const { prepareMock, layoutMock, prepareWithSegmentsMock, layoutWithLinesMock } = mocks;
 
 const baseSettings: ReaderSettings = {
-  librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
   showMarginNotes: true, // issue #127
   highlightSlots: defaultHighlightSlots(),

@@ -20,6 +20,7 @@ import {
   readingDetailsTagInput,
   saveReadingDetails,
 } from "../readingDetails";
+import { LIBRARY_HEADING } from "../_library";
 
 // The seeded Dexie-row article used by the edit-persistence flow (a real
 // ingested row — see the tagsStore note above). Long enough to render.
@@ -60,7 +61,7 @@ async function openLibrary(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.location.hash = "#/";
   });
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });

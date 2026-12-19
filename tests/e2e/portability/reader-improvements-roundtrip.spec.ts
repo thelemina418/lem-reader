@@ -41,6 +41,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { LIBRARY_HEADING } from "../_library";
 
 const DATED_ARTICLE = ArticleSchema.parse({
   ...makeArticle({
@@ -108,15 +109,18 @@ const SEEDED_PREFS = {
 // Issues #169/#171 — the shape the current read boundary migrates
 // SEEDED_PREFS into: the flat "custom-light" splits into Custom / Light, and
 // the two legacy records merge into ONE named theme "Custom" (both versions
-// verbatim, duplicated from Reading Room). The export carries this shape.
+// verbatim, duplicated from Reading Room). Issue #241 — the single
+// librarySort becomes the Articles order. The export carries this shape.
 const {
   theme: _legacyTheme,
   customLightTheme: _l,
   customDarkTheme: _d,
+  librarySort,
   ...SEEDED_REST
 } = SEEDED_PREFS;
 const MIGRATED_PREFS = {
   ...SEEDED_REST,
+  articleSort: librarySort,
   theme: "custom",
   appearance: "light",
   customThemes: [
@@ -299,11 +303,11 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "This bundle contains 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
     );
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -331,7 +335,8 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     // "Custom" carrying both versions verbatim.
     const prefsRow = await readRow(pageB, "settings", "reader-prefs");
     expect(prefsRow?.value).toMatchObject({
-      librarySort: "title",
+      // Issue #241 — the export's single librarySort lands on articleSort.
+      articleSort: "title",
       showReadAloud: false,
       speechNoticeDismissed: true,
       // Issue #169 — the flat "custom-light" travels as Custom / Light.
@@ -364,11 +369,11 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
 
     // ── Machine B: the traveled state is FUNCTIONAL ────────────────────────
     // A fresh load is the settings hydration point (the running app booted
-    // before the import) — reload, then the sort control shows the traveled
-    // choice (issue #115).
+    // before the import) — reload, then the Articles sort shows the traveled
+    // choice (issues #115, #241).
     await pageB.reload();
-    await expect(pageB.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-    await expect(pageB.locator("#library-sort")).toHaveValue("title");
+    await expect(pageB.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
+    await expect(pageB.locator("#library-sort-articles")).toHaveValue("title");
     // The active custom-light slot re-applied (issue #120): the document
     // theme attribute and the traveled --surface token agree.
     const appliedTheme = await pageB.evaluate(() => ({

@@ -29,6 +29,7 @@ import { graphemeLength } from "../../../src/content/normalizeText";
 // REUSE-DO-NOT-FORK: the shared controllable-fake speechSynthesis harness.
 import { installFakeSpeech, type SpeechMode } from "./_speech";
 import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harness";
+import { LIBRARY_HEADING } from "../_library";
 
 const ESSAY = bundledFixtures.find((f) => f.id === "essay-long-form")!;
 const CHUNKS: SpeechChunk[] = chunkArticleForSpeech(ESSAY);
@@ -60,7 +61,7 @@ const LAST_CHUNK_PERCENT = (() => {
 async function openArticle(page: Page, mode: SpeechMode = "word"): Promise<Page> {
   await installFakeSpeech(page, mode);
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);

@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
+import { LIBRARY_HEADING } from "../_library";
 
 /**
  * Issue #207 — books default to the shelf of covers. Specs written against
@@ -13,7 +14,7 @@ import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
  */
 export async function showBooksAsRows(page: Page): Promise<void> {
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 15_000,
   });
   await page.evaluate(
@@ -52,7 +53,7 @@ export async function showBooksAsRows(page: Page): Promise<void> {
     DEFAULT_SETTINGS as unknown as Record<string, unknown>,
   );
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 15_000,
   });
 }

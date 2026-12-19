@@ -30,6 +30,7 @@ import { test, expect } from "@playwright/test";
 import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
 import { BASE } from "../_base";
 import { openReadingDetails, saveReadingDetails } from "../readingDetails";
+import { LIBRARY_HEADING } from "../_library";
 
 // Three distinct paste-HTML articles rich enough to clear the ING-06
 // confidence thresholds + the round-trip anchor gate. Each has a unique
@@ -93,54 +94,11 @@ async function openLibrary(page: import("@playwright/test").Page) {
   await page.evaluate(() => {
     window.location.hash = "#/";
   });
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   // Wait for the list to mount (at least one row).
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });
-}
-
-/**
- * seedLocation — cloned from progress-recent.spec.ts (the raw-put seeding
- * discipline; REUSE-DO-NOT-FORK). Plan 16-01 Task 2 uses it to push a tagged
- * article out of the Unread membership: ANY location (even a small offset)
- * flips the article to in-progress per the D14-18 policy
- * (articleReadingState), deterministically and without driving the reader
- * UI to the end of the article.
- */
-async function seedLocation(
-  page: import("@playwright/test").Page,
-  articleId: string,
-  graphemeOffset: number,
-  savedAt: string,
-): Promise<void> {
-  await page.evaluate(
-    async ({ articleId, graphemeOffset, savedAt }) => {
-      const location = {
-        schemaVersion: 1 as const,
-        articleId,
-        revision: 1,
-        graphemeOffset,
-        savedAt,
-      };
-      await new Promise<void>((resolve, reject) => {
-        const req = indexedDB.open("lem-reader");
-        req.onsuccess = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains("location")) {
-            resolve();
-            return;
-          }
-          const tx = db.transaction("location", "readwrite");
-          tx.objectStore("location").put(location);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        };
-        req.onerror = () => reject(req.error);
-      });
-    },
-    { articleId, graphemeOffset, savedAt },
-  );
 }
 
 test.beforeEach(async ({ page }) => {
@@ -167,7 +125,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
   }) => {
     // Ingest the three-article corpus.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -232,7 +190,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -287,7 +245,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
 
   test("search by title + clear query (D8-06)", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -319,7 +277,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
 
   test("search by tag name + composition with active tag (D8-06 + D8-07)", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -358,7 +316,7 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
 
   test("empty search results: no rows + no crash", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
 
@@ -366,9 +324,9 @@ test.describe("SC#3 + LIB-03 + LIB-04 — search + tag filter + auto-prune", () 
     await page.locator("input#library-search").fill("zzzz-not-a-real-query");
     await expect(page.locator(".library-list > li")).toHaveCount(0);
 
-    // The page itself didn't crash — the Saved articles heading is still
+    // The page itself didn't crash — the library heading is still
     // visible (LibraryView handles empty-results gracefully).
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 });
 
@@ -382,7 +340,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
 
@@ -393,8 +351,12 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // The calm no-matches line + clear-filters affordance render.
     const noMatches = page.locator(".library-no-matches");
     await expect(noMatches).toBeVisible();
-    await expect(noMatches).toContainText("Nothing in this view matches your filters.");
+    await expect(noMatches).toContainText("Nothing in this section matches your filters.");
     await expect(page.getByRole("button", { name: "Clear search and filters" })).toBeVisible();
+    // Issue #241 — the section keeps its heading, counting zero.
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Articles 0", exact: true }),
+    ).toBeVisible();
 
     // Filtered-out is NOT an empty view (D14-26) — the All membership empty
     // heading must stay absent while the no-matches line shows.
@@ -404,12 +366,12 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
   test("tag-only filtered-to-zero on a non-All view: same no-matches treatment (D16-13)", async ({
     page,
   }) => {
-    // The tag carrier is pushed out of the Unread membership by a seeded
-    // mid-article location (ANY location ⇒ in-progress, D14-18); the chip
-    // strip still derives from the WHOLE library (loadAllTags), so
-    // activating "stoic" on #/unread narrows a non-empty view to zero.
+    // The tag carrier is pushed out of the Unfinished membership by marking
+    // it read (issue #240 retired the Unread view); the chip strip still
+    // derives from the WHOLE library (loadAllTags), so activating "stoic"
+    // on #/ (Unfinished) narrows a non-empty view to zero.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
 
@@ -430,19 +392,21 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
       page.locator(".tag-picker-chips .tag-picker-pill").filter({ hasText: "stoic" }),
     ).toBeVisible();
 
-    // Seed the mid-article location AFTER the tag round-trip so the
-    // article-open visit cannot race the seed (offset 10 of a >500-
-    // grapheme article ⇒ ratio well under the finished threshold).
+    // Mark Plato read AFTER the tag round-trip (from All, where the row
+    // stays in view once finished).
     await saveReadingDetails(page);
-    await seedLocation(page, platoId!, 10, "2026-08-28T10:00:00.000Z");
-
-    // Cold-load #/unread (goto + reload — the reading-views openView
-    // discipline; the LibraryView load effect runs once per mount and the
-    // seed happened after the previous mount). Readiness = parenthetical
-    // All count (counts render only at status ready).
-    await page.goto(`${BASE}/#/unread`);
+    await page.goto(`${BASE}/#/all`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    const platoAllRow = page.locator(".library-list > li").filter({ hasText: "Plato Essay" });
+    await platoAllRow.getByRole("button", { name: /^Mark as read:/ }).click();
+    await expect(platoAllRow.getByText("Finished", { exact: true })).toBeVisible();
+
+    // Cold-load #/ (goto + reload — the reading-views openView discipline;
+    // the LibraryView load effect runs once per mount). Readiness =
+    // parenthetical All count (counts render only at status ready).
+    await page.goto(`${BASE}/#/`);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -450,7 +414,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     });
 
     // Tag-only filtered-to-zero: the chip exists (Plato carries it) but NO
-    // unread member does (Plato is in-progress; fixtures are untagged).
+    // unfinished member does (Plato is finished; fixtures are untagged).
     const stoicChip = page.locator(".tag-filter .tag-chip").filter({ hasText: "stoic" });
     await expect(stoicChip).toBeVisible();
     await stoicChip.click();
@@ -458,19 +422,19 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     await expect(page.locator(".library-list > li")).toHaveCount(0);
     await expect(page.locator(".library-no-matches")).toBeVisible();
     await expect(page.locator(".library-no-matches")).toContainText(
-      "Nothing in this view matches your filters.",
+      "Nothing in this section matches your filters.",
     );
 
     // Membership is non-empty (the bundled fixtures are unread) — the
-    // unread membership empty state never renders (D14-26).
-    await expect(page.getByRole("heading", { name: "Nothing unread" })).toHaveCount(0);
+    // Unfinished membership empty state never renders (D14-26).
+    await expect(page.getByRole("heading", { name: "Nothing unfinished" })).toHaveCount(0);
   });
 
   test("combined filtered-to-zero + Clear search and filters resets BOTH query and tag, restoring rows (D16-13)", async ({
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await ingestPaste(page, PLATO_HTML);
     await openLibrary(page);
     await ingestPaste(page, MARCUS_HTML);
@@ -522,7 +486,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // all unread, so #/finished has EMPTY membership. The membership-empty
     // branch owns the region regardless of any query typed.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.evaluate(() => {
       window.location.hash = "#/finished";
     });

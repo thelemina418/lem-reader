@@ -99,3 +99,11 @@ if (
 // existing by leaving the registration in place (the stub accepts the call
 // silently; real browsers deliver the event). No polyfill needed beyond
 // jsdom's default FontFaceSet; this comment documents the contract.
+
+// The library snapshot and the Notebook's classification are kept for the
+// page session (a later surface starts from them). Each test is its own
+// session: forget both after every test so no test starts from another's
+// library.
+import { afterEach } from "vitest";
+import { forgetSession } from "../src/ui/sessionMemory";
+afterEach(() => forgetSession());

@@ -10,12 +10,14 @@
 // rendered from the persisted ingestionMeta.transcript duration, absent for
 // every other source, no interactive elements.
 // Issue #76 (decision #72) — plus the per-article review entry: at ≥ 1
-// highlight the cluster gains an anchor to #/notebook?article=<id> whose
-// aria-label carries the count; 0/undefined renders nothing (the gate IS
-// the zero state) and its presence alone still earns the cluster (chapter
-// sub-rows).
+// highlight the row's ⋯ menu (issue #245) carries a link to
+// #/notebook?article=<id> whose name carries the count; 0/undefined
+// renders a disabled "No highlights" item.
+// Issue #245 — plus the modern cluster: mark-read, the Reading details
+// pencil and ⋯ visible; Highlights and Remove inside the menu.
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   setArticleTags: vi.fn().mockResolvedValue(undefined),
@@ -96,36 +98,130 @@ describe("LibraryRow — the video-duration meta line (issue #41, flow N3)", () 
   });
 });
 
-describe("LibraryRow — the per-article review entry (issue #76)", () => {
-  it("renders the highlights anchor at ≥ 1 with the count in the aria-label", () => {
+/** Issue #245 — the row's secondary actions sit behind its ⋯ button. */
+async function openMoreActions(user: ReturnType<typeof userEvent.setup>, title = "Row Article") {
+  await user.click(screen.getByRole("button", { name: `More actions for ${title}` }));
+}
+
+describe("LibraryRow — the per-article review entry (issue #76, in the ⋯ menu since #245)", () => {
+  it("renders the highlights link at ≥ 1 with the count in its name", async () => {
+    const user = userEvent.setup();
     render(<LibraryRow article={makeArticle()} total={100} highlightCount={3} />);
-    const link = screen.getByLabelText("Review 3 highlights for Row Article");
-    expect(link).toHaveClass("library-row-highlights");
-    expect(link).toHaveTextContent("3");
+    await openMoreActions(user);
+    const link = screen.getByRole("link", { name: "Review 3 highlights for Row Article" });
+    expect(link).toHaveClass("library-row-highlights", "overflow-menu-item");
+    expect(link).toHaveTextContent("Review 3 highlights");
     expect(link).toHaveAttribute("href", "#/notebook?article=row-article");
   });
 
-  it("uses the singular label at exactly 1 highlight", () => {
+  it("uses the singular label at exactly 1 highlight", async () => {
+    const user = userEvent.setup();
     render(<LibraryRow article={makeArticle()} total={100} highlightCount={1} />);
-    expect(screen.getByLabelText("Review 1 highlight for Row Article")).toBeInTheDocument();
+    await openMoreActions(user);
+    expect(
+      screen.getByRole("link", { name: "Review 1 highlight for Row Article" }),
+    ).toBeInTheDocument();
   });
 
-  it("keeps a disabled highlights action at zero", () => {
+  it("keeps a disabled highlights item at zero", async () => {
+    const user = userEvent.setup();
     render(<LibraryRow article={makeArticle()} total={100} highlightCount={0} />);
+    await openMoreActions(user);
     expect(screen.getByRole("button", { name: "No highlights for Row Article" })).toBeDisabled();
     expect(screen.queryByRole("link", { name: /Review/ })).toBeNull();
   });
 
-  it("keeps the disabled action when no highlight count is stored yet", () => {
+  it("keeps the disabled item when no highlight count is stored yet", async () => {
+    const user = userEvent.setup();
     render(<LibraryRow article={makeArticle()} total={100} headingLevel={3} />);
+    await openMoreActions(user);
     expect(screen.getByRole("button", { name: "No highlights for Row Article" })).toBeDisabled();
   });
 
-  it("the entry alone earns the action cluster (chapter sub-rows have no other buttons)", () => {
+  it("a chapter sub-row's cluster is the ⋯ menu alone (no other actions wired)", () => {
     render(<LibraryRow article={makeArticle()} total={100} headingLevel={3} highlightCount={2} />);
     const cluster = document.querySelector(".library-row-actions");
     expect(cluster).not.toBeNull();
     expect(cluster!.children).toHaveLength(1);
+    expect(cluster!.firstElementChild).toHaveClass("library-row-more");
+  });
+});
+
+describe("LibraryRow — modern row actions (issue #245)", () => {
+  function renderFullRow(overrides: { onRemove?: () => void; onEdit?: (o: HTMLElement) => void }) {
+    return render(
+      <LibraryRow
+        article={makeArticle()}
+        total={100}
+        highlightCount={2}
+        onReadingStateChange={vi.fn().mockResolvedValue(undefined)}
+        onEdit={overrides.onEdit ?? vi.fn()}
+        onRemove={overrides.onRemove ?? vi.fn()}
+      />,
+    );
+  }
+
+  it("shows mark finished, the Reading details pencil and ⋯ — in that order", () => {
+    renderFullRow({});
+    const cluster = document.querySelector(".library-row-actions")!;
+    const names = Array.from(cluster.querySelectorAll(":scope button")).map((button) =>
+      button.getAttribute("aria-label"),
+    );
+    expect(names).toEqual([
+      "Mark as read: Row Article",
+      "Edit reading details for Row Article",
+      "More actions for Row Article",
+    ]);
+    // Remove and Highlights are not on the row until the menu opens.
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+  });
+
+  it("the pencil opens Reading details with itself as the opener", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    renderFullRow({ onEdit });
+    const pencil = screen.getByRole("button", { name: "Edit reading details for Row Article" });
+    expect(pencil).toHaveAttribute("aria-haspopup", "dialog");
+    expect(pencil).toHaveClass("btn-icon", "library-row-edit");
+    expect(pencil.querySelector("svg")).not.toBeNull();
+    await user.click(pencil);
+    expect(onEdit).toHaveBeenCalledWith(pencil);
+  });
+
+  it("lists Highlights then Remove, the destructive item last", async () => {
+    const user = userEvent.setup();
+    renderFullRow({});
+    await openMoreActions(user);
+    const items = Array.from(document.querySelectorAll(".library-row-more-list > li")).map((li) =>
+      li.textContent?.trim(),
+    );
+    expect(items).toEqual([
+      "Review 2 highlights for Row Article",
+      "Remove Row Article from library",
+    ]);
+  });
+
+  it("Remove closes the menu and returns focus to ⋯ before the confirm opens", async () => {
+    const user = userEvent.setup();
+    const trigger = () => screen.getByRole("button", { name: "More actions for Row Article" });
+    let focusedAtRemove: Element | null = null;
+    const onRemove = vi.fn(() => {
+      focusedAtRemove = document.activeElement;
+    });
+    renderFullRow({ onRemove });
+    await openMoreActions(user);
+    expect(trigger()).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByRole("button", { name: "Remove Row Article from library" }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(focusedAtRemove).toBe(trigger());
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("leaves Remove out when the row has no remove handler", async () => {
+    const user = userEvent.setup();
+    render(<LibraryRow article={makeArticle()} total={100} highlightCount={1} />);
+    await openMoreActions(user);
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
   });
 });
 

@@ -60,6 +60,7 @@ import {
   type SeedRows,
 } from "../portability/_portability";
 import { graphemeLength } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
 
 const A_ID = "review-alpha-corpus";
 const B_ID = "review-zeta-corpus";
@@ -165,7 +166,7 @@ test.beforeEach(async ({ page }) => {
 async function seedCorpusAndOpenReview(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once listArticles() has completed — the
   // deterministic "Dexie is open + schema declared" signal (the library is
   // a fixtures ∪ ingested union, so it is never empty).
@@ -353,7 +354,7 @@ test.describe("POLISH-10 (D21-07) review-block token conformance (21-03)", () =>
     await seedCorpusAndOpenReview(page);
 
     // Section heading: the global h2 register — the 20px override was
-    // deleted (conform; the .continue-reading-strip h2 no-override
+    // deleted (conform; the .library-section-heading no-override
     // precedent, resolves RESEARCH A5). Computed-style assertions,
     // sub-pixel tolerance only.
     const h2 = await page

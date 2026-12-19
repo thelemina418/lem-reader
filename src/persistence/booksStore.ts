@@ -37,7 +37,7 @@
 //     removeBook's single-transaction cascade is proven by the zero-rows
 //     test (tests/unit/persistence/books-store.test.ts).
 import { db } from "./db";
-import type { AssetRecordRow } from "./db";
+import type { AssetRecordRow, KeptFileRecordRow } from "./db";
 import { BookSchema, CORRECTIONS_SCHEMA_VERSION } from "../content/schema";
 import type { Book, Correction, CorrectionsRecord } from "../content/schema";
 import type { CanonicalArticle } from "../content/schema";
@@ -168,6 +168,7 @@ export async function saveBook(
   assets: BookAsset[] = [],
   cover?: ValidatedAsset,
   corrections: ReadonlyMap<string, readonly Correction[]> = new Map(),
+  keptFile?: KeptFileRecordRow,
 ): Promise<void> {
   const stamped: Book = book.addedAt
     ? (book as Book)
@@ -232,9 +233,13 @@ export async function saveBook(
     db.articles,
     db.assets,
     ...(correctionRows.length > 0 ? [db.corrections] : []),
+    ...(keptFile !== undefined ? [db.keptFiles] : []),
   ];
   await db.transaction("rw", tables, async () => {
     await db.books.put(stamped);
+    // Issue #234 (ADR 0027) — a PDF book added to open in Printed pages
+    // keeps its one file, in the same transaction as the book.
+    if (keptFile !== undefined) await db.keptFiles.put(keptFile);
     for (const row of correctionRows) await db.corrections.put(row);
     await db.assets.where("articleId").equals(stamped.id).delete();
     if (coverRow !== undefined) await db.assets.put(coverRow);
@@ -315,6 +320,7 @@ export async function removeBook(id: string): Promise<void> {
       db.collections,
       db.completions,
       db.corrections,
+      db.keptFiles,
     ],
     async () => {
       const book = await db.books.get(id);
@@ -395,6 +401,8 @@ export async function removeBook(id: string): Promise<void> {
 
       // Issue #207 — the book's own assets (its cover) go with it.
       await db.assets.where("articleId").equals(id).delete();
+      // Issue #234 (ADR 0027) — the book's PDF kept for Printed pages too.
+      await db.keptFiles.delete(id);
 
       // Chapter articles, then the book row itself.
       await db.articles.bulkDelete([...chapterIds]);

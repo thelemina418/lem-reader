@@ -132,8 +132,10 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
           <>
             <p>
               Process {effectiveBookTitle(book)} again with current ingestion, as a whole book.
-              Keepbook does not keep original files, so choose the {fileKind} you added; it is
-              checked against the fingerprint saved then. Previewing does not change this book.
+              {book.printedPages === true
+                ? ` Choose the ${fileKind} you added; it is checked against the fingerprint saved then.`
+                : ` Keepbook keeps an original file only while printed pages are on, so choose the ${fileKind} you added; it is checked against the fingerprint saved then.`}{" "}
+              Previewing does not change this book.
               {isPdf &&
                 " To change where its chapters begin, choose the PDF, then Change chapters."}
             </p>
@@ -290,8 +292,8 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                   </p>
                 )}
                 <p>
-                  Chapters that stay keep their notes, collections, and completion. The book keeps
-                  its tags.
+                  Chapters that stay keep their notes, lists, and completion. The book keeps its
+                  tags.
                 </p>
                 <ConsequenceChecklist
                   items={preview.consequences}

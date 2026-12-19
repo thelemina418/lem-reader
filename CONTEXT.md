@@ -36,6 +36,30 @@ _Avoid_: Discover, Feeds (for the destination)
 The library view a reader lands on: every reading not yet finished — unread and in progress together, books included. The whole library is the All view, one choice away.
 _Avoid_: To read, Queue, Inbox, Active
 
+**In progress**:
+A reading the reader has actually begun reading — moved past its opening or spent some time reading it — and not finished. Opening a reading, including the open that follows adding it, does not make it in progress; until real reading happens it is unread. In-progress readings are what Continue reading shows; the library's views are Unfinished, Finished, and All.
+_Avoid_: opened, started (when meaning merely opened), active
+
+**Continue reading**:
+The library section holding every in-progress reading, most recently read first, each as a card with enough to recognize it at a glance: its full title, author, where it came from (or which chapter, for a book), how much is read, and when it was last read. It runs sideways on wide screens and stacks downward on narrow ones.
+_Avoid_: rail, recent, In progress view (there is no such view)
+
+**Library section**:
+One of the headed parts of the library page — Continue reading, Books, and Articles — each of which the reader can collapse and expand. Which sections are collapsed is a device setting.
+_Avoid_: tab, panel, view (the views are Unfinished, Finished, and All)
+
+**Lists strip**:
+The slim row of chips under the library's masthead: All readings, one chip per list (its name and how many readings it holds), and New list. Choosing a list shows that list's readings in order in place of the library sections, on the same page; All readings brings the sections back. The strip is not drawn while the reader has no list (spare-chrome silence) — the first list is made from a reading's Add to list.
+_Avoid_: collections page, tabs, playlist bar
+
+**Source**:
+Where an article came from: the site it was saved from (named by its address, without "www."), or, for an article added from a file, the kind of file. The reader can override it in Reading details. Articles can be ordered and grouped by source: sites first, then files by kind (PDF, EPUB, Markdown, HTML), then pasted articles, then the bundled samples.
+_Avoid_: origin, publisher (the site is not always the publisher), domain
+
+**Library name**:
+The name the reader gives their library, shown as the library's masthead and in the browser tab; "My library" until they choose one. It belongs to the library, so it travels with sync, export, and import.
+_Avoid_: title, Saved articles (the former heading), workspace name
+
 **Reading details**:
 The one editor for what the reader says about a reading rather than what it contains. For an article: its article tags and its display title, author, published date, and source link. For a book: its tags and its display title, author, and published date, which name the book everywhere it appears. A chapter's own Reading details changes only its tags; its title, author and date belong to the book. The reader's version sits on top of what was added, never replacing it, and each field can be reset. Opened from the reader and from the library row alike, and for a book from its book page.
 _Avoid_: tag menu, edit metadata, article info
@@ -85,7 +109,7 @@ The surface's answer to "your filters matched nothing" — states the miss and o
 _Avoid_: no results (when filters are the cause), empty state
 
 **Spare-chrome silence**:
-The deliberate choice to render nothing at zero for incidental chrome (rail, stats line, tag filter, nav destinations). Silence is the empty state; no backfill copy.
+The deliberate choice to render nothing at zero for incidental chrome (rail, stats line, tag filter, lists strip, nav destinations). Silence is the empty state; no backfill copy.
 _Avoid_: hidden state, missing empty state
 
 **Refusal**:
@@ -103,6 +127,10 @@ _Avoid_: refusal (for operation failures)
 **Status region**:
 The one polite, atomic live-region card that carries loading, error, and announcement copy on a surface. One per surface seam; it pre-exists so announcements are heard.
 _Avoid_: toast, notification, alert (for non-urgent states)
+
+**Loading card**:
+The quiet visual a surface shows while it opens — a small book leafing over above one line naming what is opening. It appears only when opening takes long enough to notice, and once shown it never flickers away. It is decorative: the surface's status region carries the words assistive tech hears, once.
+_Avoid_: spinner, skeleton, loader (for this visual)
 
 **Article tag**:
 A label attached to an article, used to organize the library and filter highlights by their article.
@@ -221,7 +249,7 @@ The picture that stands for a book on the shelf: the cover the EPUB declares, or
 _Avoid_: thumbnail, artwork
 
 **Shelf**:
-The library's wrapping rows of book covers, above the article rows. In Unfinished it holds the unfinished books; in All, every book. Books can be shown as rows instead, a choice made per device.
+The library's wrapping rows of book covers, in the Books section. In Unfinished it holds the unfinished books; in All, every book. The reader chooses the size of the covers from a few steps, and can show books as rows instead; both are choices made per device.
 _Avoid_: gallery, carousel
 
 **Book progress**:
@@ -243,3 +271,7 @@ _Avoid_: import review, finalize, chapter review (as a separate step)
 **Book page**:
 The page for one book, opened from its cover on the shelf. It shows the book's cover, its book progress, its chapters (each with its own progress) and the book's actions. Reading resumes from the cover itself; the book page is where the reader looks after the book as a whole.
 _Avoid_: book details (that is Reading details for a book), book view
+
+**Printed pages**:
+A PDF's own pages, shown as they were laid out — for documents such as magazines whose design is part of the reading. A way of viewing a PDF article alongside its text, never in place of it: the text is always there to read in pages or scrolling, and the reader switches between them without losing their place. Not a reading mode. When adding a PDF the reader can choose to open it in printed pages; it is never chosen for them. Highlights belong to the text and show in both; one that cannot be placed exactly on a printed page says so rather than being drawn somewhere approximate. Keepbook keeps the PDF file only while printed pages are on, and it travels with the article in export and sync; printed pages can be turned on later by choosing the same file again. Corrections change only the text — printed pages always show the document as printed. A PDF with no text (a scan) is still refused, not shown as pages alone (ADR 0027).
+_Avoid_: original view (the original is the source the reader can open, or the article before corrections), page view, facsimile, pages (that is paginated reading)

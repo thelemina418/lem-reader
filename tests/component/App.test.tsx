@@ -117,15 +117,11 @@ describe("parseHash — route parser (unit)", () => {
   // Plan 14-02 (D14-12/D14-16) — reading-state view segments are REAL hash
   // routes. Strengthen-only: every case above stays the same grammar
   // contract, extended with the view field; article /h/ and #/review cases
-  // stay byte-stable.
-  it("maps '#/unread' to the list view with view 'unread'", () => {
-    history.replaceState(null, "", "#/unread");
-    expect(parseHash()).toEqual({ name: "list", view: "unread" });
-  });
-
-  it("maps '#/in-progress' to the list view with view 'in-progress'", () => {
-    history.replaceState(null, "", "#/in-progress");
-    expect(parseHash()).toEqual({ name: "list", view: "in-progress" });
+  // stay byte-stable. Issue #240 — the retired Unread and In progress views
+  // land on Unfinished (canonicalLegacyHash rewrites their URL to '#/').
+  it.each(["#/unread", "#/in-progress"])("maps the retired '%s' to Unfinished", (hash) => {
+    history.replaceState(null, "", hash);
+    expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
 
   it("maps '#/all' to the list view with view 'all' (Unfinished owns '#/')", () => {
@@ -244,6 +240,26 @@ describe("parseHash — route parser (unit)", () => {
     history.replaceState(null, "", "#/feed/x");
     expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
   });
+
+  // Issue #246 — a list opens IN PLACE on the library: '#/lists/<id>' is
+  // the library alternative carrying the list id (the same LibraryView
+  // instance — no second load); the former '#/collections/<id>' parses the
+  // same (canonicalLegacyHash rewrites its URL).
+  it.each(["#/lists/list-7", "#/collections/list-7"])(
+    "maps '%s' to the library view showing that list in place",
+    (hash) => {
+      history.replaceState(null, "", hash);
+      expect(parseHash()).toEqual({ name: "list", view: "unfinished", listId: "list-7" });
+    },
+  );
+
+  it.each(["#/lists", "#/collections", "#/lists/", "#/lists/Bad_Id", "#/lists/a/b"])(
+    "maps '%s' to the plain library (no list)",
+    (hash) => {
+      history.replaceState(null, "", hash);
+      expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
+    },
+  );
 });
 
 describe("canonicalLegacyHash — old destination links normalize", () => {
@@ -254,6 +270,12 @@ describe("canonicalLegacyHash — old destination links normalize", () => {
     ["#/annotations?article=a-one", "#/notebook?article=a-one"],
     ["#/review?article=a-one", "#/notebook?article=a-one"],
     ["#/discover", "#/feed"],
+    ["#/unread", "#/"],
+    ["#/in-progress", "#/"],
+    // Issue #246 — collections became lists, shown in place on the library.
+    ["#/collections", "#/"],
+    ["#/lists", "#/"],
+    ["#/collections/list-7", "#/lists/list-7"],
   ])("rewrites '%s' to '%s'", (legacy, canonical) => {
     expect(canonicalLegacyHash(legacy)).toBe(canonical);
   });
@@ -263,8 +285,11 @@ describe("canonicalLegacyHash — old destination links normalize", () => {
     "#/notebook?article=a-one",
     "#/feed",
     "#/",
+    "#/finished",
+    "#/all",
     "#/annotations/x",
     "#/discover?x",
+    "#/lists/list-7",
   ])("leaves '%s' alone", (hash) => {
     expect(canonicalLegacyHash(hash)).toBeNull();
   });
@@ -288,9 +313,9 @@ describe("App — fragment hashes do not swap the view (Gap 3)", () => {
     window.dispatchEvent(new Event("hashchange"));
 
     // Article stays mounted (h1 still present); the fixture list is NOT
-    // rendered ("Saved articles" h1 absent).
+    // rendered ("My library" h1 absent).
     expect(screen.getByRole("heading", { level: 1, name: "Article One" })).not.toBeNull();
-    expect(screen.queryByRole("heading", { level: 1, name: "Saved articles" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "My library" })).toBeNull();
   });
 
   it("a '#fn-ref-1' hashchange does NOT unmount the article view", async () => {
@@ -305,7 +330,7 @@ describe("App — fragment hashes do not swap the view (Gap 3)", () => {
     window.dispatchEvent(new Event("hashchange"));
 
     expect(screen.getByRole("heading", { level: 1, name: "Article One" })).not.toBeNull();
-    expect(screen.queryByRole("heading", { level: 1, name: "Saved articles" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "My library" })).toBeNull();
   });
 });
 
@@ -320,7 +345,7 @@ describe("App — route hashes still swap the view", () => {
     // Issue #101 — LibraryView is a lazy route chunk now, so the h1 lands
     // one microtask later (the async chunk import); findByRole observes the
     // SAME contract (library chrome present during the pending load).
-    expect(await screen.findByRole("heading", { level: 1, name: "Saved articles" })).not.toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: "My library" })).not.toBeNull();
     // The feedback aside mounts only after the library load settles, so the
     // link is asserted asynchronously — findByRole retries until the mock
     // resolves. Its pending-load ABSENCE is pinned by the never-settling
@@ -339,7 +364,7 @@ describe("App — route hashes still swap the view", () => {
     window.dispatchEvent(new Event("hashchange"));
 
     await screen.findByRole("heading", { level: 1, name: "Article One" });
-    expect(screen.queryByRole("heading", { level: 1, name: "Saved articles" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "My library" })).toBeNull();
   });
 });
 
@@ -360,7 +385,7 @@ describe("App — feedback aside never flashes during the library load", () => {
     // Issue #101 — LibraryView is a lazy route chunk now; await the chrome
     // (the chunk import resolves while the listArticles promise below never
     // settles) so the assertions still observe the PENDING-load state.
-    expect(await screen.findByRole("heading", { level: 1, name: "Saved articles" })).not.toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: "My library" })).not.toBeNull();
     expect(
       screen.queryByRole("link", {
         name: "Share feedback on GitHub (opens in a new tab)",
@@ -370,8 +395,15 @@ describe("App — feedback aside never flashes during the library load", () => {
     // Issue #98 review — the honest library copy is PINNED (the acceptance
     // criterion: the copy updates flow through the tests). The load speaks
     // through the ONE status region with the library-worded string —
-    // never the article route's "Opening article…".
-    expect(screen.getByText("Opening your library…")).not.toBeNull();
+    // never the article route's "Opening article…". Since the library took
+    // the loading card, the words arrive with the card (a quick open shows
+    // and says nothing): the card's line, and the one announcement.
+    expect(
+      await screen.findByText("Opening your library…", { selector: ".reader-loading-label" }),
+    ).not.toBeNull();
+    expect(
+      screen.getByText("Opening your library…", { selector: ".status p, .status" }),
+    ).not.toBeNull();
     expect(screen.queryByText("Opening article…")).toBeNull();
   });
 });

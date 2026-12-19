@@ -29,6 +29,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { libraryFixtures } from "../../../src/fixtures";
 import { awaitAutoOpened } from "./add-dialog";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The header Add icon (the decision-#70 trigger — class hook). */
 function addTrigger(page: Page) {
@@ -50,12 +51,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Add entry points (#84 — the Highlights header Add icon)", () => {
-  test("the icon renders on Notebook, Feed and Collections; Library keeps the h1-row button; the Reader stays quiet", async ({
+  test("the icon renders on Notebook and Feed; Library keeps the h1-row button; the Reader stays quiet", async ({
     page,
   }) => {
     // Library: no header icon — the h1-row primary button is the ONE Add.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(addTrigger(page)).toHaveCount(0);
     await expect(libraryAddButton(page)).toBeVisible();
 
@@ -75,11 +76,9 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
     const navLinks = page.locator("nav.shell-nav a");
     await expect(navLinks).toHaveCount(3); // empty library: Read is hidden
 
-    // Feed and Collections carry the same plain Add to Library icon.
+    // Feed carries the same plain Add to Library icon. (Issue #246 — lists
+    // live on the library page, which has its own Add button.)
     await page.goto(`${BASE}/#/feed`);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(addTrigger(page)).toHaveAttribute("aria-label", "Add to Library");
-    await page.goto(`${BASE}/#/collections`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(addTrigger(page)).toHaveAttribute("aria-label", "Add to Library");
 

@@ -267,3 +267,27 @@ describe("ingest — outline entries that land nowhere are recorded (issue #191)
     expect(Object.keys(article.ingestionMeta!)).not.toContain("unplacedOutlineEntries");
   });
 });
+
+describe("ingest — each block's page is stored as ingest evidence (issue #234)", () => {
+  it("stores one page per block on a PDF article, matching the response's evidence", async () => {
+    const bytes = serializePdf({ pages: PAGES, outlines: TOP_LEVEL });
+    const response = await ingest({ pdf: bytes.toString("base64"), filename: "quarterly.pdf" });
+    if (!response.ok || !("article" in response)) throw new Error("expected an article");
+    const stored = response.article.ingestionMeta!.blockPages!;
+    expect(stored).toHaveLength(response.article.blocks.length);
+    expect(stored).toEqual(response.pdf!.blockPages);
+    // Pages run in reading order from the cover (page 1) to the last page.
+    expect(stored[0]).toBe(1);
+    expect(stored[stored.length - 1]).toBe(PAGES.length);
+    const headline = response.article.blocks.findIndex(
+      (b) => "content" in b && b.content[0]!.text === "Night Trains of the North",
+    );
+    expect(stored[headline]).toBe(3);
+  });
+
+  it("leaves the key off a non-PDF article", async () => {
+    const response = await ingest({ markdown: "# Title\n\nSome prose.\n", filename: "a.md" });
+    if (!response.ok || !("article" in response)) throw new Error("expected an article");
+    expect(Object.keys(response.article.ingestionMeta!)).not.toContain("blockPages");
+  });
+});

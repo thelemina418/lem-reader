@@ -83,6 +83,12 @@
 //                             non-critical chrome (D2-13), so a sessions
 //                             read failure routes calmly to [] and the
 //                             strip stays silent.
+//   - timeReadSecondsByArticleId — issue #240 — THE Time read fold: accrued
+//                             seconds per article (readingStats'
+//                             deriveLibraryReadingStats — the same fold the
+//                             "read here" lines and the stats strip read,
+//                             orphan sessions excluded). readingState.ts
+//                             reads it to tell in progress from unread.
 //
 // The module is a data seam, not a cache: every load re-reads the stores.
 // Invalidation is a broadcast, not state — subscribers (useLibrarySnapshot)
@@ -90,6 +96,7 @@
 // the fold-pinning unit suite imports this module directly.
 import type {
   Book,
+  Collection,
   CanonicalArticle,
   CompletionRecord,
   HighlightRecord,
@@ -104,13 +111,14 @@ import { loadAllLocations } from "../../persistence/locationStore";
 import { loadAllHighlights } from "../../persistence/highlightsStore";
 import { loadAllNotes } from "../../persistence/notesStore";
 import { loadAllArticleNotes } from "../../persistence/articleNotesStore";
-import { countCollections } from "../../persistence/collectionsStore";
+import { listCollections } from "../../persistence/collectionsStore";
 import { loadAllReadingSessions } from "../../persistence/readingSessionsStore";
 import { listBooks } from "../../persistence/booksStore";
 // Issue #246 — the shared-completion fold rides the snapshot so collection
 // surfaces derive finished/unfinished from the ONE settled read.
 import { loadAllCompletions } from "../../persistence/completionsStore";
 import { loadAllTags } from "./tagsStore";
+import { deriveLibraryReadingStats } from "./readingStats";
 // Issue #117 — the ONE pure tag-text vocabulary backs the highlight-tag
 // fold (the tagText module header's "every seam that touches tag strings").
 import { normalizeTags } from "./tagText";
@@ -179,6 +187,10 @@ export interface LibrarySnapshot {
    * payload; fail-quiet [] on a sessions-read failure; corrupt rows already
    * dropped at the seam). */
   readingSessions: ReadingSessionRecord[];
+  /** Issue #240 — THE Time read fold: accrued seconds per article id over
+   * `readingSessions` (deriveLibraryReadingStats — orphan sessions count
+   * nowhere). The reading-state policy's in-progress input. */
+  timeReadSecondsByArticleId: Map<string, number>;
   /** Issue #246 — THE completion fold: completionTargetKey → record (one
    * pass per load; the collection entry derivation reads THIS map). The raw
    * rows are NOT carried — no consumer reads them unkeyed (the fold is the
@@ -186,9 +198,15 @@ export interface LibrarySnapshot {
    * routes calmly to an empty fold (unfinished-by-default), never blocks
    * the surfaces. */
   completionByTargetKey: Map<string, CompletionRecord>;
-  /** Issue #46 — how many collections the reader has made (the Legacy-domain
-   * notice's content rule; fail-quiet to 0, spare chrome). */
+  /** Issue #46 — how many lists the reader has made (the Legacy-domain
+   * notice's content rule; fail-quiet to 0, spare chrome). Always
+   * `collections.length`. */
   collectionCount: number;
+  /** Issue #246 — every list (stored as Collection rows), most recently
+   * updated first: the library's lists strip and the in-place list view
+   * read THIS, so neither needs a second whole-library load. Fail-quiet:
+   * a lists-read failure routes calmly to [] (the strip is spare chrome). */
+  collections: Collection[];
 }
 
 /** The pre-first-load snapshot: every collection empty, every fold settled. */
@@ -209,8 +227,10 @@ export const EMPTY_LIBRARY_SNAPSHOT: LibrarySnapshot = {
   notes: [],
   articleNotes: [],
   readingSessions: [],
+  timeReadSecondsByArticleId: new Map(),
   completionByTargetKey: new Map(),
   collectionCount: 0,
+  collections: [],
 };
 
 /**
@@ -292,7 +312,7 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     readingSessions,
     completions,
     corrections,
-    collectionCount,
+    collectionsResult,
   ] = await Promise.all([
     listArticles(),
     loadAllLocations(),
@@ -315,11 +335,12 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     // Spec #68 / #71 — fail-quiet: a corrections-read failure reads every
     // article as its original.
     loadAllCorrections(),
-    // Issue #46 — fail-quiet: only the Legacy-domain notice reads it, and a
-    // failed count must never block the library.
-    countCollections(),
+    // Issue #46 / #246 — fail-quiet: the Legacy-domain notice and the lists
+    // strip read it, and a failed lists read must never block the library.
+    listCollections(),
   ]);
   const books = booksResult.ok ? booksResult.books : [];
+  const collections = collectionsResult.ok ? collectionsResult.collections : [];
 
   // The D12-01 partition — chapter members grouped under their Book, never
   // top-level rows (moved verbatim from LibraryView's render body).
@@ -419,8 +440,11 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     notes,
     articleNotes,
     readingSessions,
+    timeReadSecondsByArticleId: deriveLibraryReadingStats({ articles, readingSessions })
+      .secondsByArticleId,
     completionByTargetKey,
-    collectionCount,
+    collectionCount: collections.length,
+    collections,
   };
 }
 

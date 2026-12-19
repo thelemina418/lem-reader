@@ -2,7 +2,7 @@
 // Issue #82 (decision #68) — THE shared resume-target derivation. One
 // pure function derives the unfinished, most-recently-opened reading
 // targets (standalone articles + in-progress books) over the ONE
-// LibrarySnapshot; the Continue-Reading rail renders the first three and
+// LibrarySnapshot; Continue reading renders all of them (issue #242) and
 // the shell header's Read destination consumes the first (the target).
 // Rail and nav CANNOT disagree: there is no second copy of the filter,
 // membership, or sort logic to drift (the #68 build note — "do not copy
@@ -12,12 +12,14 @@
 // which itself routes through the ONE policy modules — D14-20
 // readingState.ts + D12-03/D12-07 bookProgress.ts):
 //   - Standalone articles (never chapter members — D12-02) with a latest
-//     location whose articleReadingState is "in-progress".
+//     location whose articleReadingState is "in-progress" (issue #240:
+//     real reading — past the opening or enough Time read — not a mere
+//     open; Time read rides the snapshot's timeReadSecondsByArticleId).
 //   - ONE book entry per bookReadingState "in-progress" book, articleId =
 //     the D12-07 resume chapter (max savedAt within the book), sort key =
 //     that chapter's location savedAt (genuine recency — D8-10).
-//   - Finished AND never-opened (unread) rows are excluded — "unfinished"
-//     means in-progress. Mark-unread restores ELIGIBILITY (it deletes the
+//   - Finished AND unread (never opened, or merely opened) rows are
+//     excluded — "unfinished" means in-progress. Mark-unread restores ELIGIBILITY (it deletes the
 //     location rows, so a finished article loses its finished state) and
 //     the article re-enters on its next in-progress save; there is no
 //     permanent exclusion memory.
@@ -27,7 +29,7 @@
 //
 // Zero React usage, zero Dexie queries (the store-seam discipline — the
 // snapshot owns the folds, this module owns the algebra). No cap here:
-// the rail slices 3 (D8-09); the nav takes [0].
+// Continue reading shows every entry (issue #242); the nav takes [0].
 import type { CanonicalArticle } from "../../content/types";
 import type { Book } from "../../content/schema";
 import { chapterOrdinal, deriveBookProgress, resolveResumeChapterId } from "./bookProgress";
@@ -62,7 +64,7 @@ export type ResumeTargetEntry =
 
 /**
  * deriveResumeTargets — every unfinished target, savedAt descending (no
- * cap). Consumers: ContinueReadingStrip (slice 3, the rail) and App's
+ * cap). Consumers: ContinueReadingStrip (every entry) and App's
  * shell Read destination ([0] = THE resume target; [] → the link is
  * hidden entirely — never a disabled state, decision #68).
  *
@@ -73,6 +75,7 @@ export type ResumeTargetEntry =
 export function deriveResumeTargets(snapshot: LibrarySnapshot): ResumeTargetEntry[] {
   const latestByArticle = snapshot.latestLocationByArticleId;
   const totalsById = snapshot.totalsByArticleId;
+  const timeReadById = snapshot.timeReadSecondsByArticleId;
 
   // Standalone article entries (D12-02: chapter members — articles
   // carrying ingestionMeta.bookId — NEVER emit their own entry; the
@@ -91,6 +94,7 @@ export function deriveResumeTargets(snapshot: LibrarySnapshot): ResumeTargetEntr
         snapshot.completionByTargetKey.get(
           completionTargetKey({ kind: "article", articleId: article.id }),
         ),
+        timeReadById.get(article.id) ?? 0,
       ) !== "in-progress"
     )
       return [];
@@ -105,8 +109,8 @@ export function deriveResumeTargets(snapshot: LibrarySnapshot): ResumeTargetEntr
     ];
   });
 
-  // ONE book-level entry per in-progress book (D12-02): any chapter
-  // location, not finished; progress is book progress (issue #206). The D12-06 "Chapter N of
+  // ONE book-level entry per in-progress book (D12-02): any chapter in
+  // progress or finished, the book not finished; progress is book progress (issue #206). The D12-06 "Chapter N of
   // M" numbering rides the entry for the rail's label; the link resumes
   // the D12-07 last-read chapter.
   const bookEntries: ResumeTargetEntry[] = snapshot.books.flatMap((book) => {
@@ -119,11 +123,14 @@ export function deriveResumeTargets(snapshot: LibrarySnapshot): ResumeTargetEntr
         latestByArticle,
         (articleId) => totalsById.get(articleId),
         snapshot.completionByTargetKey,
+        timeReadById,
       ) !== "in-progress"
     )
       return [];
     const resumeChapterId = resolveResumeChapterId(book, latestByArticle);
-    if (resumeChapterId === null) return []; // defensive — in-progress implies a resume chapter
+    // A book in progress only through a chapter-level finished correction
+    // has no saved position to resume — nothing to continue.
+    if (resumeChapterId === null) return [];
     const progress = deriveBookProgress(book, latestByArticle, (articleId) =>
       totalsById.get(articleId),
     );

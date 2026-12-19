@@ -69,7 +69,12 @@ import { useVoiceChoices } from "./useVoiceChoices";
 // at runtime); the actions import inside their handlers, riding the
 // cluster's existing busy states while the chunk arrives.
 import type { ImportRefusal } from "../portability/ExportImportService";
-import type { ImportPreviewData, Overrides, ValidatedImportAsset } from "../portability/conflicts";
+import type {
+  ImportPreviewData,
+  Overrides,
+  ValidatedImportAsset,
+  ValidatedImportKeptFile,
+} from "../portability/conflicts";
 import type { ExportBundle } from "../portability/bundle";
 import type { HighlightEntry, HighlightSection } from "../portability/markdown";
 import { downloadBlob } from "../portability/download";
@@ -407,6 +412,8 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
   // handler so resolveImportPlan can run the no-broken-refs gate + attach
   // the riding assets (the same set-then-clear trio discipline).
   const [importAssets, setImportAssets] = useState<readonly ValidatedImportAsset[] | null>(null);
+  // Issue #234 — the kept PDFs validateBundle verified, consumed by the plan.
+  const [importKeptFiles, setImportKeptFiles] = useState<readonly ValidatedImportKeptFile[]>([]);
   // Ref-based file picker (the add-dialog discipline) triggered by the
   // "Import bundle" button.
   const importFileRef = useRef<HTMLInputElement>(null);
@@ -548,6 +555,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       // fallback never shows).
       setImportDialogArmed(true);
       setImportAssets(result.assets);
+      setImportKeptFiles(result.keptFiles);
       setDataMessage(null);
     } catch {
       // validateBundle never throws by contract (09-04); this guards the
@@ -597,6 +605,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
         // stage — the no-broken-refs gate + assetsToWrite attach consume
         // exactly what validateBundle verified (never re-derived).
         importAssets ?? [],
+        importKeptFiles,
       );
       await applyImport(plan); // atomic 7-store transaction — rolls back on throw
       // Issue #8 — the ONE write-followup call: mounted library surfaces
@@ -617,6 +626,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       setImportPreview(null);
       setImportBundle(null);
       setImportAssets(null);
+      setImportKeptFiles([]);
       // Reset so re-picking the same bundle file re-fires onChange.
       if (importFileRef.current !== null) importFileRef.current.value = "";
       setDataBusy("idle");
@@ -628,6 +638,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
     setImportPreview(null);
     setImportBundle(null);
     setImportAssets(null);
+    setImportKeptFiles([]);
     if (importFileRef.current !== null) importFileRef.current.value = "";
     setDataMessage(null);
   };
@@ -996,7 +1007,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
             </fieldset>
             {/* Issue #207 — how the library shows books (CONTEXT.md "Shelf"),
                 a device setting stored with the other reader preferences:
-                covers on the shelf above the articles, or rows among them. */}
+                the Books section as a shelf of covers, or as rows. */}
             <fieldset className="settings-section" aria-describedby="books-shown-as-help">
               <legend>Books shown as</legend>
               {BOOKS_SHOWN_AS_OPTIONS.map((option) => (
@@ -1012,7 +1023,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
                 </label>
               ))}
               <p id="books-shown-as-help" className="settings-help">
-                Covers puts your books on a shelf above your articles. Rows lists them with your
+                Covers puts your books on a shelf of covers. Rows lists them one per row, like your
                 articles.
               </p>
             </fieldset>

@@ -4,7 +4,8 @@
 // (Pitfall 8-5 + UI-SPEC §Regression Targets — byte-stable structure):
 //
 //   - `<main id="main">`                        (byte-stable — skip-link target)
-//   - `<h1>Saved articles</h1>`                 (byte-stable — SC#1, happy-path.spec L93)
+//   - `<h1>` naming the library                 (issue #243 — the Library name,
+//     "My library" until the reader renames it in place: LibraryMasthead)
 //   - `.status` live region                     (aria contract via StatusRegion;
 //     copy names the LIBRARY — issue #96)
 //   - `<ContinueReadingStrip />`                (NEW — returns null when empty)
@@ -35,11 +36,20 @@
 // on the live prototype branch prototype/library-ia-issue-67) — the page
 // IA: header row (h1 + Add) with the stats line merged into the header
 // block → the ONE toolbar band (view switcher + search + tags) → the
-// continue-reading rail (slim cards) → the single-column library list.
+// continue-reading rail (slim cards; richer since issue #242) → the
+// single-column library list.
 // Every row (article, chapter sub-row, book) shares ONE anatomy: a main
 // column (title → metaline → tags → progress/Finished) plus a
 // right-aligned icon action cluster. The prototype variants + switcher
 // live ONLY on the throwaway branch — main keeps the validated decision.
+//
+// Issue #241 (CONTEXT.md "Library section") — the page body is three
+// headed, collapsible sections: Continue reading, Books, Articles. The
+// toolbar's view, search and tag apply to every section, except that
+// Continue reading ignores the view (it always holds the in-progress
+// readings). Books and Articles each sort from their own header. A section
+// with nothing in the view is not drawn (spare-chrome silence); one whose
+// readings the search or tag hides keeps its heading with a filtered miss.
 //
 // The hash router (App.tsx) is unchanged — only the list-view component
 // import swaps (`FixtureList` → `LibraryView`). parseHash + hashchange + the
@@ -61,8 +71,11 @@ import { LibraryRow } from "./LibraryRow";
 import { BookRow } from "./BookRow";
 // Issue #207 — the shelf of book covers (Covers mode) and its setting.
 import { Shelf } from "./Shelf";
-import { booksShownAs, splitForShelf } from "./booksShownAs";
+import { booksShownAs } from "./booksShownAs";
+import { shelfCoverSize } from "./shelfCoverSize";
+import { ShelfCoverSizeSlider } from "./ShelfCoverSizeSlider";
 import { ContinueReadingStrip } from "./ContinueReadingStrip";
+import { deriveResumeTargets } from "./resumeTarget";
 // Issue #38 — the ambient reading-stats strip + its pure derivations.
 import { ReadingStatsStrip } from "./ReadingStatsStrip";
 import {
@@ -70,15 +83,28 @@ import {
   estimatedReadingTimeLabel,
   timeReadLabels,
 } from "./readingStats";
-import { filterLibrary, filterBooks } from "./libraryFilter";
-// Issue #114/#115 — the ONE merged library order over articles + books,
-// dispatched on the reader's persisted LibrarySortKind.
-import { orderLibraryEntries, type LibrarySortKind } from "./libraryOrder";
-// Issue #115 — the sort control (Recently added / Title / Recently opened).
+import { filterLibrary, filterBooks, type LibraryFilter } from "./libraryFilter";
+// Issue #241 — each section's order and its groups (Author, Source).
+import {
+  articleGroups,
+  bookGroups,
+  orderArticles,
+  orderBooks,
+  type LibraryGroup,
+} from "./libraryOrder";
 import { LibrarySortSelect } from "./LibrarySortSelect";
-// Issue #115 — the persisted preference the control reads and writes. The
-// context lives at the app root (AppInner is inside SettingsProvider), so
-// the choice survives visits and rides the export/import bundle (D9-12).
+import { CountedName, LibrarySection, SectionFilteredMiss } from "./LibrarySection";
+import {
+  ARTICLE_SORT_OPTIONS,
+  BOOK_SORT_OPTIONS,
+  articleSort,
+  bookSort,
+  isSectionCollapsed,
+  toggleSectionCollapsed,
+} from "./librarySections";
+// The section sorts and collapsed sections are reader settings: the context
+// lives at the app root (AppInner is inside SettingsProvider), so they
+// survive visits and ride the export/import bundle (D9-12).
 import { useSettings } from "../../settings/SettingsContext";
 import { effectiveBookTitle, effectiveTitle } from "./effectiveMetadata";
 import {
@@ -89,11 +115,17 @@ import {
 } from "./readingState";
 import type { LibraryViewName } from "../../App";
 import { setDocumentTitle } from "./pageMeta";
+// Issue #243 — the reader-named masthead and the live Library name.
+import { LibraryMasthead } from "./LibraryMasthead";
+import { useLibraryName } from "./libraryName";
 import { recordCompletion } from "../../persistence/completionsStore";
 import { completionTargetKey } from "../../content/completion";
 // Issue #3 — the ONE whole-library read model + its invalidation call.
 import { invalidateLibrarySnapshot } from "./librarySnapshot";
 import { useLibrarySnapshot } from "./useLibrarySnapshot";
+import { LoadingAnnouncement } from "../../ui/loading/LoadingAnnouncement";
+import { LoadingCard } from "../../ui/loading/LoadingCard";
+import { useLoadingCard } from "../../ui/loading/useLoadingCard";
 import { onLegacyDomain } from "../../channel/channel";
 import { holdsReaderContent } from "./readerContent";
 import { LegacyDomainNotice } from "./LegacyDomainNotice";
@@ -106,7 +138,7 @@ import {
   deletedBookWork,
   findCollectionsReferencingWork,
 } from "../../persistence/collectionReferenceCleanup";
-import type { Book, Collection } from "../../content/schema";
+import type { Book, Collection, LibrarySectionId } from "../../content/schema";
 // Issue #75 (decision #71) — the count-returning tag fold feeding the ONE
 // shared TagPicker's suggestions on this page (and the row-tags popover).
 // Plan 15-03 (D15-11..14) — the session-scoped return-context seam. PURE
@@ -144,6 +176,16 @@ import { ReprocessBookDialog } from "./ReprocessBookDialog";
 // page's load region renders through it (the state-kind table's error kind).
 import { StatusRegion } from "../../ui/StatusRegion";
 import { LIST_BATCH, ShowMoreButton, useListBatch, useRevealFocus } from "../../ui/listBatch";
+// Issue #246 — lists (GLOSSARY "List"; stored as Collection rows) live on
+// this page: the strip under the masthead, the in-place list view, and the
+// Add to list dialog the rows' ⋯ menus open. All of them read the ONE
+// snapshot below (snapshot.collections) — no second library load.
+import { ListsStrip } from "../../routes/collections/ListsStrip";
+import { ListView } from "../../routes/collections/ListView";
+import { listsWithFresh, orderLists } from "../../routes/collections/lists";
+import { RenameCollectionDialog } from "../../routes/collections/RenameCollectionDialog";
+import { AddToListDialog, type AddToListReading } from "../../routes/collections/AddToListDialog";
+import type { CollectionImportDestination } from "../../routes/collections/importIntoCollection";
 
 /** A book pending destructive confirmation (Plan 12-05 — BookRow's Remove
  * book trigger is the only setter caller; BookRemoveConfirm consumes it). */
@@ -165,6 +207,11 @@ interface BookRemoveTarget {
 interface LibraryViewProps {
   /** The active reading-state view (Plan 14-02 D14-12 — real hash routes). */
   view: LibraryViewName;
+  /** Issue #246 — the list shown in place (#/lists/<id>), replacing the
+   * sections; undefined on the library's sections. */
+  listId?: string;
+  /** Issue #15 / #246 — opens the app's import dialog aimed at a list. */
+  onImportIntoList?: (destination: CollectionImportDestination) => void;
   /** App-owned view switch (D14-13 — replaceState + direct router update). */
   onSwitchView: (next: LibraryViewName) => void;
   /** True only when this mount followed an in-app navigation (D14-03 —
@@ -188,17 +235,17 @@ interface LibraryViewProps {
   onOpenExport: () => void;
 }
 
-// Plan 14-02 (D14-22) — the four switcher links, in order. hrefs stay the
+// Plan 14-02 (D14-22) — the switcher links, in order. hrefs stay the
 // template constants (same grammar parseHash allows); labels are sentence
-// case per the UI-SPEC voice rule ("In progress", lowercase p).
+// case per the UI-SPEC voice rule. Issue #240 — the views are Unfinished ·
+// Finished · All; the retired #/unread and #/in-progress routes redirect to
+// Unfinished (routes/legacyHash.ts).
 const VIEW_LINKS: ReadonlyArray<{
   view: LibraryViewName;
   href: string;
   label: string;
 }> = [
   { view: "unfinished", href: "#/", label: "Unfinished" },
-  { view: "unread", href: "#/unread", label: "Unread" },
-  { view: "in-progress", href: "#/in-progress", label: "In progress" },
   { view: "finished", href: "#/finished", label: "Finished" },
   { view: "all", href: "#/all", label: "All" },
 ];
@@ -209,7 +256,7 @@ const VIEW_LINKS: ReadonlyArray<{
 function inView(view: LibraryViewName, state: ReadingState): boolean {
   if (view === "all") return true;
   if (view === "unfinished") return state !== "finished";
-  return state === view;
+  return state === "finished";
 }
 
 // Plan 14-02 (D14-26) — per-view empty-state copy (calm D8-04 voice). All
@@ -228,14 +275,6 @@ const EMPTY_COPY: Record<LibraryViewName, { heading: string; body: string }> = {
     // inline button is added (one trigger, one behavior).
     body: "Nothing saved yet. Use the Add to Library button to begin.",
   },
-  unread: {
-    heading: "Nothing unread",
-    body: "Everything in your library has been started.",
-  },
-  "in-progress": {
-    heading: "Nothing in progress",
-    body: "Open something unread — it will show up here.",
-  },
   finished: {
     heading: "Nothing finished yet",
     body: "Read to the end and finished items will collect here.",
@@ -244,6 +283,8 @@ const EMPTY_COPY: Record<LibraryViewName, { heading: string; body: string }> = {
 
 export function LibraryView({
   view,
+  listId,
+  onImportIntoList,
   onSwitchView,
   warmMount,
   addOpen,
@@ -262,11 +303,11 @@ export function LibraryView({
   // PREVIOUS view instead: null = the mount run, view-unchanged = the
   // StrictMode twin — neither announces; only a genuine view change does.
   const lastViewRef = useRef<LibraryViewName | null>(null);
-  // Plan 15-03 (D15-11) — the library-list ul. Doubles as the restore
-  // row-lookup container (constant-template selector, ready-gated below)
-  // and the delegated launch-capture surface (onClick below).
-  const listRef = useRef<HTMLUListElement>(null);
-  // Issue #207 — the shelf section (Covers mode): a second launch surface
+  // Plan 15-03 (D15-11) — the Articles section's rows. Doubles as the
+  // restore row-lookup container (constant-template selector, ready-gated
+  // below) and the delegated launch-capture surface (onClick below).
+  const listRef = useRef<HTMLDivElement>(null);
+  // Issue #207 — the Books section (shelf or rows): a second launch surface
   // the restore lookup and the launch capture search alongside the list.
   const shelfRef = useRef<HTMLDivElement>(null);
   // Plan 15-03 (Pitfall 8) — live-values refs so the unmount capture is
@@ -324,7 +365,13 @@ export function LibraryView({
   // partition loop are deleted — the snapshot module owns the load, the
   // partition (standaloneArticles/chaptersByBook, D12-01), and both folds
   // (latest-location, grapheme totals).
-  const { status, snapshot } = useLibrarySnapshot();
+  const { status: loadStatus, snapshot } = useLibrarySnapshot();
+  // The loading card (CONTEXT.md) while the library opens — a cold start;
+  // later visits start from the session snapshot. Once up it stays its
+  // minimum time, and the page reads as still loading under it, so the rows
+  // never flicker in beside it.
+  const loadingCardShown = useLoadingCard(loadStatus === "loading", "library", true) !== null;
+  const status = loadingCardShown && loadStatus === "ready" ? "loading" : loadStatus;
   // Issue #46 — the Legacy-domain notice: host rule × content rule (a pure
   // fold over THIS snapshot — no separate load) × the origin-only dismissal.
   const [legacyNoticeDismissed, setLegacyNoticeDismissed] = useState(isLegacyNoticeDismissed);
@@ -333,13 +380,16 @@ export function LibraryView({
     !legacyNoticeDismissed &&
     onLegacyDomain() &&
     holdsReaderContent(snapshot);
-  // Issue #115 — the persisted library sort. The context hydrates from the
-  // localStorage mirror on first paint and Dexie on mount; librarySort's
-  // schema default ("recently-added") keeps pre-#115 rows byte-behaved.
-  // Changes write through SettingsContext.update (debounced Dexie save +
-  // mirror + bundle travel).
+  // Issue #241 — the section orders and collapsed sections. The context
+  // hydrates from the localStorage mirror on first paint and Dexie on
+  // mount; changes write through SettingsContext.update (debounced Dexie
+  // save + mirror + bundle travel).
   const { settings, update } = useSettings();
-  const librarySort: LibrarySortKind = settings.librarySort;
+  const booksSort = bookSort(settings);
+  const articlesSort = articleSort(settings);
+  const collapsed = (section: LibrarySectionId) => isSectionCollapsed(settings, section);
+  const toggleSection = (section: LibrarySectionId) =>
+    update({ collapsedLibrarySections: toggleSectionCollapsed(settings, section) });
   // Plan 15-03 (D15-13) — filters restore on ALL return paths (view match
   // gates ONLY scroll + row focus). Lazy initializers read the session
   // snapshot ONCE at mount; cold loads (null peek) keep today's defaults.
@@ -347,12 +397,12 @@ export function LibraryView({
   const [activeTag, setActiveTag] = useState<string | null>(
     () => peekLibraryContext()?.activeTag ?? null,
   );
-  // Long lists draw in batches ("Show more"). A new view, search, tag or
-  // sort is a new list and starts at one batch; a return visit to the SAME
-  // view redraws as many rows as it left with, so the launched row and the
-  // restored scroll are there to land on.
+  // The Articles section draws in batches ("Show more"). A new view,
+  // search, tag or sort is a new list and starts at one batch; a return
+  // visit to the SAME view redraws as many rows as it left with, so the
+  // launched row and the restored scroll are there to land on.
   const batch = useListBatch(
-    `${view}|${query}|${activeTag ?? ""}|${librarySort}`,
+    `${view}|${query}|${activeTag ?? ""}|${articlesSort}`,
     (() => {
       const session = peekLibraryContext();
       return session !== null && viewMatches(view, session.view) && session.shownLimit !== undefined
@@ -472,10 +522,16 @@ export function LibraryView({
   // the cold→article→Back edge where the library never mounted this
   // session) → today's warmMount h1 behavior, byte-unchanged.
   useEffect(() => {
-    setDocumentTitle("Saved articles");
+    // Issue #246 — a list arrival focuses the list's own heading instead
+    // (ListView's autoFocus).
+    if (listId !== undefined) return;
     if (warmMount && peekLibraryContext() === null) h1Ref.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
+  // Issue #243 — the page's title is the Library name, and follows a rename.
+  // Set once the name is read (the app shell preloads it, so an in-app
+  // arrival already has it).
+  const libraryName = useLibraryName();
 
   // Plan 15-03 (D15-12) — the ONE capture write point, unmount-only ([]),
   // plus the passive scroll tracker that feeds it (see scrollTopRef — the
@@ -515,9 +571,15 @@ export function LibraryView({
     // A hashchange that stays on a list view did NOT unmount this
     // instance (brand-link view switch) — release the lock so tracking
     // resumes from the post-navigation truth.
+    // The retired #/unread and #/in-progress (issue #240) still land on a
+    // list view (redirected to Unfinished), so they release it too.
     const LIST_HASHES = new Set(["", "#/", "#/unread", "#/in-progress", "#/finished", "#/all"]);
     const onHash = () => {
-      if (LIST_HASHES.has(window.location.hash)) navLockRef.current = false;
+      const hash = window.location.hash;
+      // Issue #246 — a list opens in place: this instance stays mounted.
+      if (LIST_HASHES.has(hash) || /^#\/(?:lists|collections)\/[a-z0-9-]+$/.test(hash)) {
+        navLockRef.current = false;
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("click", onNavActivate, true);
@@ -545,11 +607,10 @@ export function LibraryView({
   // StrictMode double-run re-restores identical values.
   //
   // reachedReadyRef (Issue #3): the load callback that used to set it is
-  // gone with the load effect — the ref now flips in this same
-  // ready-gated effect, BEFORE the session-snapshot reads, so the capture
-  // cleanup stays gated on "this mount painted a settled list" and the
-  // StrictMode simulated unmount (which runs before any async load
-  // settles) still skips.
+  // gone with the load effect — the ref flips in its own ready-gated
+  // effect, a frame later (see there), so the capture cleanup stays gated
+  // on "this mount painted a settled list" and the StrictMode simulated
+  // unmount still skips — even when the list is ready on the first commit.
   //
   // Ordering (Pitfall 5): scroll FIRST (clamped to the CURRENT list
   // height), THEN focus — never focus an off-screen row.
@@ -574,9 +635,23 @@ export function LibraryView({
   // communication). Row lookup uses the constant-template selector over
   // ids from validated records only (T-15-08) — used as a lookup key,
   // never interpolated into URLs or DOM.
+  // reachedReadyRef flips a frame after the list is ready, not in the same
+  // effects pass: a mount that starts from the session library snapshot is
+  // ready on its FIRST commit, and StrictMode's simulated unmount — which
+  // runs straight after that commit's effects — must not capture over the
+  // departure context this mount is about to restore.
   useEffect(() => {
     if (status !== "ready") return;
-    reachedReadyRef.current = true;
+    const frame = requestAnimationFrame(() => {
+      reachedReadyRef.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [status]);
+  useEffect(() => {
+    if (status !== "ready") return;
+    // Issue #246 — a list shown in place owns its own arrival focus; the
+    // sections' scroll + row restore does not apply to it.
+    if (listId !== undefined) return;
     // `session` (not `snapshot`) — the hook's LibrarySnapshot owns the
     // component-level `snapshot` name now; this local is the librarySession
     // departure context.
@@ -602,12 +677,33 @@ export function LibraryView({
       const rect = rowLink.getBoundingClientRect();
       const intersectsViewport = rect.bottom > 0 && rect.top < window.innerHeight;
       rowLink.focus({ preventScroll: intersectsViewport });
+      restoredRowRef.current = rowSelector;
     } else {
       // Row gone — the truthful degrade (D14-05/D15-14).
       h1Ref.current?.focus();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- restore-on-ready arrival only; a mid-session view switch must not replay it (the [view] effect owns switches)
   }, [status]);
+
+  // A return starts from the session library snapshot, and the restore
+  // above lands on it at once; the fresh read behind it can still find the
+  // launched row gone (changed outside this page — another tab). Should the
+  // re-read take away the row the restore focused, and focus fall to the
+  // page with it, the row-gone degrade applies after all: h1 focus, default
+  // scroll. Focus the reader has moved on is never touched.
+  const restoredRowRef = useRef<string | null>(null);
+  useEffect(() => {
+    const rowSelector = restoredRowRef.current;
+    if (rowSelector === null) return;
+    const rowLink =
+      listRef.current?.querySelector(rowSelector) ?? shelfRef.current?.querySelector(rowSelector);
+    if (rowLink) return;
+    restoredRowRef.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      h1Ref.current?.focus();
+    }
+  }, [snapshot]);
 
   // Plan 14-02 Task 3 (D14-15) — the uniform h1 rule at its second trigger
   // point: every view switch announces via h1 focus. LibraryView does NOT
@@ -626,8 +722,57 @@ export function LibraryView({
     lastViewRef.current = view;
     if (prev === null) return; // the mount run
     if (prev === view) return; // StrictMode twin — same view, not a switch
+    // Issue #246 — a list route carries no view of its own; its heading
+    // owns the arrival focus (ListView).
+    if (listId !== undefined) return;
     h1Ref.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- view switches only
   }, [view]);
+
+  // ── Issue #246 — lists, in place ────────────────────────────────────────
+  // The list shown in place resolves from the ONE snapshot. A write in the
+  // list view (or a create from the strip) hands back the fresh row; it is
+  // shown until the invalidated snapshot catches up (listsWithFresh keeps
+  // whichever copy is newer). A deleted list is left out the same way.
+  const [freshList, setFreshList] = useState<Collection | null>(null);
+  const [goneListId, setGoneListId] = useState<string | null>(null);
+  const lists = useMemo(
+    () => orderLists(listsWithFresh(snapshot.collections, freshList, goneListId)),
+    [snapshot.collections, freshList, goneListId],
+  );
+  const currentList =
+    listId !== undefined ? (lists.find((list) => list.id === listId) ?? null) : null;
+  // The page title follows what is showing: the list's name in place, else
+  // the Library name.
+  useEffect(() => {
+    if (currentList !== null) setDocumentTitle(currentList.name);
+    else if (libraryName !== undefined) setDocumentTitle(libraryName);
+  }, [currentList, libraryName]);
+  // The list heading takes focus on an in-app arrival: a chip press (the
+  // list changed under this instance) or a warm mount onto a list route.
+  const [initialListId] = useState(listId);
+  const listAutoFocus = warmMount || listId !== initialListId;
+  // Leaving a list for the sections lands focus on the h1 (the view-switch
+  // rule above, for the list ↔ sections switch).
+  const lastListIdRef = useRef(listId);
+  useEffect(() => {
+    const prev = lastListIdRef.current;
+    lastListIdRef.current = listId;
+    if (prev !== undefined && listId === undefined) h1Ref.current?.focus();
+  }, [listId]);
+  // The strip's "New list" dialog, and the list notices that outlive the
+  // list view (a delete lands back on the sections).
+  const [newListOpen, setNewListOpen] = useState(false);
+  const [listNotice, setListNotice] = useState<string | null>(null);
+  useEffect(() => {
+    // A notice belongs to the moment it was made: opening a list or
+    // switching views retires it (landing back on the sections keeps it —
+    // that is where a delete's notice is read).
+    if (listId !== undefined) setListNotice(null);
+  }, [listId]);
+  useEffect(() => setListNotice(null), [view]);
+  // Add to list (the rows' ⋯ menus): the reading, while the dialog is open.
+  const [addToList, setAddToList] = useState<AddToListReading | null>(null);
 
   // Issue #3 — render-body aliases over the snapshot (the old per-field
   // state set + totalsById memo + [refreshKey] load effect are deleted;
@@ -687,6 +832,7 @@ export function LibraryView({
               snapshot.completionByTargetKey.get(
                 completionTargetKey({ kind: "article", articleId: a.id }),
               ),
+              snapshot.timeReadSecondsByArticleId.get(a.id) ?? 0,
             ),
           ),
         );
@@ -706,6 +852,7 @@ export function LibraryView({
                 locationsByArticle,
                 (id) => totalsById.get(id),
                 snapshot.completionByTargetKey,
+                snapshot.timeReadSecondsByArticleId,
               ),
             ),
         );
@@ -720,6 +867,7 @@ export function LibraryView({
       id: a.id,
       location: locationsByArticle.get(a.id),
       total: totalsById.get(a.id) ?? 0,
+      secondsRead: snapshot.timeReadSecondsByArticleId.get(a.id) ?? 0,
     })),
     books,
     locationsByArticle,
@@ -727,6 +875,7 @@ export function LibraryView({
     // viewBooks above (the count fold crashed identically).
     (id) => totalsById.get(id),
     snapshot.completionByTargetKey,
+    snapshot.timeReadSecondsByArticleId,
   );
   const allCount = standaloneArticles.length + books.length;
   const viewCount = (v: LibraryViewName): number =>
@@ -734,25 +883,13 @@ export function LibraryView({
       ? allCount
       : v === "unfinished"
         ? stateCounts.unread + stateCounts["in-progress"]
-        : stateCounts[v];
+        : stateCounts.finished;
 
-  // Filter the standalone half exactly as before (D8-06 + D8-07 — chapter
-  // members are partitioned out above, and filterLibrary excludes any
-  // stragglers defensively). The query/tag composition narrows WITHIN the
-  // selected view (the state filter already ran above — LIB-09 interplay
-  // keeps existing behavior).
-  const visibleItems = filterLibrary(viewArticles, { query, activeTag });
-
-  // Issue #114 — ONE merged Recently-added order over BOTH halves. Books
-  // previously rendered addedAt-descending AFTER all articles (the article
-  // half kept the composite-library order — CanonicalArticle carried no
-  // addedAt); newly saved articles now carry the SAME immutable addedAt
-  // stamp (stamped at the save seams), so every view interleaves matching
-  // articles and books by descending addedAt, undated legacy/fixture rows
-  // following in stable relative order (no historical date invented —
-  // libraryOrder.ts). The SAME query/tag composition runs over each half
-  // first (Array.filter preserves relative order), so search and tag
-  // filters narrow the view without changing its order.
+  // The search/tag composition (D8-06 + D8-07) narrows WITHIN the selected
+  // view (the state filter already ran above — LIB-09 interplay). Chapter
+  // members are partitioned out above (filterLibrary excludes stragglers
+  // defensively); searching a chapter title surfaces its book.
+  const filter: LibraryFilter = { query, activeTag };
   const chapterTitlesByBook = new Map<string, string[]>();
   for (const [bookId, chapters] of chaptersByBook) {
     chapterTitlesByBook.set(
@@ -760,31 +897,66 @@ export function LibraryView({
       chapters.map((c) => c.provenance.title),
     );
   }
-  const visibleBooks = filterBooks(viewBooks, { query, activeTag }, chapterTitlesByBook);
-  // Issue #115 — the reader's chosen order over the filtered halves. The
-  // Recently-opened order consumes the snapshot's ONE latest-location fold
-  // (offset-zero locations count as opened — the D14-18 Unread parity);
-  // the other orders ignore it. Filters upstream already preserve relative
-  // order, so narrowing never changes the chosen order's shape.
-  const orderedEntries = orderLibraryEntries(visibleItems, visibleBooks, librarySort, {
-    latestLocationByArticleId: locationsByArticle,
-  });
-  // Issue #207 — Covers mode (the per-device default) moves the books out of
-  // the rows onto the shelf above them, in the SAME order (the shelf never
-  // sorts on its own); Rows mode keeps today's merged list unchanged.
-  const shownAs = booksShownAs(settings.booksShownAs);
-  const showCovers = shownAs === "covers";
-  const { shelfBooks, listEntries } = splitForShelf(orderedEntries, shownAs);
-  // The batched list: draw `batch.limit` rows, then "Show more".
-  const shownEntries = listEntries.slice(0, batch.limit);
-  useRevealFocus(
-    batch.revealFrom,
-    batch.revealHandled,
-    (index) =>
-      (listRef.current?.children[index] as HTMLElement | undefined)?.querySelector<HTMLElement>(
-        ".library-card-link",
-      ) ?? null,
+  const visibleItems = filterLibrary(viewArticles, filter);
+  const visibleBooks = filterBooks(viewBooks, filter, chapterTitlesByBook);
+  const clearFilters = () => {
+    setQuery("");
+    setActiveTag(null);
+  };
+
+  // Issue #241 — each section's own order over its filtered readings, and
+  // its groups under the Author / Source orders (null otherwise). The
+  // Recently-read order consumes the snapshot's ONE latest-location fold;
+  // filters upstream preserve relative order, so narrowing never changes
+  // the chosen order's shape.
+  const opened = { latestLocationByArticleId: locationsByArticle };
+  const orderedArticles = orderArticles(visibleItems, articlesSort, opened);
+  const orderedBooks = orderBooks(visibleBooks, booksSort, opened);
+  const groupedArticles = articleGroups(orderedArticles, articlesSort);
+  const groupedBooks = bookGroups(orderedBooks, booksSort);
+  // Issue #207 — Covers mode (the per-device default) shows the Books
+  // section as the shelf; Rows mode as book rows.
+  const showCovers = booksShownAs(settings.booksShownAs) === "covers";
+  // Issue #244 — the shelf's cover size step (a device setting).
+  const coverSize = shelfCoverSize(settings.shelfCoverSize);
+
+  // Issue #241 — Continue reading: every in-progress reading, most recently
+  // read first (the ONE resume-target derivation), whatever the view —
+  // narrowed only by the search and tag. Memoized on the snapshot identity,
+  // so an invalidation reload keeps the settled entries until the fresh
+  // snapshot lands (stale-while-revalidate).
+  const inProgress = useMemo(
+    () => (status === "ready" ? deriveResumeTargets(snapshot) : []),
+    [status, snapshot],
   );
+  // Issue #242 — every one of them: no cap, so the section count is the
+  // number of cards shown.
+  const continueEntries = inProgress.filter((entry) =>
+    entry.kind === "article"
+      ? filterLibrary([entry.article], filter).length > 0
+      : filterBooks([entry.book], filter, chapterTitlesByBook).length > 0,
+  );
+
+  // The batched Articles list: draw `batch.limit` rows, then "Show more".
+  // Under a grouped order each group keeps its full count in its heading;
+  // a group past the limit waits for "Show more".
+  const shownArticleCount = Math.min(orderedArticles.length, batch.limit);
+  const shownArticleGroups: Array<{
+    group: LibraryGroup<CanonicalArticle>;
+    shown: CanonicalArticle[];
+  }> = [];
+  {
+    let budget = shownArticleCount;
+    for (const group of groupedArticles ?? [{ key: "all", label: "", items: orderedArticles }]) {
+      if (budget <= 0) break;
+      shownArticleGroups.push({ group, shown: group.items.slice(0, budget) });
+      budget -= group.items.length;
+    }
+  }
+  useRevealFocus(batch.revealFrom, batch.revealHandled, (index) => {
+    const rows = listRef.current?.querySelectorAll<HTMLElement>(".library-list > li");
+    return rows?.[index]?.querySelector<HTMLElement>(".library-card-link") ?? null;
+  });
 
   // Plan 15-03 (D15-11) — the delegated launch capture (see the list ul).
   const recordLaunch = (event: ReactMouseEvent<HTMLElement>) => {
@@ -799,14 +971,18 @@ export function LibraryView({
       {/* Issue #67 (locked IA, variant A) — the library home reads as: the
           header row (h1 + Add) with the stats line merged into the header
           block → the ONE toolbar band (switcher + search + tags) → the
-          continue-reading rail → the single-column list. Byte-stable
-          anchors preserved: main#main, the h1 text, the .status live
+          library sections (issue #241: Continue reading, Books, Articles).
+          Byte-stable
+          anchors preserved: main#main, the h1 (its text is the Library
+          name since issue #243), the .status live
           region, the row title headings + `#/article/` launch links, and
           the hash-assignment fallbacks below. */}
       <header className="library-header">
-        {/* byte-stable page heading (SC#1 regression target — Pitfall 8-5).
+        {/* The page heading (SC#1 regression target — Pitfall 8-5).
             Plan 14-02 Task 3: gains ONLY tabIndex={-1} + the focus ref —
-            text and level stay byte-stable across ALL views (D14-25).
+            text and level stay stable across ALL views (D14-25). Issue
+            #243: its text is the reader's Library name, renamed in place
+            from the masthead (LibraryMasthead owns the h1 now).
             Plan 15-02 (OQ1 / UI-SPEC auto-resolution #5): the in-page
             Highlights button (D10-02) is REMOVED — the shell's Highlights
             link (Header nav Primary) is the sole library→highlights entry.
@@ -818,20 +994,10 @@ export function LibraryView({
             revised by decision #68). The
             trigger mirrors the Header gear-button shape: aria-haspopup
             dialog + an aria-expanded reflection of the open state. */}
-        <h1 ref={h1Ref} tabIndex={-1}>
-          Saved articles
-        </h1>
-        {/* Issue #242 — the Collections entry point, BESIDE the h1: a plain
-            native <a> (destination navigation — pushes history, the D14-14
-            discipline), quiet-button treatment (secondary to the Add
-            primary; the shell-nav link set stays byte-stable — the
-            READNAV-07 measured row budget pins it). Collections is also
-            reachable by its direct routes; this link is the Library
-            destination's discoverable entry. */}
+        <LibraryMasthead name={libraryName} h1Ref={h1Ref} />
+        {/* Issue #246 — the former Collections link left this row: lists
+            live in the strip below the masthead. */}
         <div className="library-header-actions">
-          <a className="btn btn-quiet library-collections-link" href="#/collections">
-            Collections
-          </a>
           <button
             type="button"
             className="btn btn-primary library-add-button"
@@ -858,6 +1024,13 @@ export function LibraryView({
         ready={status === "ready"}
         finishedCount={stateCounts.finished}
       />
+      {/* Issue #246 (CONTEXT.md "Lists strip") — the lists, under the
+          masthead and above the toolbar band. Spare-chrome silence: not
+          drawn while loading or while no list exists (the first list is
+          made from a reading's "Add to list…"). */}
+      {status === "ready" && lists.length > 0 && (
+        <ListsStrip lists={lists} currentId={listId} onNewList={() => setNewListOpen(true)} />
+      )}
       {/* Issue #46 — the Legacy-domain notice: at the top of Library, after
           the header block (h1 row + stats line) and before the list
           (Library only — never Reader, Highlights or Collections). Dismiss
@@ -885,254 +1058,340 @@ export function LibraryView({
           }}
         />
       )}
-      {/* (2) Issue #67 — the ONE toolbar band: the view switcher, search,
+      {listId !== undefined ? (
+        // Issue #246 — a list in place of the sections (and of the toolbar
+        // band, whose view/search/tag govern only the sections). Resolved
+        // from the ONE snapshot: while it loads the page's load region
+        // speaks; a list that is not there says so calmly with a way back.
+        status === "ready" ? (
+          currentList !== null ? (
+            <ListView
+              key={currentList.id}
+              collection={currentList}
+              snapshot={snapshot}
+              libraryStatus={status}
+              focusHeadingOnMount={listAutoFocus}
+              onCollectionChange={(updated) => {
+                if (updated === null) setGoneListId(listId);
+                else setFreshList(updated);
+              }}
+              onDeleted={(name) => {
+                setGoneListId(listId);
+                invalidateLibrarySnapshot();
+                setListNotice(`Deleted “${name}”. Its readings stay in your library.`);
+                window.location.hash = "#/";
+              }}
+              onImportIntoCollection={onImportIntoList}
+            />
+          ) : (
+            <StatusRegion className="list-view-missing">
+              <h2>This list doesn&apos;t exist.</h2>
+              <p>
+                It may have been deleted. <a href="#/">Back to all readings</a>
+              </p>
+            </StatusRegion>
+          )
+        ) : null
+      ) : (
+        <>
+          {/* (2) Issue #67 — the ONE toolbar band: the view switcher, search,
           and tag filter grouped in a single bordered container directly
-          under the header. The switcher still governs the list (D14-22:
+          under the header. The switcher governs the Books and Articles
+          sections (D14-22:
           real links — views ARE routes — inside a labeled nav landmark;
           exactly one aria-current="page"); D8-06 search + D8-07 tag filter
           are always mounted (the reader can type/click even before items
           finish loading; the filter runs over whatever items are
           available). */}
-      <div className="library-toolbar">
-        <nav className="view-switcher" aria-label="Library views">
-          {VIEW_LINKS.map(({ view: linkView, href, label }) => (
-            <a
-              key={linkView}
-              href={href}
-              aria-current={view === linkView ? "page" : undefined}
-              onClick={(e) => {
-                // Unmodified left clicks only (D14-13): middle/cmd/ctrl/
-                // shift/alt fall through to native fragment navigation
-                // (push + hashchange handled by the existing onHash path).
-                if (
-                  e.defaultPrevented ||
-                  e.button !== 0 ||
-                  e.metaKey ||
-                  e.ctrlKey ||
-                  e.shiftKey ||
-                  e.altKey
-                ) {
-                  return;
-                }
-                e.preventDefault();
-                onSwitchView(linkView);
-              }}
-            >
-              {/* D14-23 — counts live in the accessible names, rendered ONLY
+          <div className="library-toolbar">
+            <nav className="view-switcher" aria-label="Library views">
+              {VIEW_LINKS.map(({ view: linkView, href, label }) => (
+                <a
+                  key={linkView}
+                  href={href}
+                  aria-current={view === linkView ? "page" : undefined}
+                  onClick={(e) => {
+                    // Unmodified left clicks only (D14-13): middle/cmd/ctrl/
+                    // shift/alt fall through to native fragment navigation
+                    // (push + hashchange handled by the existing onHash path).
+                    if (
+                      e.defaultPrevented ||
+                      e.button !== 0 ||
+                      e.metaKey ||
+                      e.ctrlKey ||
+                      e.shiftKey ||
+                      e.altKey
+                    ) {
+                      return;
+                    }
+                    e.preventDefault();
+                    onSwitchView(linkView);
+                  }}
+                >
+                  {/* D14-23 — counts live in the accessible names, rendered ONLY
                   at status ready (loading shows bare labels — never a
                   parenthetical zero lie). */}
-              {status === "ready" ? `${label} (${viewCount(linkView)})` : label}
-            </a>
-          ))}
-        </nav>
-        <LibrarySearch query={query} onQueryChange={setQuery} />
-        {/* Issue #115 — the sort control closes the toolbar band. The choice
-            persists via SettingsContext (visits + export/import); the list
-            below reorders in place. */}
-        <LibrarySortSelect
-          sort={librarySort}
-          onSortChange={(next) => update({ librarySort: next })}
-        />
-        <TagFilter tags={allTags} activeTag={activeTag} onSelect={setActiveTag} />
-      </div>
-      {/* (3) Continue reading — the compact rail (issue #67, variant A):
-          slim cards — the stretched title link, the "Chapter N of M" line
-          for books, "% read" + hairline. Curation lives in the row action
-          clusters; the rail itself adds no keyboard stops beyond its resume
-          links. The rail returns null while loading OR when the unfinished
-          set is empty (spare chrome per UI-SPEC); the section wrapper keeps
-          the region's place in the order regardless. The rail is pinned
-          chrome ABOVE the list on EVERY view — its mounting must not be
-          coupled to which view is selected (the 2026-09-08 chrome-stability
-          rule; the strip component still owns the spare-chrome null). */}
-      <section className="library-section library-section-continue">
-        {/* Quick 260909-ahy — the strip is mounted ONCE per LibraryView
-            lifetime and re-derives through the LibrarySnapshot (Issue #3):
-            an invalidation reload keeps status "ready" and the settled
-            snapshot mounted, so the strip's entries memo keeps rendering
-            the stale derivation until the fresh snapshot lands. The old
-            remount-by-key mechanism (key={refreshKey}, commit 109fb3d) was
-            the library flash: the key change synchronously removed the
-            section (layout collapse, scroll clamp) until the remounted
-            instance's async reload re-derived and re-appended it. */}
-        <ContinueReadingStrip snapshot={snapshot} ready={status === "ready"} />
-      </section>
-      {/* (4) The library list — single-column rows (issue #67, variant A):
-          the main list starts right under the rail; every row shares the
-          ONE anatomy (main column + icon action cluster). */}
-      <section className="library-section library-section-list">
-        {viewArticles.length === 0 && viewBooks.length === 0 && status === "ready" ? (
-          // Plan 14-02 (D14-26) — per-view empty states keyed on VIEW
-          // MEMBERSHIP, not filtered visibility: a view whose membership is
-          // zero shows its own calm copy INSTEAD of the ul (All keeps the
-          // byte-stable D8-04 pair). A non-empty view whose query/tag
-          // filters hide every row still renders the ul with zero children —
-          // a filtered-out view is not an empty view. Plan 12-05: a library
-          // holding ONLY book groups is not empty either.
-          // 2026-09-08 user feedback: the copy sits inside a .library-empty
-          // wrapper joining the shared 1100px centered measure (the library
-          // gutter discipline) — the bare h2/p previously escaped every
-          // sibling's cap and spanned the window at wide viewports. Element
-          // kinds and copy strings stay byte-stable.
-          // Issue #98 review — the spec's named convergence lands: the
-          // wrapper renders through the ONE StatusRegion primitive (the
-          // drawer-empty twin), so the no-content state announces politely
-          // through the ONE register when it appears. Its per-surface CSS
-          // strips the shared card chrome — the library no-content stays
-          // reading-measure page copy, not a floating card.
-          <StatusRegion className="library-empty">
-            {/* An empty library reads as empty on every view that shows
-                everything it could — the Unfinished landing included. */}
-            <h2>{EMPTY_COPY[allCount === 0 ? "all" : view].heading}</h2>
-            <p>{EMPTY_COPY[allCount === 0 ? "all" : view].body}</p>
-          </StatusRegion>
-        ) : (
-          <>
-            {/* Plan 15-03 (D15-11) — the delegated launch capture. ONE onClick
-              on the list ul records the launched article id into
-              lastLaunchedRef (consumed by the unmount capture above); the
-              plain anchor still navigates NATIVELY — this handler only
-              records, never preventDefaults (middle/cmd/ctrl-clicks and
-              every other row control fall through untouched). The id parses
-              from the constant-template href via the parseHash article
-              charset — ids arrive from validated records (T-10-02c/T-15-08)
-              and are used only as the restore lookup key. BookRow chapter
-              links match the same template (a chapter open is a launch too;
-              on return an unexpanded book row degrades to h1 — D15-14). */}
-            {/* Issue #207 — the shelf (Covers mode): wrapping rows of covers
-                above the article rows. Its resume links are launches too, so
-                the same delegated capture records them. */}
-            {showCovers && (
-              <div className="shelf-region" ref={shelfRef} onClick={recordLaunch}>
-                <Shelf
-                  books={shelfBooks}
-                  snapshot={snapshot}
-                  onReprocess={(book) => setReprocessBook(book)}
-                  onEdit={(book, opener) => {
-                    setEditOpener(opener);
-                    setEditBook(book);
-                  }}
-                  onRemove={(book) => {
-                    void openBookRemoveConfirm(book);
-                  }}
+                  {status === "ready" ? `${label} (${viewCount(linkView)})` : label}
+                </a>
+              ))}
+            </nav>
+            <LibrarySearch query={query} onQueryChange={setQuery} />
+            <TagFilter tags={allTags} activeTag={activeTag} onSelect={setActiveTag} />
+          </div>
+          {/* (3) Continue reading (issue #241 — a library section). Mounted
+          ONCE per LibraryView lifetime while anything is in progress, on
+          every view (its membership never depends on the view — the
+          2026-09-08 chrome-stability rule), and re-derived through the
+          LibrarySnapshot (Issue #3) — never remounted by key, which was the
+          library flash (commit 109fb3d). Silent while loading, failed, or
+          with nothing in progress. Its resume links are not recorded as
+          launches: a return from one restores scroll with h1 focus. */}
+          {inProgress.length > 0 && (
+            <LibrarySection
+              id="continue-reading"
+              title="Continue reading"
+              count={continueEntries.length}
+              collapsed={collapsed("continue-reading")}
+              onToggle={() => toggleSection("continue-reading")}
+            >
+              {continueEntries.length > 0 ? (
+                <ContinueReadingStrip entries={continueEntries} />
+              ) : (
+                <SectionFilteredMiss onClear={clearFilters} />
+              )}
+            </LibrarySection>
+          )}
+          {/* (4) Books and Articles — drawn only when the view holds some
+          (spare-chrome silence); a section whose readings the search or
+          tag hides keeps its heading (count 0) and a filtered miss. Group
+          headings (Author, Source orders) are h3s, each over its own list,
+          with the rows' titles one level below.
+
+          Plan 15-03 (D15-11) — the delegated launch capture: ONE onClick
+          per section body records the launched article id into
+          lastLaunchedRef (consumed by the unmount capture above); the plain
+          anchors still navigate NATIVELY — the handler only records, never
+          preventDefaults. The id parses from the constant-template href via
+          the parseHash article charset (ids from validated records —
+          T-10-02c/T-15-08), used only as the restore lookup key. Book
+          chapter links and shelf resume links match the same template (a
+          chapter open is a launch too; on return an unexpanded book row
+          degrades to h1 — D15-14). */}
+          {viewBooks.length > 0 && status === "ready" && (
+            <LibrarySection
+              id="books"
+              title="Books"
+              count={orderedBooks.length}
+              collapsed={collapsed("books")}
+              onToggle={() => toggleSection("books")}
+              controls={
+                <>
+                  <LibrarySortSelect
+                    id="library-sort-books"
+                    label="Sort books by"
+                    options={BOOK_SORT_OPTIONS}
+                    sort={booksSort}
+                    onSortChange={(next) => update({ bookSort: next })}
+                  />
+                  {/* Issue #244 — only the shelf has covers to size. */}
+                  {showCovers && (
+                    <ShelfCoverSizeSlider
+                      size={coverSize}
+                      onSizeChange={(next) => update({ shelfCoverSize: next })}
+                    />
+                  )}
+                </>
+              }
+            >
+              {orderedBooks.length === 0 ? (
+                <SectionFilteredMiss onClear={clearFilters} />
+              ) : (
+                <div className="library-section-readings" ref={shelfRef} onClick={recordLaunch}>
+                  {(groupedBooks ?? [{ key: "all", label: "", items: orderedBooks }]).map(
+                    (group) => (
+                      <div key={group.key} className="library-group">
+                        {groupedBooks !== null && (
+                          <h3 className="library-group-heading">
+                            <CountedName name={group.label} count={group.items.length} />
+                          </h3>
+                        )}
+                        {showCovers ? (
+                          <Shelf
+                            books={group.items}
+                            headingLevel={groupedBooks !== null ? 4 : 3}
+                            coverSize={coverSize}
+                            snapshot={snapshot}
+                            onReprocess={(book) => setReprocessBook(book)}
+                            onEdit={(book, opener) => {
+                              setEditOpener(opener);
+                              setEditBook(book);
+                            }}
+                            onRemove={(book) => {
+                              void openBookRemoveConfirm(book);
+                            }}
+                            onAddToList={(book) =>
+                              setAddToList({
+                                target: { kind: "book", bookId: book.id },
+                                title: effectiveBookTitle(book),
+                              })
+                            }
+                          />
+                        ) : (
+                          <ul className="library-list">
+                            {group.items.map((book) => (
+                              <BookRow
+                                key={book.id}
+                                book={book}
+                                headingLevel={groupedBooks !== null ? 4 : 3}
+                                chapters={chaptersByBook.get(book.id) ?? []}
+                                snapshot={snapshot}
+                                onReprocess={() => setReprocessBook(book)}
+                                // Issue #245 — the disclosure resolves BEFORE the
+                                // dialog opens (openBookRemoveConfirm, the
+                                // live-truth chapter set); the write still fires
+                                // only inside the dialog's destructive onClick
+                                // (Pitfall 8).
+                                onRemove={() => {
+                                  void openBookRemoveConfirm(book);
+                                }}
+                                // Issue #221 — the book's Reading details.
+                                onEdit={(opener) => {
+                                  setEditOpener(opener);
+                                  setEditBook(book);
+                                }}
+                                // Issue #246 — Add to list… for the whole book.
+                                onAddToList={() =>
+                                  setAddToList({
+                                    target: { kind: "book", bookId: book.id },
+                                    title: effectiveBookTitle(book),
+                                  })
+                                }
+                              />
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ),
+                  )}
+                </div>
+              )}
+            </LibrarySection>
+          )}
+          {viewArticles.length > 0 && status === "ready" && (
+            <LibrarySection
+              id="articles"
+              title="Articles"
+              count={orderedArticles.length}
+              collapsed={collapsed("articles")}
+              onToggle={() => toggleSection("articles")}
+              controls={
+                <LibrarySortSelect
+                  id="library-sort-articles"
+                  label="Sort articles by"
+                  options={ARTICLE_SORT_OPTIONS}
+                  sort={articlesSort}
+                  onSortChange={(next) => update({ articleSort: next })}
                 />
-              </div>
-            )}
-            <ul className="library-list" ref={listRef} onClick={recordLaunch}>
-              {/* Issue #114 — ONE merged list: the ordered entries render in
-                descending addedAt order, a LibraryRow for standalone articles
-                and a BookRow for books (chapters nested INSIDE the li, never
-                top-level siblings — the 08-05 direct-child lesson). */}
-              {shownEntries.map((entry) =>
-                entry.kind === "article" ? (
-                  <LibraryRow
-                    key={entry.article.id}
-                    article={entry.article}
-                    location={locationsByArticle.get(entry.article.id)}
-                    completion={snapshot.completionByTargetKey.get(
-                      completionTargetKey({ kind: "article", articleId: entry.article.id }),
-                    )}
-                    total={totalsById.get(entry.article.id) ?? 0}
-                    timeReadLabel={timeReadByArticleId.get(entry.article.id)}
-                    estimatedReadingTime={estimatedReadingTimeLabel(
-                      totalsById.get(entry.article.id) ?? 0,
-                    )}
-                    highlightCount={snapshot.highlightCountByArticleId.get(entry.article.id)}
-                    onReadingStateChange={async (read) => {
-                      await recordCompletion(
-                        { kind: "article", articleId: entry.article.id },
-                        read,
-                        "reader",
-                      );
-                      invalidateLibrarySnapshot();
-                    }}
-                    // Issue #245 — the disclosure resolves BEFORE the dialog
-                    // opens (openArticleRemoveConfirm); the write still fires
-                    // only inside the dialog's destructive onClick (Pitfall 8).
-                    onRemove={() => {
-                      void openArticleRemoveConfirm(
-                        entry.article.id,
-                        // Plan 17-02 (D17-09) — the remove-dialog copy shows the
-                        // ONE effective name (effectiveTitle), never a second
-                        // canonical identity the reader no longer sees.
-                        effectiveTitle(entry.article),
-                      );
-                    }}
-                    // Plan 17-02 (D17-01) — the edit affordance is gated to
-                    // Dexie-persisted rows ONLY (the SourceBadge fixture
-                    // inference: bundled Sample rows have nowhere to persist an
-                    // override — OQ1 resolved via gate). Chapter sub-rows and
-                    // fixture rows get NO onEdit (D17-05/D17-06); book rows
-                    // open the book's own Reading details (issue #221).
-                    onEdit={
-                      entry.article.ingestionMeta !== undefined
-                        ? (opener) => {
-                            setEditOpener(opener);
-                            setEditTarget(entry.article);
-                          }
-                        : undefined
-                    }
+              }
+            >
+              {orderedArticles.length === 0 ? (
+                <SectionFilteredMiss onClear={clearFilters} />
+              ) : (
+                <>
+                  <div className="library-section-readings" ref={listRef} onClick={recordLaunch}>
+                    {shownArticleGroups.map(({ group, shown }) => (
+                      <div key={group.key} className="library-group">
+                        {groupedArticles !== null && (
+                          <h3 className="library-group-heading">
+                            <CountedName name={group.label} count={group.items.length} />
+                          </h3>
+                        )}
+                        <ul className="library-list">
+                          {shown.map((article) => (
+                            <LibraryRow
+                              key={article.id}
+                              article={article}
+                              headingLevel={groupedArticles !== null ? 4 : 3}
+                              location={locationsByArticle.get(article.id)}
+                              completion={snapshot.completionByTargetKey.get(
+                                completionTargetKey({ kind: "article", articleId: article.id }),
+                              )}
+                              total={totalsById.get(article.id) ?? 0}
+                              timeReadLabel={timeReadByArticleId.get(article.id)}
+                              estimatedReadingTime={estimatedReadingTimeLabel(
+                                totalsById.get(article.id) ?? 0,
+                              )}
+                              highlightCount={snapshot.highlightCountByArticleId.get(article.id)}
+                              onReadingStateChange={async (read) => {
+                                await recordCompletion(
+                                  { kind: "article", articleId: article.id },
+                                  read,
+                                  "reader",
+                                );
+                                invalidateLibrarySnapshot();
+                              }}
+                              // Issue #245 — the disclosure resolves BEFORE the
+                              // dialog opens (openArticleRemoveConfirm); the
+                              // write still fires only inside the dialog's
+                              // destructive onClick (Pitfall 8). Plan 17-02
+                              // (D17-09) — the dialog names the ONE effective
+                              // title.
+                              onRemove={() => {
+                                void openArticleRemoveConfirm(article.id, effectiveTitle(article));
+                              }}
+                              // Issue #246 — Add to list… for the whole article.
+                              onAddToList={() =>
+                                setAddToList({
+                                  target: { kind: "article", articleId: article.id },
+                                  title: effectiveTitle(article),
+                                })
+                              }
+                              // Plan 17-02 (D17-01) — the edit affordance is
+                              // gated to Dexie-persisted rows ONLY (bundled
+                              // Sample rows have nowhere to persist an
+                              // override — OQ1 resolved via gate).
+                              onEdit={
+                                article.ingestionMeta !== undefined
+                                  ? (opener) => {
+                                      setEditOpener(opener);
+                                      setEditTarget(article);
+                                    }
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                  <ShowMoreButton
+                    className="library-show-more"
+                    remaining={orderedArticles.length - shownArticleCount}
+                    onShowMore={batch.showMore}
                   />
-                ) : (
-                  <BookRow
-                    key={entry.book.id}
-                    book={entry.book}
-                    chapters={chaptersByBook.get(entry.book.id) ?? []}
-                    snapshot={snapshot}
-                    // Issue #245 — the disclosure resolves BEFORE the dialog
-                    // opens (openBookRemoveConfirm, the live-truth chapter
-                    // set); the write still fires only inside the dialog's
-                    // destructive onClick (Pitfall 8).
-                    onReprocess={() => setReprocessBook(entry.book)}
-                    onRemove={() => {
-                      void openBookRemoveConfirm(entry.book);
-                    }}
-                    // Issue #221 — the book's Reading details (its tags,
-                    // title, author and date), the article rows' twin.
-                    onEdit={(opener) => {
-                      setEditOpener(opener);
-                      setEditBook(entry.book);
-                    }}
-                  />
-                ),
+                </>
               )}
-            </ul>
-            <ShowMoreButton
-              className="library-show-more"
-              remaining={listEntries.length - shownEntries.length}
-              onShowMore={batch.showMore}
-            />
-            {/* Plan 16-01 (D16-13) — the filtered-to-zero feedback branch.
-              Rendered ONLY when the view's MEMBERSHIP is non-empty (the
-              membership-empty ternary arm above owns the EMPTY_COPY render
-              — D14-26: filtered-out is not an empty view), the load has
-              settled (status ready), and the query/tag composition has
-              hidden every row of the view. The calm line + clear-filters
-              affordance stay copy/visually distinct from EMPTY_COPY; the
-              button resets BOTH filters (query + tag — simpler and honest).
-              All strings are static React text children (T-16-01 — escaped
-              by construction, no HTML injection to render the line). */}
-            {status === "ready" &&
-              (viewArticles.length > 0 || viewBooks.length > 0) &&
-              visibleItems.length === 0 &&
-              visibleBooks.length === 0 && (
-                <p className="library-no-matches">
-                  Nothing in this view matches your filters.{" "}
-                  <button
-                    type="button"
-                    className="btn btn-quiet library-clear-filters"
-                    onClick={() => {
-                      setQuery("");
-                      setActiveTag(null);
-                    }}
-                  >
-                    Clear search and filters
-                  </button>
-                </p>
-              )}
-          </>
-        )}
-      </section>
+            </LibrarySection>
+          )}
+          {viewArticles.length === 0 && viewBooks.length === 0 && status === "ready" && (
+            // Plan 14-02 (D14-26) — per-view empty states keyed on VIEW
+            // MEMBERSHIP, not filtered visibility: a view whose membership is
+            // zero shows its own calm copy (All keeps the byte-stable D8-04
+            // pair). A view whose search/tag hides everything keeps its
+            // sections and their filtered misses instead — filtered-out is not
+            // an empty view. The copy renders through the ONE StatusRegion
+            // primitive (issue #98 — the no-content state announces politely);
+            // its per-surface CSS strips the shared card chrome so it stays
+            // page copy on the shared 1100px measure.
+            <StatusRegion className="library-empty">
+              {/* An empty library reads as empty on every view that shows
+              everything it could — the Unfinished landing included. */}
+              <h2>{EMPTY_COPY[allCount === 0 ? "all" : view].heading}</h2>
+              <p>{EMPTY_COPY[allCount === 0 ? "all" : view].body}</p>
+            </StatusRegion>
+          )}
+        </>
+      )}
       {/* Plan 16-03 (D16-03, Pitfall 7) — the re-homed library-load status
           region: byte-stable classes and aria contract (now via the ONE
           StatusRegion primitive, issue #98), copy honestly named for the
@@ -1141,7 +1400,6 @@ export function LibraryView({
           article route keeps its own byte-stable "Opening article…"
           copies. Direct child of main following the list region. */}
       <StatusRegion>
-        {status === "loading" && <p>Opening your library…</p>}
         {status === "error" && (
           <>
             <h2>Couldn&apos;t open your library.</h2>
@@ -1162,8 +1420,17 @@ export function LibraryView({
           reopens the dialog. Distinct from the load region above (its copy
           names the LIBRARY's load, issue #96); the deferred noticeShown
           fill guarantees the announcement is a genuine content change. */}
+      {/* The open's one announcement, made when the loading card appears
+          (a quick open announces nothing — the rows are the news). */}
+      <LoadingAnnouncement text={loadingCardShown ? "Opening your library…" : null} />
+      {loadingCardShown && <LoadingCard text="Opening your library…" />}
       <StatusRegion className="library-add-notice">
         {savedNotice !== null && noticeShown && <p>{savedNotice}</p>}
+      </StatusRegion>
+      {/* Issue #246 — list outcomes that land back on the sections (a
+          deleted list, a new list made from the strip). */}
+      <StatusRegion className="library-list-notice">
+        {listNotice !== null && <p>{listNotice}</p>}
       </StatusRegion>
       {/* Quick 260908-nk2 — during the initial load the page is short enough
           (header row, switcher, search, tag filter, empty list) that this
@@ -1272,6 +1539,25 @@ export function LibraryView({
           }
         }}
         onCancel={() => setBookRemoveTarget(null)}
+      />
+      {/* Issue #246 — Add to list (the rows' ⋯ menus) and the strip's New
+          list. A new list opens in place. */}
+      <AddToListDialog
+        open={addToList !== null}
+        reading={addToList}
+        onClose={() => setAddToList(null)}
+      />
+      <RenameCollectionDialog
+        open={newListOpen}
+        mode="create"
+        collection={null}
+        onSaved={(created) => {
+          setNewListOpen(false);
+          setFreshList(created);
+          invalidateLibrarySnapshot();
+          window.location.hash = `#/lists/${created.id}`;
+        }}
+        onCancel={() => setNewListOpen(false)}
       />
       {/* Issue #84 (decision #70) — the AddDialog moved to the app shell
           (ONE session shared with the Highlights header icon); the h1-row

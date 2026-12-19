@@ -33,6 +33,7 @@ import { migrateReaderSettings } from "../../../src/settings/settingsMigration";
 import { expandSettingsGroup } from "../settings";
 import { clearSettingsMirror } from "../annotations/_fixtures";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 export { BASE };
 
 /** Pure-string SVG stub (open-every-fixture.spec.ts rationale). */
@@ -54,7 +55,7 @@ export async function stubImages(page: Page): Promise<void> {
 export async function prepareFreshPage(page: Page): Promise<void> {
   await stubImages(page);
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {

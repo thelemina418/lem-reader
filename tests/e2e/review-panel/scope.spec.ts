@@ -29,6 +29,7 @@ import {
   seedRows,
   type SeedRows,
 } from "../portability/_portability";
+import { LIBRARY_HEADING, openRowMenu } from "../_library";
 
 const A_ID = "scope-alpha-corpus";
 const B_ID = "scope-zeta-corpus";
@@ -72,7 +73,7 @@ test.beforeEach(async ({ page }) => {
 async function seedCorpus(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
 }
@@ -122,22 +123,30 @@ test.describe("issue #76 — the per-article review scope", () => {
     // LibraryView loads once per mount — reload so the seeded rows join
     // the composite list (the 08-05 openLibrary discipline).
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
 
+    // Issue #245 — the review entry sits in each row's ⋯ menu.
     const rowA = page.locator(".library-row").filter({ hasText: TITLE_A });
+    const menuA = await openRowMenu(rowA);
     await expect(
-      rowA.getByRole("link", { name: `Review 2 highlights for ${TITLE_A}` }),
+      menuA.getByRole("link", { name: `Review 2 highlights for ${TITLE_A}` }),
     ).toBeVisible();
 
-    // A fixture row stores no highlights — the gate IS the zero state.
+    // A fixture row stores no highlights — a disabled item, no link.
     const fixtureRow = page
       .locator(".library-row")
       .filter({ hasText: "Getting started with Keepbook" });
-    await expect(fixtureRow.getByRole("link", { name: /Review \d+ highlights? for/ })).toHaveCount(
+    const fixtureMenu = await openRowMenu(fixtureRow);
+    await expect(fixtureMenu.getByRole("link", { name: /Review \d+ highlights? for/ })).toHaveCount(
       0,
     );
+    await expect(fixtureMenu.getByRole("button", { name: /^No highlights for/ })).toBeDisabled();
 
-    await rowA.getByRole("link", { name: `Review 2 highlights for ${TITLE_A}` }).click();
+    await (
+      await openRowMenu(rowA)
+    )
+      .getByRole("link", { name: `Review 2 highlights for ${TITLE_A}` })
+      .click();
     await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible({
       timeout: 10_000,
     });

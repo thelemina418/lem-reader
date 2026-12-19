@@ -39,6 +39,7 @@ import { resolveQuoteSelector } from "../../../src/content/normalizeText";
 // The SHIPPED excerpt derivation — the aria-label excerpt is asserted
 // through the same pure helper the row renders with (REUSE-DO-NOT-FORK).
 import { firstFragmentExcerpt } from "../../../src/annotations/excerpt";
+import { LIBRARY_HEADING } from "../_library";
 
 const ARTICLE_ID = "review-tri-state-corpus";
 const TITLE = "Tern Lightkeeper Logbook";
@@ -106,7 +107,7 @@ test.beforeEach(async ({ page }) => {
 async function seedAndOpenReview(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, CORPUS_ROWS);
   await page.goto(`${BASE}/#/notebook`);

@@ -70,3 +70,25 @@ export async function loadAllReadingSessions(): Promise<ReadingSessionRecord[]> 
   }
   return valid;
 }
+
+/**
+ * loadArticleTimeReadSeconds — one article's Time read from its OTHER
+ * visits: the summed activeSeconds of every valid row for `articleId`
+ * except `excludeSessionId` (the visit still being recorded). Issue #242 —
+ * the session hook's starting point for noticing the moment the reading
+ * becomes in progress by time alone. Corrupt rows are dropped, as in
+ * loadAllReadingSessions.
+ */
+export async function loadArticleTimeReadSeconds(
+  articleId: string,
+  excludeSessionId: string,
+): Promise<number> {
+  const rows = await db.readingSessions.where("articleId").equals(articleId).toArray();
+  let seconds = 0;
+  for (const row of rows) {
+    if (row.id === excludeSessionId) continue;
+    const parsed = ReadingSessionRecordSchema.safeParse(row);
+    if (parsed.success) seconds += parsed.data.activeSeconds;
+  }
+  return seconds;
+}

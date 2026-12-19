@@ -35,6 +35,7 @@ import { resolve } from "node:path";
 import { BASE } from "../_base";
 import { seedRows } from "../portability/_portability";
 import { manyHeadingsArticle } from "../../fixtures/manyHeadings";
+import { LIBRARY_HEADING } from "../_library";
 
 const WORK = manyHeadingsArticle(1000);
 const APP = process.env.LEM_PERF_BASE ?? BASE;
@@ -213,7 +214,7 @@ test("contents panel on a 1,000-entry work: open, jump, scroll", async ({ page, 
   await page.setViewportSize({ width: 1280, height: 800 });
   await installRecorder(page);
   await page.goto(`${APP}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 30_000,
   });
   await seedRows(page, { articles: [WORK as unknown as Record<string, unknown>] });

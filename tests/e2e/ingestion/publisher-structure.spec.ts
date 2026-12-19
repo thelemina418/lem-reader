@@ -42,11 +42,12 @@ import {
 import { openAddDialog, pickSource, awaitAutoOpened } from "../library/add-dialog";
 import { waitForPaginationSettled } from "../pagination/_harness";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 /** Paste `html` through the Add dialog and wait for the reader to open. */
 async function pasteAndOpen(page: Page, html: string): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await openAddDialog(page);
   await pickSource(page, "paste");
   await page.getByRole("textbox", { name: /paste html/i }).fill(html);
@@ -163,7 +164,7 @@ test.describe("publisher-guided chapter destinations (issue #237)", () => {
     // (offset 0 from the ingest open) flushes on departure and must not
     // overwrite the seeded row — then seed, then reopen.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await putRows(page, {
       highlights: [highlightRow(articleId, anchor, "hl-publisher-01")],
       locations: [

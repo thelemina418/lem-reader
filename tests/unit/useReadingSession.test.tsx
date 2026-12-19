@@ -410,3 +410,74 @@ describe("useReadingSession — Time read pauses and listening (issue #210)", ()
     });
   });
 });
+
+describe("useReadingSession — the in-progress Time read crossing (issue #242)", () => {
+  async function seedEarlierVisit(articleId: string, activeSeconds: number): Promise<void> {
+    const { putReadingSession } = await import("../../src/persistence/readingSessionsStore");
+    await putReadingSession({
+      schemaVersion: 1,
+      id: `earlier-${articleId}`,
+      articleId,
+      startedAt: "2026-01-01T00:00:00.000Z",
+      endedAt: "2026-01-01T00:01:00.000Z",
+      startOffset: 0,
+      endOffset: 0,
+      activeSeconds,
+    });
+  }
+  async function countInvalidations(): Promise<{ count(): number; stop(): void }> {
+    const { onLibrarySnapshotInvalidated } =
+      await import("../../src/ingestion/library/librarySnapshotBus");
+    let n = 0;
+    const stop = onLibrarySnapshotInvalidated(() => {
+      n += 1;
+    });
+    return { count: () => n, stop };
+  }
+  async function visitSeconds(articleId: string): Promise<number | undefined> {
+    const rows = await loadRows();
+    return rows.find((r) => r.articleId === articleId && !r.id.startsWith("earlier-"))
+      ?.activeSeconds;
+  }
+
+  it("invalidates the library snapshot once, when the article's Time read reaches 30s", async () => {
+    await seedEarlierVisit("hook-cross-a", 20);
+    const invalidations = await countInvalidations();
+    const { useReadingSession } = await loadHook();
+    const clock = makeClock();
+    const { unmount } = renderHook(() =>
+      useReadingSession("hook-cross-a", () => 0, { now: clock.now, flushIntervalMs: 25 }),
+    );
+
+    clock.advance(5_000); // 25s in all — not yet
+    await waitFor(async () => expect(await visitSeconds("hook-cross-a")).toBe(5));
+    expect(invalidations.count()).toBe(0);
+
+    clock.advance(6_000); // 31s — the crossing
+    await waitFor(async () => expect(await visitSeconds("hook-cross-a")).toBe(11));
+    await waitFor(() => expect(invalidations.count()).toBe(1));
+
+    clock.advance(10_000); // later saves never re-broadcast
+    await waitFor(async () => expect(await visitSeconds("hook-cross-a")).toBe(21));
+    unmount();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(invalidations.count()).toBe(1);
+    invalidations.stop();
+  });
+
+  it("does not invalidate for a reading already past the threshold", async () => {
+    await seedEarlierVisit("hook-cross-b", 45);
+    const invalidations = await countInvalidations();
+    const { useReadingSession } = await loadHook();
+    const clock = makeClock();
+    const { unmount } = renderHook(() =>
+      useReadingSession("hook-cross-b", () => 0, { now: clock.now, flushIntervalMs: 25 }),
+    );
+    clock.advance(10_000);
+    await waitFor(async () => expect(await visitSeconds("hook-cross-b")).toBe(10));
+    unmount();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(invalidations.count()).toBe(0);
+    invalidations.stop();
+  });
+});

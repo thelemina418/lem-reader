@@ -38,6 +38,7 @@
 // name IS its text — D15-10) plus its href, never a class hook.
 import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase, FIXTURES } from "../annotations/_fixtures";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The persistent shell destination nav (the a11y landmark contract). */
 function primaryNav(page: Page) {
@@ -102,7 +103,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
 
   test("sentinel: harness wires up (library h1 renders)", async ({ page }) => {
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   // (1) Persistent shell — D15-02: one shell, one rule. The Primary nav and
@@ -140,7 +141,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
 
   // (2) aria-current discipline — D15-09: exactly one shell-nav link carries
   // aria-current="page", matching the ACTIVE destination. ANY list view is
-  // the Library destination (#/ AND #/unread); #/feed is the Discover
+  // the Library destination (#/ AND #/finished); #/feed is the Discover
   // destination (issue #121); #/notebook reverses the polarity; the
   // Reader carries neither. The brand link NEVER carries the attribute —
   // its semantic role is app-home, not a destination.
@@ -150,9 +151,9 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
     const highlights = shellHighlightsLink(page);
 
     // ANY list view = the Library destination.
-    for (const url of [`${BASE}/`, `${BASE}/#/unread`]) {
+    for (const url of [`${BASE}/`, `${BASE}/#/finished`]) {
       await page.goto(url);
-      await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
       await expect(library).toHaveAttribute("aria-current", "page");
       expect(await discover.getAttribute("aria-current")).toBeNull();
       expect(await highlights.getAttribute("aria-current")).toBeNull();
@@ -203,7 +204,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
     await brandLink(page).click();
 
     await expect(page).toHaveURL(/#\/$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   // (4) Gating — NAV-05/D15-15/D15-16: the mode toggle renders ONLY when an
@@ -219,7 +220,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
 
     // Count-zero on Library + Highlights, h1-gated (articleMounted gate).
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(modeToggle).toHaveCount(0);
     await expect(gear).toBeVisible();
 
@@ -341,7 +342,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
       await expect(brand).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/#\/$/);
-      await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     }
   });
 

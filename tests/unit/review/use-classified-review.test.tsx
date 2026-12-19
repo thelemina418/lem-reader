@@ -243,4 +243,76 @@ describe("useClassifiedReview (issue #102)", () => {
     expect(result.current.classified).toEqual(oneShot(base));
     expect(renders).toBeLessThan(5);
   });
+
+  it("a later visit reuses the session classification: settled in the first render, segmenting nothing", async () => {
+    const visited = reload(base);
+    const first = renderHook(() => useRows(visited));
+    await waitFor(() => expect(first.result.current.pending).toBe(false));
+    first.unmount();
+
+    const again = reload(base);
+    const expected = oneShot(reload(base));
+    const segment = vi.spyOn(Intl.Segmenter.prototype, "segment");
+    try {
+      const { result } = renderHook(() => useRows(again));
+      expect(result.current.pending).toBe(false);
+      expect(result.current.classified).toEqual(expected);
+      expect(segment).not.toHaveBeenCalled();
+    } finally {
+      segment.mockRestore();
+    }
+  });
+
+  it("a first open shows the rows the reader sees first, fully classified, before the rest settle", async () => {
+    const rows = reload(base);
+    const expected = oneShot(rows);
+    const byId = new Map(
+      expected.entries.map((e) => [e.kind === "highlight" ? e.highlight.id : e.note.id, e]),
+    );
+    const articleIds = new Set(rows.articles.map((a) => a.id));
+    // The last three resolvable highlights in storage order: resolved in
+    // storage order they would come last.
+    const first = rows.highlights
+      .filter((h) => articleIds.has(h.articleId))
+      .slice(-3)
+      .map((h) => h.id);
+    const seen: Array<{ classified: ReturnType<typeof useRows>["classified"]; pending: boolean }> =
+      [];
+    const { result } = renderHook(() => {
+      const r = useClassifiedReview(rows.articles, rows.highlights, rows.notes, rows.articleNotes, {
+        sliceMs: 0,
+        resolveFirst: () => first,
+      });
+      seen.push(r);
+      return r;
+    });
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.classified).toEqual(expected);
+
+    const early = seen.find((r) => r.pending && r.classified !== null);
+    expect(early).toBeDefined();
+    const earlyIds = ids(early!.classified);
+    for (const id of first) expect(earlyIds).toContain(id);
+    // Fewer rows than the whole set, and each one exactly as it settles.
+    expect(earlyIds.length).toBeLessThan(expected.entries.length);
+    for (const entry of early!.classified!.entries) {
+      const id = entry.kind === "highlight" ? entry.highlight.id : entry.note.id;
+      expect(entry).toEqual(byId.get(id));
+    }
+  });
+
+  it("a first open shows nothing before it settles when no first rows are named", async () => {
+    const rows = reload(base);
+    const seen: boolean[] = [];
+    const { result } = renderHook(() => {
+      const r = useClassifiedReview(rows.articles, rows.highlights, rows.notes, rows.articleNotes, {
+        sliceMs: 0,
+        resolveFirst: () => null,
+      });
+      seen.push(r.pending && r.classified !== null);
+      return r;
+    });
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(seen).not.toContain(true);
+  });
 });

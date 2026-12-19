@@ -273,6 +273,6 @@ export function useCorrectionChanges({ articleId, corrections, onApplied, announ
 function restoredSummary(preview: CorrectionsPreview): string {
   const n = preview.reinstate.completions.length + preview.reinstate.entries.length;
   return n === 1
-    ? "One chapter status or collection entry came back."
-    : `${n} chapter statuses or collection entries came back.`;
+    ? "One chapter status or list entry came back."
+    : `${n} chapter statuses or list entries came back.`;
 }

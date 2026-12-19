@@ -13,7 +13,7 @@ import {
   LOADING_CARD_DELAY_MS,
   LOADING_CARD_MIN_VISIBLE_MS,
   useLoadingCard,
-} from "../../../src/reader/loading/useLoadingCard";
+} from "../../../src/ui/loading/useLoadingCard";
 
 describe("loadingLabel", () => {
   const book = BookSchema.parse({

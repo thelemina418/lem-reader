@@ -1,0 +1,137 @@
+/* Issue #234 (ADR 0027) — Printed pages: a PDF's own pages beside its text.
+ *
+ * The view fills the space under the reader bar: a row of controls, then
+ * the stage the page is fitted into (both dimensions at zoom 1; zoomed, the
+ * stage scrolls to pan). The page is a canvas of pixels under a transparent
+ * layer of the page's words, so selecting them shows the selection over the
+ * printed words. Nothing animates: reduced motion holds by construction. */
+
+.printed-pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  height: calc(100dvh - var(--top-chrome-h));
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  box-sizing: border-box;
+}
+
+.printed-pages-note,
+.printed-pages-missing {
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.printed-pages-missing {
+  display: grid;
+  gap: var(--space-sm);
+  padding-top: var(--space-xl);
+}
+
+.printed-pages-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+}
+
+.printed-pages-count {
+  margin: 0;
+  min-width: 9ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.printed-pages-previous span,
+.printed-pages-next span {
+  font-size: 1.5em;
+  line-height: 1;
+}
+
+.printed-pages-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  touch-action: pan-y pinch-zoom;
+}
+
+.printed-pages-stage[data-zoomed] {
+  overflow: auto;
+  justify-content: flex-start;
+  touch-action: auto;
+}
+
+.printed-pages-page {
+  position: relative;
+  flex: none;
+  margin: 0 auto;
+  border: 1px solid var(--hairline);
+  background: #ffffff;
+}
+
+.printed-pages-canvas {
+  display: block;
+}
+
+.printed-pages-text {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  font-family: sans-serif;
+}
+
+.printed-pages-text > span {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  transform-origin: 0 0;
+  cursor: text;
+}
+
+.printed-pages-text ::selection {
+  background: rgb(0 90 200 / 0.3);
+  color: transparent;
+}
+
+/* A highlight on the printed page: the fill multiplies over the printed
+ * words, so they stay readable through it. */
+.printed-pages-mark {
+  color: transparent;
+  background-color: var(--highlight);
+  mix-blend-mode: multiply;
+  border-radius: 0;
+}
+.printed-pages-mark.color-yellow {
+  background-color: var(--highlight-yellow);
+}
+.printed-pages-mark.color-green {
+  background-color: var(--highlight-green);
+}
+.printed-pages-mark.color-blue {
+  background-color: var(--highlight-blue);
+}
+.printed-pages-mark.color-pink {
+  background-color: var(--highlight-pink);
+}
+
+@media (forced-colors: active) {
+  .printed-pages-mark {
+    forced-color-adjust: none;
+    background-color: transparent;
+    outline: 2px solid Highlight;
+    mix-blend-mode: normal;
+  }
+}
+
+.printed-pages-notice:empty {
+  display: none;
+}
+.printed-pages-notice {
+  margin: 0 auto;
+  max-width: 40rem;
+  text-align: center;
+}

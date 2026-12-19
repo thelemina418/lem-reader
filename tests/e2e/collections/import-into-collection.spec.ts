@@ -1,5 +1,5 @@
 // tests/e2e/collections/import-into-collection.spec.ts
-// Issue #15 — "Import into collection" (collections-and-long-works.md § 9a):
+// Issue #15 — "Import into list" (collections-and-long-works.md § 9a):
 // the browser seam the unit suites cannot see — real <dialog> focus,
 // real ingest (the Vite dev middleware's paste pipeline), real IndexedDB.
 //
@@ -16,6 +16,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { openAddDialog, pickSource } from "../library/add-dialog";
+import { LIBRARY_HEADING } from "../_library";
+import { createList, listActionsButton } from "../_lists";
 
 const COLLECTION = "Harbor reading";
 const PASTE_TITLE = "The Lighthouse Keeper's Log";
@@ -28,22 +30,20 @@ const PASTE_HTML = `<article><h1>${PASTE_TITLE}</h1>
 async function boot(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 async function createAndOpenCollection(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/collections`);
-  await expect(page.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
-  await page.fill("#collections-new-name", COLLECTION);
-  await page.press("#collections-new-name", "Enter");
-  await page.getByRole("link", { name: COLLECTION, exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: COLLECTION })).toBeVisible();
+  await createList(page, COLLECTION);
 }
 
 async function importPaste(page: Page): Promise<void> {
-  const trigger = page.getByRole("button", { name: "Import into collection" });
+  // Import into list… lives in the list's ⋯ menu (issue #246): Enter
+  // opens the menu, Enter on the item opens the import dialog.
+  const trigger = listActionsButton(page, COLLECTION);
   await trigger.focus();
   await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Import into list…", exact: true }).press("Enter");
   const dialog = page.getByRole("dialog", { name: `Import into ${COLLECTION}` });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("checkbox", { name: "Open after adding" })).toHaveCount(0);
@@ -70,7 +70,7 @@ test.describe("Import into collection (issue #15)", () => {
       .last()
       .getByRole("link", { name: PASTE_TITLE });
     await expect(newLink).toBeFocused();
-    await expect(page).toHaveURL(/#\/collections\/[a-z0-9-]+$/);
+    await expect(page).toHaveURL(/#\/lists\/[a-z0-9-]+$/);
     await expect(
       page.getByRole("status").filter({
         hasText: `Saved to your library and added to ${COLLECTION}.`,
@@ -97,7 +97,9 @@ test.describe("Import into collection (issue #15)", () => {
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole("button", { name: "Import into collection" })).toBeFocused();
+    // Focus returns to the list's ⋯ — the menu handed it there before the
+    // import dialog opened.
+    await expect(listActionsButton(page, COLLECTION)).toBeFocused();
     await expect(page.locator("ol.collection-entries > li")).toHaveCount(1);
   });
 
@@ -109,7 +111,7 @@ test.describe("Import into collection (issue #15)", () => {
     await expect(page.locator("ol.collection-entries > li")).toHaveCount(1);
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await openAddDialog(page);
     const dialog = page.getByRole("dialog", { name: "Add to your library" });
     await expect(dialog).toBeVisible();

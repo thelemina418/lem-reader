@@ -72,7 +72,6 @@ function v9Row(theme: string, extra: Record<string, unknown> = {}): Record<strin
     showReadAloud: true,
     speechNoticeDismissed: false,
     rate: 1,
-    librarySort: "recently-added",
     openAfterAdd: true,
     highlightSlots: defaultHighlightSlots(),
     defaultHighlightSlotId: "slot-1",
@@ -385,7 +384,7 @@ describe("theme + appearance round-trip through export/import (issue #169)", () 
     );
     expect(validation.ok).toBe(true);
     if (!validation.ok) return;
-    expect(validation.bundle.schemaVersion).toBe(17);
+    expect(validation.bundle.schemaVersion).toBe(19);
     expect(validation.bundle.preferences.schemaVersion).toBe(11);
     const preview = await detectImportPreview(validation.bundle);
     const plan = await resolveImportPlan(
