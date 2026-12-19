@@ -52,8 +52,8 @@ import {
 // surface the repagination budget protects.
 import { StatusRegion } from "../ui/StatusRegion";
 import { loadingLabel, type LoadingLabel } from "../reader/loading/loadingLabel";
-import { useLoadingCard } from "../reader/loading/useLoadingCard";
-import { ReaderLoadingCard } from "../reader/loading/ReaderLoadingCard";
+import { useLoadingCard } from "../ui/loading/useLoadingCard";
+import { LoadingCard } from "../ui/loading/LoadingCard";
 // Issue #5 — the ONE mode-aware passage-jump tail (deep-link, restore,
 // back-nav, TOC — its Top entry included (#181) — and the D4-10 mode-swap
 // re-anchor all call it).
@@ -2695,7 +2695,7 @@ export function ArticleView({
     [articleId, libraryStatus, snapshot, status],
   );
   const loadingCard = useLoadingCard(loadingBusy, articleId, loadingContext);
-  const loadingCardView = loadingCard ? <ReaderLoadingCard text={loadingCard.label.text} /> : null;
+  const loadingCardView = loadingCard ? <LoadingCard text={loadingCard.label.text} /> : null;
 
   // Phase 4 Plan 04-05 (PAGE-04 + PAGE-09 — DiagnosticBus subscription) +
   // issue #240: subscribe to the SAME DiagnosticBus instance threaded from

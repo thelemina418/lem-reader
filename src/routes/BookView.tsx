@@ -26,6 +26,9 @@ import { effectiveBookAuthor, effectiveBookTitle } from "../ingestion/library/ef
 import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshot";
 import { setDocumentTitle } from "../ingestion/library/pageMeta";
 import { useLibrarySnapshot } from "../ingestion/library/useLibrarySnapshot";
+import { LoadingAnnouncement } from "../ui/loading/LoadingAnnouncement";
+import { LoadingCard } from "../ui/loading/LoadingCard";
+import { useLoadingCard } from "../ui/loading/useLoadingCard";
 import { skippedChaptersCopy } from "../ingestion/ingestCopy";
 import {
   deletedBookWork,
@@ -44,7 +47,11 @@ interface RemoveTarget {
 }
 
 export function BookView({ bookId, hasAppHistory }: BookViewProps) {
-  const { status, snapshot } = useLibrarySnapshot();
+  const { status: loadStatus, snapshot } = useLibrarySnapshot();
+  // The loading card (CONTEXT.md) while the book opens; once up it stays
+  // its minimum time and the page reads as still loading under it.
+  const loadingCardShown = useLoadingCard(loadStatus === "loading", "book", true) !== null;
+  const status = loadingCardShown && loadStatus === "ready" ? "loading" : loadStatus;
   const book: Book | undefined = useMemo(
     () => snapshot.books.find((b) => b.id === bookId),
     [snapshot.books, bookId],
@@ -99,8 +106,9 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
       <a className="btn btn-quiet book-back" href="#/">
         Back to library
       </a>
+      {/* The open's one announcement, made when the loading card appears. */}
+      <LoadingAnnouncement text={loadingCardShown ? "Opening this book…" : null} />
       <StatusRegion>
-        {status === "loading" && <p>Opening this book…</p>}
         {status === "error" && (
           <>
             <h2>Couldn't open this book.</h2>
@@ -118,7 +126,7 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
             your <a href="#/all">library</a>.
           </p>
         </section>
-      ) : book !== undefined && summary !== null ? (
+      ) : book !== undefined && summary !== null && status !== "loading" ? (
         <>
           <article className="book-page" aria-labelledby="book-title">
             <div className="book-page-cover">
@@ -245,9 +253,12 @@ export function BookView({ bookId, hasAppHistory }: BookViewProps) {
           />
         </>
       ) : (
-        <h1 className="book-placeholder-title" ref={h1Ref} tabIndex={-1}>
-          {heading}
-        </h1>
+        <>
+          <h1 className="book-placeholder-title" ref={h1Ref} tabIndex={-1}>
+            {heading}
+          </h1>
+          {loadingCardShown && <LoadingCard text="Opening this book…" />}
+        </>
       )}
     </main>
   );

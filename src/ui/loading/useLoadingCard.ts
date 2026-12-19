@@ -1,5 +1,5 @@
-// src/reader/loading/useLoadingCard.ts
-// Issue #205 — when the reader's loading card is on screen. A quick open
+// src/ui/loading/useLoadingCard.ts
+// Issue #205 — when a surface's loading card is on screen. A quick open
 // never flashes it: it appears only once the open has been busy for
 // LOADING_CARD_DELAY_MS. Once shown it never flickers: it stays at least
 // LOADING_CARD_MIN_VISIBLE_MS, even if the open finishes a moment later. A
