@@ -79,8 +79,8 @@ the derive never writes `carriedForwardFrom` itself.
 
 **Labelled, held out of the manifest.** `IDOM 55.pdf` (48-page magazine,
 two to three columns, margin captions, pull quotes — one of the three
-samples issue #120 names) is 15.8 MB, over the 10 MB `PDF_MAX_BYTES`
-import cap: `ingest` refuses it as `pdf-too-large` before reading order is
+samples issue #120 names) is 15.8 MB, over the then 10 MB `PDF_MAX_BYTES`
+import cap (100 MB since ADR 0028, so it can now be derived): `ingest` refuses it as `pdf-too-large` before reading order is
 reached, so the derive cannot record it. Its reading-order labels are
 committed (`ground-truth/IDOM 55.pdf.order.json`) and were checked locally
 through `pdfToBlocks`: no page out of sequence, none flagged. It caught the

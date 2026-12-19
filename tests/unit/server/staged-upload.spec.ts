@@ -92,7 +92,7 @@ describe("resolveStagedUpload", () => {
     }
   });
 
-  it("accepts a 60 MB PDF and refuses one just over 100 MB, naming the size and the limit", async () => {
+  it("accepts a 60 MB PDF and refuses one just over 100 MB", async () => {
     const MB = 1024 * 1024;
     const sixty = fakeStore({ [PDF_PATH]: [new Uint8Array(60 * MB)] });
     const accepted = await resolveStagedUpload(
@@ -108,7 +108,6 @@ describe("resolveStagedUpload", () => {
     ).catch((err: unknown) => err);
     expect(refusal).toBeInstanceOf(IngestionError);
     expect((refusal as IngestionError).reason).toBe("pdf-too-large");
-    expect((refusal as IngestionError).message).toBe("This PDF is 100.1 MB; the limit is 100 MB.");
   });
 
   it("refuses an object over the format's cap while streaming, and still deletes it", async () => {

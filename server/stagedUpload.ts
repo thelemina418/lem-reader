@@ -17,15 +17,14 @@
 //     deleted, and its extension must match the declared format. The server
 //     never fetches a client-supplied URL (SSRF stays closed).
 //   - The read is capped at the format's decoded-byte cap while streaming;
-//     an over-cap object refuses with the format's `*-too-large` reason
-//     (a PDF's names its size and the limit; past the cap the stream is
-//     only counted, never kept).
+//     an over-cap object refuses with the format's `*-too-large` reason and
+//     the read stops there. (No size detail: a cancelled read knows only a
+//     lower bound, and the upload token already refuses an over-cap file.)
 //   - The staged object is deleted once read, whatever the outcome. The
 //     upload token also sets a one-day TTL, so an object a failed request
 //     never reaches still expires on its own.
 import { IngestionError } from "./errors";
 import type { UploadBytesRequest } from "./ingest";
-import { pdfTooLargeDetail } from "../src/ingestion/ingestCopy";
 import {
   EPUB_MAX_BYTES,
   PDF_MAX_BYTES,
@@ -46,13 +45,9 @@ export const STAGED_CONTENT_TYPES = {
   epub: ["application/epub+zip"],
 } as const;
 
+type StagedFormat = keyof typeof STAGED_CONTENT_TYPES;
 const MAX_BYTES = { pdf: PDF_MAX_BYTES, epub: EPUB_MAX_BYTES } as const;
-
-function tooLarge(format: "pdf" | "epub", byteLength: number): IngestionError {
-  return format === "pdf"
-    ? new IngestionError("pdf-too-large", pdfTooLargeDetail(byteLength))
-    : new IngestionError("epub-too-large");
-}
+const TOO_LARGE = { pdf: "pdf-too-large", epub: "epub-too-large" } as const;
 
 /** True when the body claims to be a staged upload (shape-checked later). */
 export function isStagedUploadBody(body: unknown): boolean {
@@ -84,27 +79,26 @@ export function stagedUploadTokenPolicy(pathname: string): {
 
 /**
  * readCapped — the object's bytes, joined into one array that owns its whole
- * buffer (the parser can take it without another copy). Past the cap, the
- * kept chunks are dropped and the rest is only counted, so the refusal can
- * name the object's real size. The token policy already caps what can be
- * uploaded, so in practice this guards only a misconfigured store.
+ * buffer, so the parser can take it without another copy (issue #235). The
+ * read stops as soon as it passes the format's cap.
  */
 async function readCapped(
   stream: ReadableStream<Uint8Array>,
-  format: "pdf" | "epub",
+  format: StagedFormat,
 ): Promise<Uint8Array> {
-  const maxBytes = MAX_BYTES[format];
   const reader = stream.getReader();
-  let chunks: Uint8Array[] = [];
+  const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > maxBytes) chunks = [];
-    else chunks.push(value);
+    if (total > MAX_BYTES[format]) {
+      await reader.cancel();
+      throw new IngestionError(TOO_LARGE[format]);
+    }
+    chunks.push(value);
   }
-  if (total > maxBytes) throw tooLarge(format, total);
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {

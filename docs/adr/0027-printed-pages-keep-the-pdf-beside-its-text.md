@@ -20,4 +20,4 @@ To draw pages, Keepbook now keeps the PDF file — but only for articles (or PDF
 - Corrections (ADR 0014) apply only to the text; printed pages always show the document as printed, so a hidden pull quote still appears on its page.
 - A PDF book with printed pages keeps one file; each chapter shows the pages its text spans, and a page shared by two chapters appears in both.
 - Articles already in the library gain page numbers only through reprocessing.
-- The 10 MB PDF cap is unchanged here, though many magazine issues exceed it. Large uploads already reach extraction through staged storage (ADR 0026); raising the cap itself is #235. Tracked in #234.
+- The 10 MB PDF cap is unchanged here, though many magazine issues exceed it. Large uploads already reach extraction through staged storage (ADR 0026); raising the cap itself is #235 (since raised to 100 MB: ADR 0028). Tracked in #234.

@@ -197,6 +197,28 @@ function shortHash(s: string): string {
 export type UploadBytesRequest =
   { pdfBytes: Uint8Array; filename?: string } | { epubBytes: Uint8Array; filename?: string };
 
+/** A PDF upload in either form: the wire's base64, or bytes in hand. */
+type PdfUpload = { pdf: string; filename?: string } | { pdfBytes: Uint8Array; filename?: string };
+/** An EPUB upload in either form: the wire's base64, or bytes in hand. */
+type EpubUpload =
+  { epub: string; filename?: string } | { epubBytes: Uint8Array; filename?: string };
+
+/** True when the request is a PDF upload, in either form. */
+function isPdfUpload(request: IngestionRequest | UploadBytesRequest): request is PdfUpload {
+  return (
+    ("pdf" in request && request.pdf !== undefined) ||
+    ("pdfBytes" in request && request.pdfBytes !== undefined)
+  );
+}
+
+/** True when the request is an EPUB upload, in either form. */
+function isEpubUpload(request: IngestionRequest | UploadBytesRequest): request is EpubUpload {
+  return (
+    ("epub" in request && request.epub !== undefined) ||
+    ("epubBytes" in request && request.epubBytes !== undefined)
+  );
+}
+
 /** Hash chunk for sha256OfBase64View: a multiple of 3, so each chunk's
  * base64 is unpadded and the pieces concatenate to the whole file's base64. */
 const BASE64_HASH_CHUNK_BYTES = 3 * 1024 * 1024;
@@ -406,9 +428,7 @@ export function shiftOutlineChapters<T extends OutlineChapter>(
  *   - T-12-07 (DRM posture): refusal reasons pass through the shared catch
  *     envelope verbatim — no orchestrator DRM-specific code.
  */
-async function ingestEpubBook(
-  input: { epub: string; filename?: string } | { epubBytes: Uint8Array; filename?: string },
-): Promise<IngestionResponse> {
+async function ingestEpubBook(input: EpubUpload): Promise<IngestionResponse> {
   const { filename } = input;
 
   // Stage 1, layer 3 — decoded re-check (base64 hides size from the
@@ -701,7 +721,8 @@ export interface IngestOptions {
  *
  * Input validation (exactly one of url/html/markdown/pdf/epub) throws
  * IngestionError — the caller is expected to pass a Zod-validated
- * IngestionRequest, so reaching this throw is a programming error.
+ * IngestionRequest, or an UploadBytesRequest the server built itself (the
+ * staged read, issue #235), so reaching this throw is a programming error.
  */
 export async function ingest(
   input: IngestionRequest | UploadBytesRequest,
@@ -718,12 +739,8 @@ export async function ingest(
   const inputHasUrl = "url" in input && input.url !== undefined;
   const inputHasHtml = "html" in input && input.html !== undefined;
   const inputHasMarkdown = "markdown" in input && input.markdown !== undefined;
-  const inputHasPdf =
-    ("pdf" in input && input.pdf !== undefined) ||
-    ("pdfBytes" in input && input.pdfBytes !== undefined);
-  const inputHasEpub =
-    ("epub" in input && input.epub !== undefined) ||
-    ("epubBytes" in input && input.epubBytes !== undefined);
+  const inputHasPdf = isPdfUpload(input);
+  const inputHasEpub = isEpubUpload(input);
   const inputHasTranscript = "transcript" in input && input.transcript !== undefined;
   const inputHasFeedUrl = "feedUrl" in input && input.feedUrl !== undefined;
   if (
@@ -769,12 +786,8 @@ export async function ingest(
   const youTubeVideoId = hasUrl ? extractYouTubeVideoId(request.url) : null;
   const hasHtml = "html" in request && request.html !== undefined;
   const hasMarkdown = "markdown" in request && request.markdown !== undefined;
-  const hasPdf =
-    ("pdf" in request && request.pdf !== undefined) ||
-    ("pdfBytes" in request && request.pdfBytes !== undefined);
-  const hasEpub =
-    ("epub" in request && request.epub !== undefined) ||
-    ("epubBytes" in request && request.epubBytes !== undefined);
+  const hasPdf = isPdfUpload(request);
+  const hasEpub = isEpubUpload(request);
   // The youtube-bot-check fallback — the reader pasted the transcript text.
   // The source URL (when the dialog supplies one) is NESTED inside the
   // variant, so it never collides with the top-level {url} dispatch above.
@@ -803,10 +816,7 @@ export async function ingest(
     // below (T-7-23). Placed first so the four single-article branches and
     // the shared stages 2+ tail stay byte-stable for existing formats.
     if (hasEpub) {
-      return await ingestEpubBook(
-        request as
-          { epub: string; filename?: string } | { epubBytes: Uint8Array; filename?: string },
-      );
+      return await ingestEpubBook(request as EpubUpload);
     }
 
     // Stage 1: SOURCE → EXTRACT → NORMALIZE. Three branches share the same
@@ -1027,8 +1037,7 @@ export async function ingest(
       // staged upload arrives as bytes and is never re-encoded (issue #235,
       // ADR 0028). The id content-hashes the base64 view exactly like
       // md-<hash> (D8-18) so identical PDF bytes always dedupe to one id.
-      const pdfRequest = request as
-        { pdf: string; filename?: string } | { pdfBytes: Uint8Array; filename?: string };
+      const pdfRequest = request as PdfUpload;
       const { filename } = pdfRequest;
       const bytes = uploadBytes(
         "pdfBytes" in pdfRequest ? { bytes: pdfRequest.pdfBytes } : { b64: pdfRequest.pdf },
