@@ -48,7 +48,6 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   speechNoticeDismissed: false,
   voice: undefined, // read-aloud: the platform default voice
   rate: 1, // read-aloud: the 1× speech rate multiplier
-  librarySort: "recently-added", // #115 — the shipped pre-control order (#114)
   openAfterAdd: true, // #163 — successful ingestion opens the item (books at
   // their first readable chapter); unchecking remembers the quiet add.
   // #195 — the shipped highlight slots (#41: an ordered 1..10 list; a FRESH copy — see

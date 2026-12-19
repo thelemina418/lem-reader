@@ -280,6 +280,8 @@ import { useNoticeHide } from "../reader/useNoticeHide";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
 import { useFullPageReading } from "../reader/useFullPageReading";
 import { FullPageExit } from "../reader/FullPageExit";
+// Issue #246 — Add to list from the reader bar.
+import { AddToListDialog, type AddToListReading } from "./collections/AddToListDialog";
 import { PrintedPagesView, type PrintedPagesHandle } from "../reader/printedPages/PrintedPagesView";
 import { shownBlockPages } from "../reader/printedPages/placement";
 import { saveLastView, type PrintedPagesOwner } from "../persistence/printedPagesStore";
@@ -713,6 +715,32 @@ export function ArticleView({
     if (article === null || chapterScope === undefined) return null;
     return resolveChapterAssignment(article, workStructure.structure, chapterScope);
   }, [article, workStructure.structure, chapterScope]);
+  // Issue #246 — Add to list (the reader bar's button): the reading being
+  // read is what joins the list — the chapter, when one is being read (an
+  // EPUB chapter, or a work chapter the route assigns), else the whole
+  // article (ADR 0011: the entry references it, nothing is copied).
+  const [addToListOpen, setAddToListOpen] = useState(false);
+  const addToListReading: AddToListReading | null = useMemo(() => {
+    if (article === null) return null;
+    const bookId = article.ingestionMeta?.bookId;
+    if (bookId !== undefined) {
+      return {
+        target: { kind: "book-chapter", bookId, articleId: article.id },
+        title: effectiveTitle(article),
+      };
+    }
+    if (assignment?.kind === "destination" && assignment.destination !== undefined) {
+      return {
+        target: {
+          kind: "work-chapter",
+          articleId: article.id,
+          destinationId: assignment.destination.id,
+        },
+        title: assignment.title,
+      };
+    }
+    return { target: { kind: "article", articleId: article.id }, title: effectiveTitle(article) };
+  }, [article, assignment]);
   // Issue #246 — the shared-completion seam: the chapter-transition
   // writer (issue #17 — the reader shows no chapter status). The ALGEBRA —
   // which reading move completes which chapter — is noteReadingMove below;
@@ -4449,6 +4477,13 @@ export function ArticleView({
         onToggleFullPage={fullPage.toggle}
         settingsOpen={settingsOpen}
         onOpenSettings={onOpenSettings}
+        addToListOpen={addToListOpen}
+        onAddToList={() => setAddToListOpen(true)}
+      />
+      <AddToListDialog
+        open={addToListOpen}
+        reading={addToListOpen ? addToListReading : null}
+        onClose={() => setAddToListOpen(false)}
       />
       {!isPaginated && correctionEntry === null && printedEntry === null && (
         <ProgressHairline progress={progress} placement="viewport" />

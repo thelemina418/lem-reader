@@ -376,7 +376,7 @@ export async function recoverPdfRepair(articleId: string): Promise<void> {
           fingerprint(await db.collectionActiveEntries.get(item.before.id)) !== item.appliedActive
         ) {
           throw new PdfRepairRefusal(
-            "An affected collection changed after repair. Recovery cannot overwrite those edits; the recovery version has been kept.",
+            "An affected list changed after repair. Recovery cannot overwrite those edits; the recovery version has been kept.",
           );
         }
       }

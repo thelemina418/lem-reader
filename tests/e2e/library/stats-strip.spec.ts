@@ -25,6 +25,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING, openRowMenu } from "../_library";
 
 /** Build an ArticleSchema-valid standalone article from plain paragraphs
  * (library-restore.spec.ts makeStandalone discipline — schema-built in
@@ -194,7 +195,7 @@ async function openLibrary(page: Page) {
   // All (#/all): finished rows stay listed (the Unfinished landing drops them).
   await page.goto(`${BASE}/#/all`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });
@@ -211,7 +212,7 @@ test.beforeEach(async ({ page }) => {
   // deterministic no-history state (clear-rows, NOT deleteDatabase —
   // the webkit deleteDatabase race).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -275,19 +276,16 @@ test.describe("issue #38 — the ambient reading-stats strip", () => {
     await expect(strip).not.toContainText("finished");
 
     // Document order (issue #67 IA): the strip sits in the HEADER BLOCK —
-    // header → strip → continue-reading section → list section.
+    // header → strip → the library sections (issue #241 — whichever
+    // section comes first).
     const order = await page.evaluate(() => {
       const header = document.querySelector(".library-header");
       const strip = document.querySelector(".library-stats-strip");
-      const continueSection = document.querySelector(".library-section-continue");
-      const list = document.querySelector(".library-section-list");
-      if (!header || !strip || !continueSection || !list) return false;
+      const firstSection = document.querySelector(".library-section");
+      if (!header || !strip || !firstSection) return false;
       return (
         Boolean(header.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        Boolean(
-          strip.compareDocumentPosition(continueSection) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ) &&
-        Boolean(continueSection.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING)
+        Boolean(strip.compareDocumentPosition(firstSection) & Node.DOCUMENT_POSITION_FOLLOWING)
       );
     });
     expect(order).toBe(true);
@@ -356,11 +354,13 @@ test.describe("issue #38 — the ambient reading-stats strip", () => {
     const strip = page.locator(".library-stats-strip");
     await expect(strip).toContainText("You've read 5 min across 2 visits.");
 
-    // Remove A: row trash button → RemoveConfirm → "Remove article".
+    // Remove A: the row's ⋯ menu → Remove → RemoveConfirm → "Remove article".
     const rowA = page
       .locator(".library-list > li")
       .filter({ hasText: STATS_ARTICLE_A.provenance.title });
-    await rowA
+    await (
+      await openRowMenu(rowA)
+    )
       .getByRole("button", {
         name: `Remove ${STATS_ARTICLE_A.provenance.title} from library`,
       })

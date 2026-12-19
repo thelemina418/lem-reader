@@ -24,6 +24,7 @@ import {
   waitForRepagination,
   waitForTurnAcknowledged,
 } from "../pagination/_harness";
+import { LIBRARY_HEADING } from "../_library";
 
 const FIXTURE = "essay-long-form";
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
@@ -228,7 +229,7 @@ for (const viewport of BOTTOM_VIEWPORTS)
     async function openWithBottomRibbon(page: Page) {
       await installFakeSpeech(page, "word");
       await page.goto(`${BASE}/`);
-      await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+      await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
         timeout: 10_000,
       });
       await clearAllRows(page);

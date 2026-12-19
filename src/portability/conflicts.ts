@@ -65,6 +65,7 @@ import type {
   Correction,
   CorrectionsRecord,
   HighlightRecord,
+  LibraryName,
   LocationRecord,
   NoteRecord,
   ReaderSettings,
@@ -575,6 +576,10 @@ export interface ResolvedImportPlan {
   preferences?: ReaderSettings;
   applyPreferences: boolean;
   starterRemoved?: boolean;
+  /** Issue #243 — the bundle's Library name (absent when the exporting
+   * library was unnamed, or on v1..v17 bundles). applyImport writes it only
+   * into a library with no name of its own. */
+  libraryName?: LibraryName;
   idRewrites: Map<string, string>;
   skipped: {
     books: number;
@@ -1411,6 +1416,7 @@ export async function resolveImportPlan(
     correctionsSetAside: 0,
     applyPreferences,
     starterRemoved: bundle.starterRemoved,
+    ...(bundle.libraryName !== undefined ? { libraryName: bundle.libraryName } : {}),
     idRewrites: new Map<string, string>(),
     skipped: {
       books: 0,

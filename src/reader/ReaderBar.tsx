@@ -3,7 +3,8 @@
 // top of the reading view. It holds the way back, the reading's title with
 // Reading details beside it (the pencil), and the reading tools — Contents,
 // Highlights and notes, read-aloud, the Correction view toggle (opt-in),
-// the reading-mode toggle and Full page. Reading tools live with the
+// the reading-mode toggle, Add to list (issue #246) and Full page. Reading
+// tools live with the
 // reading; the Settings gear stays where it lives everywhere else, in the
 // app's header — the bar carries its own gear only in Full-page reading,
 // where the header has left.
@@ -26,7 +27,8 @@
 // Contents, Highlights and notes, the "More reading tools" disclosure and the
 // reading mode stay in the row beside the back arrow and the
 // pencil (the title steps out below 480px, where the row has no room left
-// for it); read-aloud, the Correction view toggle and Full page fold into a
+// for it); read-aloud, the Correction view toggle, Add to list and Full page
+// fold into a
 // board-voiced panel under the bar, each named beside its icon. From 640px
 // up the overflow wrapper is display:contents and every tool sits inline.
 //
@@ -49,6 +51,7 @@ import {
   EditIcon,
   FullPageIcon,
   GearIcon,
+  ListAddIcon,
   MoreIcon,
   ReadAloudIcon,
 } from "../ui/icons";
@@ -96,6 +99,9 @@ interface ReaderBarProps {
    * otherwise): the gear's aria-expanded, and the opener. */
   settingsOpen: boolean;
   onOpenSettings: () => void;
+  /** Issue #246 — Add to list: the dialog's open state, and its opener. */
+  addToListOpen?: boolean;
+  onAddToList?: () => void;
 }
 
 export function ReaderBar({
@@ -118,6 +124,8 @@ export function ReaderBar({
   onToggleFullPage,
   settingsOpen,
   onOpenSettings,
+  addToListOpen = false,
+  onAddToList,
 }: ReaderBarProps) {
   const { settings } = useSettings();
   // The narrow bar's overflow ("More reading tools"). Below 640px CSS shows
@@ -311,6 +319,27 @@ export function ReaderBar({
                   active={correctionViewActive}
                   onToggle={onToggleCorrectionView}
                 />
+              )}
+              {/* Issue #246 — Add to list: the reading being read (the
+                chapter, when one is) joins a list. Folds with the other
+                occasional tools on narrow bars. */}
+              {onAddToList !== undefined && (
+                <button
+                  type="button"
+                  className="btn btn-icon add-to-list-trigger"
+                  aria-label="Add to list"
+                  aria-haspopup="dialog"
+                  aria-expanded={addToListOpen}
+                  title="Add to list"
+                  onClick={(event) => {
+                    // WebKit does not focus a clicked button; the dialog
+                    // returns focus to the control it captured on open.
+                    event.currentTarget.focus();
+                    onAddToList();
+                  }}
+                >
+                  <ListAddIcon />
+                </button>
               )}
               {/* Issue #195 — Full page (CONTEXT.md "Full-page reading"). It
                 only enters: while the mode is on CSS hides it and the ✕

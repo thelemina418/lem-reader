@@ -32,6 +32,7 @@
 // Selector discipline: query by role/name (getByRole) — never by CSS class.
 import { test, expect } from "@playwright/test";
 import { BASE, wipeDatabase, FIXTURES } from "../annotations/_fixtures";
+import { LIBRARY_HEADING } from "../_library";
 
 test.describe("RECV-01.a review-panel route entry", () => {
   test.beforeEach(async ({ page }) => {
@@ -40,7 +41,7 @@ test.describe("RECV-01.a review-panel route entry", () => {
 
   test("(a) shell 'Highlights' link navigates to #/notebook", async ({ page }) => {
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Plan 15-02 (OQ1) — the shell link inside the Primary nav replaced the
     // in-page LibraryView button as the library→highlights entry. A plain
@@ -62,13 +63,13 @@ test.describe("RECV-01.a review-panel route entry", () => {
   test("(c) browser-back from #/notebook returns to the library", async ({ page }) => {
     // Two explicit entries so goBack deterministically lands on the library.
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.goto(`${BASE}/#/notebook`);
     await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
     await page.goBack();
 
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   test("(d) route swap back leaves one main and one h1 (no duplicate landmarks)", async ({
@@ -84,7 +85,7 @@ test.describe("RECV-01.a review-panel route entry", () => {
 
     await page.goBack();
 
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(page.locator("main#main")).toHaveCount(1);
   });
@@ -122,7 +123,7 @@ test.describe("RECV-01.a review-panel route entry", () => {
     // Two explicit entries so goBack deterministically tests the entry
     // count (mirrors case (c)'s discipline).
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.goto(`${BASE}/#/review`);
 
     // The alias lands on the Highlights page…
@@ -133,6 +134,6 @@ test.describe("RECV-01.a review-panel route entry", () => {
     // Single-entry Back semantics: replaceState added no history entry,
     // so one Back crosses directly to the library.
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 });

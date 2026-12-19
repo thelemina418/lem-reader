@@ -144,7 +144,7 @@ function summarySentence(preview: ImportPreviewData): string {
     `${part(preview.incoming.notes, preview.added.notes, "note", "notes")}, ` +
     `${part(preview.incoming.articleNotes, preview.added.articleNotes, "article note", "article notes")}, ` +
     `${part(preview.incoming.locations, preview.added.locations, "reading position", "reading positions")}, and ` +
-    `${part(preview.incoming.collections, preview.added.collections, "collection", "collections")}.`
+    `${part(preview.incoming.collections, preview.added.collections, "list", "lists")}.`
   );
 }
 
@@ -412,7 +412,7 @@ export function ImportPreviewDialog({
                   aria-controls="import-preview-collections-list"
                   onClick={() => setCollectionsExpanded(!collectionsExpanded)}
                 >
-                  {collectionsExpanded ? "Hide collections" : "Show collections"}
+                  {collectionsExpanded ? "Hide lists" : "Show lists"}
                 </button>
                 {collectionsExpanded && (
                   <ul
@@ -506,8 +506,8 @@ export function ImportPreviewDialog({
                      * is never replaced by invalid data. No choice row: the
                      * #249 conflict workflow owns reader decisions. */}
                     {preview.unresolvedCollections === 1
-                      ? "1 collection will be skipped because one of its readings isn't available or its entries aren't valid."
-                      : `${preview.unresolvedCollections} collections will be skipped because their readings aren't available or their entries aren't valid.`}
+                      ? "1 list will be skipped because one of its readings isn't available or its entries aren't valid."
+                      : `${preview.unresolvedCollections} lists will be skipped because their readings aren't available or their entries aren't valid.`}
                   </li>
                 )}
                 {preview.conflictingCollections > 0 && (
@@ -517,8 +517,8 @@ export function ImportPreviewDialog({
                      * the rows above; never a silent overwrite, never an
                      * order merge, never a quiet entry drop. */}
                     {preview.conflictingCollections === 1
-                      ? "1 collection in the bundle differs from your matching collection — you'll choose for it."
-                      : `${preview.conflictingCollections} collections in the bundle differ from your matching collections — you'll choose for each.`}
+                      ? "1 list in the bundle differs from your matching list — you'll choose for it."
+                      : `${preview.conflictingCollections} lists in the bundle differ from your matching lists — you'll choose for each.`}
                   </li>
                 )}
                 {preview.corrections.notApplied > 0 && (

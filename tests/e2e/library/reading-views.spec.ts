@@ -14,7 +14,7 @@ import { seedStoreRows } from "./seedStoreRows";
 //
 // Harness (cloned from progress-recent.spec.ts — REUSE-DO-NOT-FORK):
 //   - BASE URL:       http://localhost:5173
-//   - beforeEach:     image stub + goto BASE + "Saved articles" h1 wait +
+//   - beforeEach:     image stub + goto BASE + library h1 wait +
 //                     raw IndexedDB clear-rows — NOW INCLUDING the v5
 //                     "books" store (the cloned list predates it). Clear-
 //                     rows, never deleteDatabase (the webkit race).
@@ -38,8 +38,18 @@ import { seedStoreRows } from "./seedStoreRows";
 import { test, expect, type Page } from "@playwright/test";
 import { libraryFixtures } from "../../../src/fixtures";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
-import { ArticleSchema, BookSchema, LocationRecordSchema } from "../../../src/content/schema";
-import type { Book, CanonicalArticle, LocationRecord } from "../../../src/content/schema";
+import {
+  ArticleSchema,
+  BookSchema,
+  LocationRecordSchema,
+  ReadingSessionRecordSchema,
+} from "../../../src/content/schema";
+import type {
+  Book,
+  CanonicalArticle,
+  LocationRecord,
+  ReadingSessionRecord,
+} from "../../../src/content/schema";
 import {
   articleReadingState,
   bookReadingState,
@@ -59,6 +69,7 @@ import {
 } from "../portability/_portability";
 import { BASE } from "../_base";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
 
@@ -154,7 +165,9 @@ function loc(articleId: string, graphemeOffset: number, savedAt: string): Locati
 //    always present and unread on a cleared location store) ──────────────────
 //    standalone — one unread (no location), one in-progress (a mid fraction),
 //    one finished (graphemeOffset = the article's FULL total, never a floored
-//    threshold multiple — the documented trap).
+//    threshold multiple — the documented trap). Issue #240: one merely
+//    opened (offset 0, no Time read — still unread) and one opened that
+//    accrued 31 s of Time read on its opening (in progress).
 //    books — every chapter finished; N-1 of N chapters finished (D14-19); no
 //    locations (unread); a TOC id with NO seeded article row while all
 //    present chapters are finished (D14-21).
@@ -167,6 +180,18 @@ const STANDALONE_PROGRESS = makeStandalone("rv-standalone-progress", "The Halfwa
   "The harbor log opens on a Monday of small weather, four fishing boats out, one ferry delayed by fog, and a customs officer who signed the page with an enthusiasm the day did not otherwise justify.",
   "The middle of the log is where the ink changes hands, and the reader who stops here stops exactly where the season itself seemed to hesitate before deciding what kind of year to become.",
 ]);
+const STANDALONE_OPENED = makeStandalone("rv-standalone-opened", "The Glanced-At Gazetteer", [
+  "The gazetteer lists every village along the estuary in the order a pilot would pass them on a rising tide, with a note on which of them still keep a lamp in the church tower after dark.",
+  "This copy was opened once, on the day it arrived, and closed again before the first entry was read — the reader meant to come back to it and has not yet.",
+]);
+const STANDALONE_LINGERED = makeStandalone(
+  "rv-standalone-lingered",
+  "The Lingering Lighthouse Notes",
+  [
+    "The lighthouse notes begin with a long first page about the keeper's lamp oil, the wick trimmings, and the exact minute the beam was lit on each night of the first winter.",
+    "The reader stayed on that first page a good while, which is reading all the same, even though the position never moved past the opening lines of the notes.",
+  ],
+);
 const STANDALONE_FINISHED = makeStandalone(
   "rv-standalone-finished",
   "The Completed Comet Register",
@@ -286,7 +311,13 @@ const BOOK_MISSING_ROW = makeBook("rv-book-missing-row", "The Partial Import Vol
   MISSING_ROW_ID,
 ]);
 
-const SEEDED_STANDALONE = [STANDALONE_UNREAD, STANDALONE_PROGRESS, STANDALONE_FINISHED];
+const SEEDED_STANDALONE = [
+  STANDALONE_UNREAD,
+  STANDALONE_OPENED,
+  STANDALONE_LINGERED,
+  STANDALONE_PROGRESS,
+  STANDALONE_FINISHED,
+];
 const CORPUS_ARTICLES: CanonicalArticle[] = [
   ...SEEDED_STANDALONE,
   DONE_C0,
@@ -303,6 +334,12 @@ const CORPUS_ARTICLES: CanonicalArticle[] = [
 const CORPUS_BOOKS: Book[] = [BOOK_ALL_DONE, BOOK_PARTIAL, BOOK_UNREAD, BOOK_MISSING_ROW];
 
 const CORPUS_LOCATIONS: LocationRecord[] = [
+  // Issue #240 — opened at the opening (offset 0). The most recent
+  // activity in the corpus, so a wrongly in-progress reading would lead the
+  // Continue reading strip.
+  loc(STANDALONE_OPENED.id, 0, "2026-08-21T13:00:00.000Z"),
+  // Issue #240 — also at offset 0, but with 31 s of Time read (below).
+  loc(STANDALONE_LINGERED.id, 0, "2026-08-21T12:00:00.000Z"),
   // in-progress: a MID fraction (floor-ratio — the only legal floor use).
   loc(
     STANDALONE_PROGRESS.id,
@@ -325,6 +362,28 @@ const CORPUS_LOCATIONS: LocationRecord[] = [
   loc(MISS_C1.id, totalOf(MISS_C1), "2026-08-21T07:30:00.000Z"),
 ];
 
+/** Issue #240 — recorded Time read: 31 s on the lingered standalone's
+ * opening, 10 s (under the threshold) on the merely opened one. */
+function session(id: string, articleId: string, activeSeconds: number): ReadingSessionRecord {
+  return ReadingSessionRecordSchema.parse({
+    schemaVersion: 1,
+    id,
+    articleId,
+    startedAt: "2026-08-21T11:59:00.000Z",
+    endedAt: "2026-08-21T12:00:00.000Z",
+    startOffset: 0,
+    endOffset: 0,
+    activeSeconds,
+  });
+}
+const CORPUS_SESSIONS: ReadingSessionRecord[] = [
+  session("rv-visit-lingered", STANDALONE_LINGERED.id, 31),
+  session("rv-visit-opened", STANDALONE_OPENED.id, 10),
+];
+const SECONDS_READ_BY_ID = new Map<string, number>(
+  CORPUS_SESSIONS.map((row) => [row.articleId, row.activeSeconds]),
+);
+
 // ── Expected values — the SAME policy module the app renders (structural) ────
 
 const TOTALS_BY_ID = new Map<string, number>();
@@ -343,11 +402,13 @@ const STANDALONE_ENTRIES = [
     id: a.id,
     location: LATEST_BY_ARTICLE.get(a.id),
     total: TOTALS_BY_ID.get(a.id)!,
+    secondsRead: SECONDS_READ_BY_ID.get(a.id) ?? 0,
   })),
   ...libraryFixtures.map((f) => ({
     id: f.id,
     location: LATEST_BY_ARTICLE.get(f.id),
     total: TOTALS_BY_ID.get(f.id)!,
+    secondsRead: 0,
   })),
 ];
 
@@ -356,6 +417,8 @@ const EXPECTED_COUNTS = countByState(
   CORPUS_BOOKS,
   LATEST_BY_ARTICLE,
   textLengthOf,
+  new Map(),
+  SECONDS_READ_BY_ID,
 );
 const EXPECTED_ALL_COUNT = STANDALONE_ENTRIES.length + CORPUS_BOOKS.length;
 
@@ -368,35 +431,31 @@ const FIXTURE_ENTRIES = libraryFixtures.map((f) => ({
 const EMPTY_COUNTS = countByState(FIXTURE_ENTRIES, [], new Map(), textLengthOf);
 
 // Unfinished (CONTEXT.md) is the landing view at #/; All moved to #/all.
-type ViewName = "unfinished" | "all" | "unread" | "in-progress" | "finished";
+// Issue #240 — the views are Unfinished · Finished · All; the retired
+// #/unread and #/in-progress redirect to Unfinished.
+type ViewName = "unfinished" | "all" | "finished";
 const VIEW_HREFS: Record<ViewName, string> = {
   unfinished: "#/",
   all: "#/all",
-  unread: "#/unread",
-  "in-progress": "#/in-progress",
   finished: "#/finished",
 };
 const VIEW_LABELS: Record<ViewName, string> = {
   unfinished: "Unfinished",
   all: "All",
-  unread: "Unread",
-  "in-progress": "In progress",
   finished: "Finished",
 };
 const EMPTY_HEADINGS: Record<ViewName, string> = {
   unfinished: "Nothing unfinished",
   all: "Your library is empty",
-  unread: "Nothing unread",
-  "in-progress": "Nothing in progress",
   finished: "Nothing finished yet",
 };
 
-/** Expected count for a view — countByState (unread), standalone+books
- * (all), or unread + in progress (unfinished). */
+/** Expected count for a view — standalone+books (all), unread + in
+ * progress (unfinished), or countByState (finished). */
 function expectedCountFor(view: ViewName): number {
   if (view === "all") return EXPECTED_ALL_COUNT;
   if (view === "unfinished") return EXPECTED_COUNTS.unread + EXPECTED_COUNTS["in-progress"];
-  return EXPECTED_COUNTS[view];
+  return EXPECTED_COUNTS.finished;
 }
 
 /** Expected ROWS for a view — membership via the same two derivations the
@@ -404,17 +463,16 @@ function expectedCountFor(view: ViewName): number {
  * lock: counts CANNOT disagree with membership — D14-23/D14-24). */
 function expectedRowsFor(view: ViewName): number {
   if (view === "all") return EXPECTED_ALL_COUNT;
-  if (view === "unfinished") return expectedRowsFor("unread") + expectedRowsFor("in-progress");
-  const state = view;
-  const standaloneRows = STANDALONE_ENTRIES.filter(
-    (e) => articleReadingState(e.location, e.total) === state,
+  const member = (state: string) => (view === "finished") === (state === "finished");
+  const standaloneRows = STANDALONE_ENTRIES.filter((e) =>
+    member(articleReadingState(e.location, e.total, undefined, e.secondsRead)),
   ).length;
-  const bookRows = CORPUS_BOOKS.filter(
-    (b) => bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf) === state,
+  const bookRows = CORPUS_BOOKS.filter((b) =>
+    member(bookReadingState(b, LATEST_BY_ARTICLE, textLengthOf, new Map(), SECONDS_READ_BY_ID)),
   ).length;
-  if (standaloneRows + bookRows !== EXPECTED_COUNTS[state]) {
+  if (standaloneRows + bookRows !== expectedCountFor(view)) {
     throw new Error(
-      `corpus drift: rows (${standaloneRows}+${bookRows}) != counts (${EXPECTED_COUNTS[state]}) for ${state}`,
+      `corpus drift: rows (${standaloneRows}+${bookRows}) != counts (${expectedCountFor(view)}) for ${view}`,
     );
   }
   return standaloneRows + bookRows;
@@ -437,6 +495,7 @@ async function seedCorpus(page: Page): Promise<void> {
     })),
   );
   await seedStoreRows(page, "location", CORPUS_LOCATIONS);
+  await seedStoreRows(page, "readingSessions", CORPUS_SESSIONS);
 }
 
 /**
@@ -449,7 +508,7 @@ async function seedCorpus(page: Page): Promise<void> {
 async function openView(page: Page, hash: string): Promise<void> {
   await page.goto(`${BASE}/${hash}`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -457,23 +516,21 @@ async function openView(page: Page, hash: string): Promise<void> {
   });
 }
 
-/** Assert all four switcher accessible names carry the policy-expected
+/** Assert all three switcher accessible names carry the policy-expected
  * counts exactly (D14-23 — structural agreement, every view renders all
- * four labels). */
+ * three labels), and that the retired Unread / In progress views are gone
+ * (issue #240). */
 async function expectSwitcherCounts(page: Page): Promise<void> {
+  const views = page.getByRole("navigation", { name: "Library views" });
+  await expect(views.getByRole("link")).toHaveCount(3);
   await expect(
-    page.getByRole("link", { name: `Unfinished (${expectedCountFor("unfinished")})` }),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: `All (${EXPECTED_ALL_COUNT})` })).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: `Unread (${EXPECTED_COUNTS.unread})` }),
+    views.getByRole("link", { name: `Unfinished (${expectedCountFor("unfinished")})` }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: `In progress (${EXPECTED_COUNTS["in-progress"]})` }),
+    views.getByRole("link", { name: `Finished (${EXPECTED_COUNTS.finished})` }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: `Finished (${EXPECTED_COUNTS.finished})` }),
-  ).toBeVisible();
+  await expect(views.getByRole("link", { name: `All (${EXPECTED_ALL_COUNT})` })).toBeVisible();
+  await expect(views.getByRole("link", { name: /^(Unread|In progress)/ })).toHaveCount(0);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -488,7 +545,7 @@ test.beforeEach(async ({ page }) => {
   // avoid the webkit deleteDatabase race). 14-04: "books" is ADDED to the
   // cloned list — the v5 store the progress-recent list predates.
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -529,18 +586,29 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     // weakened assertion): Phase 19 gained the 7th regression fixture; the
     // starter-library rollout then shrank the starter list (`libraryFixtures`) to the ONE
     // getting-started article, so unread and the All count each lost six.
-    expect(EXPECTED_COUNTS.unread).toBe(3); // 1 starter fixture + unread standalone + unread book
-    expect(EXPECTED_COUNTS["in-progress"]).toBe(3); // mid standalone + 3-of-4 book + missing-row book
+    // Issue #240 added the merely-opened (unread) and lingered (in
+    // progress by Time read) standalones.
+    expect(EXPECTED_COUNTS.unread).toBe(4); // starter + unread + merely-opened standalone + unread book
+    expect(EXPECTED_COUNTS["in-progress"]).toBe(4); // mid + lingered standalone + 3-of-4 + missing-row book
     expect(EXPECTED_COUNTS.finished).toBe(2); // full-total standalone + all-done book
-    expect(EXPECTED_ALL_COUNT).toBe(8); // 4 standalone + 4 books (one item per book — D14-24)
+    expect(EXPECTED_ALL_COUNT).toBe(10); // 6 standalone + 4 books (one item per book — D14-24)
     expect(EMPTY_COUNTS["in-progress"]).toBe(0);
     expect(EMPTY_COUNTS.finished).toBe(0);
     // The honesty rows themselves, held out against the seeded raw rows:
     expect(bookReadingState(BOOK_PARTIAL, LATEST_BY_ARTICLE, textLengthOf)).toBe("in-progress");
     expect(bookReadingState(BOOK_MISSING_ROW, LATEST_BY_ARTICLE, textLengthOf)).toBe("in-progress");
+    // Issue #240 — opening is not reading; Time read is.
+    const opened = STANDALONE_ENTRIES.find((e) => e.id === STANDALONE_OPENED.id)!;
+    const lingered = STANDALONE_ENTRIES.find((e) => e.id === STANDALONE_LINGERED.id)!;
+    expect(articleReadingState(opened.location, opened.total, undefined, opened.secondsRead)).toBe(
+      "unread",
+    );
+    expect(
+      articleReadingState(lingered.location, lingered.total, undefined, lingered.secondsRead),
+    ).toBe("in-progress");
   });
 
-  for (const view of ["unfinished", "all", "unread", "in-progress", "finished"] as const) {
+  for (const view of ["unfinished", "all", "finished"] as const) {
     test(`agreement on ${VIEW_HREFS[view]}: count labels, rendered rows, empty state, and aria-current all agree with the imported policy`, async ({
       page,
     }) => {
@@ -548,7 +616,7 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
       await openView(page, VIEW_HREFS[view]);
 
       // (1) The switcher link's accessible name matches the expected count
-      // EXACTLY (all four labels — each is visible on every view).
+      // EXACTLY (all three labels — each is visible on every view).
       await expectSwitcherCounts(page);
 
       // (2) The active link carries exactly one aria-current="page"
@@ -575,24 +643,46 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     });
   }
 
+  for (const legacy of ["#/unread", "#/in-progress"] as const) {
+    test(`the retired ${legacy} view redirects (replace) to Unfinished (#240)`, async ({
+      page,
+    }) => {
+      await seedCorpus(page);
+
+      // Cold load: the URL is rewritten to #/ and Unfinished is current.
+      await openView(page, legacy);
+      await expect(page).toHaveURL(`${BASE}/#/`);
+      await expect(
+        page.getByRole("link", { name: `Unfinished (${expectedCountFor("unfinished")})` }),
+      ).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(".library-list > li")).toHaveCount(expectedRowsFor("unfinished"));
+
+      // In-app: following an old link from All lands on Unfinished, and the
+      // redirect replaces the old entry — Back returns to All, never to the
+      // retired URL.
+      await openView(page, "#/all");
+      await page.evaluate((hash) => {
+        window.location.hash = hash;
+      }, legacy);
+      await expect(page).toHaveURL(`${BASE}/#/`);
+      await expect(page.getByRole("link", { name: /^Unfinished \(\d+\)/ })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await page.goBack();
+      await expect(page).toHaveURL(`${BASE}/#/all`);
+    });
+  }
+
   test("per-view empty states appear exactly when the view's expected count is zero (D14-26)", async ({
     page,
   }) => {
-    // NO seeds — the six bundled fixtures are all unread: in-progress and
-    // finished are empty (their calm copy renders INSTEAD of the ul); all
-    // and unread are not.
-    await openView(page, "#/in-progress");
-    await expect(page.getByRole("link", { name: "In progress (0)" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Nothing in progress" })).toBeVisible();
-    await expect(page.locator("ul.library-list")).toHaveCount(0);
-
+    // NO seeds — the bundled fixtures are all unread: Finished is empty
+    // (its calm copy renders INSTEAD of the ul); Unfinished and All are not.
     await openView(page, "#/finished");
     await expect(page.getByRole("link", { name: "Finished (0)" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Nothing finished yet" })).toBeVisible();
-
-    await openView(page, "#/unread");
-    await expect(page.getByRole("heading", { name: "Nothing unread" })).toHaveCount(0);
-    await expect(page.locator(".library-list > li")).toHaveCount(libraryFixtures.length);
+    await expect(page.locator("ul.library-list")).toHaveCount(0);
 
     await openView(page, "#/");
     await expect(page.getByRole("heading", { name: "Nothing unfinished" })).toHaveCount(0);
@@ -664,7 +754,7 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     // openView already cold-loaded; the explicit second reload is the
     // D14-17 statement — reload is a cold load: the URL restores the view.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole("link", { name: /^Finished \(\d+\)/ })).toHaveAttribute(
@@ -677,13 +767,13 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
     await expect(page.locator(".library-list > li")).toHaveCount(EXPECTED_COUNTS.finished);
   });
 
-  test("honesty rows: the 3-of-4 book and the missing-chapter-row book render In progress, never Finished (D14-19/D14-21)", async ({
+  test("honesty rows: the 3-of-4 book and the missing-chapter-row book stay Unfinished, never Finished (D14-19/D14-21)", async ({
     page,
   }) => {
     await seedCorpus(page);
 
-    // Visible under #/in-progress…
-    await openView(page, "#/in-progress");
+    // Visible under Unfinished (#/)…
+    await openView(page, "#/");
     await expect(
       page.locator(".library-list > li").filter({ hasText: BOOK_PARTIAL.title }),
     ).toBeVisible();
@@ -710,7 +800,7 @@ test.describe("LIB-07/LIB-08 — views/counts/rows/empty agreement (D14-20/23/24
 // real browser; plain test() blocks inherit the 3-engine matrix. toBeFocused
 // auto-retries (absorbing engine focus-settle timing); toHaveTitle/toHaveURL
 // are the verified Playwright assertions (14-RESEARCH §Code Examples).
-const LIBRARY_TITLE = "Saved articles — Keepbook";
+const LIBRARY_TITLE = `${LIBRARY_HEADING} — Keepbook`;
 
 test.describe("NAV-04 — focus/title/history matrix", () => {
   test("cold load on #/finished: view restored, title set, h1 NOT focused (D14-03/D14-17)", async ({
@@ -725,7 +815,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     // reload — browser-native, not an app focus move.)
     await page.goto("about:blank");
     await page.goto(`${BASE}/#/finished`);
-    const h1 = page.getByRole("heading", { level: 1, name: "Saved articles" });
+    const h1 = page.getByRole("heading", { level: 1, name: LIBRARY_HEADING });
     await expect(h1).toBeVisible({ timeout: 10_000 });
     // Readiness: counts render only at status ready.
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({
@@ -770,7 +860,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     await page.goBack();
     const libraryH1 = page.getByRole("heading", {
       level: 1,
-      name: "Saved articles",
+      name: LIBRARY_HEADING,
     });
     await expect(libraryH1).toBeVisible({ timeout: 10_000 });
     await expect(rowLink).toBeFocused();
@@ -798,7 +888,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     await page.getByRole("button", { name: "Back to library" }).click();
     const libraryH1 = page.getByRole("heading", {
       level: 1,
-      name: "Saved articles",
+      name: LIBRARY_HEADING,
     });
     await expect(libraryH1).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("link", { name: /^All \(\d+\)/ })).toBeVisible({ timeout: 10_000 });
@@ -813,17 +903,17 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     await openView(page, "#/");
     await expect(page).toHaveTitle(LIBRARY_TITLE);
 
-    // A real reader click on the Unread switcher link.
-    await page.getByRole("link", { name: `Unread (${EXPECTED_COUNTS.unread})` }).click();
+    // A real reader click on the Finished switcher link.
+    await page.getByRole("link", { name: `Finished (${EXPECTED_COUNTS.finished})` }).click();
     // replaceState semantics: the URL changed in place…
-    await expect(page).toHaveURL(/#\/unread$/);
-    // …aria-current moved to Unread (exactly one)…
+    await expect(page).toHaveURL(/#\/finished$/);
+    // …aria-current moved to Finished (exactly one)…
     await expect(
-      page.getByRole("link", { name: `Unread (${EXPECTED_COUNTS.unread})` }),
+      page.getByRole("link", { name: `Finished (${EXPECTED_COUNTS.finished})` }),
     ).toHaveAttribute("aria-current", "page");
     await expect(page.locator(".view-switcher a[aria-current='page']")).toHaveCount(1);
     // …the uniform h1 rule fired on the swap (D14-15)…
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeFocused();
     // …and the library title is CONSTANT across views (D14-25).
     await expect(page).toHaveTitle(LIBRARY_TITLE);
   });
@@ -835,22 +925,22 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
     await openView(page, "#/");
 
     // Two switches — each replaces the library's single history entry, so
-    // the entry now reads #/finished (the #/unread switch was never pushed).
-    await page.getByRole("link", { name: `Unread (${EXPECTED_COUNTS.unread})` }).click();
-    await expect(page).toHaveURL(/#\/unread$/);
+    // the entry now reads #/finished (the #/all switch was never pushed).
+    await page.getByRole("link", { name: `All (${EXPECTED_ALL_COUNT})` }).click();
+    await expect(page).toHaveURL(/#\/all$/);
     await page.getByRole("link", { name: `Finished (${EXPECTED_COUNTS.finished})` }).click();
     await expect(page).toHaveURL(/#\/finished$/);
 
     // Open an article (a destination PUSH), then go Back.
     await page.locator(".library-list a[href^='#/article/']").first().click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeHidden({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeHidden({
       timeout: 10_000,
     });
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
-    // Back landed on the FINAL (#/finished) view — the intermediate #/unread
+    // Back landed on the FINAL (#/finished) view — the intermediate #/all
     // entry never existed (replaceState — D14-13/D14-14).
     await expect(page).toHaveURL(/#\/finished$/);
     await expect(page.getByRole("link", { name: /^Finished \(\d+\)/ })).toHaveAttribute(
@@ -1014,7 +1104,7 @@ test.describe("NAV-04 — focus/title/history matrix", () => {
 // (D16-15). Strengthen-only: no existing test above was modified or
 // removed.
 test.describe("LIB-09/LIB-10 — no-matches era: strip stability + counts-pure mid-search", () => {
-  test("Continue Reading strip: mounted and visible on every view — all, unread, in-progress, and finished (D16-14 superseded; D16-15 byte-unchanged)", async ({
+  test("Continue Reading strip: mounted and visible on every view — unfinished, all, and finished (D16-14 superseded; D16-15 byte-unchanged)", async ({
     page,
   }) => {
     await seedCorpus(page);
@@ -1023,12 +1113,27 @@ test.describe("LIB-09/LIB-10 — no-matches era: strip stability + counts-pure m
     // shows the in-progress corpus (STANDALONE_PROGRESS has a mid-article
     // location ⇒ strip cards exist regardless of the view's membership).
     // The pinned chrome never disappears when the reader switches views.
-    for (const view of ["all", "unread", "in-progress", "finished"] as const) {
+    for (const view of ["unfinished", "all", "finished"] as const) {
       await openView(page, VIEW_HREFS[view]);
-      await expect(page.locator(".library-section-continue")).toBeVisible();
-      await expect(page.locator(".continue-reading-strip")).toBeVisible();
-      await expect(page.locator(".continue-reading-strip")).toContainText("Continue reading");
+      // Issue #241 — Continue reading is a library section; it ignores
+      // the view.
+      const section = page.locator(".library-section-continue-reading");
+      await expect(section).toBeVisible();
+      await expect(
+        section.getByRole("heading", { level: 2, name: /^Continue reading \d+$/ }),
+      ).toBeVisible();
     }
+
+    // Issue #240 — the strip holds real reading only: the lingered
+    // standalone (31 s of Time read at offset 0) and the mid-article one
+    // are there; the merely opened one — the corpus's MOST RECENT activity
+    // — is not, nor is the never-opened one.
+    const strip = page.locator(".library-section-continue-reading");
+    const card = (id: string) => strip.locator(`a.library-card-link[href="#/article/${id}"]`);
+    await expect(card(STANDALONE_LINGERED.id)).toBeVisible();
+    await expect(card(STANDALONE_PROGRESS.id)).toBeVisible();
+    await expect(card(STANDALONE_OPENED.id)).toHaveCount(0);
+    await expect(card(STANDALONE_UNREAD.id)).toHaveCount(0);
   });
 
   test("view-switcher counts stay membership-pure while a zero-match search narrows the list (D16-16)", async ({
@@ -1040,21 +1145,21 @@ test.describe("LIB-09/LIB-10 — no-matches era: strip stability + counts-pure m
     // Capture a switcher link's accessible name BEFORE the search. Counts
     // live in the accessible names (D14-23) — the rendered text content IS
     // the accessible name for these links.
-    const unreadLink = page.getByRole("link", { name: /^Unread \(\d+\)$/ });
-    const unreadNameBefore = (await unreadLink.textContent())?.trim();
-    expect(unreadNameBefore).toContain("Unread (");
+    const unfinishedLink = page.getByRole("link", { name: /^Unfinished \(\d+\)$/ });
+    const unfinishedNameBefore = (await unfinishedLink.textContent())?.trim();
+    expect(unfinishedNameBefore).toContain("Unfinished (");
 
-    // A zero-match query narrows the All view to zero rows — the
-    // no-matches line renders (D16-13)…
+    // A zero-match query narrows the view to zero rows — each section
+    // shows its filtered miss (D16-13, issue #241)…
     await page.locator("input#library-search").fill("zzzz-no-matches-query");
-    await expect(page.locator(".library-no-matches")).toBeVisible();
+    await expect(page.locator(".library-no-matches").first()).toBeVisible();
     await expect(page.locator(".library-list > li")).toHaveCount(0);
 
     // …and the captured accessible name is IDENTICAL after the list
-    // narrows — a search never rewrites what "Unread (N)" means (D16-16).
-    await expect(unreadLink).toHaveAccessibleName(unreadNameBefore!);
+    // narrows — a search never rewrites what "Unfinished (N)" means (D16-16).
+    await expect(unfinishedLink).toHaveAccessibleName(unfinishedNameBefore!);
 
-    // ALL four switcher names still carry the policy-expected membership
+    // ALL three switcher names still carry the policy-expected membership
     // totals mid-search (the exact EXPECTED_* names — structural lock).
     await expectSwitcherCounts(page);
   });

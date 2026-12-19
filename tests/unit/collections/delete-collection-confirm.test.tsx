@@ -46,8 +46,8 @@ describe("delete collection pending dismissal", () => {
           onConfirm={onConfirm}
         />,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Delete collection" }));
-      const keep = screen.getByRole("button", { name: "Keep collection" });
+      fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
+      const keep = screen.getByRole("button", { name: "Keep list" });
       expect(keep).toBeDisabled();
       fireEvent.click(keep);
       const dialog = screen.getByRole("alertdialog");
@@ -60,9 +60,7 @@ describe("delete collection pending dismissal", () => {
         else resolve();
       });
       if (reject) {
-        expect(
-          await screen.findByText("Couldn't delete this collection. Try again."),
-        ).toBeVisible();
+        expect(await screen.findByText("Couldn't delete this list. Try again.")).toBeVisible();
         expect(onConfirm).not.toHaveBeenCalled();
         expect(keep).toBeEnabled();
         fireEvent.click(keep);

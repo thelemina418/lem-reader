@@ -79,6 +79,15 @@
 // no custom theme. Runs LAST. Idempotent: a row without either record key is
 // untouched. The carried records ride verbatim (the record schema stays the
 // trust boundary — a garbage record still fails the parse honestly).
+//
+// Issue #241 — the single `librarySort` became per-section orders. A row
+// carrying it moves the value VERBATIM onto `articleSort` (the Articles
+// section keeps the order the reader chose; Books starts at the default);
+// the key is dropped. An out-of-union value is not repaired: it fails the
+// articleSort enum downstream (the honest corrupt routing librarySort had).
+// A row that already carries articleSort keeps it (not a shape any build
+// wrote — the newer key is the truth). Idempotent: a row without the key
+// is untouched.
 import { clampLegacyMeasure } from "./legacyMeasure";
 import { seedCustomTheme } from "./customTheme";
 import { LEGACY_CUSTOM_THEME_ID, defaultHighlightSlots, legacySlotId } from "../content/schema";
@@ -212,8 +221,9 @@ function splitLegacyTheme(row: Record<string, unknown>): Record<string, unknown>
  * enumerated legacy measure value (72 → 70, issue #18/D21-03), migrate the
  * legacy one-slot custom theme into the two-slot shape (issue #120), and
  * fill the slots' pre-#222 dormancy key (issue #222, above), split a
- * flat pre-#169 theme into family + pinned appearance, and merge the two
- * pre-#171 Custom records into one named custom theme. Returns a NEW
+ * flat pre-#169 theme into family + pinned appearance, merge the two
+ * pre-#171 Custom records into one named custom theme, and move the
+ * pre-#241 librarySort onto articleSort. Returns a NEW
  * record when (and only when) a known legacy shape mapped; every other
  * input is returned UNTOUCHED (same reference when no rule fired) so the
  * caller's safeParse outcome is unchanged.
@@ -223,7 +233,23 @@ export function migrateReaderSettings(raw: unknown): unknown {
   if (clamped === null || typeof clamped !== "object") return clamped;
   const row = migrateOneSlotCustom(clamped as Record<string, unknown>);
   const split = splitLegacyTheme(row) ?? row;
-  return mergeLegacyCustomRecords(split) ?? split;
+  const merged = mergeLegacyCustomRecords(split) ?? split;
+  return moveLibrarySort(merged) ?? merged;
+}
+
+/** True when a RAW row carries the pre-#241 single library sort. */
+export function hasLegacyLibrarySort(row: unknown): boolean {
+  return row !== null && typeof row === "object" && Object.hasOwn(row, "librarySort");
+}
+
+/** Issue #241 — move a RAW row's `librarySort` onto `articleSort`. Returns a
+ * NEW row when (and only when) it moved; null otherwise. */
+function moveLibrarySort(row: Record<string, unknown>): Record<string, unknown> | null {
+  if (!hasLegacyLibrarySort(row)) return null;
+  const migrated: Record<string, unknown> = { ...row };
+  delete migrated.librarySort;
+  if (!Object.hasOwn(row, "articleSort")) migrated.articleSort = row.librarySort;
+  return migrated;
 }
 
 /** Issue #171 — merge the two pre-#171 Custom records into one named custom

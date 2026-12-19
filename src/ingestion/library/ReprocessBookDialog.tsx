@@ -175,8 +175,8 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                   </p>
                 )}
                 <p>
-                  Chapters that stay keep their notes, collections, and completion. The book keeps
-                  its tags.
+                  Chapters that stay keep their notes, lists, and completion. The book keeps its
+                  tags.
                 </p>
                 <ConsequenceChecklist
                   items={preview.consequences}

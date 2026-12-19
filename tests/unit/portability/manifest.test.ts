@@ -31,7 +31,7 @@ describe("computeManifest (determinism contract — Pitfall 2 / A4)", () => {
     expect(second.blocks).toEqual(first.blocks);
   });
 
-  it("returns algorithm sha256 and exactly the fifteen block keys (assets since 20-05, readingSessions since issue #37, subscriptions since issue #121, articleNotes since issue #211, collections/completions/collectionActiveEntries since issue #248, corrections since issue #77, keptFiles since issue #234)", async () => {
+  it("returns algorithm sha256 and exactly the sixteen block keys (assets since 20-05, readingSessions since issue #37, subscriptions since issue #121, articleNotes since issue #211, collections/completions/collectionActiveEntries since issue #248, corrections since issue #77, keptFiles since issue #234, libraryName since issue #243)", async () => {
     const bundle = ExportBundleSchema.parse(sampleBundle());
     const manifest = await computeManifest(bundle);
     expect(manifest.algorithm).toBe("sha256");
@@ -45,6 +45,7 @@ describe("computeManifest (determinism contract — Pitfall 2 / A4)", () => {
       "corrections",
       "highlights",
       "keptFiles",
+      "libraryName",
       "locations",
       "notes",
       "preferences",

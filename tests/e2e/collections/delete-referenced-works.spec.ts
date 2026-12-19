@@ -33,6 +33,8 @@ import type { CanonicalArticle } from "../../../src/content/schema";
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { BASE } from "../_base";
 import { seedStoreRows } from "../library/seedStoreRows";
+import { LIBRARY_HEADING, openRowMenu } from "../_library";
+import { gotoList, listChip } from "../_lists";
 
 // ── Node-side corpus builders (the chapter-assignments discipline) ─────────
 
@@ -281,10 +283,10 @@ test.describe("Deleting referenced works (issue #245)", () => {
     // database — the a11y.spec seeded-panel precedent).
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedCorpus(page);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   test("the confirm identifies the affected collections; cancelling keeps everything with predictable focus (DWC-245-01)", async ({
@@ -295,14 +297,18 @@ test.describe("Deleting referenced works (issue #245)", () => {
       .filter({ hasText: "The Tide Ledger" })
       .first();
     await expect(workRow).toBeVisible();
-    await workRow.getByRole("button", { name: "Remove The Tide Ledger from library" }).click();
+    await (
+      await openRowMenu(workRow)
+    )
+      .getByRole("button", { name: "Remove The Tide Ledger from library" })
+      .click();
 
     // The disclosure names BOTH affected collections (alphabetical), and the
     // cancel path carries predictable focus (Pitfall 8 — the destructive
     // action is never the initial focus).
     const dialog = page.locator("dialog.library-remove-confirm");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("It appears in these collections:");
+    await expect(dialog).toContainText("It appears in these lists:");
     await expect(dialog.getByRole("list")).toContainText("Evening essays");
     await expect(dialog.getByRole("list")).toContainText("Morning plans");
     const cancel = dialog.locator(".library-remove-cancel");
@@ -329,7 +335,11 @@ test.describe("Deleting referenced works (issue #245)", () => {
       .locator(".library-list > li")
       .filter({ hasText: "The Tide Ledger" })
       .first();
-    await workRow.getByRole("button", { name: "Remove The Tide Ledger from library" }).click();
+    await (
+      await openRowMenu(workRow)
+    )
+      .getByRole("button", { name: "Remove The Tide Ledger from library" })
+      .click();
     const dialog = page.locator("dialog.library-remove-confirm");
     await expect(dialog).toBeVisible();
     await dialog.locator(".library-remove-destructive").click();
@@ -342,17 +352,15 @@ test.describe("Deleting referenced works (issue #245)", () => {
 
     // Morning plans: the surviving essay keeps its position (order — the
     // work entry did not reshuffle the rest), rendered as the only row.
-    await page.goto(`${BASE}/#/collections/${MORNING_ID}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Morning plans" })).toBeVisible();
+    await gotoList(page, MORNING_ID, "Morning plans");
     await expect(page.locator(".collection-entry")).toHaveCount(1);
     await expect(page.locator(`[data-entry-id="${MORNING_ID}-e2"]`)).toBeVisible();
 
     // Evening essays: emptied by the strip, it SURVIVES as an empty
     // collection with the honest no-content state.
-    await page.goto(`${BASE}/#/collections/${EVENING_ID}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Evening essays" })).toBeVisible();
+    await gotoList(page, EVENING_ID, "Evening essays");
     await expect(
-      page.getByRole("heading", { name: "No readings in this collection yet." }),
+      page.getByRole("heading", { level: 3, name: "No readings in this list yet." }),
     ).toBeVisible();
 
     // Physical proof: references are gone from the rows; the unaffected
@@ -364,11 +372,14 @@ test.describe("Deleting referenced works (issue #245)", () => {
     const untouched = await readCollectionRow(page, UNTOUCHED_ID);
     expect(untouched?.entries.map((e) => e.id)).toEqual([`${UNTOUCHED_ID}-e1`]);
     expect(untouched?.updatedAt).toBe("2026-10-04T00:00:00.000Z");
-    // The collections list still carries all three (nothing was deleted).
-    await page.goto(`${BASE}/#/collections`);
-    await expect(page.getByRole("link", { name: "Morning plans" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Evening essays" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Untouched" })).toBeVisible();
+    // The lists strip still carries all three (nothing was deleted), with
+    // honest counts.
+    await page.goto(`${BASE}/#/`);
+    await expect(listChip(page, "Morning plans")).toHaveAccessibleName("Morning plans, 1 reading");
+    await expect(listChip(page, "Evening essays")).toHaveAccessibleName(
+      "Evening essays, 0 readings",
+    );
+    await expect(listChip(page, "Untouched")).toBeVisible();
   });
 
   test("confirming a book delete strips whole-book and EPUB chapter references, preserving unrelated entries (DWC-245-03)", async ({
@@ -397,7 +408,7 @@ test.describe("Deleting referenced works (issue #245)", () => {
       ),
     ]);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Issue #207 — the book's tile on the shelf; Remove is a book action.
     const bookTile = page.locator(".shelf-tile").filter({ hasText: "The Tide Book" });
@@ -408,7 +419,7 @@ test.describe("Deleting referenced works (issue #245)", () => {
     // The disclosure names Harbor plans — the chapter references count.
     const dialog = page.locator("dialog.book-remove-confirm");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("It appears in these collections:");
+    await expect(dialog).toContainText("It appears in these lists:");
     await expect(dialog.getByRole("list")).toContainText("Harbor plans");
     // Predictable focus on the cancel path (Pitfall 8).
     await expect(dialog.locator(".book-remove-cancel")).toBeFocused();

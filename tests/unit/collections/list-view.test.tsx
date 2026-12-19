@@ -1,10 +1,55 @@
+// Issue #246 — the in-place list view (formerly the #/collections/<id>
+// detail page). LibraryView resolves the list from its ONE snapshot and
+// hands it in; the harness below stands in for that host: it reads the row
+// once (getCollection) and the snapshot from the mocked hook, and swaps in
+// every fresh row the view hands back.
+import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ArticleSchema, CollectionSchema } from "../../../src/content/schema";
 import { EMPTY_LIBRARY_SNAPSHOT } from "../../../src/ingestion/library/librarySnapshot";
 import { useLibrarySnapshot } from "../../../src/ingestion/library/useLibrarySnapshot";
 import { getCollection } from "../../../src/persistence/collectionsStore";
-import { CollectionDetailView } from "../../../src/routes/collections/CollectionDetailView";
+import { ListView } from "../../../src/routes/collections/ListView";
+import type { Collection } from "../../../src/content/schema";
+import type { CollectionImportDestination } from "../../../src/routes/collections/importIntoCollection";
+
+/** The host stand-in: resolve the row, render the list view in place. */
+function CollectionDetailView({
+  collectionId,
+  hasAppHistory,
+  onImportIntoCollection,
+}: {
+  collectionId: string;
+  hasAppHistory: boolean;
+  onImportIntoCollection?: (destination: CollectionImportDestination) => void;
+}) {
+  const { status, snapshot } = useLibrarySnapshot();
+  const [list, setList] = useState<Collection | null | undefined>(undefined);
+  useEffect(() => {
+    let current = true;
+    void getCollection(collectionId).then((loaded) => {
+      if (current) setList(loaded);
+    });
+    return () => {
+      current = false;
+    };
+  }, [collectionId]);
+  if (list === undefined) return null;
+  if (list === null) return <p>This list doesn&apos;t exist.</p>;
+  if (list.id !== collectionId) return null;
+  return (
+    <ListView
+      collection={list}
+      snapshot={snapshot}
+      libraryStatus={status}
+      focusHeadingOnMount={hasAppHistory}
+      onCollectionChange={(updated) => setList(updated)}
+      onDeleted={() => {}}
+      onImportIntoCollection={onImportIntoCollection}
+    />
+  );
+}
 
 vi.mock("../../../src/ingestion/library/useLibrarySnapshot", () => ({
   useLibrarySnapshot: vi.fn(),
@@ -103,8 +148,8 @@ const continuingCollection = CollectionSchema.parse({
   ],
 });
 
-// A two-entry fixture for the membership-edit paths (a sole entry's move
-// controls are boundary-disabled, so an edit click needs a second row).
+// A two-entry fixture for the membership-edit paths (a sole entry's menu
+// offers no move at all, so an edit click needs a second row).
 const editingCollection = CollectionSchema.parse({
   ...collection,
   entries: [
@@ -116,6 +161,13 @@ const editingCollection = CollectionSchema.parse({
     },
   ],
 });
+
+/** Open a ⋯ menu by its button's name and press one of its items (issue
+ * #246 — the entry and list actions live behind the shared OverflowMenu). */
+function chooseFromMenu(menuLabel: string, item: string | RegExp): void {
+  fireEvent.click(screen.getByRole("button", { name: menuLabel }));
+  fireEvent.click(screen.getByRole("button", { name: item }));
+}
 
 beforeEach(() => {
   vi.mocked(getCollection).mockResolvedValue(collection);
@@ -132,16 +184,12 @@ describe("collection detail library resolution", () => {
         snapshot: EMPTY_LIBRARY_SNAPSHOT,
       });
       render(<CollectionDetailView collectionId={collection.id} hasAppHistory={false} />);
-      await screen.findByRole("heading", { level: 1, name: collection.name });
+      await screen.findByRole("heading", { level: 2, name: collection.name });
       expect(screen.queryAllByText("No longer in your library")).toHaveLength(0);
       expect(screen.queryByRole("button", { name: "Add readings" })).not.toBeInTheDocument();
-      expect(
-        screen.getByText(
-          status === "loading"
-            ? "Checking your readings…"
-            : "Couldn't check your library. Reload the page to try again.",
-        ),
-      ).toBeInTheDocument();
+      // The library page's own load region speaks for the library's state;
+      // the list view adds no second "checking" line (no second load).
+      expect(screen.queryByText("Checking your readings…")).not.toBeInTheDocument();
     },
   );
 
@@ -188,20 +236,19 @@ describe("membership-edit honest failures (issue #243)", () => {
     vi.mocked(moveCollectionEntry).mockRejectedValue(
       new CollectionCorruptError(editingCollection.id),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Move this reading up — position 2 of 2" }));
+    chooseFromMenu("More actions for this reading", "Move up: this reading, position 2 of 2");
     // The announcement is the announcement region's ONLY child at this point.
-    await screen.findByText("This collection's data couldn't be read. Reload the page.");
+    await screen.findByText("This list's data couldn't be read. Reload the page.");
     // No success lie: the row is untouched and no write swapped in.
-    expect(screen.getByRole("button", { name: "Move this reading up — position 2 of 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions for this reading" }));
+    expect(screen.getByRole("button", { name: "Move up: this reading, position 2 of 2" }));
   });
 
   it("a storage failure announces the action-specific retry copy and leaves the rows intact", async () => {
     renderEditingView();
     await screen.findByRole("heading", { name: "Readings in order" });
     vi.mocked(removeCollectionEntry).mockRejectedValue(new Error("storage unavailable"));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove My reading title from this collection" }),
-    );
+    chooseFromMenu("More actions for My reading title", "Remove from list: My reading title");
     await screen.findByText("Couldn't remove “My reading title”. Try again.");
     // The view's copy of the collection was NOT swapped (issue #98 — never
     // a success lie): both entry rows still render.
@@ -384,7 +431,7 @@ describe("collection detail Continue collection (issue #247)", () => {
       updatedAt: "2026-10-02T00:00:00.000Z",
     });
     render(<CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />);
-    const button = await screen.findByRole("button", { name: "Continue this collection" });
+    const button = await screen.findByRole("button", { name: "Continue this list" });
     fireEvent.click(button);
     // The reader lands on the resumed entry's route (the async handler's
     // memory write + navigation settle before the library re-derives).
@@ -416,7 +463,7 @@ describe("collection detail Continue collection (issue #247)", () => {
     const { unmount } = render(
       <CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Continue this collection" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue this list" }));
     await waitFor(() => expect(setCollectionActiveEntry).toHaveBeenCalled());
     window.location.hash = "#/collections";
     unmount();
@@ -430,7 +477,7 @@ describe("collection detail Continue collection (issue #247)", () => {
   it("Continue falls back to the FIRST unfinished entry when nothing usable is remembered", async () => {
     vi.mocked(getCollectionActiveEntry).mockResolvedValue(null);
     render(<CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />);
-    const button = await screen.findByRole("button", { name: "Continue this collection" });
+    const button = await screen.findByRole("button", { name: "Continue this list" });
     fireEvent.click(button);
     await screen.findByText("1 of 2 finished");
     expect(setCollectionActiveEntry).toHaveBeenCalledWith(continuingCollection.id, "entry-2");
@@ -462,8 +509,8 @@ describe("collection detail Continue collection (issue #247)", () => {
     });
     render(<CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />);
     await screen.findByText("2 of 2 finished");
-    expect(screen.getByText("You’ve finished this collection.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue this collection" })).toBeNull();
+    expect(screen.getByText("You’ve finished this list.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue this list" })).toBeNull();
     expect(window.location.hash).toBe(""); // no navigation happened
   });
 
@@ -472,8 +519,8 @@ describe("collection detail Continue collection (issue #247)", () => {
       CollectionSchema.parse({ ...collection, entries: [] }),
     );
     render(<CollectionDetailView collectionId={collection.id} hasAppHistory={false} />);
-    await screen.findByText("No readings in this collection yet.");
-    expect(screen.queryByRole("button", { name: "Continue this collection" })).toBeNull();
+    await screen.findByText("No readings in this list yet.");
+    expect(screen.queryByRole("button", { name: "Continue this list" })).toBeNull();
   });
 
   it("a BLOCKED plan announces the honest refusal — an unfinished reading is no longer in the library", async () => {
@@ -492,7 +539,7 @@ describe("collection detail Continue collection (issue #247)", () => {
     vi.mocked(getCollection).mockResolvedValue(blocked);
     vi.mocked(getCollectionActiveEntry).mockResolvedValue(null);
     render(<CollectionDetailView collectionId={blocked.id} hasAppHistory={false} />);
-    const button = await screen.findByRole("button", { name: "Continue this collection" });
+    const button = await screen.findByRole("button", { name: "Continue this list" });
     fireEvent.click(button);
     await screen.findByText("The next unfinished reading is no longer in your library.");
     expect(setCollectionActiveEntry).not.toHaveBeenCalled();
@@ -538,9 +585,7 @@ describe("import into collection (issue #15)", () => {
     standaloneArticles: [article],
   };
 
-  type Destination = Parameters<
-    NonNullable<Parameters<typeof CollectionDetailView>[0]["onImportIntoCollection"]>
-  >[0];
+  type Destination = CollectionImportDestination;
 
   async function openImport(): Promise<Destination> {
     const onImportIntoCollection = vi.fn<(destination: Destination) => void>();
@@ -551,7 +596,10 @@ describe("import into collection (issue #15)", () => {
         onImportIntoCollection={onImportIntoCollection}
       />,
     );
-    const button = await screen.findByRole("button", { name: "Import into collection" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: `List actions for ${collection.name}` }),
+    );
+    const button = screen.getByRole("button", { name: "Import into list…" });
     expect(button).toHaveAttribute("aria-haspopup", "dialog");
     fireEvent.click(button);
     expect(onImportIntoCollection).toHaveBeenCalledTimes(1);
@@ -563,7 +611,7 @@ describe("import into collection (issue #15)", () => {
     return Object.assign(destination, { rerender: utils.rerender });
   }
 
-  it("offers Import into collection beside Add readings and opens the import flow with this collection", async () => {
+  it("offers Import into list in the list's ⋯ menu and opens the import flow with this collection", async () => {
     vi.mocked(useLibrarySnapshot).mockReturnValue({ status: "ready", snapshot: withSecond });
     await openImport();
     expect(screen.getByRole("button", { name: "Add readings" })).toBeInTheDocument();
@@ -645,7 +693,10 @@ describe("import into collection — navigation mid-import (issue #15 review)", 
         onImportIntoCollection={onImportIntoCollection}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Import into collection" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: `List actions for ${collection.name}` }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Import into list…" }));
     const destination = onImportIntoCollection.mock.calls[0]![0];
 
     // Browser Back to another collection while the import is in flight.
@@ -657,7 +708,7 @@ describe("import into collection — navigation mid-import (issue #15 review)", 
         onImportIntoCollection={onImportIntoCollection}
       />,
     );
-    await screen.findByRole("heading", { level: 1, name: "Other" });
+    await screen.findByRole("heading", { level: 2, name: "Other" });
 
     act(() =>
       destination.onImported({
@@ -680,5 +731,93 @@ describe("import into collection — navigation mid-import (issue #15 review)", 
     );
     expect(screen.queryByRole("link", { name: "Second reading" })).not.toBeInTheDocument();
     expect(screen.queryByText(/added to Other/)).not.toBeInTheDocument();
+  });
+});
+
+// Issue #246 — the lightweight list view: entries wear the library row's
+// anatomy (title, metaline, quiet check, one ⋯), the head a pencil + ⋯.
+describe("lightweight list view (issue #246)", () => {
+  const authored = ArticleSchema.parse({
+    ...secondArticle,
+    provenance: { ...secondArticle.provenance, author: "Ada Writer" },
+  });
+  function renderTwoLinked(): void {
+    vi.mocked(useLibrarySnapshot).mockReturnValue({
+      status: "ready",
+      snapshot: {
+        ...EMPTY_LIBRARY_SNAPSHOT,
+        articles: [article, authored],
+        standaloneArticles: [article, authored],
+      },
+    });
+    vi.mocked(getCollection).mockResolvedValue(continuingCollection);
+    render(<CollectionDetailView collectionId={continuingCollection.id} hasAppHistory={false} />);
+  }
+
+  it("each entry shows the library row's metaline (author) and the quiet mark-finished check", async () => {
+    renderTwoLinked();
+    await screen.findByRole("heading", { name: "Readings in order" });
+    const rows = document.querySelectorAll("li.collection-entry");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.querySelector(".library-row-author")?.textContent).toBe("Ada Writer");
+    // A whole-article entry needs no "Article" word (the library rows say none).
+    expect(rows[1]!.textContent).not.toContain("Article");
+    const check = screen.getByRole("button", { name: "Mark finished: Second reading" });
+    expect(check).toHaveClass("btn-icon", "reading-state-button");
+    expect(check).toHaveAttribute("title", "Mark finished");
+    // No bordered text controls ride the row any more.
+    expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+  });
+
+  it("the ⋯ menu omits the move a boundary rules out", async () => {
+    renderTwoLinked();
+    await screen.findByRole("heading", { name: "Readings in order" });
+    fireEvent.click(screen.getByRole("button", { name: "More actions for My reading title" }));
+    expect(
+      screen.getByRole("button", { name: "Move down: My reading title, position 1 of 2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move up/ })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove from list: My reading title" }),
+    ).toBeInTheDocument();
+    // Close the first menu (its button toggles) before opening the last row's.
+    fireEvent.click(screen.getByRole("button", { name: "More actions for My reading title" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Second reading" }));
+    expect(
+      screen.getByRole("button", { name: "Move up: Second reading, position 2 of 2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move down/ })).not.toBeInTheDocument();
+  });
+
+  it("a landed move announces the new position and focus follows the moved entry's ⋯", async () => {
+    renderTwoLinked();
+    await screen.findByRole("heading", { name: "Readings in order" });
+    const moved = CollectionSchema.parse({
+      ...continuingCollection,
+      entries: [continuingCollection.entries[1]!, continuingCollection.entries[0]!],
+    });
+    vi.mocked(moveCollectionEntry).mockResolvedValue({ outcome: "moved", collection: moved });
+    chooseFromMenu("More actions for Second reading", "Move up: Second reading, position 2 of 2");
+    await screen.findByText("Moved up — “Second reading” is now position 1 of 2.");
+    const trigger = screen.getByRole("button", { name: "More actions for Second reading" });
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(trigger.closest("li")).toBe(document.querySelector("li.collection-entry"));
+  });
+
+  it("the head carries the quiet Rename pencil and a ⋯ holding Delete list", async () => {
+    renderTwoLinked();
+    await screen.findByRole("heading", { level: 2, name: collection.name });
+    const rename = screen.getByRole("button", { name: "Rename list" });
+    expect(rename).toHaveClass("btn-icon");
+    expect(screen.queryByRole("button", { name: "Delete list" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: `List actions for ${collection.name}` }));
+    // The destructive item opens the confirm (a dialog — jsdom has no
+    // showModal, so the browser specs cover the confirm itself).
+    expect(screen.getByRole("button", { name: "Delete list" })).toHaveAttribute(
+      "aria-haspopup",
+      "dialog",
+    );
   });
 });

@@ -37,6 +37,11 @@ import {
   isStarterRemoved,
   isStarterRemovedAfterImport,
 } from "../persistence/starterArticleStore";
+import {
+  LIBRARY_NAME_KEY,
+  libraryNameToImport,
+  loadLibraryName,
+} from "../persistence/libraryNameStore";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { bundledFixtures } from "../fixtures";
 import { dexieLibrarySource } from "../ingestion/LibrarySource";
@@ -56,7 +61,11 @@ import { loadAllCorrectionRecords } from "../persistence/correctionsStore";
 import { loadSettings } from "../persistence/settingsStore";
 import { MAX_ARTICLE_ASSET_BYTES, MAX_ASSET_BYTES, PDF_MAX_BYTES } from "../ingestion/types";
 import { DEFAULT_SETTINGS } from "../settings/defaults";
-import { hasLegacyTheme, migrateReaderSettings } from "../settings/settingsMigration";
+import {
+  hasLegacyLibrarySort,
+  hasLegacyTheme,
+  migrateReaderSettings,
+} from "../settings/settingsMigration";
 import { BUNDLE_WRITER_VERSION, ExportBundleSchema } from "./bundle";
 // Issue #45 — the build identity (version + commit) lives with the channel.
 import { resolveAppVersion } from "../channel/channel";
@@ -128,6 +137,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     collectionActiveEntries,
     correctionRecords,
     keptFileRows,
+    libraryName,
   ] = await Promise.all([
     dexieLibrarySource.list(), // Dexie articles ONLY — fixtures never ride
     loadAllHighlights(),
@@ -177,6 +187,9 @@ export async function buildBundle(): Promise<ExportBuild> {
     // Issue #234 (ADR 0027) — PDFs kept for Printed pages ride the v18
     // bundle (the assets read discipline: corrupt rows dropped calmly).
     loadAllKeptFiles(),
+    // Issue #243 — the Library name rides the v19 bundle (null = unnamed;
+    // the field is then left out — the default is never exported).
+    loadLibraryName(),
   ]);
   const preferences = settingsResult.ok ? settingsResult.settings : DEFAULT_SETTINGS;
   // Writers ALWAYS emit the books field on v2 (empty array on a book-free
@@ -317,9 +330,10 @@ export async function buildBundle(): Promise<ExportBuild> {
     // ALWAYS present on v12 writes (empty array on a correction-free
     // library) — the presence-is-the-contract precedent.
     corrections,
-    // ALWAYS present on v18 writes (empty array when no PDF is kept).
+    // ALWAYS present on v18+ writes (empty array when no PDF is kept).
     keptFiles,
     starterRemoved,
+    ...(libraryName !== null ? { libraryName } : {}),
   });
 
   const manifest = await computeManifest(bundle);
@@ -447,8 +461,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (17 — PDF books, chapter choices and heading
-  //    renames, #208); v18+ refuses.
+  //    BUNDLE_WRITER_VERSION (19 — the Library name, #243, after v18 kept
+  //    files, #234); v20+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -543,13 +557,17 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     (rawPrefs.customLightTheme !== undefined ||
       rawPrefs.customDarkTheme !== undefined ||
       legacyCustomApplied);
+  // Issue #241 — every pre-#241 preferences block carries the single
+  // librarySort; it moves pre-parse onto articleSort.
+  const legacyLibrarySortApplied = isRecord(rawPrefs) && hasLegacyLibrarySort(rawPrefs);
   if (
     isRecord(rawPrefs) &&
     (legacyMeasureApplied ||
       legacyCustomApplied ||
       legacySlotIdentityApplied ||
       legacyThemeApplied ||
-      legacyCustomMergeApplied)
+      legacyCustomMergeApplied ||
+      legacyLibrarySortApplied)
   ) {
     raw = {
       ...(raw as object),
@@ -635,6 +653,12 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   if (claimedBlocks.keptFiles === undefined && parsed.data.schemaVersion < 18) {
     claimedBlocks.keptFiles = emptyHash;
   }
+  // Issue #243: v1..v18 claimed manifests predate the libraryName block —
+  // the same absent-key shim (a v19 bundle whose name was edited still
+  // mismatches — tampering stays detected).
+  if (claimedBlocks.libraryName === undefined && parsed.data.schemaVersion < 19) {
+    claimedBlocks.libraryName = emptyHash;
+  }
   // D21-03 (POLISH-09) + issues #120/#163/#195 manifest legacy-shape
   // tolerance: when the pre-parse normalization mapped a legacy value/shape
   // (the measure clamp and/or the custom-slot migration), parsing adds
@@ -660,7 +684,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       legacySlotFieldsAbsent ||
       legacySlotIdentityApplied ||
       legacySpeechPrefsAbsent ||
-      legacyMarginNotesAbsent) &&
+      legacyMarginNotesAbsent ||
+      legacyLibrarySortApplied) &&
     claimedBlocks.preferences !== recomputed.blocks.preferences
   ) {
     const p = parsed.data.preferences;
@@ -705,7 +730,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
         : { speechNoticeDismissed: p.speechNoticeDismissed }),
       voice: p.voice,
       rate: p.rate,
-      librarySort: p.librarySort,
+      // Issue #241 — the export-era librarySort, verbatim (it moved onto
+      // articleSort pre-parse).
+      librarySort: rawPrefs.librarySort,
       ...(legacyOpenAfterAddAbsent ? {} : { openAfterAdd: p.openAfterAdd }),
       // Issue #195 — the slot fields ride the export-era shape only when the
       // export actually carried them (pre-v7 blocks omit both; a claimed-v7
@@ -775,6 +802,15 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
       // Block stepping's scroll placement: an additive optional, present
       // only when the export carried it.
       blockStepScroll: p.blockStepScroll,
+      // Issue #241 — the section orders and collapsed sections: additive
+      // optionals. A block that carried librarySort predates them, so its
+      // articleSort is the migration's, never the export's.
+      bookSort: p.bookSort,
+      articleSort: legacyLibrarySortApplied ? undefined : p.articleSort,
+      collapsedLibrarySections: p.collapsedLibrarySections,
+      // Issue #244 — the shelf's cover size: an additive optional, present
+      // only when the export carried it.
+      shelfCoverSize: p.shelfCoverSize,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {
@@ -970,7 +1006,8 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
 
   // The puts-only closure, defined once. It is passed to whichever explicit
   // db.transaction overload matches the plan's touched-store set: db.settings
-  // joins ONLY when plan.applyPreferences is true (the
+  // joins ONLY when plan.applyPreferences is true, or the plan carries a
+  // starter choice or a Library name (issue #243) (the
   // DexieLibrarySource.remove cascade precedent, extended with db.settings);
   // db.books always joins (Phase 12 — books are record data); db.assets
   // always joins (Phase 20 — assets are record data, riding their
@@ -1114,9 +1151,20 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     if (plan.applyPreferences && plan.preferences !== undefined) {
       await db.settings.put({ key: READER_PREFS_KEY, value: plan.preferences });
     }
+    // Issue #243 — the Library name is library data, so it never waits on
+    // the preferences choice; a library the reader already named keeps its
+    // name, an unnamed one adopts the bundle's.
+    const importedName = await libraryNameToImport(plan.libraryName);
+    if (importedName !== undefined) {
+      await db.settings.put({ key: LIBRARY_NAME_KEY, value: importedName });
+    }
   };
 
-  if (plan.applyPreferences || plan.starterRemoved !== undefined) {
+  if (
+    plan.applyPreferences ||
+    plan.starterRemoved !== undefined ||
+    plan.libraryName !== undefined
+  ) {
     // FOURTEEN tables (articles/highlights/notes/articleNotes/location/
     // readingSessions/settings/books/assets/subscriptions/collections/
     // completions/collectionActiveEntries/corrections) — the readonly-array overload

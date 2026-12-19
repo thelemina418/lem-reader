@@ -4780,15 +4780,6 @@ mark.highlight[data-located] {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
 }
-/* G3 (Phase 13 user review) — Issue #77: .library-row-remove /
-   .library-row-edit ride .btn-icon. The remove affordance keeps its
-   --destructive hover hint so consequence is conveyed beyond the
-   accessible name (forced-colors safe: shape + name carry the meaning);
-   the edit affordance keeps the accent register. */
-.library-row-remove:hover:not(:disabled) {
-  color: var(--destructive);
-  border-color: var(--destructive);
-}
 
 /* SourceBadge — .meta typography; no border, no fill (UI-SPEC §SourceBadge).
    The link variant inherits the global `a { color: var(--accent) }` rule. */
@@ -4823,66 +4814,114 @@ mark.highlight[data-located] {
   gap: var(--space-xs);
 }
 
-/* ContinueReadingStrip — issue #67 (variant A): the compact horizontal
-   rail. The rail grid widens to slim cards (auto-fit, 240px floor); the
-   card is raised surface like a list row but slimmer — the stretched
-   title link + "% read" + hairline only. */
-.continue-reading-strip {
-  max-width: 1100px;
-  margin: var(--space-xl) auto 0 auto;
-  padding-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--hairline);
-}
-.continue-reading-strip h2 {
-  margin: 0 0 var(--space-md) 0;
-}
+/* ContinueReadingStrip — issue #242 (CONTEXT.md "Continue reading"): a card
+   for every in-progress reading, each with its full title (three lines at
+   most), author, source or chapter, % read and when it was last read.
+   Under 640px (the library's phone step) the cards stack, full width. From
+   640px they keep a fixed 18rem width and run sideways in one row that
+   scrolls when it outgrows the measure: scroll-snap lines a card up at the
+   start edge, and the scrollbar stays visible so the overflow is
+   discoverable. Every card's link is focusable, so Tab walks the row and the
+   browser scrolls each focused card into view; the row itself needs no tab
+   stop. No smooth scrolling is declared, so reduced motion has nothing to
+   gate. The row's own padding keeps the focus ring and card borders clear of
+   the scroll clip. */
 .continue-reading {
   list-style: none;
-  margin: 0;
+  margin: var(--space-md) 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: 1fr; /* single column under 640px */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
 }
 @media (min-width: 640px) {
   .continue-reading {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    display: flex;
+    align-items: stretch;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--space-xs);
+    padding: var(--space-xs) var(--space-xs) var(--space-md);
+    margin-inline: calc(-1 * var(--space-xs));
+  }
+  .continue-reading-row {
+    flex: 0 0 18rem;
+    scroll-snap-align: start;
   }
 }
 .continue-reading-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  min-width: 0;
   padding: var(--space-md);
   background: var(--surface-raised);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
 }
-.continue-reading-row a {
-  /* Issue #67 review — the locked rail card spec: ONE-line clamped title.
-     Visual clamp only (text-overflow ellipsis via -webkit-line-clamp): the
-     full title stays in the DOM and the accessible name — the no-clamp
-     rule in the TOC layer (app.css §toc-list) targets navigation
-     DESTINATION text; a rail card is a resume shortcut whose full title
-     lives on its library row. overflow-wrap keeps a long unbroken token
-     wrapping instead of clipping. */
+/* A book's small cover, at the card's top start. At this size a typeset
+   cover carries its title alone, set small: it is decorative beside the
+   card's own title (hidden from AT), so it only has to read as a cover. */
+.continue-reading-cover {
+  flex: 0 0 64px;
+  width: 64px;
+}
+.continue-reading-cover .book-cover-typeset {
+  padding: 4px;
+}
+.continue-reading-cover .book-cover-typeset-frame {
+  justify-content: center;
+  padding: 4px 2px;
+}
+.continue-reading-cover .book-cover-typeset-title {
+  -webkit-line-clamp: 4;
+  font-size: 9px;
+  hyphens: auto;
+}
+.continue-reading-cover .book-cover-typeset-author {
+  display: none;
+}
+.continue-reading-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  /* The progress line sits at the card foot, so a row of cards of unequal
+     title lengths keeps its hairlines on one line. */
+  align-self: stretch;
+}
+.continue-reading-title {
+  /* The full title, clamped to three lines visually only: the whole title
+     stays the link's text and accessible name. overflow-wrap keeps a long
+     unbroken token wrapping instead of clipping. */
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  min-height: var(--touch);
-  line-height: var(--touch);
+  font-family: var(--font-body);
+  font-weight: 600;
+  line-height: 1.35;
 }
 .continue-reading-row .meta {
-  margin: var(--space-xs) 0 0 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-/* The slim rail card's progress line: "% read" over the hairline (issue #67). */
+.continue-reading-author {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .continue-reading-progress {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
-  margin-block-start: var(--space-xs);
-}
-.continue-reading-progress .meta {
-  margin: 0;
+  margin-block-start: auto;
+  padding-block-start: var(--space-xs);
 }
 
 /* ── Issue #67 — the ONE toolbar band ──────────────────────────────────────
@@ -4915,14 +4954,10 @@ mark.highlight[data-located] {
   margin: 0;
   max-width: none;
 }
-/* Issue #115 — the sort control rides the same band. The select mirrors the
-   .library-search input anatomy (surface, hairline, --font-ui 14px, 44px
-   touch minimum); :focus-visible inherits the global 2px ring. Token-only
-   (POLISH-07); zero motion properties. */
-.library-toolbar .library-sort {
-  margin: 0;
-  max-width: none;
-}
+/* Issue #115 — a section's sort control (issue #241 — in the section
+   header). The select mirrors the .library-search input anatomy (surface,
+   hairline, --font-ui 14px, 44px touch minimum); :focus-visible inherits
+   the global 2px ring. Token-only (POLISH-07); zero motion properties. */
 .library-sort select {
   min-height: var(--touch);
   /* The native arrow sits inside the inline-end padding: the search field's
@@ -5082,7 +5117,7 @@ mark.highlight[data-located] {
    the library list, .library-no-matches — the G1 discipline); its
    block-start rhythm mirrors .library-search / .library-no-matches, and
    the h2's block-start margin collapses to that row rhythm (the
-   .library-header h1 / .continue-reading-strip h2 precedents). Token-only
+   .library-header h1 / .library-section-heading precedents). Token-only
    (POLISH-07); zero motion properties (A11Y-06 discipline). */
 .library-empty {
   max-width: 1100px;
@@ -5164,8 +5199,87 @@ mark.highlight[data-located] {
   align-items: center;
   gap: var(--space-sm);
 }
-.collections-back {
-  margin-block-end: var(--space-md);
+/* Issue #243 (CONTEXT.md "Library name") — the reader-named masthead. The
+   name is the page's h1 in the reading voice (Literata 600 32px — DESIGN.md
+   "Article H1"): a library's name is a title, not a label. The rename pencil
+   sits beside it as a transparent icon square (44px target, always visible,
+   never hover-only) so it reads as a quiet margin mark, not a toolbar
+   button. The rename field keeps the masthead's type, set on a brass rule
+   (the Brass Rule: the edge that carries meaning) instead of a boxed input,
+   with its label in the signage voice above and the cap stated below.
+   Long names wrap inside the row rather than push the actions off it.
+   Token-only; zero motion properties. */
+.library-masthead {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+.library-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.library-name h1 {
+  min-height: 1.2em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.library-name-edit {
+  flex: none;
+  background: transparent;
+  border-color: transparent;
+}
+.library-name-edit:hover:not(:disabled) {
+  border-color: var(--hairline);
+}
+.library-name-form {
+  display: grid;
+  gap: var(--space-xs);
+  max-width: 40rem;
+}
+.library-name-label {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.library-name-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 0 var(--space-xs);
+  font-family: var(--font-body);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-block-end: 2px solid var(--brass);
+  border-radius: 0;
+}
+.library-name-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+.library-name-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+}
+.library-name-hint {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.library-name-actions {
+  display: flex;
+  gap: var(--space-sm);
 }
 /* Plan 16-03 (D16-03) — the Add to Library trigger, BESIDE the h1 in the
    header row: the sole entry into the focused Add dialog (D16-02 — never
@@ -5174,8 +5288,115 @@ mark.highlight[data-located] {
    --touch minimum, inherited global focus-visible ring). Token-only;
    zero motion properties. */
 /* Issue #77 — .library-add-button is the library surface's ONE .btn-primary. */
+/* Issue #241 (CONTEXT.md "Library section") — the headed, collapsible
+   sections on the shared 1100px measure. The header is one wrapping row:
+   the h2 (its disclosure button: chevron, name, count) and the section's
+   controls, which drop below the name when the row runs out of room (320px
+   included). A hairline under the header separates the sections. */
 .library-section {
-  margin-block: var(--space-xl) 0;
+  max-width: 1100px;
+  margin: var(--space-xl) auto 0;
+}
+.library-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding-block-end: var(--space-xs);
+  border-block-end: 1px solid var(--hairline);
+}
+.library-section-heading {
+  margin: 0;
+  min-width: 0;
+}
+/* The disclosure button keeps the h2's own type (global h2 register): it
+   is the heading's text, made pressable. */
+.library-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--touch);
+  margin-inline-start: calc(-1 * var(--space-xs));
+  padding: 0 var(--space-xs);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.library-section-toggle:hover {
+  color: var(--accent);
+}
+.library-section-chevron {
+  display: inline-block;
+  flex: none;
+  font-size: 16px;
+  line-height: 1;
+}
+.library-section-toggle[aria-expanded="true"] .library-section-chevron {
+  transform: rotate(90deg);
+}
+/* The count, quiet beside the name ("Books · 8"). */
+.library-count {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.library-section-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+/* Issue #244 — the shelf's Cover size slider beside the Books sort: a
+   visible label in the chrome voice and a compact native range with the
+   44px touch height. Token-only; zero motion properties. */
+.shelf-cover-size {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.shelf-cover-size input[type="range"] {
+  width: 7rem;
+  min-height: var(--touch);
+  margin: 0;
+  accent-color: var(--accent);
+}
+.library-section-body[hidden] {
+  display: none;
+}
+/* The rows sit under the header, not a page band away. */
+.library-section .library-list {
+  margin: var(--space-md) 0 0;
+}
+.library-section .library-no-matches {
+  margin-block-start: var(--space-md);
+}
+/* Group headings under the Author and Source orders: a quiet label over
+   each run, in the chrome voice. */
+.library-group-heading {
+  margin: var(--space-lg) 0 0;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.library-group-heading .library-count {
+  font-size: 15px;
+}
+.library-group:first-child > .library-group-heading {
+  margin-block-start: var(--space-md);
 }
 /* Plan 16-03 (G1 discipline holds) — the re-homed library-load .status
    card (a direct child of main after the add-section dissolution) joins
@@ -5939,7 +6160,7 @@ dialog.import-preview {
 }
 /* Plan 21-03 (POLISH-10 / D21-07): the 20px font-size override is DELETED —
    the heading conforms to the global h2 register (22px/600/1.3), the same
-   shared Library section-heading register .continue-reading-strip h2
+   shared Library section-heading register .library-section-heading
    inherits with no override (resolves RESEARCH A5 as conform, not cite). */
 .review-section h2 {
   margin-block: 0 var(--space-sm);
@@ -6433,44 +6654,65 @@ dialog.book-remove-confirm {
   overflow-wrap: anywhere;
 }
 
-/* The shelf — wrapping rows of covers on the paper, above the article rows,
-   on the library's 1100px measure. A container, so its columns answer to
-   its own width (narrow windows AND high zoom), never the window's. */
-.shelf-region {
-  max-width: 1100px;
-  margin-inline: auto;
-}
+/* The shelf — wrapping rows of covers on the paper, in the Books section.
+   A container, so its columns answer to its own width (narrow windows AND
+   high zoom), never the window's. */
 .shelf {
   container: shelf / inline-size;
-  margin-block-start: var(--space-xl);
-  padding-block-end: var(--space-xl);
-  border-block-end: 1px solid var(--hairline);
+  margin-block-start: var(--space-md);
+  /* Issue #244 — the cover width, one of the Cover size slider's steps,
+     set inline by Shelf.tsx (src/ingestion/library/shelfCoverSize.ts);
+     10.5rem is the default (middle) step. */
+  --shelf-cover: 10.5rem;
 }
-.shelf-heading {
-  margin: 0 0 var(--space-md);
-}
-/* Covers keep a 136–168px width band; the column count follows the room.
-   Below two full covers' width the shelf holds two shrinking columns, then
-   one — it never scrolls sideways. */
+/* Covers keep the chosen width; the column count follows the room. Below
+   two full covers' width the shelf holds two shrinking columns down to
+   the floor width, then one cover as wide as the room allows — it never
+   scrolls sideways. At the default size and the one below, the floor is
+   6rem; the smallest covers never shrink (the floor is the cover), and
+   larger ones shrink less (11rem at Large, none at Largest), so a reader
+   who chose big covers gets one big cover per row on a phone rather than
+   two default-sized ones.
+
+   One track formula does it without per-size breakpoints (container query
+   conditions cannot read custom properties). With W the shelf's width
+   (100%) and g the column gap, each column is at most
+     min(cover, max((W - g) / 2, one-column))
+   where one-column is W below two floor covers' width and 0 above it (the
+   clamp(…, (x) * 9999, …) step). auto-fill counts columns by that maximum,
+   so: W ≥ 2·cover + g → covers at full width; 2·floor + g ≤ W below that
+   → exactly two columns of (W - g) / 2 (less half a pixel, so rounding
+   never drops the count to one); narrower → one column of min(cover, W). */
 .shelf-grid {
+  --shelf-gap: var(--space-lg);
+  --shelf-cover-floor: min(var(--shelf-cover), max(6rem, calc(var(--shelf-cover) * 2 - 15rem)));
+  --shelf-one-column: clamp(
+    0px,
+    calc((var(--shelf-cover-floor) * 2 + var(--shelf-gap) - 100%) * 9999),
+    100%
+  );
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 10.5rem));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      0,
+      min(
+        var(--shelf-cover),
+        max(calc((100% - var(--shelf-gap)) / 2 - 0.5px), var(--shelf-one-column))
+      )
+    )
+  );
   justify-content: start;
   align-items: start;
-  gap: var(--space-xl) var(--space-lg);
+  gap: var(--space-xl) var(--shelf-gap);
 }
 @container shelf (max-width: 22.5rem) {
   .shelf-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-lg) var(--space-md);
-  }
-}
-@container shelf (max-width: 13rem) {
-  .shelf-grid {
-    grid-template-columns: minmax(0, 10.5rem);
+    --shelf-gap: var(--space-md);
+    row-gap: var(--space-lg);
   }
 }
 .shelf-book {
@@ -6503,12 +6745,14 @@ a.shelf-link:hover .shelf-title {
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
-  font-size: 17px;
+  /* 17px from the default cover size up; under the smallest covers
+     (issue #244) it eases to 14px so a word still fits the column. */
+  font-size: clamp(14px, calc(var(--shelf-cover) * 0.16), 17px);
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 /* Author and progress beside the book-actions button; the disclosed
-   actions drop in flow below, full tile width. */
+   actions float over the shelf (the overflow menu), never in flow. */
 .shelf-meta {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -6534,51 +6778,74 @@ a.shelf-link:hover .shelf-title {
   margin-block-start: var(--space-xs);
 }
 
-/* Book actions — the in-flow disclosure. */
+/* Book actions — the shared overflow menu (below) placed beside the
+   author and progress. */
 .book-actions {
-  display: contents;
-}
-.book-actions-toggle {
   grid-column: 2;
   grid-row: 1;
+}
+
+/* Overflow menu (src/ui/OverflowMenu.tsx, issue #239) — a quiet ⋯ button
+   and a panel that floats over the content below it: a native popover in
+   the top layer, placed and clamped to the viewport by the component, so
+   opening it never moves the page. Flat raised paper + hairline, no shadow
+   (the One Elevation Rule); nothing animates. */
+.overflow-menu {
+  position: relative;
+}
+.btn.overflow-menu-trigger {
   background: transparent;
   border-color: transparent;
 }
-.book-actions-toggle:hover:not(:disabled),
-.book-actions-toggle[aria-expanded="true"] {
+.btn.overflow-menu-trigger:hover:not(:disabled),
+.btn.overflow-menu-trigger[aria-expanded="true"] {
   border-color: var(--brass);
 }
-.book-actions-list {
-  grid-column: 1 / -1;
+.overflow-menu-list {
+  /* Override the UA popover box: the component sets left/top/max-height. */
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  min-width: 12rem;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  overflow: auto;
   list-style: none;
-  margin: var(--space-xs) 0 0;
   padding: var(--space-xs);
-  display: grid;
   gap: 2px;
+  color: var(--ink);
   background: var(--surface-raised);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
 }
-.book-actions-list[hidden] {
-  display: none;
+.overflow-menu-list:popover-open {
+  display: grid;
 }
-.btn.book-actions-item {
+.btn.overflow-menu-item {
   justify-content: flex-start;
   width: 100%;
   padding-inline: var(--space-sm);
   background: transparent;
   color: var(--ink);
   text-decoration: none;
+  white-space: nowrap;
 }
-.btn.book-actions-item:hover {
+.btn.overflow-menu-item:hover:not(:disabled) {
   border-color: var(--brass);
   color: var(--accent);
 }
-.btn.book-actions-remove,
-.btn.book-actions-remove:hover {
+/* An item with nothing to do yet (a row's "No highlights") reads as quiet
+   text, not a faded copy of a live item: soft ink at full opacity, no
+   hover (the disabled semantics carry the state). */
+.btn.overflow-menu-item:disabled {
+  opacity: 1;
+  color: var(--ink-soft);
+}
+.btn.overflow-menu-item-destructive,
+.btn.overflow-menu-item-destructive:hover:not(:disabled) {
   color: var(--destructive);
 }
-.btn.book-actions-remove:hover {
+.btn.overflow-menu-item-destructive:hover:not(:disabled) {
   border-color: var(--destructive);
 }
 
@@ -7933,8 +8200,8 @@ main#main > .status:empty {
   flex: 1 1 auto;
   min-width: 0;
 }
-.library-row h2,
-.library-row h3 {
+/* Row titles take h2–h5 — one below whatever heads the row (issue #241). */
+.library-row :is(h2, h3, h4, h5) {
   margin: 0 0 var(--space-sm);
   overflow-wrap: anywhere;
 }
@@ -7959,10 +8226,10 @@ main#main > .status:empty {
    must win hit-testing, and the disclosure/TagEntry controls below the
    title stay directly clickable. The title link itself keeps the 44px
    touch discipline. */
-.book-row .library-row-main > h2 {
+.book-card > .library-row-main > :is(h2, h3, h4) {
   position: relative;
 }
-.book-row .library-row-main > h2 .library-card-link {
+.book-card > .library-row-main > :is(h2, h3, h4) .library-card-link {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
@@ -8002,13 +8269,26 @@ main#main > .status:empty {
   position: relative;
   z-index: var(--z-row-actions);
 }
-/* Issue #67 — the right-aligned icon action cluster: mark-read · edit ·
-   trash, one arrangement for every row kind. */
+/* Issue #67 — the right-aligned action cluster, one arrangement for every
+   row kind; issue #245 — mark-read · Reading details pencil · ⋯. */
 .library-row-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-xs);
+}
+/* Issue #245 — the cluster's glyph squares speak the reader bar's quiet
+   icon voice (and the ⋯ trigger's, the library-name pencil's): the glyph
+   alone on the row's ground, no raised square, the 44px hit area kept.
+   Hover and the open menu light the glyph and draw the brass edge — a
+   shape cue as well as a tint. */
+.library-row-actions .btn-icon {
+  background: transparent;
+  border-color: transparent;
+}
+.library-row-actions .btn-icon:hover:not(:disabled),
+.library-row-actions .btn-icon[aria-expanded="true"] {
+  border-color: var(--brass);
 }
 /* The progress block: "% read" label over the hairline, capped so a full-
    width row's hairline stays a quiet measure (issue #67). */
@@ -8627,23 +8907,6 @@ dialog.highlight-popover .tag-entry legend {
 .highlight-popover-actions .highlight-popover-done {
   margin-inline-start: auto;
 }
-.library-row-highlights {
-  position: relative;
-}
-.library-highlight-count {
-  position: absolute;
-  inset-block-start: -6px;
-  inset-inline-end: -6px;
-  min-width: 18px;
-  padding-inline: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--ink);
-  color: var(--surface);
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
 .library-row-main .finished-mark {
   margin-block: var(--space-sm) 0;
   gap: var(--space-xs);
@@ -8693,16 +8956,6 @@ dialog.highlight-popover .tag-entry legend {
    flex rule above) — no reserved empty columns, which left uneven holes on
    rows without tags or metadata editing. The destructive control stays
    last by source order. */
-/* The highlights action at zero is not a faded copy of the live one: it
-   drops the raised fill for a dashed hairline (shape, not only color, says
-   "nothing here yet") and keeps a legible glyph; the live action keeps the
-   raised square and its count badge. */
-.library-row-actions .library-row-highlights:disabled {
-  opacity: 1;
-  background: transparent;
-  border-style: dashed;
-  color: var(--ink-soft);
-}
 /* ── Compact library rows ───────────────────────────────────────────────
    Two lines per row so a screenful shows many readings: the title (cut
    after two lines), then ONE wrapping line carrying the details, tags and
@@ -8722,8 +8975,7 @@ dialog.highlight-popover .tag-entry legend {
   align-items: center;
   gap: var(--space-xs) var(--space-md);
 }
-.library-row-main > h2,
-.library-row-main > h3 {
+.library-row-main > :is(h2, h3, h4, h5) {
   flex-basis: 100%;
   margin: 0;
   font-size: 18px;
@@ -8793,7 +9045,7 @@ dialog.highlight-popover .tag-entry legend {
   }
 }
 @media (max-width: 639px) {
-  /* Chapters expose only the highlights action; avoid reserving unused
+  /* Chapters expose only the ⋯ menu; avoid reserving unused
      metadata-action columns inside their narrower nested cards. */
   .book-chapter-list .library-row-actions {
     display: flex;
@@ -9094,11 +9346,6 @@ dialog.highlight-popover .tag-entry legend {
   font-family: var(--font-body);
   font-size: var(--font-size);
   line-height: var(--line-height);
-}
-
-/* Keep the highlight badge above adjacent row controls. */
-.library-row-actions a.library-row-highlights {
-  z-index: calc(var(--z-row-actions) + 1);
 }
 
 .speech-notice {
@@ -9505,55 +9752,122 @@ dialog.annotation-panel[open] {
   margin: 0;
 }
 
-/* ── Collections (issue #242 — non-owning ordered groupings of whole
-   readings; ADR 0011) ────────────────────────────────────────────────────
-   The CollectionsView/CollectionDetailView surfaces ride the established
-   page vocabulary: the .library-header h1 row, the shared 1100px centered
-   measure, the .status card (its :empty collapse is the idle state), and
-   the five-part dialog grammar's dialog anatomy (dialog.edit-metadata —
-   the modal centering + safe-width rules). Token-only; zero motion
-   properties (A11Y-06). */
+/* ── Lists (issue #246; stored as collections — issue #242, ADR 0011) ─────
+   The lists strip and the in-place list view ride the library page's
+   vocabulary: the shared 1100px centered measure, the .status card (its
+   :empty collapse is the idle state), pill chips (the tag-chip anatomy),
+   and the five-part dialog grammar's dialog anatomy. Token-only; zero
+   motion properties (A11Y-06). */
 
-/* The create form — the Discover subscribe-form anatomy: always visible,
-   the surface's first action; column on phones, input+button row from
-   640px. */
-.collections-create-form {
+/* The lists strip (CONTEXT.md "Lists strip") — one wrapping row of pill
+   chips under the masthead: All readings, one chip per list, New list.
+   The current chip is the accent outline plus weight — never color alone
+   (aria-current carries the state in forced colors). */
+.lists-strip {
   max-width: 1100px;
-  margin: var(--space-lg) auto 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
+  margin: var(--space-md) auto 0 auto;
 }
-.collections-create-controls {
+.lists-strip-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--space-sm);
 }
-.collections-create-controls input {
-  width: 100%;
+.lists-strip-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
   min-height: var(--touch);
-  padding: var(--space-sm);
-  background: var(--surface);
+  max-width: 100%;
+  padding: var(--space-xs) var(--space-md);
+  background: var(--surface-raised);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
   color: var(--ink);
-  /* :focus-visible inherits the global 2px ring rule (app.css). */
+  text-decoration: none;
+  cursor: pointer;
+  /* :focus-visible inherits the global 2px ring. */
 }
-@media (min-width: 640px) {
-  .collections-create-controls {
-    flex-direction: row;
-    align-items: stretch;
-  }
-  .collections-create-controls input {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .collections-create-button {
-    flex: 0 0 auto;
-  }
+.lists-strip-chip:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.lists-strip-chip[aria-current] {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.lists-strip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lists-strip-count {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.lists-strip-new {
+  color: var(--ink-soft);
+  border-style: dashed;
+}
+.lists-strip-new-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* The in-place list view: the list's name (an h2 under the library's h1)
+   with the quiet Rename pencil and the list's ⋯ beside it (the masthead's
+   .library-name voice), then the entries head and the ordered entries on
+   the same measure. */
+.list-view {
+  max-width: 1100px;
+  margin: var(--space-xl) auto 0 auto;
+}
+.list-view-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.list-view-head h2 {
+  margin-block: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The pencil and the ⋯ speak the library-name pencil's quiet icon voice:
+   the glyph alone on the page ground, the brass edge on hover / open. */
+.list-view-head .btn-icon {
+  flex: none;
+  background: transparent;
+  border-color: transparent;
+}
+.list-view-head .btn-icon:hover:not(:disabled),
+.list-view-head .btn-icon[aria-expanded="true"] {
+  border-color: var(--brass);
+}
+.list-view > .status:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.list-view .collection-entries-head {
+  margin-block-start: var(--space-lg);
+}
+.list-view-missing {
+  max-width: 1100px;
+  margin: var(--space-xl) auto 0 auto;
+}
+.list-view-missing h2 {
+  margin-block-start: 0;
 }
 
 /* The no-content states — the .discover-empty transparent variant (the
@@ -9570,49 +9884,9 @@ dialog.annotation-panel[open] {
   margin-block-start: 0;
 }
 
-/* The collection list — the .library-list single-column row anatomy. */
-.collections-list {
-  list-style: none;
-  margin: var(--space-md) auto var(--space-xl) auto;
-  padding: 0;
-  max-width: 1100px;
-  display: grid;
-  gap: var(--space-sm);
-}
-.collection-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-sm) var(--space-md);
-  padding: var(--space-lg);
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-}
-.collection-card-main {
-  min-width: 0;
-}
-.collection-card h3 {
-  margin-block: 0;
-  font-size: 1.05rem;
-  line-height: 1.45;
-}
-.collection-card-link {
-  color: var(--ink);
-  /* :focus-visible inherits the global 2px ring rule. */
-}
-.collection-card-link:hover {
-  color: var(--accent);
-}
-.collection-card .meta {
-  margin-block: var(--space-xs) 0;
-}
-
 /* The section heads — the .discover-timeline-head shape (heading + the
    row's action riding the shared measure; flex-wrap drops the action
    under the heading on tight bands). */
-.collections-list-heading,
 .collection-entries-head {
   max-width: 1100px;
   margin: var(--space-xl) auto 0 auto;
@@ -9627,11 +9901,12 @@ dialog.annotation-panel[open] {
 .collection-entries-head h2 {
   margin-block: 0;
 }
-/* Issue #15 — Add readings + Import into collection travel as one group
+/* Continue (the one primary) + Add readings travel as one group
    (wrapping together under the heading on tight bands). */
 .collection-add-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-sm);
 }
 /* Issue #246 — the completion progress line rides the entries head (the
@@ -9715,115 +9990,53 @@ dialog.annotation-panel[open] {
   color: var(--accent);
   align-self: center;
 }
-/* Issue #246 — the shared completion mark on a finished row (the quiet
-   chip register the library rows' "Finished" uses). */
-.collection-entry-finished {
-  margin-block: var(--space-xs) 0;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent);
-}
-/* Issue #246 — the row correction control's error line keeps the inline
-   register beside its control (the library row's .reading-state-control
-   rules strip the card chrome). */
-.collection-entry-actions .reading-state-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-/* The ordered entries — the ORDERED LIST marker IS the collection order
-   (issue #242: no separate numbering control; issue #243 adds the per-row
-   membership controls beside it). */
+/* The ordered entries (issue #246 — the library row's family: each entry
+   IS a .library-row card — title over one quiet metaline, the check and ⋯
+   on the inline end — so the shared row rules carry the look). The
+   ORDERED LIST marker IS the order (issue #242: no separate numbering
+   control): a quiet tabular counter leads each card. */
 .collection-entries {
   max-width: 1100px;
   margin: var(--space-md) auto var(--space-xl) auto;
   padding: 0;
-  padding-inline-start: 0;
   list-style: none;
   counter-reset: collection-entry;
   display: grid;
   gap: var(--space-sm);
 }
-.collection-entry {
+.library-row.collection-entry {
   counter-increment: collection-entry;
-  display: grid;
-  grid-template-columns: 2.25rem 1fr auto;
-  align-items: center;
-  gap: var(--space-xs) var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
 }
-/* Below 640px the action cluster wraps UNDER the title (the row keeps its
-   orientation: counter, then reading, then its controls). */
-@media (max-width: 639px) {
-  .collection-entry {
-    grid-template-columns: 2.25rem 1fr;
-  }
-  .collection-entry-actions {
-    grid-column: 2;
-    justify-self: start;
-  }
-}
-.collection-entry::before {
+.library-row.collection-entry > article::before {
   content: counter(collection-entry);
+  flex: 0 0 1.5rem;
   font-family: var(--font-ui);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.45;
+  font-size: 13px;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
-  align-self: start;
 }
-.collection-entry-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.collection-entry-link {
-  color: var(--ink);
-  justify-self: start;
-  overflow-wrap: anywhere;
-  /* :focus-visible inherits the global 2px ring rule. */
-}
-.collection-entry-link:hover {
-  color: var(--accent);
-}
+/* The entry title is a heading (h4 under "Readings in order") wearing the
+   library row title's register. */
 .collection-entry-unavailable {
   color: var(--ink-soft);
   font-style: italic;
-  overflow-wrap: anywhere;
 }
-.collection-entry .meta {
-  margin-block: var(--space-xs) 0;
+.collection-entry-unavailable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-/* The membership controls (issue #243) — one quiet cluster per row; the
-   arrow glyph is aria-hidden (the accessible name carries title + target
-   + position), so the glyphs decorate only. */
-.collection-entry-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-}
-.collection-entry-actions .btn {
-  font-size: 13px;
-}
-.collection-entry-move,
-.collection-entry-remove {
-  white-space: nowrap;
-}
-/* The card actions (issue #243): Rename + Delete ride one quiet row. */
-.collection-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  flex: 0 0 auto;
+/* Narrow screens keep the counter, the reading, and its two glyphs on one
+   band (unlike the library rows, an entry carries only the check and the
+   ⋯ — the cluster stays on the inline end). */
+@media (max-width: 559px) {
+  .library-row.collection-entry > article {
+    flex-direction: row;
+    align-items: center;
+    gap: 0 var(--space-sm);
+  }
+  .library-row.collection-entry .library-row-actions {
+    align-self: center;
+  }
 }
 
 /* The delete-collection confirm — the BookRemoveConfirm shell (centered
@@ -9857,10 +10070,111 @@ dialog.delete-collection-confirm {
   background: transparent;
 }
 
-/* The quiet Collections link in the Library header row (issue #242 — the
-   discoverable entry; secondary to the Add primary beside it). */
-.library-collections-link {
-  text-decoration: none;
+/* ── The Add to list dialog (issue #246) — the rename dialog's anatomy: a
+   checkbox per list (44px rows), the New list field, the status line, and
+   Done. */
+dialog.add-to-list {
+  margin: auto; /* UA dialog:modal centering (D13-14) */
+  padding: 0;
+  width: calc(100vw - var(--space-xl)); /* safe at 320px */
+  max-width: 420px;
+  overflow: auto;
+}
+.add-to-list-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+}
+.add-to-list-inner h2,
+.add-to-list-reading,
+.add-to-list-state {
+  margin-block: 0;
+}
+.add-to-list-reading {
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.add-to-list-lists {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.add-to-list-lists ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-xs);
+}
+.add-to-list-lists li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--touch);
+}
+.add-to-list-lists input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+.add-to-list-lists label {
+  flex: 1 1 auto;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.add-to-list-new-button {
+  align-self: flex-start;
+}
+.add-to-list-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.add-to-list-new label {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--ink);
+}
+.add-to-list-new-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.add-to-list-new-controls input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+/* The outcome line is quiet text under the lists, not a card. */
+.add-to-list-status {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.add-to-list-status p {
+  margin-block: 0;
 }
 
 /* ── The rename dialog (the dialog.edit-metadata anatomy clone). */

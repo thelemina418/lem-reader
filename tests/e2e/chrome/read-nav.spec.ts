@@ -43,6 +43,7 @@ import { BASE } from "../_base";
 // Issue #185 round 6 — observable restore readiness for the READNAV-03
 // "let the 30% restore settle" sites (was a guessed 1500ms sleep each).
 import { restoredScrollY } from "../location-readiness";
+import { LIBRARY_HEADING } from "../_library";
 
 /**
  * Node-built schema-valid standalones seeded as ARTICLE ROWS (the
@@ -219,7 +220,7 @@ async function openLibraryWith(
 ): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedArticleRows(
     page,
     seeds.map((seed) => seed.article),
@@ -229,7 +230,7 @@ async function openLibraryWith(
   }
   await page.goto(`${BASE}/#/`);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 /** The library row for a fixture id, found by its launch link (title text
@@ -310,13 +311,13 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     // then reload into the Library.
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_A]);
     await seedLocation(page, A_ID, Math.floor(TOTAL_A * 0.3), "2026-01-03T00:00:00.000Z");
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await readLink(page).click();
     await expect(page).toHaveURL(new RegExp(`#/article/${A_ID}$`));
@@ -588,12 +589,12 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // progress must come from the REAL in-reader save path.
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_A]);
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Baseline (the issue repro, step 3's nav shape): nothing opened →
     // the shell nav is Library/Highlights only.
@@ -624,15 +625,18 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // Return to the Library via the hash nav (the repro's flow — no
     // reload, no seeded shortcut).
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expectNoReload(page, "back on Library");
 
     // The shell Read destination persisted the journey: present, pointing
     // at the article the READER advanced — and the library surfaces agree
     // (switcher count + the rail entry, the repro's step-3 observations).
+    // Issue #240 — In progress is no longer a view: the rail is the
+    // in-progress surface, and the switcher agrees the article is not
+    // finished.
     await expect(readLink(page)).toBeVisible();
     await expect(readLink(page)).toHaveAttribute("href", `#/article/${A_ID}`);
-    await expect(switcherLink(page, "In progress (1)")).toBeVisible();
+    await expect(switcherLink(page, "Finished (0)")).toBeVisible();
     await expect(railCardFor(page, A_ID)).toBeVisible();
   });
 
@@ -645,14 +649,14 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // reload; every PROGRESS move below happens in-reader.
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_B, ARTICLE_A]);
     await seedLocation(page, B_ID, Math.floor(TOTAL_B * 0.2), "2026-01-02T00:00:00.000Z");
     await seedLocation(page, A_ID, Math.floor(TOTAL_A * 0.3), "2026-01-03T00:00:00.000Z");
     await page.goto(`${BASE}/#/`);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await expect(readLink(page)).toHaveAttribute("href", `#/article/${A_ID}`);
 
@@ -695,7 +699,7 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
 
     // Back on the Library the derivation agrees: nothing unfinished.
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(readLink(page)).toHaveCount(0);
     await expect(switcherLink(page, "Finished (2)")).toBeVisible();
     await expectNoReload(page, "library agrees");

@@ -26,6 +26,7 @@
 // load-bearing assertions (toBeVisible auto-waiting only — Pitfall 8).
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 
@@ -45,7 +46,7 @@ function backToLibrary(page: Page, name = "Back to library") {
 
 /** The library's byte-stable h1 (the arrival proof for every case). */
 function libraryHeading(page: Page) {
-  return page.getByRole("heading", { level: 1, name: "Saved articles" });
+  return page.getByRole("heading", { level: 1, name: LIBRARY_HEADING });
 }
 
 /**
@@ -88,7 +89,7 @@ test("(a) in-app: library → article → Back to library returns to the library
   // Open an article through its library row (a real in-app navigation that
   // pushes a history entry and flips App's hasAppHistory flag).
   await page.locator(".library-list a[href^='#/article/']").first().click();
-  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Saved articles");
+  await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(LIBRARY_HEADING);
   await expect(backToLibrary(page)).toBeVisible();
 
   // history.back() → the prior "#/" entry; the router swaps to the library.
@@ -202,22 +203,22 @@ test("(e) view-route: library → switcher view → article → Back returns to 
   await page.goto(`${BASE}/#/`);
   await expect(libraryHeading(page)).toBeVisible({ timeout: 10_000 });
 
-  // Switch views via the switcher (replaceState — the in-app gesture; the
-  // unmodified fixture corpus keeps Unread populated).
-  await page.getByRole("link", { name: /^Unread \(\d+\)/ }).click();
-  await expect(page).toHaveURL(/#\/unread$/);
+  // Switch views via the switcher (replaceState — the in-app gesture; All
+  // holds the whole fixture corpus).
+  await page.getByRole("link", { name: /^All \(\d+\)/ }).click();
+  await expect(page).toHaveURL(/#\/all$/);
 
   // Open an article through its library row (a real destination PUSH).
   await page.locator(".library-list a[href^='#/article/']").first().click();
   await expect(backToLibrary(page)).toBeVisible({ timeout: 10_000 });
 
-  // Back → the library at #/unread (the entry the reader actually left),
-  // with the Unread view's aria-current in place.
+  // Back → the library at #/all (the entry the reader actually left),
+  // with the All view's aria-current in place.
   await backToLibrary(page).click();
   await expect(libraryHeading(page)).toBeVisible({ timeout: 10_000 });
-  await expect(page).toHaveURL(/#\/unread$/);
+  await expect(page).toHaveURL(/#\/all$/);
   await expect(page.locator(".view-switcher a[aria-current='page']")).toHaveAttribute(
     "href",
-    "#/unread",
+    "#/all",
   );
 });

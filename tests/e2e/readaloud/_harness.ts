@@ -11,6 +11,7 @@ import { FOLLOW_LABELS } from "../../../src/reader/ReadAloudBar";
 import { libraryFixtures } from "../../../src/fixtures";
 import { BASE } from "../_base";
 import { installFakeSpeech, type SpeechMode } from "./_speech";
+import { LIBRARY_HEADING } from "../_library";
 export { BASE };
 
 /** The fixture article every read-aloud leg reads (one rename site). */
@@ -91,7 +92,7 @@ export async function openArticle(
   // New document: the stub installs, the app boots at the library, and the
   // first load constructs the Dexie schema for the raw-IndexedDB seam below.
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);

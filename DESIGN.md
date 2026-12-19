@@ -167,7 +167,7 @@ The signage register: PT Sans 700 caps, +0.05em tracking, 13px, 44px min height,
 
 - **Primary:** solid Bottle Green fill, Board White caps — the enamel board you press. Hover lights a brass edge; active mixes 12% brass into the fill.
 - **Quiet:** Mat Board fill, 1px hairline, ink caps. Hover lights a brass edge and shifts text to Bottle Green.
-- **Icon:** the 44px transparent square on the band (Board Soft glyph, Board White on hover, Brass when expanded); on paper it takes the Mat Board fill.
+- **Icon:** the 44px transparent square on the band (Board Soft glyph, Board White on hover, Brass when expanded); on paper it takes the Mat Board fill — except in a library row's actions, where it keeps the glyph alone on the card (as the reader bar on the page and the shared ⋯ do) and draws a brass edge on hover and while its menu is open (issue #245).
 - **Destructive:** brick red (#a63d32) text on a 10% red tint; border appears on hover. Calm, never shouting.
 - **Busy:** keeps its label and width; a prepended spinner rotates under the positive reduced-motion gate.
 - **Note action** (`src/ui/ActionButton.tsx`): the ONE treatment for acting on a highlight or note — the annotation panel footer, the Highlights and notes rows and foot, and the Notebook rows. A Quiet button with a drawn icon and a short caption (Copy, Delete, Note, Edit note, Color, Tags, Remove, Go to) from 600px up; below 600px the caption folds away and the control is the 44px icon square, named by its accessible name, with the same words floating on hover, keyboard focus, and touch-and-hold (a hold inspects, never activates). The caption is always contained in the accessible name (label-in-name). A row with no room for captions uses the compact form — the icon square at every width.
@@ -178,7 +178,7 @@ The 48px enamel board: brand mark and destination links as shelf boards. Links r
 
 ### Reader Bar
 
-The reading view's own 48px enamel board, sticky directly under the band and edged by the same lit brass rule: the way back (an arrow beside the "Back to library" label; below 800px the label folds to the arrow, still the accessible name), the reading's title in the chrome face (sentence case — a name, not a label — clipped to one line; aria-hidden, the article h1 stays the heading), the Reading details pencil beside it, then the reading tools as band icons: Contents, Highlights and notes (a bookmark glyph — library rows keep the highlighter, because their count is of highlights), Read aloud, the opt-in Correction view, Full page, the reading mode and Settings. Below 640px Read aloud, the Correction view and Full page fold behind "More reading tools" (a board-voiced panel, each tool named beside its glyph); the row keeps back, pencil, Contents, Highlights and notes, the disclosure, the reading mode and Settings, and below 480px the title steps out. In Full-page reading the bar leaves the budgets and floats over the page, appearing on reveal with the ✕ and the page-turn controls and fading when idle (no fade under reduced motion).
+The reading view's own 48px enamel board, sticky directly under the band and edged by the same lit brass rule: the way back (an arrow beside the "Back to library" label; below 800px the label folds to the arrow, still the accessible name), the reading's title in the chrome face (sentence case — a name, not a label — clipped to one line; aria-hidden, the article h1 stays the heading), the Reading details pencil beside it, then the reading tools as band icons: Contents, Highlights and notes (a bookmark glyph), Read aloud, the opt-in Correction view, Full page, the reading mode and Settings. Below 640px Read aloud, the Correction view and Full page fold behind "More reading tools" (a board-voiced panel, each tool named beside its glyph); the row keeps back, pencil, Contents, Highlights and notes, the disclosure, the reading mode and Settings, and below 480px the title steps out. In Full-page reading the bar leaves the budgets and floats over the page, appearing on reveal with the ✕ and the page-turn controls and fading when idle (no fade under reduced motion).
 
 **The brand mark.** An open book with the unicursal hexagram cut out over its spine, the hexagram's top tip meeting the spine's upper notch: one drawing (`public/brand/lem.svg`, about 4:3), one color, painted as a mask in the band's ink so it follows every room and survives forced colors. The favicon is the same drawing on a warm-paper tile; no second artwork is ever drawn for small sizes.
 
@@ -190,11 +190,13 @@ One reading's annotations, read beside the reading (ADR 0025). Where the inline-
 
 ### Cards / Containers
 
-Mat Board fill, 1px hairline, 12px radius, flat. Status cards, disclosure blocks, and library rows share this anatomy; spacing does the separating, never internal rule lines.
+Mat Board fill, 1px hairline, 12px radius, flat. Status cards, disclosure blocks, and library rows share this anatomy; spacing does the separating, never internal rule lines. A library row shows only its direct actions — mark finished or unfinished, and the Reading details pencil (the reader bar's) — then one ⋯, the same overflow menu as a shelf tile's book actions, holding the rest in plain words: a reading's highlights review and Remove; a book's Chapters, Reprocess and Remove. Remove is always last.
 
 ### Inputs / Fields
 
 Mat Board-on-paper fill (surface inside dialogs), 1px hairline, 8px radius, 44px min height, PT Sans 14–16px, accent caret. Every `input`, `textarea`, and `select` takes the chrome face at the 16px field step by default — never the UA face, and never the reader's article size. The note editor is a field, not prose: PT Sans 14px, independent of the article's Font and Text size settings (issue #193). Placeholders render at Pencil Gray, never UA-faded. Focus takes the global 2px brass ring. Selection paints the classification tint (`--highlight`) under the theme's ink.
+
+The one exception is renaming in place, where the field stands where a title stood: the library masthead's Library name field (issue #243) keeps the h1's type (Literata 600, 32px), sits on a 2px brass rule instead of a box, and carries its label above it in the Label voice and its character limit below in Meta. Its rename pencil beside the h1 is a transparent icon square, always visible, never revealed on hover.
 
 ### Highlight Marks (signature)
 

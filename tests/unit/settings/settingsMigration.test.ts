@@ -70,7 +70,6 @@ const LEGACY_CUSTOM_RECORD = {
   animatePageTurns: false,
   readingMode: "paginated",
   rate: 1,
-  librarySort: "recently-added",
 };
 
 /** The same record with a sepia seeding — the "otherwise Custom light" arm. */
@@ -160,7 +159,6 @@ describe("migrateReaderSettings — the legacy one-slot custom theme", () => {
     expect(out.animatePageTurns).toBe(false);
     expect(out.readingMode).toBe("paginated");
     expect(out.rate).toBe(1);
-    expect(out.librarySort).toBe("recently-added");
   });
 
   it("composes the D21-03 measure clamp (a legacy 72 lands at 70 alongside the slot migration)", () => {
@@ -369,7 +367,6 @@ async function legacyPreferencesHash(record: typeof LEGACY_CUSTOM_RECORD): Promi
     readingMode: record.readingMode,
     voice: (record as { voice?: string }).voice,
     rate: record.rate,
-    librarySort: record.librarySort,
   };
   return sha256Hex(new TextEncoder().encode(JSON.stringify(view)));
 }

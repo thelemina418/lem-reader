@@ -1161,6 +1161,17 @@ export const PROGRESS_MEASURES = [
 /** Issue #207 — how the library shows books (CONTEXT.md "Shelf"): as
  * covers on the shelf, or as rows among the articles. */
 export const BOOKS_SHOWN_AS = ["covers", "rows"] as const;
+/** Issue #244 — the shelf's cover size steps (CONTEXT.md "Shelf"), smallest
+ * to largest; the widths live in src/ingestion/library/shelfCoverSize.ts. */
+export const SHELF_COVER_SIZES = [1, 2, 3, 4, 5] as const;
+/** Issue #241 — the orders a library section offers (CONTEXT.md "Library
+ * section"). "recently-opened" is the stored name of the order the reader
+ * sees as "Recently read" (stored values keep their names, the ADR 0020
+ * discipline). Books have no source, so only articles order by it. */
+export const BOOK_SORTS = ["recently-opened", "recently-added", "title", "author"] as const;
+export const ARTICLE_SORTS = [...BOOK_SORTS, "source"] as const;
+/** Issue #241 — the library sections the reader can collapse. */
+export const LIBRARY_SECTION_IDS = ["continue-reading", "books", "articles"] as const;
 /** The reader bar's look (CONTEXT.md "Reader bar"): on the page, or on a band. */
 export const READER_BAR_LOOKS = ["page", "band"] as const;
 /** Where Block stepping puts the current block when a step scrolls the
@@ -1181,7 +1192,7 @@ const ReaderSettingsObjectSchema = z.object({
   // write version from 1 → 2 when readingMode was added. Issue #40 bumps the
   // canonical write version 2 → 3 when the read-aloud preferences (voice +
   // rate, below) were added. Issue #115 bumps the canonical write version
-  // 3 → 4 when the library sort preference (librarySort, below) was added.
+  // 3 → 4 when the library sort preference (librarySort — replaced in issue #241, see below) was added.
   // Issue #120 bumps the canonical write version 4 → 5 when the ONE custom
   // theme slot split into the TWO independent custom-light/custom-dark slots
   // (the legacy shape itself migrates pre-parse at every settings-entry seam
@@ -1320,16 +1331,10 @@ const ReaderSettingsObjectSchema = z.object({
   speechNoticeDismissed: z.boolean().default(false),
   voice: z.string().min(1).optional(),
   rate: z.number().min(0.5).max(3).default(1),
-  // Issue #115 — the library list sort preference (the v3 → v4 bump). The
-  // LibraryView toolbar's sort control writes through SettingsContext.update;
-  // the choice survives visits (Dexie + the localStorage mirror) and travels
-  // in the export/import bundle's ALWAYS-present preferences block (D9-12 —
-  // ReaderSettingsSchema composition, the voice/rate mechanism). .default(
-  // "recently-added") hydrates v1..v3 rows (Pitfall 9): the shipped pre-#115
-  // order IS Recently added (issue #114), so the default changes nothing for
-  // existing readers. Closed enum (T-02-01): an out-of-union value fails
-  // parse → the honest corrupt routing, never a silent fallback order.
-  librarySort: z.enum(["recently-added", "title", "recently-opened"]).default("recently-added"),
+  // Issue #115's single `librarySort` (the v3 → v4 bump) left the schema in
+  // issue #241: each library section sorts on its own (bookSort /
+  // articleSort, below). A stored or exported `librarySort` maps pre-parse
+  // onto articleSort (src/settings/settingsMigration.ts).
   // Issue #163 — the remembered "Open after adding" add-dialog checkbox (the
   // v5 → v6 bump). Checked: a successful ingestion opens the saved item
   // immediately (a book at its first readable chapter). Unchecked: the add
@@ -1513,6 +1518,39 @@ const ReaderSettingsObjectSchema = z.object({
   // (src/reader/blockStepScroll.ts is the one place absence is
   // interpreted). Kept LAST.
   blockStepScroll: z.enum(BLOCK_STEP_SCROLLS).optional(),
+  // Issue #241 — each library section's order (CONTEXT.md "Library
+  // section"), chosen in the section's header. They belong to the library,
+  // so they travel in the preferences block like librarySort did. ADDITIVE
+  // OPTIONALS with no hydration default and no schemaVersion bump; absence
+  // READS as "recently-added" (src/ingestion/library/librarySections.ts is
+  // the one place absence is interpreted). Closed enums (T-02-01): an
+  // out-of-union value — a migrated librarySort included — fails parse, the
+  // honest corrupt routing. Kept LAST.
+  bookSort: z.enum(BOOK_SORTS).optional(),
+  articleSort: z.enum(ARTICLE_SORTS).optional(),
+  // Issue #241 — which library sections are collapsed: a device setting in
+  // the booksShownAs mould (an ADDITIVE OPTIONAL, no hydration default, no
+  // schemaVersion bump). Absence READS as none collapsed. Kept LAST.
+  collapsedLibrarySections: z
+    .array(z.enum(LIBRARY_SECTION_IDS))
+    .max(LIBRARY_SECTION_IDS.length)
+    .optional(),
+  // Issue #244 — the shelf's cover size (CONTEXT.md "Shelf"), a step from
+  // the Books section header's slider: a device setting in the booksShownAs
+  // mould (an ADDITIVE OPTIONAL, no hydration default, no schemaVersion
+  // bump). Absence READS as the middle step, the shelf's original size
+  // (src/ingestion/library/shelfCoverSize.ts is the one place absence is
+  // interpreted). Closed set (T-02-01): an out-of-range step fails parse.
+  // Kept LAST.
+  shelfCoverSize: z
+    .union([
+      z.literal(SHELF_COVER_SIZES[0]),
+      z.literal(SHELF_COVER_SIZES[1]),
+      z.literal(SHELF_COVER_SIZES[2]),
+      z.literal(SHELF_COVER_SIZES[3]),
+      z.literal(SHELF_COVER_SIZES[4]),
+    ])
+    .optional(),
 });
 
 /** Issue #168 — the progress ribbon's thickness steps (px values live in
@@ -1524,6 +1562,14 @@ export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number
 export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
 /** Issue #207 — the library's book display ("covers" or "rows"). */
 export type BooksShownAs = (typeof BOOKS_SHOWN_AS)[number];
+/** Issue #244 — a shelf cover size step. */
+export type ShelfCoverSize = (typeof SHELF_COVER_SIZES)[number];
+/** Issue #241 — a Books section order. */
+export type BookSort = (typeof BOOK_SORTS)[number];
+/** Issue #241 — an Articles section order (the book orders plus Source). */
+export type ArticleSort = (typeof ARTICLE_SORTS)[number];
+/** Issue #241 — a collapsible library section. */
+export type LibrarySectionId = (typeof LIBRARY_SECTION_IDS)[number];
 /** The reader bar's look ("page" or "band"). */
 export type ReaderBarLook = (typeof READER_BAR_LOOKS)[number];
 /** Where a Block stepping step scrolls the current block to. */
@@ -2041,3 +2087,20 @@ export const SubscriptionRecordSchema = z.object({
   lastFetchedAt: z.string().datetime().optional(), // ISO-8601 — issue #123
 });
 export type SubscriptionRecord = z.infer<typeof SubscriptionRecordSchema>;
+
+/** Issue #243 (CONTEXT.md "Library name") — the name the reader gives their
+ * library: the library page's masthead and its browser-tab title. */
+export const DEFAULT_LIBRARY_NAME = "My library";
+/** The longest Library name the reader can save — room for a real name on
+ * one or two masthead lines, short enough to stay a name. */
+export const LIBRARY_NAME_MAX_LENGTH = 60;
+
+/** LibraryName — a stored or exported Library name: already trimmed, never
+ * blank, within the cap. The default is never stored: an unnamed library
+ * has no record at all (the default is the record's absence). */
+export const LibraryNameSchema = z
+  .string()
+  .min(1)
+  .max(LIBRARY_NAME_MAX_LENGTH)
+  .refine((name) => name.trim() === name, { message: "Library name must be trimmed" });
+export type LibraryName = z.infer<typeof LibraryNameSchema>;

@@ -26,6 +26,7 @@ import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harnes
 // The published property name is asserted LIVE from the component (one
 // rename site — same discipline as FOLLOW_LABELS).
 import { READALOUD_HEIGHT_VAR } from "../../../src/reader/ReadAloudBar";
+import { LIBRARY_HEADING } from "../_library";
 
 const ARTICLE = libraryFixtures[0]!;
 const ARTICLE_HREF = `#/article/${ARTICLE.id}`;
@@ -41,7 +42,7 @@ test.beforeEach(async ({ page }) => {
 async function openArticle(page: Page, mode: SpeechMode): Promise<Page> {
   await installFakeSpeech(page, mode);
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);

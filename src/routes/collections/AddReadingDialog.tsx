@@ -44,7 +44,7 @@ import type { Book, Collection, CollectionEntryTarget } from "../../content/sche
 interface AddReadingDialogProps {
   /** When true, the dialog is open via showModal (focus-trapped). */
   open: boolean;
-  /** The collection gaining entries (null while closed). */
+  /** The list gaining entries (null while closed). */
   collection: Collection | null;
   /** The library's standalone articles (chapters excluded by construction). */
   articles: readonly CanonicalArticle[];
@@ -93,13 +93,13 @@ function outcomeMessage(outcome: AddCollectionEntryOutcome, title: string): stri
     case "added":
       return `Added “${title}”.`;
     case "duplicate":
-      return `“${title}” is already in this collection.`;
+      return `“${title}” is already in this list.`;
     case "missing-target":
       return `“${title}” is no longer in your library.`;
     case "invalid-target":
       return "Couldn't add that reading.";
     case "collection-missing":
-      return "Couldn't open this collection. Try again.";
+      return "Couldn't open this list. Try again.";
   }
 }
 

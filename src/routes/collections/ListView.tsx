@@ -1,60 +1,58 @@
-// src/routes/collections/CollectionDetailView.tsx
-// Issue #242 — one collection's detail view (#/collections/<id>): the
-// ordered entries, each openable at the reading's normal SHARED saved
-// location (ADR 0001 — opening an entry uses the same resume the library
-// uses; no plan-specific passage position exists or may exist), plus the
-// add-membership affordance.
+// src/routes/collections/ListView.tsx
+// Issue #246 — one list (GLOSSARY "List"; stored as a Collection) shown IN
+// PLACE on the library page (#/lists/<id>): LibraryView renders this in
+// place of its sections, under the masthead and the lists strip, and hands
+// it the list resolved from the library's ONE settled snapshot — so opening
+// a list never loads the library a second time. The list's own actions
+// live here: continue in order, reorder, remove an entry, mark finished,
+// add readings, import into the list, rename, and delete.
+//
+// (Formerly CollectionDetailView, the #/collections/<id> page, issue #242;
+// the arrangement rules below are unchanged.)
 //
 // Locked shapes rendered here:
-//   - The h1 IS the collection name (the h1 focus-on-in-app-navigation
-//     discipline announces it; the detail view re-reads the store on
-//     mount — the ReviewView derive-from-Dexie shape).
+//   - The h2 IS the list name (the library name keeps the page's h1); it
+//     takes focus on an in-app arrival — the focused heading announces the
+//     list.
 //   - The entries render as an ORDERED list — the list marker is the
-//     collection order; no separate numbering control exists (reorder +
-//     removal are issue #243's slices).
+//     order; no separate numbering control exists.
 //   - Entry rows resolve through the ONE collectionEntryHref derivation
 //     (the BookRow resume-chapter pointer for books); a row whose target
 //     is absent from the library renders honestly UNLINKED ("No longer in
-//     your library") — never a dead link, never a silent omission (the
-//     issue #245 delete-confirmation flow supersedes the prevention side).
-//   - Honest page states through StatusRegion: loading, a missing or failed
-//     collection/library load, and the no-content collection. Add outcomes
-//     belong to the active dialog, not the inert page behind it.
+//     your library") — never a dead link, never a silent omission.
+//   - Membership outcomes announce through the view's ONE StatusRegion.
 //
-// Issue #243 — membership editing on the SAME page:
-//   - Each entry row carries its own Move up / Move down / Remove controls
-//     — buttons work identically by pointer AND keyboard (the AC's "both
-//     interaction methods"; drag is deliberately NOT offered — the AC
-//     allows it but it cannot be the only method, and buttons are the one
-//     method both inputs share, with per-control position in the accessible
-//     name as the orientation feedback).
-//   - Boundary honesty: the first row's Move up and the last row's Move
-//     down are DISABLED (the boundary is visible before it is pressed).
+// Issue #243 — membership editing (issue #246 — in the library row's
+// family: each entry row shows the quiet mark-finished check and one ⋯
+// menu, the shared OverflowMenu the library rows use):
+//   - Each entry's ⋯ menu carries Move up / Move down / Remove from list —
+//     ordinary buttons that work identically by pointer AND keyboard (drag
+//     is deliberately NOT offered — it cannot be the only method, and
+//     buttons are the one method both inputs share, with the position in
+//     the accessible name as the orientation feedback).
+//   - Boundary honesty: the first row's menu has no Move up and the last
+//     row's no Move down (an unavailable move is absent, not offered).
 //   - The move/remove writes go through the store seam's ONE transaction
-//     (moveCollectionEntry / removeCollectionEntry) — collection-row-only
-//     writes (ADR 0011): editing the arrangement can never touch a
-//     reading, position, highlight, note, or completion row.
-//   - Outcomes announce through the page's ONE StatusRegion (the polite
-//     register pre-exists). Focus after a MOVE stays on the same control
-//     (the row keeps its React key — the reader can keep pressing);
-//     focus after a REMOVE hands off to the neighbor row's TITLE LINK
-//     (re-orientation on the reading — never a destructive control; an
-//     accidental Enter must not remove the next entry), else the previous
-//     row, else — the collection just emptied — the stable Add affordance
-//     (the ReviewView focusNearRemovedRow shape, retargeted to links).
+//     (moveCollectionEntry / removeCollectionEntry) — list-row-only writes
+//     (ADR 0011): editing the arrangement can never touch a reading,
+//     position, highlight, note, or completion row.
+//   - Focus after a MOVE follows the moved entry's ⋯ button (the menu's
+//     choose() put it there; the keyed row reorder can drop it, so the
+//     handoff re-lands it); focus after a REMOVE hands off to the neighbor
+//     row's TITLE LINK (never a destructive control), else the previous
+//     row, else — the list just emptied — the stable Add affordance.
 //
-// Issue #15 — "Import into collection" beside Add readings opens the app's
-// ONE ordinary import dialog (never stacked inside Add readings) aimed at
-// this collection. The landed outcome comes back here: the page owns the
-// status announcement (the closing dialog's region cannot announce) and the
-// focus handoff to the new entry. A NEW save waits for the invalidated
-// library snapshot before it is shown, so the fresh row never flashes the
-// "No longer in your library" honesty line it does not deserve.
+// Issue #15 — "Import into list…" in the list's ⋯ menu opens the app's ONE
+// ordinary import dialog aimed at this list. The landed outcome comes back
+// here: this view owns the status announcement and the focus handoff to the
+// new entry. A NEW save waits for the invalidated library snapshot before
+// it is shown, so the fresh row never flashes the "No longer in your
+// library" honesty line it does not deserve.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { setDocumentTitle } from "../../ingestion/library/pageMeta";
 import { StatusRegion } from "../../ui/StatusRegion";
 import { captureRowNeighbors, connectedNeighbor, type RowNeighbors } from "../../ui/rowNeighbors";
-import { useLibrarySnapshot } from "../../ingestion/library/useLibrarySnapshot";
+import type { LibrarySnapshot } from "../../ingestion/library/librarySnapshot";
+import type { LibrarySnapshotStatus } from "../../ingestion/library/useLibrarySnapshot";
 import {
   CollectionCorruptError,
   getCollection,
@@ -75,6 +73,9 @@ import { collectionProgress, type EntryCompletionInputs } from "../../content/co
 import { recordCompletion } from "../../persistence/completionsStore";
 import { invalidateLibrarySnapshot } from "../../ingestion/library/librarySnapshotBus";
 import { ReadingStateButton } from "../../ingestion/library/ReadingStateButton";
+import { SourceBadge } from "../../ingestion/library/SourceBadge";
+import { OverflowMenu } from "../../ui/OverflowMenu";
+import { CheckIcon, EditIcon } from "../../ui/icons";
 // Issue #247 — the remembered active entry (navigation context — ADR 0011,
 // never a second saved position) and the ONE Continue selection algebra.
 import {
@@ -85,58 +86,60 @@ import { continueCollectionTarget, entryResolverFrom } from "./continueCollectio
 import { collectionContextSuffix } from "../../reader/readerHistory";
 import { useNavigationIntent } from "../../reader/useNavigationIntent";
 import { AddReadingDialog } from "./AddReadingDialog";
+import { RenameCollectionDialog } from "./RenameCollectionDialog";
+import { DeleteCollectionConfirm } from "./DeleteCollectionConfirm";
 import { collectionImportAnnouncement } from "./collectionImportCopy";
 import type { CollectionImportDestination, LandedCollectionImport } from "./importIntoCollection";
 
-type LoadStatus = "loading" | "ready" | "missing" | "error";
-
-export function CollectionDetailView({
-  collectionId,
-  hasAppHistory,
-  onImportIntoCollection,
-}: {
-  collectionId: string;
-  hasAppHistory: boolean;
-  /** Issue #15 — opens the app's import dialog aimed at this collection. */
+interface ListViewProps {
+  /** The list, resolved by LibraryView from its ONE snapshot (or the fresh
+   * row a write just returned, until the snapshot catches up). */
+  collection: Collection;
+  /** The library's ONE settled snapshot — titles, book resume pointers,
+   * completion, and the add-picker's rows all read it. */
+  snapshot: LibrarySnapshot;
+  libraryStatus: LibrarySnapshotStatus;
+  /** Focus the list heading on mount (an in-app arrival). */
+  focusHeadingOnMount: boolean;
+  /** A write landed (the fresh row), or the list is gone (null). The
+   * caller shows the fresh row until its snapshot catches up. */
+  onCollectionChange: (updated: Collection | null) => void;
+  /** The list was deleted (the write has landed). */
+  onDeleted: (name: string) => void;
+  /** Issue #15 — opens the app's import dialog aimed at this list. */
   onImportIntoCollection?: (destination: CollectionImportDestination) => void;
-}) {
-  // The ONE library read model — titles, book resume pointers, and the
-  // add-picker's rows all read the same settled snapshot.
-  const { status: libraryStatus, snapshot } = useLibrarySnapshot();
-  const [loadStatus, setLoadStatus] = useState<LoadStatus>("loading");
-  const [collection, setCollection] = useState<Collection | null>(null);
+}
 
-  const reload = async (isCurrent: () => boolean = () => true): Promise<void> => {
-    // The view owns the load-state routing: a Dexie-level failure lands in
-    // the honest error state ("Couldn't open this collection.") — never an
-    // unhandled rejection stuck on the loading line (getCollection follows
-    // the getBook contract and propagates; the caller catches). `isCurrent`
-    // gates every state write — an unmounted generation never setState.
+export function ListView({
+  collection,
+  snapshot,
+  libraryStatus,
+  focusHeadingOnMount,
+  onCollectionChange,
+  onDeleted,
+  onImportIntoCollection,
+}: ListViewProps) {
+  const collectionId = collection.id;
+  // Swap in a landed write's row and tell every surface (the strip's
+  // counts, other mounted readers) to re-derive.
+  const setCollection = useCallback(
+    (updated: Collection) => {
+      onCollectionChange(updated);
+      invalidateLibrarySnapshot();
+    },
+    [onCollectionChange],
+  );
+
+  /** Re-read the row after the store says this view's copy is stale
+   * (another tab edited or removed the list). */
+  const reload = async (): Promise<void> => {
     try {
       const loaded = await getCollection(collectionId);
-      if (!isCurrent()) return;
-      if (loaded === null) {
-        setLoadStatus("missing");
-        return;
-      }
-      setCollection(loaded);
-      setLoadStatus("ready");
+      onCollectionChange(loaded);
     } catch {
-      if (!isCurrent()) return;
-      setLoadStatus("error");
+      setAnnouncement("Couldn't refresh this list. Reload the page to try again.");
     }
   };
-
-  useEffect(() => {
-    let cancelled = false;
-    void reload(() => !cancelled);
-    return () => {
-      cancelled = true;
-    };
-    // Mount-only per collectionId: `reload` closes over stable setters
-    // (the LibraryView load-effect shape; the id change remounts the load).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collectionId]);
 
   // Issue #247 — the REMEMBERED active entry (navigation context — ADR
   // 0011, never a second saved position). Loaded once per collection mount
@@ -152,21 +155,16 @@ export function CollectionDetailView({
     return () => {
       cancelled = true;
     };
-  }, [collectionId, loadStatus]);
+  }, [collectionId]);
 
-  const h1Ref = useRef<HTMLHeadingElement>(null);
-  // Focus ONCE per mount, once the collection is ready (the focused h1 IS
-  // the view-switch announcement, D14-09). The `collection` state keeps
-  // changing after adds — a re-focus on every add would steal focus mid-
-  // task, so the once-guard is load-bearing.
-  const focusedRef = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Focus ONCE per mount (the view is keyed by list id): the focused
+  // heading announces the list. Later re-renders (adds, renames) must not
+  // steal focus mid-task.
   useEffect(() => {
-    setDocumentTitle(collection !== null ? collection.name : "Collections");
-    if (hasAppHistory && !focusedRef.current && loadStatus === "ready") {
-      focusedRef.current = true;
-      h1Ref.current?.focus();
-    }
-  }, [hasAppHistory, loadStatus, collection]);
+    if (focusHeadingOnMount) headingRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
+  }, []);
 
   // The lookup the ONE entry derivation consumes (pure maps over the ONE
   // snapshot — no re-fold, the BookRow input discipline).
@@ -205,16 +203,14 @@ export function CollectionDetailView({
   // edit controls are disabled (a calm, serial editing session — a
   // collection put is a few milliseconds; no reader-visible queueing).
   const [editPending, setEditPending] = useState(false);
-  // The post-commit focus handoff. Chromium BLURS a focused button the
-  // moment it becomes disabled — so a move that lands its entry at a
-  // boundary (disabling the pressed control) must re-focus deliberately:
-  // the same entry's control in the direction of travel, or — when that
-  // one disabled itself — its opposite control. Removal hands to the
-  // captured neighbor's title link. Set after the write lands; consumed
-  // by the effect BELOW once React commits the reorder (effects run after
-  // the DOM update — never a race against the keyed row swap).
+  // The post-commit focus handoff. A move re-lands focus on the moved
+  // entry's ⋯ button (the keyed row reorder moves its <li>, which can drop
+  // focus to the body). Removal hands to the captured neighbor's title
+  // link. Set after the write lands; consumed by the effect BELOW once
+  // React commits the reorder (effects run after the DOM update — never a
+  // race against the keyed row swap).
   type FocusHandoff =
-    | { kind: "move"; entryId: string; direction: "up" | "down" }
+    | { kind: "move"; entryId: string }
     | { kind: "removed" }
     | { kind: "imported"; entryId: string }
     | { kind: "retry"; trigger: HTMLButtonElement };
@@ -246,28 +242,17 @@ export function CollectionDetailView({
     addButtonRef.current?.focus();
   }, []);
 
-  // Consume the handoff AFTER the commit. The move branch prefers the
-  // control in the direction of travel while it is enabled; at the landed
-  // boundary it disabled itself, so the OPPOSITE control (always enabled
-  // there) takes focus — the reader stays on their entry either way.
+  // Consume the handoff AFTER the commit. The move branch lands on the
+  // moved entry's ⋯ button — the same control the reader pressed through,
+  // so a second Enter reopens the menu for the next step of travel.
   useEffect(() => {
     if (focusHandoff === null) return;
     if (focusHandoff.kind === "move") {
-      const row = document.querySelector<HTMLElement>(
-        `li.collection-entry[data-entry-id="${focusHandoff.entryId}"]`,
-      );
-      const other = focusHandoff.direction === "up" ? "down" : "up";
-      const preferred = row?.querySelector<HTMLButtonElement>(
-        `[data-direction="${focusHandoff.direction}"]`,
-      );
-      const fallback = row?.querySelector<HTMLButtonElement>(`[data-direction="${other}"]`);
-      const target =
-        preferred !== null && preferred?.disabled === false
-          ? preferred
-          : fallback !== null && fallback?.disabled === false
-            ? fallback
-            : null;
-      target?.focus();
+      document
+        .querySelector<HTMLButtonElement>(
+          `li.collection-entry[data-entry-id="${focusHandoff.entryId}"] .collection-entry-more-toggle`,
+        )
+        ?.focus();
     } else if (focusHandoff.kind === "removed") {
       focusNearRemovedEntry();
     } else if (focusHandoff.kind === "imported") {
@@ -305,7 +290,7 @@ export function CollectionDetailView({
     announceMoved: (collection: Collection) => string,
     failureCopy: string,
   ): Promise<MoveCollectionEntryOutcome | RemoveCollectionEntryOutcome | null> {
-    if (!collection || editPending) return null;
+    if (editPending) return null;
     const trigger = document.activeElement;
     let landed = false;
     setEditPending(true);
@@ -316,15 +301,15 @@ export function CollectionDetailView({
         setCollection(result.collection);
         setAnnouncement(announceMoved(result.collection));
       } else if (result.outcome === "no-move") {
-        // The boundary controls are disabled at the edges, so this path
-        // is defensive — honesty still: a calm already-there line, and
+        // The boundary moves are absent at the edges, so this path is
+        // defensive — honesty still: a calm already-there line, and
         // NO write (the seam never bumped updatedAt for it).
         setAnnouncement("That reading is already at that position.");
       } else {
         // The view's copy is stale (another tab removed the collection or
         // the entry). Re-read the store — the reload routes an absent
         // collection to the honest missing state.
-        setAnnouncement("This collection changed in another tab. Refreshing.");
+        setAnnouncement("This list changed in another tab. Refreshing.");
         await reload();
       }
       return result;
@@ -335,7 +320,7 @@ export function CollectionDetailView({
       // honest missing state) — while a storage failure keeps the retry
       // loop honest. Neither claims a write that did not land.
       if (e instanceof CollectionCorruptError) {
-        setAnnouncement("This collection's data couldn't be read. Reload the page.");
+        setAnnouncement("This list's data couldn't be read. Reload the page.");
       } else {
         setAnnouncement(failureCopy);
       }
@@ -350,7 +335,7 @@ export function CollectionDetailView({
 
   function handleMove(entry: CollectionEntry, toIndex: number): void {
     const before = collection;
-    if (!before || editPending) return;
+    if (editPending) return;
     const title = resolveCollectionEntry(entry, lookup).title ?? "this reading";
     const direction = toIndex < before.entries.findIndex((e) => e.id === entry.id) ? "up" : "down";
     void runMembershipEdit(
@@ -365,16 +350,16 @@ export function CollectionDetailView({
       `Couldn't move “${title}”. Try again.`,
     ).then((result) => {
       // Only a LANDED move hands focus (see the FocusHandoff effect): the
-      // pressed control may have disabled itself at the landed boundary.
+      // keyed reorder can drop focus from the moved entry's ⋯ button.
       if (result?.outcome === "moved") {
-        setFocusHandoff({ kind: "move", entryId: entry.id, direction });
+        setFocusHandoff({ kind: "move", entryId: entry.id });
       }
     });
   }
 
   function handleRemove(entry: CollectionEntry, trigger: HTMLButtonElement): void {
     const before = collection;
-    if (!before || editPending) return;
+    if (editPending) return;
     const title = resolveCollectionEntry(entry, lookup).title ?? "this reading";
     // Capture the neighbor rows BEFORE the write (the shared helper — the
     // ReviewView shape): the keyed <li> elements survive the state swap,
@@ -383,7 +368,7 @@ export function CollectionDetailView({
     removedNeighborsRef.current = captureRowNeighbors(trigger, "li.collection-entry");
     void runMembershipEdit(
       () => removeCollectionEntry(before.id, entry.id),
-      () => `Removed “${title}” from this collection. It stays in your library.`,
+      () => `Removed “${title}” from this list. It stays in your library.`,
       `Couldn't remove “${title}”. Try again.`,
     ).then((result) => {
       // The focus handoff fires for a LANDED removal only — a failed or
@@ -409,7 +394,7 @@ export function CollectionDetailView({
   const liveCollectionIdRef = useRef(collectionId);
   liveCollectionIdRef.current = collectionId;
   useEffect(() => {
-    if (pendingImport === null || collection === null) return;
+    if (pendingImport === null) return;
     const { outcome } = pendingImport;
     if (outcome.outcome === "added") {
       const entry = outcome.collection.entries.find((e) => e.id === outcome.entryId);
@@ -424,10 +409,10 @@ export function CollectionDetailView({
     }
     setAnnouncement(collectionImportAnnouncement(outcome, collection.name));
     setPendingImport(null);
-  }, [pendingImport, collection, snapshot, lookup, libraryStatus]);
+  }, [pendingImport, collection, snapshot, lookup, libraryStatus, setCollection]);
 
   function handleOpenImport(): void {
-    if (!collection || !onImportIntoCollection) return;
+    if (!onImportIntoCollection) return;
     const openedFor = collection.id;
     onImportIntoCollection({
       collectionId: openedFor,
@@ -441,7 +426,7 @@ export function CollectionDetailView({
 
   // The memo keeps the array identity stable across announcement re-renders
   // (the progress useMemo below lists it — the exhaustive-deps rule).
-  const entries = useMemo(() => collection?.entries ?? [], [collection]);
+  const entries = useMemo(() => collection.entries, [collection]);
   // Spec #68 / #71 — the chapter picker offers the chapters as READ.
   const readingStandalone = useMemo(
     () => snapshot.standaloneArticles.map((a) => snapshot.readingArticleById?.get(a.id) ?? a),
@@ -497,8 +482,11 @@ export function CollectionDetailView({
     try {
       const fresh = await getCollection(collectionId);
       if (!isCurrent()) return;
-      if (fresh === null) return;
-      setCollection(fresh);
+      if (fresh === null) {
+        onCollectionChange(null);
+        return;
+      }
+      if (fresh.updatedAt !== collection.updatedAt) onCollectionChange(fresh);
       currentEntries = fresh.entries;
     } catch {
       // The fresh read failing keeps the mounted row's entries — the
@@ -522,7 +510,7 @@ export function CollectionDetailView({
     }
     if (target.kind === "complete") {
       setAnnouncement(
-        `You’ve finished this collection — ${target.finished} of ${target.total} readings done.`,
+        `You’ve finished this list — ${target.finished} of ${target.total} readings done.`,
       );
       return;
     }
@@ -536,57 +524,84 @@ export function CollectionDetailView({
       return;
     }
     // empty — the button is hidden for empty collections; defensive honesty.
-    setAnnouncement("No readings in this collection yet.");
+    setAnnouncement("No readings in this list yet.");
   }
 
+  // ── Rename + delete (issue #246 — the list's own actions, in place) ──
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
   return (
-    <main id="main">
-      <a className="btn btn-quiet collections-back" href="#/collections">
-        Back to collections
-      </a>
-      <header className="library-header collections-header">
-        <h1 ref={h1Ref} tabIndex={-1}>
-          {loadStatus === "ready" && collection !== null ? collection.name : "Collections"}
-        </h1>
-      </header>
-      {/* The page owns load states; add outcomes announce inside the modal. */}
+    <section className="list-view" aria-labelledby="list-view-heading">
+      {/* Issue #246 — the list's own head in the masthead's voice: the name
+          as the heading, a quiet pencil to rename it (the masthead's Rename
+          library glyph), and one ⋯ menu for the less frequent actions. */}
+      <div className="list-view-head">
+        <h2 id="list-view-heading" ref={headingRef} tabIndex={-1}>
+          {collection.name}
+        </h2>
+        <button
+          type="button"
+          className="btn btn-icon list-rename-button"
+          onClick={() => setRenameOpen(true)}
+          aria-haspopup="dialog"
+          aria-label="Rename list"
+          title="Rename list"
+        >
+          <EditIcon />
+        </button>
+        <OverflowMenu
+          label={`List actions for ${collection.name}`}
+          className="list-view-more"
+          triggerClassName="list-view-more-toggle"
+        >
+          {({ choose }) => (
+            <>
+              {/* Issue #15 — bring something new straight into this list
+                  (the ordinary import flow, aimed here). */}
+              {onImportIntoCollection !== undefined && (
+                <li>
+                  <button
+                    type="button"
+                    className="btn overflow-menu-item collection-import-button"
+                    aria-haspopup="dialog"
+                    onClick={() => choose(handleOpenImport)}
+                  >
+                    Import into list…
+                  </button>
+                </li>
+              )}
+              {/* The deleteCollection write is grep-isolated inside
+                  DeleteCollectionConfirm (Pitfall 8). choose() returns
+                  focus to the ⋯ button first, so the confirm restores
+                  focus to a control that still exists. */}
+              <li>
+                <button
+                  type="button"
+                  className="btn overflow-menu-item overflow-menu-item-destructive list-delete-button"
+                  aria-haspopup="dialog"
+                  onClick={() => choose(() => setDeleteOpen(true))}
+                >
+                  Delete list
+                </button>
+              </li>
+            </>
+          )}
+        </OverflowMenu>
+      </div>
       <StatusRegion>
-        {/* Membership outcomes announce FIRST (moves, removals, failures —
-            the load states below render nothing once ready). */}
         {announcement !== null &&
           (typeof announcement === "string" ? [announcement] : announcement).map((line, i) => (
             <p key={i}>{line}</p>
           ))}
-        {loadStatus === "loading" && <p>Opening this collection…</p>}
-        {loadStatus === "ready" && libraryStatus === "loading" && <p>Checking your readings…</p>}
-        {loadStatus === "missing" && (
-          <>
-            <h2>This collection doesn't exist.</h2>
-            <p>
-              It may have been removed. All your collections are listed under{" "}
-              <a href="#/collections">Collections</a>.
-            </p>
-          </>
-        )}
-        {loadStatus === "error" && (
-          <>
-            <h2>Couldn't open this collection.</h2>
-            <p>Reload the page to try again.</p>
-          </>
-        )}
-        {libraryStatus === "error" && loadStatus === "ready" && (
-          <>
-            <p>Couldn't check your library. Reload the page to try again.</p>
-          </>
-        )}
       </StatusRegion>
-      {loadStatus === "ready" && libraryStatus === "ready" && collection !== null ? (
+      {libraryStatus === "ready" ? (
         <>
           {/* Keep ONE opener mounted as the first add changes the list
               from empty to populated, so dialog close can restore focus. */}
           <div className="collection-entries-head">
             <div className="collection-entries-heading">
-              <h2 id="collection-entries-heading">Readings in order</h2>
+              <h3 id="collection-entries-heading">Readings in order</h3>
               {/* Issue #246 — the collection's completion progress: finished
                   entries over total entries, resolved through the ONE entry
                   derivation (the same truth the row marks render). */}
@@ -594,168 +609,210 @@ export function CollectionDetailView({
                 {progress.finished} of {progress.total} finished
               </p>
             </div>
-            {/* Issue #247 — the Continue control: the plan's primary action
-            (the resume rules re-derive at press time). A COMPLETED plan shows
-            completion instead of silently restarting; an EMPTY collection
-            shows neither — the no-content state below is its answer
-            (distinct outcomes, issue #247 AC). */}
-            {entries.length > 0 ? (
-              planComplete ? (
-                <p className="collection-complete">You’ve finished this collection.</p>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary collection-continue-button"
-                  aria-label="Continue this collection"
-                  onClick={() => void handleContinue()}
-                >
-                  Continue
-                </button>
-              )
-            ) : null}
-            {/* Issue #15 — the two ways in sit together: pick from the
-                library (Add readings) or bring in something new (Import
-                into collection — the ordinary import flow). */}
             <div className="collection-add-actions">
+              {/* Issue #247 — the Continue control: the list's ONE primary
+                  action (the resume rules re-derive at press time). A
+                  COMPLETED list shows completion instead of silently
+                  restarting; an EMPTY list shows neither — the no-content
+                  state below is its answer (distinct outcomes, #247 AC). */}
+              {entries.length > 0 ? (
+                planComplete ? (
+                  <p className="collection-complete">You’ve finished this list.</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary collection-continue-button"
+                    aria-label="Continue this list"
+                    onClick={() => void handleContinue()}
+                  >
+                    Continue
+                  </button>
+                )
+              ) : null}
               <button
                 type="button"
                 ref={addButtonRef}
-                className="btn btn-primary collection-add-button"
+                className="btn btn-quiet collection-add-button"
                 onClick={() => setAddOpen(true)}
                 aria-haspopup="dialog"
               >
                 Add readings
               </button>
-              {onImportIntoCollection !== undefined && (
-                <button
-                  type="button"
-                  className="btn btn-quiet collection-import-button"
-                  onClick={handleOpenImport}
-                  aria-haspopup="dialog"
-                >
-                  Import into collection
-                </button>
-              )}
             </div>
           </div>
           {entries.length === 0 ? (
             /* No-content state — the stable Add affordance above invites
                the collection's first reading. */
             <StatusRegion className="collections-empty">
-              <h2>No readings in this collection yet.</h2>
+              <h3>No readings in this list yet.</h3>
               <p>Add an article or a book to start the order.</p>
             </StatusRegion>
           ) : (
-            <section className="library-section" aria-labelledby="collection-entries-heading">
-              <ol className="collection-entries">
+            <div className="list-view-entries">
+              <ol className="collection-entries" aria-labelledby="collection-entries-heading">
                 {entries.map((entry, i) => {
-                  // The ONE resolution — title, kind line, link, and the
-                  // shared finished truth derive together (issues #244/#246;
-                  // chapter entries carry their parent work/book in the kind
-                  // line, stale destinations their own honesty line).
-                  const { href, title, kindLine, finished } = resolveCollectionEntry(entry, lookup);
+                  // The ONE resolution — title, kind line, link, author,
+                  // and the shared finished truth derive together (issues
+                  // #244/#246; chapter entries carry their parent work/book
+                  // in the kind line, stale destinations their own honesty
+                  // line).
+                  const { href, title, kindLine, finished, author, sourceArticle } =
+                    resolveCollectionEntry(entry, lookup);
                   // The accessible-name title: entries whose target left
                   // the library still deserve a named control.
                   const rowTitle = title ?? "this reading";
+                  const position = `position ${i + 1} of ${entries.length}`;
                   return (
-                    <li key={entry.id} className="collection-entry" data-entry-id={entry.id}>
-                      <div className="collection-entry-main">
-                        {href !== null ? (
-                          <a
-                            className="collection-entry-link"
-                            href={`${href}${collectionContextSuffix({
-                              collectionId: collection.id,
-                              entryId: entry.id,
-                            })}`}
-                            onClick={() => {
-                              // Issue #247 — opening a row IS reading within
-                              // the collection: remember the entry (navigation
-                              // context — ADR 0011, never a passage position).
-                              // Fire-and-forget: a failed write degrades
-                              // Continue to its first-unfinished fallback.
-                              void setCollectionActiveEntry(collection.id, entry.id).catch(
-                                () => {},
-                              );
-                            }}
+                    <li
+                      key={entry.id}
+                      className="library-row collection-entry"
+                      data-entry-id={entry.id}
+                    >
+                      {/* Issue #246 — the library row's anatomy (LibraryRow):
+                          the title over ONE quiet metaline, the action
+                          cluster on the inline end. The ordered list's
+                          marker (a quiet counter) is the order. */}
+                      <article>
+                        <div className="library-row-main collection-entry-main">
+                          <h4>
+                            {href !== null ? (
+                              <a
+                                className="library-card-link collection-entry-link"
+                                href={`${href}${collectionContextSuffix({
+                                  collectionId: collection.id,
+                                  entryId: entry.id,
+                                })}`}
+                                onClick={() => {
+                                  // Issue #247 — opening a row IS reading
+                                  // within the list: remember the entry
+                                  // (navigation context — ADR 0011, never a
+                                  // passage position). Fire-and-forget: a
+                                  // failed write degrades Continue to its
+                                  // first-unfinished fallback.
+                                  void setCollectionActiveEntry(collection.id, entry.id).catch(
+                                    () => {},
+                                  );
+                                }}
+                              >
+                                {title ?? "Untitled"}
+                              </a>
+                            ) : (
+                              // tabIndex=-1 — the removal focus handoff's
+                              // honest neighbor target (focusable when
+                              // handed focus, out of the Tab order
+                              // otherwise).
+                              <span className="collection-entry-unavailable" tabIndex={-1}>
+                                {title ?? "No longer in your library"}
+                              </span>
+                            )}
+                          </h4>
+                          {/* The library row's metaline: author, then the
+                              source badge for a whole article (its kind
+                              needs no word — the library rows say none),
+                              else the honest kind line (Book, the chapter's
+                              parent work/book, or the stale-target line). */}
+                          <div className="library-card-meta">
+                            {href !== null && author && (
+                              <p className="meta library-row-author">{author}</p>
+                            )}
+                            {href !== null && sourceArticle ? (
+                              <SourceBadge article={sourceArticle} />
+                            ) : (
+                              <p className="meta collection-entry-kind">{kindLine}</p>
+                            )}
+                          </div>
+                          {/* Issue #246 — the shared completion mark: the
+                              library rows' quiet "Finished" pill on finished
+                              rows; unfinished rows stay silent here (their
+                              check's name says the action). */}
+                          {finished && (
+                            <p className="meta finished-mark collection-entry-finished">
+                              <CheckIcon />
+                              Finished
+                            </p>
+                          )}
+                        </div>
+                        <div className="library-row-actions collection-entry-actions">
+                          {/* Issue #246 — the explicit finished/unfinished
+                              correction (THE ONE shared record — the
+                              correction propagates to every list
+                              referencing the target by construction), as
+                              the library row's quiet check. Linked rows
+                              only: a target absent from the library has
+                              nothing to correct. */}
+                          {href !== null && (
+                            <ReadingStateButton
+                              labels={{ mark: "Mark finished", unmark: "Mark unfinished" }}
+                              title={rowTitle}
+                              isRead={finished}
+                              onChange={(read) => handleCompletionToggle(entry, rowTitle, read)}
+                            />
+                          )}
+                          {/* The per-entry membership actions (issue #243)
+                              behind one ⋯: each name starts with its visible
+                              words (label-in-name — the reading-state
+                              check's "Mark finished: <title>" shape), then
+                              the entry title AND its position
+                              (the orientation feedback, in the ONE name the
+                              screen reader speaks). A move the boundary
+                              rules out is absent. */}
+                          <OverflowMenu
+                            label={`More actions for ${rowTitle}`}
+                            className="library-row-more"
+                            triggerClassName="library-row-more-toggle collection-entry-more-toggle"
+                            menuClassName="library-row-more-list"
                           >
-                            {title ?? "Untitled"}
-                          </a>
-                        ) : (
-                          // tabIndex=-1 — the removal focus handoff's
-                          // honest neighbor target (focusable when handed
-                          // focus, out of the Tab order otherwise).
-                          <span className="collection-entry-unavailable" tabIndex={-1}>
-                            {title ?? "No longer in your library"}
-                          </span>
-                        )}
-                        <span className="meta">{kindLine}</span>
-                        {/* Issue #246 — the shared completion mark: a quiet
-                            "Finished" chip on finished rows; unfinished rows
-                            stay silent here (their control's label names the
-                            action — spare-chrome silence at zero). */}
-                        {finished && <span className="collection-entry-finished">Finished</span>}
-                      </div>
-                      {/* The per-row membership controls (issue #243): the
-                          visible labels name the honest action; the
-                          accessible names carry the entry title AND the
-                          position (the AC's orientation feedback, in the
-                          ONE name the screen reader speaks). The first /
-                          last boundaries disable their control visibly
-                          BEFORE it is pressed. */}
-                      <div className="collection-entry-actions">
-                        {/* Issue #246 — the explicit finished/unfinished
-                            correction control (THE ONE shared record — the
-                            correction propagates to every collection
-                            referencing the target by construction). Linked
-                            rows only: a target absent from the library has
-                            nothing to correct. The accessible name carries
-                            the entry title (the ONE name the screen reader
-                            speaks); the optimistic label + honest failure
-                            line are the library row's own machinery. */}
-                        {href !== null && (
-                          <ReadingStateButton
-                            variant="text"
-                            labels={{ mark: "Mark finished", unmark: "Mark unfinished" }}
-                            title={rowTitle}
-                            isRead={finished}
-                            onChange={(read) => handleCompletionToggle(entry, rowTitle, read)}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          data-direction="up"
-                          className="btn btn-quiet collection-entry-move"
-                          disabled={editPending || i === 0}
-                          aria-label={`Move ${rowTitle} up — position ${i + 1} of ${entries.length}`}
-                          onClick={() => handleMove(entry, i - 1)}
-                        >
-                          <span aria-hidden="true">↑</span> Move up
-                        </button>
-                        <button
-                          type="button"
-                          data-direction="down"
-                          className="btn btn-quiet collection-entry-move"
-                          disabled={editPending || i === entries.length - 1}
-                          aria-label={`Move ${rowTitle} down — position ${i + 1} of ${entries.length}`}
-                          onClick={() => handleMove(entry, i + 1)}
-                        >
-                          <span aria-hidden="true">↓</span> Move down
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-quiet collection-entry-remove"
-                          disabled={editPending}
-                          aria-label={`Remove ${rowTitle} from this collection`}
-                          onClick={(e) => handleRemove(entry, e.currentTarget)}
-                        >
-                          Remove
-                        </button>
-                      </div>
+                            {({ choose }) => (
+                              <>
+                                {i > 0 && (
+                                  <li>
+                                    <button
+                                      type="button"
+                                      className="btn overflow-menu-item collection-entry-move"
+                                      disabled={editPending}
+                                      aria-label={`Move up: ${rowTitle}, ${position}`}
+                                      onClick={() => choose(() => handleMove(entry, i - 1))}
+                                    >
+                                      Move up
+                                    </button>
+                                  </li>
+                                )}
+                                {i < entries.length - 1 && (
+                                  <li>
+                                    <button
+                                      type="button"
+                                      className="btn overflow-menu-item collection-entry-move"
+                                      disabled={editPending}
+                                      aria-label={`Move down: ${rowTitle}, ${position}`}
+                                      onClick={() => choose(() => handleMove(entry, i + 1))}
+                                    >
+                                      Move down
+                                    </button>
+                                  </li>
+                                )}
+                                <li>
+                                  <button
+                                    type="button"
+                                    className="btn overflow-menu-item overflow-menu-item-destructive collection-entry-remove"
+                                    disabled={editPending}
+                                    aria-label={`Remove from list: ${rowTitle}`}
+                                    onClick={() =>
+                                      choose((trigger) => handleRemove(entry, trigger))
+                                    }
+                                  >
+                                    Remove from list
+                                  </button>
+                                </li>
+                              </>
+                            )}
+                          </OverflowMenu>
+                        </div>
+                      </article>
                     </li>
                   );
                 })}
               </ol>
-            </section>
+            </div>
           )}
           <AddReadingDialog
             open={addOpen}
@@ -770,6 +827,25 @@ export function CollectionDetailView({
           />
         </>
       ) : null}
-    </main>
+      <RenameCollectionDialog
+        open={renameOpen}
+        collection={renameOpen ? collection : null}
+        onSaved={(updated) => {
+          setRenameOpen(false);
+          setCollection(updated);
+          setAnnouncement(`Renamed to “${updated.name}”.`);
+        }}
+        onCancel={() => setRenameOpen(false)}
+      />
+      <DeleteCollectionConfirm
+        open={deleteOpen}
+        collection={deleteOpen ? collection : null}
+        onConfirm={() => {
+          setDeleteOpen(false);
+          onDeleted(collection.name);
+        }}
+        onCancel={() => setDeleteOpen(false)}
+      />
+    </section>
   );
 }

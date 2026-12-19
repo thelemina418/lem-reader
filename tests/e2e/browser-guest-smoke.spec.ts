@@ -17,12 +17,13 @@
 import { test, expect } from "@playwright/test";
 import { libraryFixtures } from "../../src/fixtures";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 const sample = libraryFixtures[0]!;
 
 test("fresh library renders the bundled sample", async ({ page }) => {
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.getByRole("link", { name: sample.provenance.title })).toBeVisible();

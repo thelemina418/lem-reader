@@ -45,6 +45,7 @@ import { test, expect } from "@playwright/test";
 import { bundledFixtures, libraryFixtures, fixtureAssetRegistry } from "../../../src/fixtures";
 import { openAddDialog, pickSource, awaitAutoOpened } from "../library/add-dialog";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 // A representative article HTML payload rich enough to pass Readability's
 // isProbablyReaderable() + the ING-06 confidence thresholds (blockCount >= 3
@@ -98,7 +99,7 @@ test.describe("ingestion happy-path (07-07 SC#1)", () => {
     // Navigate to the library (the header Add button opens the intake
     // dialog per 16-03 — ADD-01).
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
 
     // Open the dialog on the paste source, then fill the textarea and
     // submit. This exercises the FULL pipeline: AddDialog →
@@ -153,7 +154,7 @@ test.describe("ingestion happy-path (07-07 SC#1)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
 
     // Open the dialog (Web address is the default source — D16-08) and
     // fill the URL input — the load-bearing drive of the Add dialog.
@@ -249,7 +250,7 @@ test.describe("ingestion happy-path (07-07 SC#1)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
 
     await openAddDialog(page);
     await page

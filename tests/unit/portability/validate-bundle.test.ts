@@ -132,6 +132,17 @@ async function validRawBundle(): Promise<{
   return { bundle, manifest };
 }
 
+/** A pre-#241 preferences block: the parsed shape with the single
+ * librarySort back in its export-era place (right after rate). */
+function withLibrarySort(prefs: object, sort: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(prefs)) {
+    out[key] = value;
+    if (key === "rate") out.librarySort = sort;
+  }
+  return out;
+}
+
 function zipFileOf(entries: Record<string, Uint8Array>): File {
   return new File([zipSync(entries)], "x.zip");
 }
@@ -763,12 +774,15 @@ describe("validateBundle — pre-openAfterAdd export compatibility", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // Issue #171 — the two Custom records merge into ONE named theme.
-    const { customLightTheme, customDarkTheme, ...rest } = preferences as typeof preferences & {
-      customLightTheme?: unknown;
-      customDarkTheme?: unknown;
-    };
+    const { customLightTheme, customDarkTheme, librarySort, ...rest } =
+      preferences as typeof preferences & {
+        customLightTheme?: unknown;
+        customDarkTheme?: unknown;
+      };
     expect(result.bundle.preferences).toEqual({
       ...rest,
+      // Issue #241 — the single librarySort lands on articleSort.
+      articleSort: librarySort,
       ...(customSlots
         ? {
             customThemes: [
@@ -854,7 +868,10 @@ describe("validateBundle — pre-showMarginNotes export compatibility (issue #12
   async function preMarginNotesExport() {
     const { bundle, manifest } = await validRawBundle();
     const preferences: Record<string, unknown> = {
-      ...ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 9, librarySort: "title" }),
+      ...withLibrarySort(
+        ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 9 }),
+        "title",
+      ),
     };
     delete preferences.showMarginNotes;
     bundle.preferences = preferences;
@@ -875,7 +892,58 @@ describe("validateBundle — pre-showMarginNotes export compatibility (issue #12
     expect(result.ok).toBe(!tamper);
     if (result.ok) {
       expect(result.bundle.preferences.showMarginNotes).toBe(true);
-      expect(result.bundle.preferences.librarySort).toBe("title");
+      expect(result.bundle.preferences.articleSort).toBe("title");
     }
+  });
+});
+
+// Issue #241 — every export written before the section orders carries the
+// single librarySort. It imports onto articleSort with its manifest
+// verified against the export-era block; edits are still detected.
+describe("validateBundle — pre-#241 librarySort export compatibility", () => {
+  async function preSectionSortExport() {
+    const { bundle, manifest } = await validRawBundle();
+    const preferences = withLibrarySort(
+      ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 11 }),
+      "recently-opened",
+    );
+    bundle.preferences = preferences;
+    manifest.blocks.preferences = await sha256Hex(bundleJsonOf(preferences));
+    return { bundle, manifest, preferences };
+  }
+
+  it.each([false, true])("imports onto articleSort; tampered: %s", async (tamper) => {
+    const { bundle, manifest, preferences } = await preSectionSortExport();
+    if (tamper) bundle.preferences = { ...preferences, librarySort: "title" };
+    const { validateBundle } = await loadService();
+    const result = await validateBundle(
+      zipFileOf({
+        "bundle.json": bundleJsonOf(bundle),
+        "manifest.json": bundleJsonOf(manifest),
+      }),
+    );
+    expect(result.ok).toBe(!tamper);
+    if (result.ok) {
+      expect(result.bundle.preferences.articleSort).toBe("recently-opened");
+      expect(result.bundle.preferences.bookSort).toBeUndefined();
+      expect(result.bundle.preferences).not.toHaveProperty("librarySort");
+    }
+  });
+
+  it("refuses an out-of-union librarySort as invalid (never a silent fallback order)", async () => {
+    const { bundle, manifest } = await preSectionSortExport();
+    bundle.preferences = withLibrarySort(
+      ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 11 }),
+      "newest",
+    );
+    const { validateBundle } = await loadService();
+    const result = await validateBundle(
+      zipFileOf({
+        "bundle.json": bundleJsonOf(bundle),
+        "manifest.json": bundleJsonOf(manifest),
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.refusal.kind).toBe("invalid");
   });
 });

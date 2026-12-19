@@ -82,7 +82,6 @@ const CLAMPED_RECORD_PARSED = {
   theme: "reading-room",
   appearance: "dark",
   rate: 1,
-  librarySort: "recently-added",
   openAfterAdd: true,
   showReadAloud: true,
   speechNoticeDismissed: false,

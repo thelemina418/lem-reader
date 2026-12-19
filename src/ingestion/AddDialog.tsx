@@ -997,7 +997,7 @@ export function AddDialog({
         </h2>
         {destination !== null && (
           <p className="meta add-dialog-destination">
-            Saves to your library and adds it to the end of this collection.
+            Saves to your library and adds it to the end of this list.
           </p>
         )}
 

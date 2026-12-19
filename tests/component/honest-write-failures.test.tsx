@@ -218,13 +218,13 @@ describe("RemoveConfirm — honest write failure (issue #98)", () => {
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByText("It appears in these collections:")).not.toBeNull();
+    expect(screen.getByText("It appears in these lists:")).not.toBeNull();
     const list = screen.getByRole("list");
     expect(list.textContent).toContain("Evening essays");
     expect(list.textContent).toContain("Morning plans");
     expect(
       screen.getByText(
-        "Entries that point at this article or one of its chapters will be removed. The collections themselves stay.",
+        "Entries that point at this article or one of its chapters will be removed. The lists themselves stay.",
       ),
     ).not.toBeNull();
   });
@@ -241,10 +241,10 @@ describe("RemoveConfirm — honest write failure (issue #98)", () => {
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.queryByText("It appears in these collections:")).toBeNull();
+    expect(screen.queryByText("It appears in these lists:")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
     // And a HEALTHY check renders no failure line either.
-    expect(screen.queryByText(/Couldn't check your collections/)).toBeNull();
+    expect(screen.queryByText(/Couldn't check your lists/)).toBeNull();
   });
 
   // Issue #245 review — the failed collections check is VISIBLE (the ONE
@@ -262,7 +262,7 @@ describe("RemoveConfirm — honest write failure (issue #98)", () => {
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByText(/Couldn't check your collections/)).not.toBeNull();
+    expect(screen.getByText(/Couldn't check your lists/)).not.toBeNull();
   });
 });
 
@@ -338,21 +338,21 @@ describe("BookRemoveConfirm — honest write failure (issue #98)", () => {
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByText("It appears in these collections:")).not.toBeNull();
+    expect(screen.getByText("It appears in these lists:")).not.toBeNull();
     const list = screen.getByRole("list");
     expect(list.textContent).toContain("Harbor plans");
     expect(
       screen.getByText(
-        "Entries that point at this book or one of its chapters will be removed. The collections themselves stay.",
+        "Entries that point at this book or one of its chapters will be removed. The lists themselves stay.",
       ),
     ).not.toBeNull();
   });
 
   it("makes no collections claim when the list is empty", () => {
     renderDialog(vi.fn(), vi.fn());
-    expect(screen.queryByText("It appears in these collections:")).toBeNull();
+    expect(screen.queryByText("It appears in these lists:")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
-    expect(screen.queryByText(/Couldn't check your collections/)).toBeNull();
+    expect(screen.queryByText(/Couldn't check your lists/)).toBeNull();
   });
 
   it("shows the couldn't-check line when the collections read failed", () => {
@@ -368,7 +368,7 @@ describe("BookRemoveConfirm — honest write failure (issue #98)", () => {
         onCancel={vi.fn()}
       />,
     );
-    expect(screen.getByText(/Couldn't check your collections/)).not.toBeNull();
+    expect(screen.getByText(/Couldn't check your lists/)).not.toBeNull();
   });
 });
 

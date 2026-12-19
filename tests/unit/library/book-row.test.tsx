@@ -21,8 +21,8 @@
 //      heading order preserved inside the group);
 //   6. the book's tags show read-only (issue #221 — edited only in the
 //      book's Reading details, which the row's details action opens);
-//   7. the remove trigger is the row action cluster's trash icon (the
-//      .library-row-remove aria-label template), not an in-region text
+//   7. the remove trigger is the ⋯ menu's Remove (issue #245; the
+//      "Remove <title> from library" name template), not an in-region text
 //      button (issue #67 — one arrangement for every row).
 //
 // Issue #3 — BookRow consumes the ONE LibrarySnapshot (locations + the
@@ -319,8 +319,8 @@ describe("BookRow — skip disclosure (D12-11)", () => {
   });
 });
 
-describe("BookRow — the icon action cluster (issue #67)", () => {
-  it("the remove trigger is the cluster trash icon with the shared aria-label template", async () => {
+describe("BookRow — the action cluster (issue #67; #245)", () => {
+  it("Remove sits in the book's ⋯ menu with the shared name template", async () => {
     const onRemove = vi.fn();
     const user = userEvent.setup();
     render(
@@ -331,12 +331,46 @@ describe("BookRow — the icon action cluster (issue #67)", () => {
         onRemove={onRemove}
       />,
     );
-    const remove = screen.getByRole("button", {
-      name: "Remove The Synthetic Book from library",
-    });
-    expect(remove.querySelector("svg")).not.toBeNull();
-    await user.click(remove);
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Book actions for The Synthetic Book" });
+    await user.click(trigger);
+    await user.click(
+      screen.getByRole("button", { name: "Remove The Synthetic Book from library" }),
+    );
     expect(onRemove).toHaveBeenCalledTimes(1);
+    // The menu put focus back on its button before the confirm opens.
+    expect(trigger).toHaveFocus();
+  });
+
+  it("shows the pencil and ⋯ on the row; the menu leaves Reading details out", async () => {
+    const user = userEvent.setup();
+    render(
+      <BookRow
+        book={makeBook()}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+        onReprocess={() => {}}
+        onEdit={() => {}}
+      />,
+    );
+    const cluster = document.querySelector(".book-card > .library-row-actions")!;
+    const names = Array.from(cluster.querySelectorAll("button")).map((button) =>
+      button.getAttribute("aria-label"),
+    );
+    expect(names).toEqual([
+      "Edit reading details for The Synthetic Book",
+      "Book actions for The Synthetic Book",
+    ]);
+    await user.click(screen.getByRole("button", { name: "Book actions for The Synthetic Book" }));
+    const items = Array.from(cluster.querySelectorAll(".overflow-menu-list > li")).map((li) =>
+      li.textContent?.trim(),
+    );
+    expect(items).toEqual([
+      "Chapters of The Synthetic Book",
+      "Reprocess The Synthetic Book",
+      "Remove The Synthetic Book from library",
+    ]);
   });
 });
 
@@ -353,13 +387,23 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
-    const link = screen.getByLabelText("Review 2 highlights for Chapter 2. The Carpet-Bag");
+    // Issue #245 — the entry lives in each chapter's ⋯ menu.
+    await user.click(
+      screen.getByRole("button", { name: "More actions for Chapter 2. The Carpet-Bag" }),
+    );
+    const link = screen.getByRole("link", {
+      name: "Review 2 highlights for Chapter 2. The Carpet-Bag",
+    });
     expect(link).toHaveAttribute("href", `#/notebook?article=${BOOK_ID}-c01`);
-    // Chapters without highlights stay gated off (the gate IS the zero state).
-    expect(screen.queryByLabelText("Review 1 highlight for Chapter 1. Loomings")).toBeNull();
+    // Chapters without highlights offer no review link (a disabled item).
+    await user.click(screen.getByRole("button", { name: "More actions for Chapter 1. Loomings" }));
+    expect(screen.queryByRole("link", { name: /^Review .*Chapter 1\. Loomings/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "No highlights for Chapter 1. Loomings" }),
+    ).toBeDisabled();
   });
 
-  it("the book cluster stays trash-only — no review entry on the book row (issue #76)", () => {
+  it("no review entry on the book row itself (issue #76)", () => {
     const chapters = sampleChapters();
     render(
       <BookRow
@@ -371,6 +415,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
     );
     const cluster = document.querySelector(".book-card > .library-row-actions")!;
     expect(cluster.querySelectorAll(".library-row-highlights")).toHaveLength(0);
+    // Only the ⋯ button: no onEdit wired, so no pencil.
     expect(cluster.querySelectorAll("button")).toHaveLength(1);
   });
 
@@ -429,7 +474,9 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         onEdit={onEdit}
       />,
     );
-    const button = screen.getByRole("button", { name: "Reading details for My Synthetic Book" });
+    const button = screen.getByRole("button", {
+      name: "Edit reading details for My Synthetic Book",
+    });
     expect(button).toHaveAttribute("aria-haspopup", "dialog");
     await user.click(button);
     expect(onEdit).toHaveBeenCalledWith(button);
@@ -515,7 +562,8 @@ describe("BookRow — the estimated reading time (issue #40)", () => {
 });
 
 describe("BookRow — reader-owned book details (issue #220)", () => {
-  it("names the book by its override in the heading, toggle, byline and actions", () => {
+  it("names the book by its override in the heading, toggle, byline and actions", async () => {
+    const user = userEvent.setup();
     render(
       <BookRow
         book={makeBook({ readerTitle: "My Synthetic Book", readerAuthor: "The Editors" })}
@@ -530,6 +578,7 @@ describe("BookRow — reader-owned book details (issue #220)", () => {
       screen.getByRole("button", { name: "Book · 3 chapters of My Synthetic Book" }),
     ).toBeInTheDocument();
     expect(screen.getByText("The Editors")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Book actions for My Synthetic Book" }));
     expect(screen.getByRole("button", { name: "Reprocess My Synthetic Book" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Remove My Synthetic Book from library" }),

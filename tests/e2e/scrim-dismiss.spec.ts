@@ -11,6 +11,7 @@
 import { test, expect } from "@playwright/test";
 import { wipeDatabase } from "./annotations/_fixtures";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
 
@@ -49,7 +50,7 @@ test.describe("Backdrop scrim dismissal (260908-o0w)", () => {
   test("clicking the dimmed backdrop closes the Add dialog (onCancel path)", async ({ page }) => {
     await wipeDatabase(page);
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Open the Add dialog via the Library header trigger (the established
     // panel-keyboard locator, reused verbatim).

@@ -37,7 +37,12 @@ import type { Book, CollectionEntry, CompletionRecord, LocationRecord } from "..
 import type { LibrarySnapshot } from "../../ingestion/library/librarySnapshot";
 import { resolveBookChapterTarget, resolveWorkChapterTarget } from "../../content/chapterTargets";
 import { entryFinished } from "../../content/completion";
-import { effectiveBookTitle, effectiveTitle } from "../../ingestion/library/effectiveMetadata";
+import {
+  effectiveAuthor,
+  effectiveBookAuthor,
+  effectiveBookTitle,
+  effectiveTitle,
+} from "../../ingestion/library/effectiveMetadata";
 import { orderedLiveChapters, resolveResumeChapterId } from "../../ingestion/library/bookProgress";
 
 /** The snapshot pieces an entry resolution needs (plain maps — the view
@@ -79,6 +84,16 @@ export interface EntryResolution {
   /** Issue #246 — the target's shared completion state (the correction
    * control's starting point and the progress line's input). */
   finished: boolean;
+  /** The whole reading's display author (the library row's metaline
+   * author — the effective article/book author), absent when the target
+   * declares none or is unresolvable. Chapter targets carry none: their
+   * kind line already names the parent work, which keeps a narrow row's
+   * metaline to one honest context. */
+  author?: string;
+  /** The whole-article target's article — the input the library row's
+   * SourceBadge renders from. Absent for every other target kind (their
+   * kind line already says what they are). */
+  sourceArticle?: CanonicalArticle;
 }
 
 /**
@@ -119,6 +134,7 @@ export function resolveCollectionEntry(
       title: article ? effectiveTitle(article) : null,
       kindLine: article ? "Article" : "No longer in your library",
       finished,
+      ...(article ? { author: effectiveAuthor(article), sourceArticle: article } : {}),
     };
   }
   if (target.kind === "book") {
@@ -135,6 +151,7 @@ export function resolveCollectionEntry(
       title: effectiveBookTitle(book),
       kindLine: targetId !== null ? "Book" : "No longer in your library",
       finished,
+      author: effectiveBookAuthor(book),
     };
   }
   // Issue #244 — book-chapter: the chapter article's own route with the

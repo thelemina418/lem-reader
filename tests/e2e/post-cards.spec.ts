@@ -20,6 +20,7 @@ import { clearAllRows, pressReadAloudEntry } from "./readaloud/_harness";
 import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { bundledFixtures } from "../../src/fixtures";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIXTURE = "embed-case";
 const ARTICLE = bundledFixtures.find((a) => a.id === FIXTURE)!;
@@ -215,7 +216,7 @@ test.describe("post cards (spec #81, issue #84)", () => {
   }) => {
     await installFakeSpeech(page, "word");
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await clearAllRows(page);

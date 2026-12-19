@@ -44,6 +44,7 @@ import { BASE } from "../_base";
 import { seedHeavyLibrary } from "../_heavyLibrary";
 import { CHAPTER_BOOK_CHAPTERS, seedChapterBook } from "../_chapterBook";
 import { HEAVY_LIBRARY_DEFAULTS } from "../../fixtures/heavyLibrary";
+import { LIBRARY_HEADING } from "../_library";
 
 const OUT_DIR = resolve(process.cwd(), ".perf-interaction-tmp");
 const SAMPLES = Number(process.env.LEM_PERF_SAMPLES ?? 6);
@@ -176,7 +177,7 @@ async function clearChapterPositions(page: Page): Promise<void> {
 
 async function runSample(page: Page, schedule: Schedule, chapterId: string): Promise<Sample> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await clearChapterPositions(page);
   await waitForQuiet(page);
 
@@ -307,7 +308,7 @@ test("perf: first page turns after opening a book chapter", async ({ page }) => 
   await page.setViewportSize({ width: 360, height: 640 });
   // A full reload so every snapshot consumer's first load includes the book.
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
   const results: Record<Schedule, Sample[]> = { immediate: [], paced: [] };
   for (let i = 0; i < SAMPLES; i++) {

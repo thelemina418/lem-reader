@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { prepareFreshPage, seedRows } from "../portability/_portability";
 import { ArticleSchema } from "../../../src/content/schema";
+import { LIBRARY_HEADING } from "../_library";
 
 const article = ArticleSchema.parse({
   id: "startup-route",
@@ -35,5 +36,5 @@ test("a route arriving between initial render and subscription is not lost", asy
   await expect(
     page.getByRole("heading", { level: 1, name: article.provenance.title }),
   ).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toHaveCount(0);
 });

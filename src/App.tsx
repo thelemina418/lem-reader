@@ -31,6 +31,7 @@ import { ArticleView } from "./routes/ArticleView";
 // for the add-followup broadcast.
 import { useDeferredLibrarySnapshot } from "./ingestion/library/useDeferredLibrarySnapshot";
 import { invalidateLibrarySnapshot } from "./ingestion/library/librarySnapshotBus";
+import { preloadLibraryName } from "./ingestion/library/libraryName";
 // Type-only (erased — no fetch): the tag-stats shape for the memo below.
 import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
@@ -52,17 +53,6 @@ const ReviewView = lazy(() =>
 // surface, lazy like every other route view (the cold-path discipline).
 const DiscoverView = lazy(() =>
   import("./routes/discover/DiscoverView").then((m) => ({ default: m.DiscoverView })),
-);
-// Issue #242 — the Collections destinations (#/collections list +
-// #/collections/<id> detail): the non-owning ordered groupings of whole
-// readings, lazy like every other route view.
-const CollectionsView = lazy(() =>
-  import("./routes/collections/CollectionsView").then((m) => ({ default: m.CollectionsView })),
-);
-const CollectionDetailView = lazy(() =>
-  import("./routes/collections/CollectionDetailView").then((m) => ({
-    default: m.CollectionDetailView,
-  })),
 );
 // Issue #207 — the book page (#/book/<id>), lazy like every other route view.
 const BookView = lazy(() => import("./routes/BookView").then((m) => ({ default: m.BookView })));
@@ -94,15 +84,22 @@ import { canonicalLegacyHash } from "./routes/legacyHash";
 // so the grammar is locked + unit-tested).
 //
 // Plan 14-02 (D14-12) — the list alternative gains the reading-state view
-// segment (All / Unread / In progress / Finished are REAL hash routes).
+// segment (the views are REAL hash routes). Issue #240 — the views are
+// Unfinished · Finished · All; the retired #/unread and #/in-progress
+// redirect to Unfinished (canonicalLegacyHash).
 // Exported alongside the View/parseHash surface below (same grammar
 // surface, declared at its definition site).
 // Unfinished (CONTEXT.md) is the landing view at #/: unread and in progress
 // together. All moved to #/all.
-export type LibraryViewName = "unfinished" | "unread" | "in-progress" | "finished" | "all";
+export type LibraryViewName = "unfinished" | "finished" | "all";
 
 type View =
-  | { name: "list"; view: LibraryViewName }
+  // Issue #246 — a list (GLOSSARY "List"; stored as a Collection) opens IN
+  // PLACE on the library page: #/lists/<id> is the list alternative with a
+  // listId, so the hash change keeps the SAME LibraryView instance (and its
+  // ONE settled snapshot — no second whole-library load). The id is the
+  // validated-record charset, consumed only as a lookup key.
+  | { name: "list"; view: LibraryViewName; listId?: string }
   | {
       name: "article";
       id: string;
@@ -138,13 +135,6 @@ type View =
   // Issue #121 — the Discover destination: the closed-literal #/discover
   // route (no query grammar — a subscription is not URL-scoped state).
   | { name: "discover" }
-  // Issue #242 — the Collections destinations: the closed-literal
-  // #/collections list + the #/collections/<id> detail (the id is the
-  // validated-record charset — an opaque lookup key consumed only as a
-  // Dexie get, never markup, never property access; the T-10-02a
-  // discipline).
-  | { name: "collections" }
-  | { name: "collection"; id: string }
   // Issue #207 — the book page (CONTEXT.md "Book page"): #/book/<id>, the id
   // in the validated-record charset, consumed only as a lookup key.
   | { name: "book"; id: string };
@@ -238,17 +228,13 @@ function parseHash(): View {
   if (window.location.hash === "#/feed" || window.location.hash === "#/discover") {
     return { name: "discover" };
   }
-  // Issue #242 — the Collections destinations (the T-15-01 closed-literal
-  // discipline; the detail grammar FIRST — the longer match wins, the
-  // /h/ suffix precedent). The id charset matches the validated-record
-  // grammar (a uuid is [a-z0-9-]+); anything else falls through to the
-  // list fallback via the final default.
-  const collectionMatch = /^#\/collections\/([a-z0-9-]+)$/.exec(window.location.hash);
-  if (collectionMatch) {
-    return { name: "collection", id: collectionMatch[1] as string };
-  }
-  if (window.location.hash === "#/collections") {
-    return { name: "collections" };
+  // Issue #246 — a list, in place on the library page: canonical
+  // #/lists/<id>; the former #/collections/<id> is a legacy alias
+  // (canonicalLegacyHash rewrites the URL). The id charset is the
+  // validated-record grammar; anything else falls through to the library.
+  const listMatch = /^#\/(?:lists|collections)\/([a-z0-9-]+)$/.exec(window.location.hash);
+  if (listMatch) {
+    return { name: "list", view: "unfinished", listId: listMatch[1] as string };
   }
   // Issue #207 — the book page (the T-15-01 closed grammar: the id charset
   // is the validated-record grammar; anything else falls through to the
@@ -258,16 +244,11 @@ function parseHash(): View {
     return { name: "book", id: bookMatch[1] as string };
   }
   // Plan 14-02 (D14-12/D14-16) — view segments: a CLOSED literal allowlist
-  // (each hash is compared === against one of the four view constants;
+  // (each hash is compared === against one of the view constants;
   // values are never interpolated into the DOM or URLs — the T-10-02c
-  // discipline). Unknown "#/" segments fall back to All, mirroring the
-  // existing unknown-route → list discipline; no new error surface.
-  if (window.location.hash === "#/unread") {
-    return { name: "list", view: "unread" };
-  }
-  if (window.location.hash === "#/in-progress") {
-    return { name: "list", view: "in-progress" };
-  }
+  // discipline). Unknown "#/" segments — the retired #/unread and
+  // #/in-progress included (issue #240) — fall back to Unfinished, mirroring
+  // the existing unknown-route → list discipline; no new error surface.
   if (window.location.hash === "#/finished") {
     return { name: "list", view: "finished" };
   }
@@ -277,14 +258,12 @@ function parseHash(): View {
   return { name: "list", view: "unfinished" };
 }
 
-// Plan 14-02 (D14-13) — the four view-route hrefs, as template constants.
+// Plan 14-02 (D14-13) — the view-route hrefs, as template constants.
 // replaceState is called ONLY with these (same-origin by construction —
 // T-14-04: history.replaceState throws on cross-origin URLs, and a constant
 // table can never carry one).
 const VIEW_HREFS: Record<LibraryViewName, string> = {
   unfinished: "#/",
-  unread: "#/unread",
-  "in-progress": "#/in-progress",
   finished: "#/finished",
   all: "#/all",
 };
@@ -397,6 +376,11 @@ function AppInner() {
   useEffect(() => {
     latestSettingsRef.current = settings;
   }, [settings]);
+  // Issue #243 — read the Library name at boot, so the library masthead
+  // (and the h1 that takes focus on arrival) already holds it.
+  useEffect(() => {
+    preloadLibraryName();
+  }, []);
   useEffect(() => {
     const run = settingsClosedRef.current;
     if (settingsOpen || run === null) return;
@@ -599,13 +583,13 @@ function AppInner() {
   // unchanged (destinations push via window.location.hash assignments,
   // which stay byte-unchanged).
   const switchLibraryView = (next: LibraryViewName) => {
-    if (view.name === "list" && view.view === next) return;
+    if (view.name === "list" && view.listId === undefined && view.view === next) return;
     history.replaceState(null, "", VIEW_HREFS[next]);
     setView(parseHash());
   };
 
   // Plan 15-02 (D15-01/D15-02): the shell destination derived from the view.
-  // ANY of the four list views is the Library destination (views are
+  // ANY of the list views is the Library destination (views are
   // state-within-destination — D14-13); review is the Annotations
   // destination (issue #210 rename; formerly the D15-06 Highlights
   // destination); discover is the Discover destination (issue #121);
@@ -618,9 +602,7 @@ function AppInner() {
         ? "annotations"
         : view.name === "discover"
           ? "discover"
-          : view.name === "collections" || view.name === "collection"
-            ? "collections"
-            : "reader";
+          : "reader";
 
   // Issue #82 (decision #68) — the shell Read destination. AppInner
   // consumes the ONE LibrarySnapshot (the same read model every surface
@@ -688,7 +670,7 @@ function AppInner() {
           invalidates the library snapshot (the LibraryView wiring
           precedent) so every mounted surface re-derives — issue #112: an
           article save does this WHILE the dialog stays open on its result
-          screen (the new article is in Unread before the reader closes);
+          screen (the new article is in Unfinished before the reader closes);
           a book save does it on its close-first landing. Issue #101 — the
           chunk loads on FIRST open (issue #95's mount is the cold-path
           cost); while addDialogReady is false the dialog renders nothing. */}
@@ -735,10 +717,12 @@ function AppInner() {
         {view.name === "list" ? (
           <LibraryView
             view={view.view}
+            listId={view.listId}
             onSwitchView={switchLibraryView}
             warmMount={hasAppHistory}
             addOpen={addOpen}
             onOpenAdd={openAdd}
+            onImportIntoList={openAddSession}
             savedNotice={addSavedNotice}
             onOpenExport={() => openSettings({ focus: "export-bundle" })}
           />
@@ -746,16 +730,8 @@ function AppInner() {
           <ReviewView hasAppHistory={hasAppHistory} scopedArticleId={view.articleId} />
         ) : view.name === "discover" ? (
           <DiscoverView hasAppHistory={hasAppHistory} />
-        ) : view.name === "collections" ? (
-          <CollectionsView hasAppHistory={hasAppHistory} />
         ) : view.name === "book" ? (
           <BookView key={view.id} bookId={view.id} hasAppHistory={hasAppHistory} />
-        ) : view.name === "collection" ? (
-          <CollectionDetailView
-            collectionId={view.id}
-            hasAppHistory={hasAppHistory}
-            onImportIntoCollection={openAddSession}
-          />
         ) : (
           <ArticleView
             articleId={view.id}

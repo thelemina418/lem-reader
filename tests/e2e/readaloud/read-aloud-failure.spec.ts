@@ -18,7 +18,7 @@
 //      (the primary reads Retry, not Pause).
 //
 // Harness from the shared read-aloud plumbing (REUSE-DO-NOT-FORK): image
-// stub + openArticle (goto BASE + "Saved articles" wait + raw IndexedDB
+// stub + openArticle (goto BASE + library h1 wait + raw IndexedDB
 // clear-rows + the fake speech install).
 import { test, expect, type Page } from "@playwright/test";
 import { openArticle, playAndAwaitProbe, pressReadAloudEntry } from "./_harness";

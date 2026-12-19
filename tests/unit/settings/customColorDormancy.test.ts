@@ -38,7 +38,6 @@ function v7Row(): Record<string, unknown> {
     showReadAloud: true,
     speechNoticeDismissed: false,
     rate: 1,
-    librarySort: "recently-added",
     openAfterAdd: true,
     highlightSlots: [
       { name: "Default", color: "default", tags: [] },

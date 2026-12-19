@@ -752,7 +752,7 @@ describe("SettingsPanel — books shown as (issue #207)", () => {
     ).toEqual(["Covers", "Rows"]);
     expect(within(group).getByRole("radio", { name: "Covers" })).toBeChecked();
     expect(group).toHaveAccessibleDescription(
-      "Covers puts your books on a shelf above your articles. Rows lists them with your articles.",
+      "Covers puts your books on a shelf of covers. Rows lists them one per row, like your articles.",
     );
   });
 

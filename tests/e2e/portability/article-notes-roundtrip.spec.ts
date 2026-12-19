@@ -137,14 +137,14 @@ test.describe("article notes ride the export/import workflow (issue #211)", () =
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 collections.",
+      "This bundle contains 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 lists.",
     );
     // No detached-note warning: the note's article rides the bundle.
     await expect(preview).not.toContainText("article note will be skipped");
 
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 collections.",
+      "Imported 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
     // Close the modal settings panel — everything behind a showModal()
