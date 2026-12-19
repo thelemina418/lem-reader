@@ -3,9 +3,24 @@
 // a PDF or EPUB and saving it: the Contents it will have, as a tree, with
 // the reader's edits. Keyboard and screen-reader first: nested lists with an
 // Edit disclosure on each row, every change a plain button (no drag), and
-// each change announced. Edits are held by the Add dialog; this component
+// each change announced. Edits are held by the host (the Add dialog, or
+// Reprocess book for a PDF book already in the library); this component
 // renders the tree for them and reports changes.
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+//
+// A long book can list a hundred entries, so the common changes are one
+// step: each chapter row has Merge up, each heading of a PDF book has Make
+// chapter, and while a row's Edit button has focus, M and S do the same
+// (keys active only on the focused row, WCAG 2.1.4), arrows move between
+// rows, and Undo (Ctrl+Z) takes back the last change.
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { StatusRegion } from "../../ui/StatusRegion";
 import {
   blockKey,
@@ -31,7 +46,17 @@ export interface ContentsReviewProps {
   readonly disabled?: boolean;
   /** The heading, focused when the review opens. */
   readonly headingRef?: React.Ref<HTMLHeadingElement>;
+  /** Offer heading changes (rename, level, remove, make a line a heading)?
+   * Off for a book already in the library, whose heading changes are
+   * corrections made in the correction view; chapter changes stay. */
+  readonly headingEdits?: boolean;
+  /** What the opening paragraph says the document will be saved as. */
+  readonly about?: string;
 }
+
+const UNDO_LIMIT = 200;
+const isMac = (): boolean =>
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** "Level 1" is the top of the Contents (an h2). */
 const levelName = (level: number): string => `Level ${level - 1}`;
@@ -75,6 +100,8 @@ function withHeading(edits: ReviewEdits, key: string, patch: HeadingEdit | null)
   return { ...edits, headings };
 }
 
+const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
 const toggled = <T,>(set: ReadonlySet<T>, value: T, on: boolean): Set<T> => {
   const next = new Set(set);
   if (on) next.add(value);
@@ -89,13 +116,19 @@ export function ContentsReview({
   reason,
   disabled = false,
   headingRef,
+  headingEdits = true,
+  about,
 }: ContentsReviewProps) {
   const ids = useId();
   const tree = useMemo(() => reviewTree(doc, edits), [doc, edits]);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [query, setQuery] = useState("");
+  const [showHeadings, setShowHeadings] = useState(true);
   const sectionRef = useRef<HTMLElement>(null);
+  // Undo: the edits before each change, with what the change was.
+  const [history, setHistory] = useState<readonly { edits: ReviewEdits; message: string }[]>([]);
+  useEffect(() => setHistory([]), [doc]);
   const isBook = tree.kind === "book";
   const isPdfBook = doc.kind === "pdf" && doc.asBook;
   const title = doc.kind === "pdf" ? doc.article.provenance.title : effectiveBookTitle(doc.book);
@@ -105,6 +138,17 @@ export function ContentsReview({
    * button is its key; an action is `key|action`). A row that moved in the
    * tree remounts, so focus is found again after the render. */
   const change = (next: ReviewEdits, message: string, focusId?: string) => {
+    setHistory((h) => [...h.slice(-(UNDO_LIMIT - 1)), { edits, message }]);
+    apply(next, message, focusId);
+  };
+  const undo = () => {
+    const last = history[history.length - 1];
+    if (last === undefined || disabled) return;
+    setHistory(history.slice(0, -1));
+    const focused = document.activeElement as HTMLElement | null;
+    apply(last.edits, `Undone: ${last.message}`, focused?.dataset.focusId);
+  };
+  const apply = (next: ReviewEdits, message: string, focusId?: string) => {
     onChange(next);
     setAnnouncement(message);
     requestAnimationFrame(() => {
@@ -134,11 +178,101 @@ export function ContentsReview({
       aria-label={`Edit ${label}`}
       disabled={disabled}
       data-focus-id={key}
+      data-row={key}
+      aria-keyshortcuts={shortcuts.get(key)}
       onClick={() => setOpenKey(openKey === key ? null : key)}
     >
       Edit
     </button>
   );
+
+  const chapterLabel = (c: ChapterRow) => shown(c.title, c.defaultTitle);
+
+  /** Merge chapter `n` into the one before it; focus goes to `focusId`. */
+  const mergeUp = (n: number, focusId: string) => {
+    const chapter = tree.chapters[n]!;
+    const previous = tree.chapters[n - 1]!;
+    const block = chapter.startBlock!;
+    setOpenKey(null);
+    change(
+      {
+        ...edits,
+        startsAdded: toggled(edits.startsAdded, block, false),
+        startsRemoved: toggled(edits.startsRemoved, block, true),
+      },
+      `${chapterLabel(chapter)} is now part of ${chapterLabel(previous)}.`,
+      focusId,
+    );
+  };
+  const canMergeUp = (n: number): boolean => {
+    const chapter = tree.chapters[n];
+    return chapter !== undefined && chapter.canMerge && chapter.startBlock !== null && n > 0;
+  };
+  /** Focus after a quick merge: the chapter that came next, so the reader
+   * can go on down the list; at the end, the chapter merged into. */
+  const afterMerge = (n: number): string => tree.chapters[n + 1]?.key ?? tree.chapters[n - 1]!.key;
+
+  const startChapter = (row: HeadingRow) => {
+    setOpenKey(null);
+    change(
+      {
+        ...edits,
+        startsAdded: toggled(edits.startsAdded, row.block, true),
+        startsRemoved: toggled(edits.startsRemoved, row.block, false),
+      },
+      `A chapter now starts at ${shown(row.text, row.originalText)}.`,
+      `s${row.block}`,
+    );
+  };
+  const startBlocks = new Set(tree.chapters.map((c) => c.startBlock));
+  const canStart = (row: HeadingRow): boolean =>
+    isPdfBook && row.canStartChapter && !startBlocks.has(row.block);
+
+  // Every row's key → what a single key does on it.
+  const rowActions = new Map<string, { merge?: number; start?: HeadingRow }>();
+  tree.chapters.forEach((chapter, n) => {
+    if (canMergeUp(n)) rowActions.set(chapter.key, { merge: n });
+    for (const row of chapter.headings) if (canStart(row)) rowActions.set(row.key, { start: row });
+  });
+  const shortcuts = new Map<string, string>();
+  for (const [key, action] of rowActions)
+    shortcuts.set(key, action.merge !== undefined ? "M" : "S");
+
+  const onTreeKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    const key = target.dataset.row;
+    if (key === undefined || disabled) return;
+    const rows = [...(sectionRef.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const at = rows.indexOf(target);
+    const go = (i: number) => {
+      e.preventDefault();
+      rows[Math.max(0, Math.min(rows.length - 1, i))]?.focus();
+    };
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "ArrowDown") return go(at + 1);
+    if (e.key === "ArrowUp") return go(at - 1);
+    if (e.key === "Home") return go(0);
+    if (e.key === "End") return go(rows.length - 1);
+    const action = rowActions.get(key);
+    const letter = e.key.toLowerCase();
+    if (letter === "m" && action?.merge !== undefined) {
+      e.preventDefault();
+      mergeUp(action.merge, afterMerge(action.merge));
+    } else if (letter === "s" && action?.start !== undefined) {
+      e.preventDefault();
+      startChapter(action.start);
+    }
+  };
+
+  const onSectionKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.matches("input[type=text], textarea")) return; // native undo
+    if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+      if (history.length === 0) return;
+      e.preventDefault();
+      undo();
+    }
+  };
 
   function headingItem(node: Node): ReactNode {
     const { row } = node;
@@ -161,6 +295,18 @@ export function ContentsReview({
                     .join(" · ")}
             </span>
           </span>
+          {canStart(row) && (
+            <button
+              type="button"
+              className="btn btn-quiet contents-review-quick"
+              disabled={disabled}
+              aria-label={`Start a chapter at ${label}`}
+              aria-keyshortcuts="S"
+              onClick={() => startChapter(row)}
+            >
+              Make chapter
+            </button>
+          )}
           {editButton(row.key, label)}
         </div>
         {openKey === row.key && (
@@ -170,7 +316,7 @@ export function ContentsReview({
             role="group"
             aria-label={`Edit ${label}`}
           >
-            {!row.removed && (
+            {headingEdits && !row.removed && (
               <>
                 <label htmlFor={`${ids}-name-${row.key}`}>Heading text</label>
                 <input
@@ -196,7 +342,7 @@ export function ContentsReview({
               </>
             )}
             <div className="contents-review-actions">
-              {!row.removed && (
+              {headingEdits && !row.removed && (
                 <>
                   <button
                     type="button"
@@ -236,7 +382,7 @@ export function ContentsReview({
                   </button>
                 </>
               )}
-              {row.added ? (
+              {!headingEdits ? null : row.added ? (
                 <button
                   type="button"
                   className="btn btn-quiet"
@@ -272,29 +418,23 @@ export function ContentsReview({
                   {row.removed ? "Put back in Contents" : "Remove from Contents"}
                 </button>
               )}
-              {isPdfBook && row.canStartChapter && !isStart && (
+              {canStart(row) && (
                 <button
                   type="button"
                   className="btn btn-quiet"
                   disabled={disabled}
-                  onClick={() => {
-                    setOpenKey(null);
-                    change(
-                      {
-                        ...edits,
-                        startsAdded: toggled(edits.startsAdded, row.block, true),
-                        startsRemoved: toggled(edits.startsRemoved, row.block, false),
-                      },
-                      `A chapter now starts at ${label}.`,
-                      `s${row.block}`,
-                    );
-                  }}
+                  onClick={() => startChapter(row)}
                 >
                   Start a chapter here
                 </button>
               )}
             </div>
-            {isStart && !row.removed && (
+            {!headingEdits && !canStart(row) && (
+              <p className="contents-review-note">
+                Rename headings or change their levels in the correction view.
+              </p>
+            )}
+            {headingEdits && isStart && !row.removed && (
               <p className="contents-review-note" id={`${ids}-start-${row.key}`}>
                 A chapter starts here. Merge the chapter to take it out of the Contents.
               </p>
@@ -322,6 +462,18 @@ export function ContentsReview({
                   : "Chapter"}
             </span>
           </span>
+          {canMergeUp(n) && previous && (
+            <button
+              type="button"
+              className="btn btn-quiet contents-review-quick"
+              disabled={disabled}
+              aria-label={`Merge ${label} into ${chapterLabel(previous)}`}
+              aria-keyshortcuts="M"
+              onClick={() => mergeUp(n, afterMerge(n))}
+            >
+              Merge up
+            </button>
+          )}
           {editButton(chapter.key, label)}
         </div>
         {openKey === chapter.key && (
@@ -355,24 +507,12 @@ export function ContentsReview({
               </>
             )}
             <div className="contents-review-actions">
-              {chapter.canMerge && chapter.startBlock !== null && previous && (
+              {canMergeUp(n) && previous && (
                 <button
                   type="button"
                   className="btn btn-quiet"
                   disabled={disabled}
-                  onClick={() => {
-                    const block = chapter.startBlock!;
-                    setOpenKey(null);
-                    change(
-                      {
-                        ...edits,
-                        startsAdded: toggled(edits.startsAdded, block, false),
-                        startsRemoved: toggled(edits.startsRemoved, block, true),
-                      },
-                      `${label} is now part of ${shown(previous.title, previous.defaultTitle)}.`,
-                      previous.key,
-                    );
-                  }}
+                  onClick={() => mergeUp(n, previous.key)}
                 >
                   Merge into previous chapter
                 </button>
@@ -402,7 +542,7 @@ export function ContentsReview({
             )}
           </div>
         )}
-        {chapter.headings.length > 0 && !chapter.leftOut && (
+        {showHeadings && chapter.headings.length > 0 && !chapter.leftOut && (
           <ul>{nest(chapter.headings).map(headingItem)}</ul>
         )}
       </li>
@@ -417,6 +557,7 @@ export function ContentsReview({
       aria-labelledby={`${ids}-title`}
       ref={sectionRef}
       aria-describedby={`${ids}-about`}
+      onKeyDown={onSectionKeyDown}
     >
       <h3 id={`${ids}-title`} tabIndex={-1} ref={headingRef}>
         Review contents
@@ -424,8 +565,8 @@ export function ContentsReview({
       <div id={`${ids}-about`} className="contents-review-about">
         {reason !== null && <p className="contents-review-reason">{reason}</p>}
         <p className="meta">
-          {title} will be added as {isBook ? "a book" : "an article"}. Changes to headings are saved
-          as corrections, so you can undo them later with Restore original.
+          {about ??
+            `${title} will be added as ${isBook ? "a book" : "an article"}. Changes to headings are saved as corrections, so you can undo them later with Restore original.`}
         </p>
       </div>
 
@@ -461,65 +602,107 @@ export function ContentsReview({
         </fieldset>
       )}
 
+      <div className="contents-review-toolbar">
+        <p className="contents-review-count" aria-live="off">
+          {isBook ? count(tree.chapters.filter((c) => !c.leftOut).length, "chapter") : null}
+          {isBook ? " · " : null}
+          {count(
+            isBook
+              ? tree.chapters.reduce((n, c) => n + c.headings.length, 0)
+              : tree.headings.length,
+            "heading",
+          )}
+        </p>
+        {isBook && (
+          <label className="contents-review-toggle">
+            <input
+              type="checkbox"
+              checked={showHeadings}
+              onChange={(e) => setShowHeadings(e.target.checked)}
+            />
+            Show headings inside chapters
+          </label>
+        )}
+        <button
+          type="button"
+          className="btn btn-quiet"
+          disabled={disabled || history.length === 0}
+          aria-keyshortcuts={isMac() ? "Meta+Z" : "Control+Z"}
+          aria-describedby={`${ids}-keys`}
+          onClick={undo}
+        >
+          Undo
+        </button>
+        <p className="contents-review-keys meta" id={`${ids}-keys`}>
+          On a row: ↑ ↓ move
+          {isPdfBook
+            ? ", M merges a chapter into the one before, S starts a chapter at a heading"
+            : ""}
+          . {isMac() ? "⌘Z" : "Ctrl+Z"} undoes.
+        </p>
+      </div>
+
       {isBook ? (
-        <ol className="contents-review-tree" aria-label="Chapters">
+        <ol className="contents-review-tree" aria-label="Chapters" onKeyDown={onTreeKeyDown}>
           {tree.chapters.map(chapterItem)}
         </ol>
       ) : tree.headings.length > 0 ? (
-        <ul className="contents-review-tree" aria-label="Contents">
+        <ul className="contents-review-tree" aria-label="Contents" onKeyDown={onTreeKeyDown}>
           {nest(tree.headings).map(headingItem)}
         </ul>
       ) : (
         <p className="meta">No headings were found. Turn a line into a heading below.</p>
       )}
 
-      <details className="contents-review-lines">
-        <summary>Turn a line into a heading</summary>
-        <label htmlFor={`${ids}-find`}>Find a line</label>
-        <input
-          id={`${ids}-find`}
-          type="text"
-          autoComplete="off"
-          value={query}
-          disabled={disabled}
-          aria-describedby={`${ids}-find-help`}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <p className="meta" id={`${ids}-find-help`}>
-          Type words from a short line, such as a title the PDF printed as plain text.
-        </p>
-        {query.trim().length > 0 && candidates.length === 0 && (
-          <p className="meta">No short line has those words.</p>
-        )}
-        {candidates.length > 0 && (
-          <ul className="contents-review-candidates" aria-label="Lines found">
-            {candidates.map((line) => {
-              const key = blockKey(line.doc, line.block);
-              return (
-                <li key={key} className="contents-review-row">
-                  <span className="contents-review-title">{line.text}</span>
-                  <button
-                    type="button"
-                    className="btn btn-quiet"
-                    disabled={disabled}
-                    aria-label={`Make “${line.text}” a heading`}
-                    onClick={() => {
-                      setQuery("");
-                      change(
-                        withHeading(edits, key, { added: true, level: 2 }),
-                        `${line.text} is now a heading at Level 1.`,
-                        key,
-                      );
-                    }}
-                  >
-                    Make heading
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </details>
+      {headingEdits && (
+        <details className="contents-review-lines">
+          <summary>Turn a line into a heading</summary>
+          <label htmlFor={`${ids}-find`}>Find a line</label>
+          <input
+            id={`${ids}-find`}
+            type="text"
+            autoComplete="off"
+            value={query}
+            disabled={disabled}
+            aria-describedby={`${ids}-find-help`}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <p className="meta" id={`${ids}-find-help`}>
+            Type words from a short line, such as a title the PDF printed as plain text.
+          </p>
+          {query.trim().length > 0 && candidates.length === 0 && (
+            <p className="meta">No short line has those words.</p>
+          )}
+          {candidates.length > 0 && (
+            <ul className="contents-review-candidates" aria-label="Lines found">
+              {candidates.map((line) => {
+                const key = blockKey(line.doc, line.block);
+                return (
+                  <li key={key} className="contents-review-row">
+                    <span className="contents-review-title">{line.text}</span>
+                    <button
+                      type="button"
+                      className="btn btn-quiet"
+                      disabled={disabled}
+                      aria-label={`Make “${line.text}” a heading`}
+                      onClick={() => {
+                        setQuery("");
+                        change(
+                          withHeading(edits, key, { added: true, level: 2 }),
+                          `${line.text} is now a heading at Level 1.`,
+                          key,
+                        );
+                      }}
+                    >
+                      Make heading
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </details>
+      )}
       <StatusRegion className="contents-review-status">{announcement}</StatusRegion>
     </section>
   );

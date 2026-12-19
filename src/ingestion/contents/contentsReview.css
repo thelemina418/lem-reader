@@ -90,6 +90,40 @@
   cursor: pointer;
 }
 
+/* Above the tree: counts, the chapters-only switch, Undo and the keys.
+   Undo stays in reach a hundred rows down because the tree scrolls in its
+   own box below the toolbar (.contents-review-tree), never under it: a
+   sticky toolbar covered the rows scrolled beneath it (WCAG 2.5.8). */
+.contents-review-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  padding-block: var(--space-xs);
+  background: var(--surface-raised);
+}
+.contents-review-count {
+  margin: 0;
+  margin-inline-end: auto;
+  font: 600 14px/1.45 var(--font-ui);
+  color: var(--ink);
+}
+.contents-review-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--touch);
+  font: 14px/1.45 var(--font-ui);
+  color: var(--ink);
+}
+.contents-review-keys {
+  flex-basis: 100%;
+  margin: 0;
+}
+.contents-review-quick {
+  flex: none;
+}
+
 /* The tree: nested lists, indentation and a hairline per level. */
 .contents-review-tree,
 .contents-review-tree ul,
@@ -100,6 +134,9 @@
 }
 .contents-review-tree {
   border-top: 1px solid var(--hairline);
+  max-height: min(60dvh, 40rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .contents-review-tree ul {
   margin-inline-start: var(--space-md);

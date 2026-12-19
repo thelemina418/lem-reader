@@ -36,7 +36,9 @@ import {
   type LevelEntry,
 } from "./chapterLevels";
 import {
+  choiceFromPlan,
   OPENING_PAGES_TITLE,
+  planFromChoice,
   plannedChapters,
   splitPdfBook,
   type PdfBookPlan,
@@ -330,6 +332,57 @@ export function pdfBookPlan(
 function chapterTitle(edits: ReviewEdits, key: string, fallback: string): string {
   const named = edits.chapterTitles.get(key)?.trim();
   return named !== undefined && named.length > 0 ? named : fallback;
+}
+
+/**
+ * A book's saved PDF chapter choice as review edits over a (fresh) ingest
+ * of its original file, so Contents review reopens where the reader left
+ * it. Each saved start is found again by its text, as Reprocessing finds
+ * it; one that can't be found is dropped, its pages joining the chapter
+ * before. Heading edits are not seeded: for a book in the library they are
+ * corrections, which live in the correction view.
+ */
+export function editsFromChoice(
+  doc: Extract<ReviewDocument, { kind: "pdf" }>,
+  choice: ChapterChoice | undefined,
+): ReviewEdits {
+  if (choice?.kind !== "pdf") return NO_EDITS;
+  const plan = planFromChoice(doc.article, choice);
+  const level = choice.level;
+  const defaults = new Set(
+    chapterStartsAt(levelEntries(doc, NO_EDITS), level).map((s) => s.blockIndex),
+  );
+  const chosen = new Set(plan.starts.map((s) => s.blockIndex));
+  const bounds: ReviewEdits = {
+    ...NO_EDITS,
+    level,
+    startsAdded: new Set([...chosen].filter((b) => !defaults.has(b))),
+    startsRemoved: new Set([...defaults].filter((b) => !chosen.has(b))),
+  };
+  // The titles the boundaries alone give, to tell the reader's names apart.
+  const { defaultTitles } = pdfBookPlan(doc, bounds);
+  const chapterTitles = new Map<string, string>();
+  const leftOut = new Set<string>();
+  for (const start of plan.starts) {
+    const key = `s${start.blockIndex}`;
+    if (start.title !== defaultTitles.get(key)) chapterTitles.set(key, start.title);
+    if (start.leftOut === true) leftOut.add(key);
+  }
+  if (defaultTitles.has("open") && plan.opening !== undefined) {
+    if (plan.opening.title !== defaultTitles.get("open"))
+      chapterTitles.set("open", plan.opening.title);
+    if (plan.opening.leftOut === true) leftOut.add("open");
+  }
+  return { ...bounds, chapterTitles, leftOut };
+}
+
+/** A PDF book's chapter choice for these edits (what Reprocessing divides
+ * the re-read PDF by). */
+export function choiceFromEdits(
+  doc: Extract<ReviewDocument, { kind: "pdf" }>,
+  edits: ReviewEdits,
+): ChapterChoice {
+  return choiceFromPlan(doc.article, pdfBookPlan(doc, edits).plan);
 }
 
 /** The Contents tree the document will have with these edits. */

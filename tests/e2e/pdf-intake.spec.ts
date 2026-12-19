@@ -128,6 +128,11 @@ async function uploadPdf(
     mimeType: "application/pdf",
     buffer: bytes,
   });
+  // These flows add the PDF as one article. An outlined PDF suggests Book
+  // once its outline is read, which can land before or after the click
+  // (it did in WebKit CI); choosing Article first is the reader's own
+  // choice, which a late suggestion never overrides.
+  await page.getByRole("radio", { name: "Article", exact: true }).check();
   await page.getByRole("button", { name: /add file/i }).click();
   // Issue #208 — a PDF with uncertain headings opens Contents review first;
   // these flows are about the article itself, so they add it as read.

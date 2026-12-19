@@ -12,6 +12,7 @@ import {
   graphemeLength,
   mainTextLength,
   resolveQuoteSelector,
+  type TextQuoteSelector,
 } from "../normalizeText";
 import { fromLegacyEndPin, inNotesOffset, isFinishedOffset } from "../../reader/readingPosition";
 import type { CanonicalArticle } from "../types";
@@ -21,6 +22,23 @@ import type { Correction } from "../schema";
 
 const QUOTE_LENGTH = 48;
 
+/** Is `offset` a finished position in `from` (its main text read to the
+ * end, the legacy notes-end pin included)? */
+export function isFinishedPosition(from: CanonicalArticle, offset: number): boolean {
+  const mainEnd = mainTextLength(from);
+  const saveOffset = fromLegacyEndPin(offset, mainEnd, graphemeLength(from));
+  return !inNotesOffset(saveOffset, mainEnd) && isFinishedOffset(saveOffset, mainEnd);
+}
+
+/** The text that follows `offset` in `from`, as the quote that finds it
+ * again elsewhere; null at the very end. */
+export function forwardQuote(from: CanonicalArticle, offset: number): TextQuoteSelector | null {
+  const total = graphemeLength(from);
+  const start = Math.min(offset, total);
+  const end = Math.min(total, start + QUOTE_LENGTH);
+  return end > start ? deriveQuoteSelector(from, { start, end }) : null;
+}
+
 /** Carry `offset` (in `from`'s coordinates) into `to`; null when its text
  * can't be found confidently. */
 export function carryOffset(
@@ -29,17 +47,13 @@ export function carryOffset(
   offset: number,
 ): number | null {
   if (from === to) return offset;
-  const total = graphemeLength(from);
-  const mainEnd = mainTextLength(from);
-  const saveOffset = fromLegacyEndPin(offset, mainEnd, total);
-  if (!inNotesOffset(saveOffset, mainEnd) && isFinishedOffset(saveOffset, mainEnd)) {
-    return mainTextLength(to);
-  }
+  if (isFinishedPosition(from, offset)) return mainTextLength(to);
   if (offset === 0) return 0;
+  const quote = forwardQuote(from, offset);
+  if (quote === null) return Math.min(offset, graphemeLength(to));
+  const total = graphemeLength(from);
   const start = Math.min(offset, total);
   const end = Math.min(total, start + QUOTE_LENGTH);
-  if (end <= start) return Math.min(offset, graphemeLength(to));
-  const quote = deriveQuoteSelector(from, { start, end });
   const resolved = resolveQuoteSelector(to, quote, { start, end });
   return typeof resolved === "string" ? null : resolved.start;
 }
