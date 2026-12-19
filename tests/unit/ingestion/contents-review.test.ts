@@ -11,6 +11,8 @@ import {
   NO_EDITS,
   blockKey,
   buildReviewSave,
+  choiceFromEdits,
+  editsFromChoice,
   hasEdits,
   headingsUncertain,
   lineCandidates,
@@ -246,6 +248,49 @@ describe("saving a PDF book", () => {
       "0:Crossing at the ford",
     ]);
     expect(save.corrections.size).toBe(1);
+  });
+});
+
+describe("reopening a saved PDF book's chapters", () => {
+  const pdfBook = asBook as Extract<ReviewDocument, { kind: "pdf" }>;
+  const savedChoice = (edits: ReviewEdits) => {
+    const save = buildReviewSave(asBook, edits, meta);
+    if (save.kind !== "book") throw new Error("expected a book");
+    return BookSchema.parse(save.book).chapterChoice;
+  };
+
+  it("opens on the defaults for a book saved without changes, or with no choice", () => {
+    expect(reviewTree(asBook, editsFromChoice(pdfBook, savedChoice(NO_EDITS)))).toEqual(
+      reviewTree(asBook, NO_EDITS),
+    );
+    expect(editsFromChoice(pdfBook, undefined)).toBe(NO_EDITS);
+  });
+
+  it("shows merges, added starts, names and leave-outs as the reader left them", () => {
+    const edits = withEdits({
+      startsRemoved: new Set([6]),
+      startsAdded: new Set([3]),
+      chapterTitles: new Map([
+        ["s1", "Rivers"],
+        ["open", "Front matter"],
+      ]),
+      leftOut: new Set(["s8"]),
+    });
+    const reopened = editsFromChoice(pdfBook, savedChoice(edits));
+    const shape = (e: ReviewEdits) =>
+      reviewTree(asBook, e).chapters.map((c) => [c.key, c.title, c.leftOut]);
+    expect(shape(reopened)).toEqual(shape(edits));
+    expect(shape(reopened)).toEqual([
+      ["open", "Front matter", false],
+      ["s1", "Rivers", false],
+      ["s3", "At the ford", false],
+      ["s8", "Notes on Sources", true],
+    ]);
+  });
+
+  it("turns the edits back into the chapter choice Reprocessing divides by", () => {
+    const edits = withEdits({ startsRemoved: new Set([6, 8]) });
+    expect(choiceFromEdits(pdfBook, edits)).toEqual(savedChoice(edits));
   });
 });
 

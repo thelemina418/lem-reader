@@ -988,7 +988,11 @@ export function AddDialog({
   // SettingsPanel L349-353 lesson). Every non-submitting control is
   // type="button".
   return (
-    <dialog ref={dialogRef} className="add-dialog" aria-labelledby="add-dialog-title">
+    <dialog
+      ref={dialogRef}
+      className={reviewMode ? "add-dialog is-reviewing" : "add-dialog"}
+      aria-labelledby="add-dialog-title"
+    >
       <div className="add-dialog-inner">
         <h2 id="add-dialog-title">
           {destination !== null
