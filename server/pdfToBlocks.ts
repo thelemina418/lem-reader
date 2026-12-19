@@ -1443,13 +1443,26 @@ export type PdfTitleSource = Exclude<PdfTitleChainSource, "filename" | "neutral"
 export const TITLE_PAGE_MAX_WORDS = 15;
 /** Two lines within this fraction of each other's size are the same size. */
 const TITLE_PAGE_SIZE_TIE_RATIO = 0.005;
+/** Contact details (an email address or a phone number): a line of them
+ * under the largest line marks a letterhead (a résumé or a letter), whose
+ * largest line is the writer's name. */
+const CONTACT_DETAILS = /[^\s@]+@[^\s@]+\.[a-z]{2,}|\(?\b\d{3}\)?[\s.-]\d{3}[-.\s]\d{4}\b/i;
+/** An issue number ("Issue #2", "Issue No. 14"): a page that names one is a
+ * periodical's cover, whose largest line is a headline, not its title. No
+ * leading word boundary: extraction can glue the masthead onto the issue line
+ * ("SOCIALISTREVOLUTIONIssue #2"). */
+const PERIODICAL_ISSUE = /issue\s*(?:#|no\.\s*)\d+/i;
 
 /**
  * The title printed on the title page: on the first page with text, the
  * single largest line, set at least headingFontRatio × the body size, of at
  * most TITLE_PAGE_MAX_WORDS words, and sane. A tie for the largest line names
  * nothing. Only the first page is read: a larger line later in the document
- * ("Contents") is never the title.
+ * ("Contents") is never the title. The calibration replay showed three shapes
+ * where the largest line is not the title, and the tier names nothing for
+ * them: a line ending in a colon (cut off before its subtitle), a line over
+ * contact details (a letterhead's name), and a page naming an issue number (a
+ * periodical cover's headline).
  */
 function titlePageTitle(drafts: readonly DraftBlock[], bodyFontSize: number): string | undefined {
   const lines = drafts.filter((d) => d.kind !== "unsupported" && (d.text ?? "").trim() !== "");
@@ -1462,6 +1475,10 @@ function titlePageTitle(drafts: readonly DraftBlock[], bodyFontSize: number): st
   if (largestSize < bodyFontSize * PDF_THRESHOLDS.headingFontRatio) return undefined;
   const title = saneTitle(largest[0]!.text);
   if (title === undefined || title.split(" ").length > TITLE_PAGE_MAX_WORDS) return undefined;
+  if (title.endsWith(":")) return undefined;
+  const next = onPage[onPage.indexOf(largest[0]!) + 1];
+  if (next !== undefined && CONTACT_DETAILS.test(next.text ?? "")) return undefined;
+  if (onPage.some((d) => d !== largest[0] && PERIODICAL_ISSUE.test(d.text ?? ""))) return undefined;
   return title;
 }
 

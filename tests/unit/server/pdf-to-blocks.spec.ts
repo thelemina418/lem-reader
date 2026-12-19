@@ -1005,4 +1005,45 @@ describe("pdfToBlocks — the document title chain (issue #188)", () => {
       }),
     ).toEqual({ title: undefined, source: undefined });
   });
+
+  // Title replay guards (issue #188 calibration): each case below misfired
+  // on a real corpus PDF and the tier now abstains for it.
+  it("a largest line ending in a colon is cut off before its subtitle: no title", async () => {
+    // A LaTeX white paper sets "A Science of Reality:" over its subtitle.
+    expect(
+      await titleOf({
+        pages: [
+          page([
+            sized(760, 24.8, "A Science of Reality:"),
+            sized(730, 17.2, "Observers and Traces"),
+          ]),
+        ],
+      }),
+    ).toEqual({ title: undefined, source: undefined });
+  });
+
+  it("a name over a line of contact details is a letterhead, not a title", async () => {
+    // A résumé or letter heads its first page with the writer's name.
+    const letterhead = (contact: string) =>
+      page([sized(760, 14.4, "Jordan Example Person"), body(740, contact)]);
+    expect(
+      await titleOf({ pages: [letterhead("Springfield | jordan@example.org | Portfolio")] }),
+    ).toEqual({ title: undefined, source: undefined });
+    expect(await titleOf({ pages: [letterhead("Springfield | (555) 010-0199")] })).toEqual({
+      title: undefined,
+      source: undefined,
+    });
+  });
+
+  it("a periodical cover's headline is not its title: the page names an issue", async () => {
+    // A newspaper front page: masthead and dateline, then a huge headline.
+    // Extraction can glue the masthead onto the dateline, as in the second.
+    for (const dateline of ["Issue #2 | Sept. / Oct. 2017", "THE CALM GAZETTEIssue No. 14"]) {
+      expect(
+        await titleOf({
+          pages: [page([body(770, dateline), sized(740, 36, "Which Side Are You On?")])],
+        }),
+      ).toEqual({ title: undefined, source: undefined });
+    }
+  });
 });
