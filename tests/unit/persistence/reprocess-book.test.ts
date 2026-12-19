@@ -505,6 +505,198 @@ describe("reprocessing a PDF book (issue #208)", () => {
     expect(after.chapterChoice).toEqual(choice);
   });
 
+  // Issue #237 — a chapter merged into the one before it: its text still
+  // exists, now inside the chapter it joined, so its highlights go there.
+  describe("carrying a merged or split chapter's reader data (issue #237)", () => {
+    /** Re-divide the saved book with `startsRemoved` / `startsAdded` block
+     * starts changed from the saved choice (Change chapters). */
+    async function changeChapters(bookId: string, change: { remove?: number[]; add?: number[] }) {
+      const { choiceFromEdits, editsFromChoice } =
+        await import("../../../src/ingestion/contents/contentsReviewModel");
+      const { carryPdfChoice } = await import("../../../src/ingestion/contents/chapterChoiceCarry");
+      const { evidence, pdfArticle } = await import("../ingestion/pdfBookFixture");
+      const { previewBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const { db } = await import("../../../src/persistence/db");
+      const saved = BookSchema.parse(await db.books.get(bookId));
+      const doc = {
+        kind: "pdf" as const,
+        article: pdfArticle(),
+        evidence: evidence(),
+        asBook: true,
+      };
+      const reopened = editsFromChoice(doc, saved.chapterChoice);
+      const startsRemoved = new Set([...reopened.startsRemoved, ...(change.remove ?? [])]);
+      const startsAdded = new Set([...reopened.startsAdded, ...(change.add ?? [])]);
+      for (const n of change.add ?? []) startsRemoved.delete(n);
+      const choice = choiceFromEdits(doc, { ...reopened, startsRemoved, startsAdded });
+      return previewBookReprocess(bookId, new File(["%PDF"], "calm.pdf"), async () => {
+        const split = carryPdfChoice({ article: doc.article, evidence: doc.evidence, choice });
+        return { book: split.book, articles: split.articles, assets: [] };
+      });
+    }
+
+    async function chapterArticle(id: string) {
+      const { db } = await import("../../../src/persistence/db");
+      return ArticleSchema.parse(await db.articles.get(id));
+    }
+
+    it("moves the merged chapter's confidently matched highlights and their notes into the chapter it joins", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const book = await addPdfBook();
+      const [, river, sea] = book.chapterArticleIds as [string, string, string, string];
+      await db.highlights.put(highlight("h-sea", await chapterArticle(sea), "past the salt marsh"));
+      await db.notes.put({
+        schemaVersion: 1,
+        id: "n-sea",
+        highlightId: "h-sea",
+        text: "Where the marsh begins.",
+        updatedAt: stamp,
+      });
+
+      const preview = await changeChapters(book.id, { remove: [6] });
+
+      expect(preview.highlightsMoved.map((m) => [m.highlightId, m.from, m.to])).toEqual([
+        ["h-sea", "The Sea", "The River"],
+      ]);
+      expect(preview.removed).toEqual([{ articleId: sea, title: "The Sea", highlightCount: 0 }]);
+      const label = preview.consequences.find((c) => c.kind === "chapter-removed")!.label;
+      expect(label).toMatch(/1 highlight .*moves? to “The River”/);
+
+      await applyBookReprocess(preview, { acceptConsequences: true });
+
+      const moved = await db.highlights.get("h-sea");
+      const riverNow = await chapterArticle(river);
+      expect(moved?.articleId).toBe(river);
+      expect(moved?.revision).toBe(riverNow.revision);
+      const { resolveQuoteSelector } = await import("../../../src/content/normalizeText");
+      expect(resolveQuoteSelector(riverNow, moved!.quote)).toEqual(moved!.position);
+      expect((await db.notes.get("n-sea"))?.highlightId).toBe("h-sea");
+    });
+
+    it("keeps a highlight it cannot place confidently a listed consequence that still needs acceptance", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const book = await addPdfBook();
+      const sea = book.chapterArticleIds[2]!;
+      const lost = highlight("h-lost", await chapterArticle(sea), "the salt marsh");
+      // Words the re-read book no longer has anywhere.
+      lost.quote = { prefix: "A passage ", exact: "the better ingest", suffix: " dropped." };
+      await db.highlights.bulkPut([
+        highlight("h-sea", await chapterArticle(sea), "past the salt marsh"),
+        lost,
+      ]);
+
+      const preview = await changeChapters(book.id, { remove: [6] });
+
+      expect(preview.highlightsMoved.map((m) => m.highlightId)).toEqual(["h-sea"]);
+      expect(preview.removed[0]?.highlightCount).toBe(1);
+      const label = preview.consequences.find((c) => c.kind === "chapter-removed")!.label;
+      expect(label).toMatch(/other 1 highlight/);
+      await expect(applyBookReprocess(preview)).rejects.toThrow(/Explicit acceptance/);
+      expect((await db.highlights.get("h-sea"))?.articleId).toBe(sea);
+
+      await applyBookReprocess(preview, { acceptConsequences: true });
+      expect(await db.highlights.get("h-lost")).toBeUndefined();
+      expect((await db.highlights.get("h-sea"))?.articleId).toBe(book.chapterArticleIds[1]);
+    });
+
+    it("re-anchors the reading position in the chapter the merged one joins", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const book = await addPdfBook();
+      const [, river, sea] = book.chapterArticleIds as [string, string, string, string];
+      const seaText = normalizeText(await chapterArticle(sea));
+      await db.location.bulkPut([
+        { schemaVersion: 1, articleId: river, revision: 1, graphemeOffset: 4, savedAt: stamp },
+        {
+          schemaVersion: 1,
+          articleId: sea,
+          revision: 1,
+          graphemeOffset: seaText.indexOf("past the salt"),
+          savedAt: "2026-02-01T00:00:00Z",
+        },
+      ]);
+
+      const preview = await changeChapters(book.id, { remove: [6] });
+      expect(preview.positionsMoved.map((m) => [m.from, m.to])).toEqual([["The Sea", "The River"]]);
+      const label = preview.consequences.find((c) => c.kind === "chapter-removed")!.label;
+      expect(label).toMatch(/reading position moves to “The River”/);
+
+      await applyBookReprocess(preview, { acceptConsequences: true });
+      const riverNow = await chapterArticle(river);
+      const { latestLocation } = await import("../../../src/persistence/readerRows");
+      const position = await latestLocation(river);
+      expect(position?.revision).toBe(riverNow.revision);
+      expect(position?.savedAt).toBe("2026-02-01T00:00:00Z");
+      expect(position?.graphemeOffset).toBe(normalizeText(riverNow).indexOf("past the salt"));
+    });
+
+    it("keeps the newest position when two merged chapters' positions land in one chapter", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const book = await addPdfBook();
+      const [, river, sea, notes] = book.chapterArticleIds as [string, string, string, string];
+      const at = async (id: string, text: string) =>
+        normalizeText(await chapterArticle(id)).indexOf(text);
+      await db.location.bulkPut([
+        {
+          schemaVersion: 1,
+          articleId: sea,
+          revision: 1,
+          graphemeOffset: await at(sea, "past the salt"),
+          savedAt: "2026-03-01T00:00:00Z",
+        },
+        {
+          schemaVersion: 1,
+          articleId: notes,
+          revision: 1,
+          graphemeOffset: await at(notes, "listed at the end"),
+          savedAt: "2026-02-01T00:00:00Z",
+        },
+      ]);
+
+      const preview = await changeChapters(book.id, { remove: [6, 8] });
+      expect(preview.positionsMoved.map((m) => m.from)).toEqual(["The Sea"]);
+      const labels = preview.consequences.filter((c) => c.kind === "chapter-removed");
+      expect(labels.map((c) => /reading position moves/.test(c.label))).toEqual([true, false]);
+
+      await applyBookReprocess(preview, { acceptConsequences: true });
+      const { latestLocation } = await import("../../../src/persistence/readerRows");
+      expect((await latestLocation(river))?.graphemeOffset).toBe(
+        normalizeText(await chapterArticle(river)).indexOf("past the salt"),
+      );
+    });
+
+    it("moves highlights in the part of a chapter that now starts a chapter of its own (a split)", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const book = await addPdfBook();
+      const river = book.chapterArticleIds[1]!;
+      const riverNow = await chapterArticle(river);
+      await db.highlights.bulkPut([
+        highlight("h-town", riverNow, "past the town"),
+        highlight("h-ford", riverNow, "when the water is low"),
+      ]);
+
+      // "At the ford" (block 3) becomes a chapter of its own.
+      const preview = await changeChapters(book.id, { add: [3] });
+
+      expect(preview.chaptersAfter).toContain("At the ford");
+      expect(preview.highlightsMoved.map((m) => [m.highlightId, m.from, m.to])).toEqual([
+        ["h-ford", "The River", "At the ford"],
+      ]);
+      expect(preview.highlights.map((h) => [h.highlightId, h.outcome])).toEqual([
+        ["h-town", "confident"],
+      ]);
+
+      await applyBookReprocess(preview, { acceptConsequences: true });
+      const ford = preview.added.find((c) => c.title === "At the ford")!.articleId;
+      expect((await db.highlights.get("h-ford"))?.articleId).toBe(ford);
+      expect((await db.highlights.get("h-town"))?.articleId).toBe(river);
+    });
+  });
+
   async function addPdfBook(unplaced?: UnplacedOutlineEntry[]) {
     const { saveBook } = await import("../../../src/persistence/booksStore");
     const { buildReviewSave, NO_EDITS } =

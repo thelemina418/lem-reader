@@ -190,7 +190,7 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                 disabled={busy}
                 headingRef={reviewHeadingRef}
                 headingEdits={false}
-                about={`Choose where the chapters of ${effectiveBookTitle(book)} begin. Nothing changes until you preview and apply. A chapter merged into another, or left out, leaves the book with its highlights and notes; the preview lists each one first.`}
+                about={`Choose where the chapters of ${effectiveBookTitle(book)} begin. Nothing changes until you preview and apply. A chapter merged into another keeps the highlights the chapter it joins can find, with their notes; a chapter left out leaves the book with its highlights and notes. The preview lists each one first.`}
               />
             )}
             <button
@@ -257,6 +257,27 @@ export function ReprocessBookDialog({ open, book, onSaved, onCancel }: Reprocess
                 )}
                 <CardChanges cards={preview.cards} />
                 <HighlightOutcomes highlights={preview.highlights} noun="book" />
+                {preview.highlightsMoved.length > 0 && (
+                  <details>
+                    <summary>
+                      Highlights moving to another chapter ({preview.highlightsMoved.length})
+                    </summary>
+                    <p>Their words are now in that chapter. Notes move with them.</p>
+                    <ul>
+                      {preview.highlightsMoved.map((move) => (
+                        <li key={move.highlightId}>
+                          “{move.exact.length > 120 ? `${move.exact.slice(0, 120)}…` : move.exact}”:
+                          from {move.from} to {move.to}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {preview.positionsMoved.map((move) => (
+                  <p key={move.fromArticleId}>
+                    Your reading position in {move.from} moves with its text to {move.to}.
+                  </p>
+                ))}
                 <CorrectionsOutcome
                   reapplied={preview.correctionsReapplied}
                   notApplied={preview.correctionsNotApplied}
