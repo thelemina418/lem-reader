@@ -107,6 +107,7 @@ import { firstFragmentExcerpt, fullQuoteDisplay } from "../../annotations/excerp
 import { hasNoteContent } from "../../annotations/noteText";
 import {
   derivationRowCount,
+  leadingHighlightIds,
   limitDerivation,
   LONG_REVIEW_LIST_ROWS,
   selectReviewSections,
@@ -121,7 +122,10 @@ import {
   type ReviewSort,
   type ReviewTypeFilter,
 } from "./reviewFilter";
-import { ShowMoreButton, useListBatch, useRevealFocus } from "../../ui/listBatch";
+import { LIST_BATCH, ShowMoreButton, useListBatch, useRevealFocus } from "../../ui/listBatch";
+import { LoadingAnnouncement } from "../../ui/loading/LoadingAnnouncement";
+import { LoadingCard } from "../../ui/loading/LoadingCard";
+import { useLoadingCard } from "../../ui/loading/useLoadingCard";
 import { formatIsoDate } from "../../ingestion/library/formatDate";
 import { useClassifiedReview } from "./useClassifiedReview";
 import { revealFocusedRow } from "./revealFocusedRow";
@@ -899,7 +903,36 @@ export function ReviewView({
   // (useClassifiedReview; null until it settles — the loading copy shows;
   // `pending` while a reload's spill-over completes). The cheap
   // filter/group/sort reruns per filter, sort or keystroke.
-  const { classified, pending } = useClassifiedReview(articles, highlights, notes, articleNotes);
+  //
+  // A first open resolves the rows the reader will see first — the first
+  // batch under the filters and sort it opens with — and shows them as soon
+  // as they are, fully classified. The sort never reads a resolution (only
+  // stored dates and positions), so those rows are already in their final
+  // order. A confidence filter does read it, so with one active nothing
+  // shows before the whole classification settles.
+  const resolveFirst = useCallback(
+    (provisional: ClassifiedReview) =>
+      effectiveFilters.confidence !== "all"
+        ? null
+        : leadingHighlightIds(
+            selectReviewSections(provisional, effectiveFilters, effectiveSort),
+            LIST_BATCH,
+          ),
+    [effectiveFilters, effectiveSort],
+  );
+  const { classified: classifiedNow, pending } = useClassifiedReview(
+    articles,
+    highlights,
+    notes,
+    articleNotes,
+    { resolveFirst },
+  );
+  // The loading card (CONTEXT.md) while the Notebook opens: only an open
+  // slow enough to notice shows it, and once up it stays its minimum time —
+  // the rows wait under it rather than flicker in beside it.
+  const opening = status === "loading" || (status === "ready" && classifiedNow === null);
+  const loadingCardShown = useLoadingCard(opening, "notebook", true) !== null;
+  const classified = loadingCardShown ? null : classifiedNow;
   const derivation = useMemo(
     () =>
       classified === null
@@ -1184,9 +1217,6 @@ export function ReviewView({
           library/drawer empties' anatomy. */}
       <StatusRegion>
         {announcement !== null && <p>{announcement}</p>}
-        {(status === "loading" || (status === "ready" && classified === null)) && (
-          <p>Opening your annotations…</p>
-        )}
         {status === "ready" && classified !== null && pending && <p>Updating your annotations…</p>}
         {status === "error" && (
           <>
@@ -1224,6 +1254,9 @@ export function ReviewView({
             <p>No annotations match these filters.</p>
           ))}
       </StatusRegion>
+      {/* The open's one announcement, made when the loading card appears
+          (a quick open announces nothing — the rows are the news). */}
+      <LoadingAnnouncement text={loadingCardShown ? "Opening your annotations…" : null} />
       {/* D10-08 filter row — the issue #210 search box + type select, the
           two clearly named single-select tag dimensions (issue #117) +
           article select + confidence select + sort select, AND-composed.
@@ -1422,6 +1455,7 @@ export function ReviewView({
           the reveal guarantee that goes with it — a focused row is always
           brought on screen (WebKit does not do it for a skipped card above
           the viewport; see revealFocusedRow). */}
+      {loadingCardShown && <LoadingCard text="Opening your annotations…" />}
       <div
         ref={listRef}
         className={
@@ -1436,7 +1470,11 @@ export function ReviewView({
       </div>
       <ShowMoreButton
         className="review-show-more"
-        remaining={derivationRowCount(shownDerivation) - derivationRowCount(drawnDerivation)}
+        remaining={
+          // While rows are still being checked the count would be short —
+          // the button waits until it can name the real remainder.
+          pending ? 0 : derivationRowCount(shownDerivation) - derivationRowCount(drawnDerivation)
+        }
         onShowMore={batch.showMore}
       />
       {/* Plan 10-05 curation wiring (+ issue #117's tags editor). All three

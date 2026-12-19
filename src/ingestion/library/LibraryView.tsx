@@ -123,6 +123,9 @@ import { completionTargetKey } from "../../content/completion";
 // Issue #3 — the ONE whole-library read model + its invalidation call.
 import { invalidateLibrarySnapshot } from "./librarySnapshot";
 import { useLibrarySnapshot } from "./useLibrarySnapshot";
+import { LoadingAnnouncement } from "../../ui/loading/LoadingAnnouncement";
+import { LoadingCard } from "../../ui/loading/LoadingCard";
+import { useLoadingCard } from "../../ui/loading/useLoadingCard";
 import { onLegacyDomain } from "../../channel/channel";
 import { holdsReaderContent } from "./readerContent";
 import { LegacyDomainNotice } from "./LegacyDomainNotice";
@@ -362,7 +365,13 @@ export function LibraryView({
   // partition loop are deleted — the snapshot module owns the load, the
   // partition (standaloneArticles/chaptersByBook, D12-01), and both folds
   // (latest-location, grapheme totals).
-  const { status, snapshot } = useLibrarySnapshot();
+  const { status: loadStatus, snapshot } = useLibrarySnapshot();
+  // The loading card (CONTEXT.md) while the library opens — a cold start;
+  // later visits start from the session snapshot. Once up it stays its
+  // minimum time, and the page reads as still loading under it, so the rows
+  // never flicker in beside it.
+  const loadingCardShown = useLoadingCard(loadStatus === "loading", "library", true) !== null;
+  const status = loadingCardShown && loadStatus === "ready" ? "loading" : loadStatus;
   // Issue #46 — the Legacy-domain notice: host rule × content rule (a pure
   // fold over THIS snapshot — no separate load) × the origin-only dismissal.
   const [legacyNoticeDismissed, setLegacyNoticeDismissed] = useState(isLegacyNoticeDismissed);
@@ -598,11 +607,10 @@ export function LibraryView({
   // StrictMode double-run re-restores identical values.
   //
   // reachedReadyRef (Issue #3): the load callback that used to set it is
-  // gone with the load effect — the ref now flips in this same
-  // ready-gated effect, BEFORE the session-snapshot reads, so the capture
-  // cleanup stays gated on "this mount painted a settled list" and the
-  // StrictMode simulated unmount (which runs before any async load
-  // settles) still skips.
+  // gone with the load effect — the ref flips in its own ready-gated
+  // effect, a frame later (see there), so the capture cleanup stays gated
+  // on "this mount painted a settled list" and the StrictMode simulated
+  // unmount still skips — even when the list is ready on the first commit.
   //
   // Ordering (Pitfall 5): scroll FIRST (clamped to the CURRENT list
   // height), THEN focus — never focus an off-screen row.
@@ -627,9 +635,20 @@ export function LibraryView({
   // communication). Row lookup uses the constant-template selector over
   // ids from validated records only (T-15-08) — used as a lookup key,
   // never interpolated into URLs or DOM.
+  // reachedReadyRef flips a frame after the list is ready, not in the same
+  // effects pass: a mount that starts from the session library snapshot is
+  // ready on its FIRST commit, and StrictMode's simulated unmount — which
+  // runs straight after that commit's effects — must not capture over the
+  // departure context this mount is about to restore.
   useEffect(() => {
     if (status !== "ready") return;
-    reachedReadyRef.current = true;
+    const frame = requestAnimationFrame(() => {
+      reachedReadyRef.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [status]);
+  useEffect(() => {
+    if (status !== "ready") return;
     // Issue #246 — a list shown in place owns its own arrival focus; the
     // sections' scroll + row restore does not apply to it.
     if (listId !== undefined) return;
@@ -658,12 +677,33 @@ export function LibraryView({
       const rect = rowLink.getBoundingClientRect();
       const intersectsViewport = rect.bottom > 0 && rect.top < window.innerHeight;
       rowLink.focus({ preventScroll: intersectsViewport });
+      restoredRowRef.current = rowSelector;
     } else {
       // Row gone — the truthful degrade (D14-05/D15-14).
       h1Ref.current?.focus();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- restore-on-ready arrival only; a mid-session view switch must not replay it (the [view] effect owns switches)
   }, [status]);
+
+  // A return starts from the session library snapshot, and the restore
+  // above lands on it at once; the fresh read behind it can still find the
+  // launched row gone (changed outside this page — another tab). Should the
+  // re-read take away the row the restore focused, and focus fall to the
+  // page with it, the row-gone degrade applies after all: h1 focus, default
+  // scroll. Focus the reader has moved on is never touched.
+  const restoredRowRef = useRef<string | null>(null);
+  useEffect(() => {
+    const rowSelector = restoredRowRef.current;
+    if (rowSelector === null) return;
+    const rowLink =
+      listRef.current?.querySelector(rowSelector) ?? shelfRef.current?.querySelector(rowSelector);
+    if (rowLink) return;
+    restoredRowRef.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      h1Ref.current?.focus();
+    }
+  }, [snapshot]);
 
   // Plan 14-02 Task 3 (D14-15) — the uniform h1 rule at its second trigger
   // point: every view switch announces via h1 focus. LibraryView does NOT
@@ -1360,7 +1400,6 @@ export function LibraryView({
           article route keeps its own byte-stable "Opening article…"
           copies. Direct child of main following the list region. */}
       <StatusRegion>
-        {status === "loading" && <p>Opening your library…</p>}
         {status === "error" && (
           <>
             <h2>Couldn&apos;t open your library.</h2>
@@ -1381,6 +1420,10 @@ export function LibraryView({
           reopens the dialog. Distinct from the load region above (its copy
           names the LIBRARY's load, issue #96); the deferred noticeShown
           fill guarantees the announcement is a genuine content change. */}
+      {/* The open's one announcement, made when the loading card appears
+          (a quick open announces nothing — the rows are the news). */}
+      <LoadingAnnouncement text={loadingCardShown ? "Opening your library…" : null} />
+      {loadingCardShown && <LoadingCard text="Opening your library…" />}
       <StatusRegion className="library-add-notice">
         {savedNotice !== null && noticeShown && <p>{savedNotice}</p>}
       </StatusRegion>

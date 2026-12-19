@@ -128,6 +128,10 @@ _Avoid_: refusal (for operation failures)
 The one polite, atomic live-region card that carries loading, error, and announcement copy on a surface. One per surface seam; it pre-exists so announcements are heard.
 _Avoid_: toast, notification, alert (for non-urgent states)
 
+**Loading card**:
+The quiet visual a surface shows while it opens — a small book leafing over above one line naming what is opening. It appears only when opening takes long enough to notice, and once shown it never flickers away. It is decorative: the surface's status region carries the words assistive tech hears, once.
+_Avoid_: spinner, skeleton, loader (for this visual)
+
 **Article tag**:
 A label attached to an article, used to organize the library and filter highlights by their article.
 _Avoid_: highlight tag (when the label belongs to the article)

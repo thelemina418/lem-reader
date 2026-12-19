@@ -177,6 +177,14 @@ async function waitForOpenedArticle(page: Page): Promise<void> {
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // The wipe deletes the database under the running app, and every test's
+  // first navigation (#/) is a same-document hash change — so without this
+  // the app would go on with the Dexie connection the delete force-closed.
+  // On WebKit the upload's save through that connection intermittently
+  // fails ("Something went wrong. Try again." with the dialog left open — the
+  // webkit deleteDatabase race other specs dodge with clear-rows). Leaving
+  // the document makes each test's first goto a fresh load on a fresh DB.
+  await page.goto("about:blank");
 });
 
 test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {

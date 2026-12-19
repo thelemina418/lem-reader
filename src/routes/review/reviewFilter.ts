@@ -334,6 +334,25 @@ export function classifyReviewEntries(
  * status). */
 export type ClassificationProgress = () => ClassifiedReview;
 
+/** The rows to resolve first (classifyReviewEntriesInSteps' `firstRows`). */
+export interface FirstRows {
+  readonly pick: (provisional: ClassifiedReview) => readonly string[] | null;
+  readonly onResolved: () => void;
+}
+
+/**
+ * The ids of the highlights among a derivation's first `count` rows, in row
+ * order — the rows a freshly opened list draws first.
+ */
+export function leadingHighlightIds(derivation: ReviewDerivation, count: number): string[] {
+  const ids: string[] = [];
+  const shown = limitDerivation(derivation, count);
+  for (const entry of [...shown.sections.flatMap((s) => s.entries), ...shown.orphanEntries]) {
+    if (entry.kind === "highlight") ids.push(entry.highlight.id);
+  }
+  return ids;
+}
+
 // ── Reuse across loads (issue #102 review: "a fresh, never-stale row") ──────
 // A snapshot load re-reads every row from IndexedDB as a new object, and
 // every curation commit reloads the snapshot. A highlight's classification
@@ -444,6 +463,14 @@ function highlightEntry(
  * reload reuse every unchanged row's result (see "Reuse across loads"
  * above); the finished value is identical (deep-equal) to classifying from
  * scratch.
+ *
+ * `firstRows` — the rows the reader will see first. `pick` receives a
+ * provisional classification (every row present; rows still to resolve
+ * carry a placeholder status — it never leaves this function) and returns
+ * the highlight ids to resolve first, in order, or null for none. Once those
+ * are resolved — at once, when none needed resolving — `onResolved` runs, so
+ * a caller can show them while the rest resolve. Only the ORDER of the work
+ * changes: the finished value is the same.
  */
 export function* classifyReviewEntriesInSteps(
   freshArticles: readonly CanonicalArticle[],
@@ -451,6 +478,7 @@ export function* classifyReviewEntriesInSteps(
   notes: readonly NoteRecord[],
   articleNotes: readonly ArticleNote[],
   previous?: ClassifiedReview | null,
+  firstRows?: FirstRows,
 ): Generator<ClassificationProgress, ClassifiedReview, void> {
   // Reuse prep: a fresh article equal in text to the previous load's keeps
   // that one's classifications; equal in every field, it IS that article
@@ -533,6 +561,36 @@ export function* classifyReviewEntriesInSteps(
   // #102 — through the shared per-article index (articleGraphemeIndex; the
   // same clusters MemoizedArticleText computed) so the rows' quote display,
   // which verifies against that index, does not segment each article again.
+  // The first rows resolve first: the rest keep their storage order.
+  let firstLeft = 0;
+  const firstIds =
+    firstRows !== undefined && toResolve.length > 0
+      ? firstRows.pick({
+          articles,
+          entries: entries.map(
+            (entry, i) =>
+              entry ??
+              highlightEntry(
+                highlights[i]!,
+                noteByHighlightId.get(highlights[i]!.id),
+                articleById.get(highlights[i]!.articleId),
+                "confident",
+                undefined,
+              ),
+          ),
+        })
+      : null;
+  if (firstIds !== null && firstIds.length > 0) {
+    const rank = new Map(firstIds.map((id, r) => [id, r] as const));
+    const first = toResolve.filter((i) => rank.has(highlights[i]!.id));
+    first.sort((a, b) => rank.get(highlights[a]!.id)! - rank.get(highlights[b]!.id)!);
+    const rest = toResolve.filter((i) => !rank.has(highlights[i]!.id));
+    toResolve.splice(0, toResolve.length, ...first, ...rest);
+    firstLeft = first.length;
+  }
+  // Null from `pick` means no early showing: onResolved never runs.
+  if (firstLeft === 0 && (firstIds !== null || toResolve.length === 0)) firstRows?.onResolved();
+
   for (const i of toResolve) {
     const highlight = highlights[i]!;
     const article = articleById.get(highlight.articleId)!;
@@ -544,6 +602,7 @@ export function* classifyReviewEntriesInSteps(
       status,
       resolvedPosition,
     );
+    if (firstLeft > 0 && --firstLeft === 0) firstRows?.onResolved();
     yield progress;
   }
 

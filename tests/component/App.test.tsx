@@ -395,8 +395,15 @@ describe("App — feedback aside never flashes during the library load", () => {
     // Issue #98 review — the honest library copy is PINNED (the acceptance
     // criterion: the copy updates flow through the tests). The load speaks
     // through the ONE status region with the library-worded string —
-    // never the article route's "Opening article…".
-    expect(screen.getByText("Opening your library…")).not.toBeNull();
+    // never the article route's "Opening article…". Since the library took
+    // the loading card, the words arrive with the card (a quick open shows
+    // and says nothing): the card's line, and the one announcement.
+    expect(
+      await screen.findByText("Opening your library…", { selector: ".reader-loading-label" }),
+    ).not.toBeNull();
+    expect(
+      screen.getByText("Opening your library…", { selector: ".status p, .status" }),
+    ).not.toBeNull();
     expect(screen.queryByText("Opening article…")).toBeNull();
   });
 });

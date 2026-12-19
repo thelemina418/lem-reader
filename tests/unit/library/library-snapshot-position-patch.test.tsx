@@ -93,3 +93,42 @@ describe.each(hooks)("%s — position saves patch in place (#204)", (_name, useH
     expect(loads.calls).toBe(1);
   });
 });
+
+// The session snapshot: a surface mounting later in the session (back to the
+// Library from the reader, on to the Notebook) starts from the last settled
+// snapshot and re-reads behind it; position saves landing while no surface
+// is mounted still reach it.
+describe("useLibrarySnapshot — the session snapshot", () => {
+  beforeEach(() => {
+    loads.calls = 0;
+    loads.next = () => Promise.resolve(BASE);
+  });
+  afterEach(() => {
+    loads.next = null;
+  });
+
+  it("a later mount starts ready with the last settled snapshot, then re-reads", async () => {
+    const first = renderHook(() => useLibrarySnapshot());
+    await waitFor(() => expect(first.result.current.status).toBe("ready"));
+    first.unmount();
+
+    const saved = location("chapter-a", 40, "2026-09-11T00:00:00.000Z");
+    act(() => publishLocationSaved(saved)); // no surface mounted
+
+    const fresh = { ...BASE, locations: [saved] };
+    let settle: (s: LibrarySnapshot) => void = () => {};
+    loads.next = () => new Promise((resolve) => (settle = resolve));
+    const { result } = renderHook(() => useLibrarySnapshot());
+    expect(result.current.status).toBe("ready");
+    expect(result.current.snapshot.latestLocationByArticleId.get("chapter-a")).toEqual(saved);
+    expect(loads.calls).toBe(2); // the re-read behind it
+
+    await act(async () => settle(fresh));
+    expect(result.current.snapshot).toBe(fresh);
+  });
+
+  it("the first mount of a session starts loading", () => {
+    const { result } = renderHook(() => useLibrarySnapshot());
+    expect(result.current.status).toBe("loading");
+  });
+});
