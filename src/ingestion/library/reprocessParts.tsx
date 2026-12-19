@@ -3,7 +3,7 @@
 // original EPUB) disclose consequences with the same words and controls.
 import { useState } from "react";
 import { IngestionError } from "../IngestionClient";
-import { mapReasonToCopy } from "../ingestCopy";
+import { ingestionRefusalCopy } from "../ingestCopy";
 import {
   ReprocessRefusal,
   type CardChange,
@@ -36,7 +36,7 @@ export function useReprocessRun(noun: "article" | "book", onBusy?: (busy: boolea
         cause instanceof ReprocessRefusal
           ? cause.message
           : cause instanceof IngestionError
-            ? `${mapReasonToCopy(cause.reason)} Your ${noun} is unchanged.`
+            ? `${ingestionRefusalCopy(cause)} Your ${noun} is unchanged.`
             : `Reprocessing could not be completed. Your ${noun} is unchanged; close and try again.`,
       );
     } finally {

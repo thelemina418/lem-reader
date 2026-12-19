@@ -351,7 +351,7 @@ export async function buildBundle(): Promise<ExportBuild> {
 
 // ── Import validation side (PORT-02, pre-write) ──────────────────────────────
 
-/** The six calm-reportable refusal kinds (09-RESEARCH Code Examples). The
+/** The seven calm-reportable refusal kinds (09-RESEARCH Code Examples). The
  * 09-05 UI maps each kind to one locked .status string — this union is the
  * entire failure vocabulary of the import pipeline. */
 export type ImportRefusal =
@@ -360,7 +360,10 @@ export type ImportRefusal =
   | { kind: "missing-entry"; name: string }
   | { kind: "newer-schema-version"; bundleVersion: number }
   | { kind: "invalid"; issues: string[] } // ALL Zod issues, never just the first (Pitfall 11 #2)
-  | { kind: "corrupted"; failedBlocks: string[] }; // manifest mismatches, by block name
+  | { kind: "corrupted"; failedBlocks: string[] } // manifest mismatches, by block name
+  // Issue #235 (ADR 0028) — a kept PDF over this build's cap: a newer build
+  // exported it (a stale tab or offline copy is importing). Not corruption.
+  | { kind: "kept-file-too-large"; byteLength: number };
 
 /** validateBundle's result: the validated bundle + recomputed manifest + the
  * per-asset rows that verified against their zip entries (Phase 20 20-05 —
@@ -875,13 +878,20 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
 
   // 8. Issue #234 (ADR 0027) — per-kept-file validation, the asset order:
   //    canonical name → size cap → presence → byteLength → sha256 → the
-  //    source fingerprint the row claims. Damage refuses as corrupted; a
+  //    source fingerprint the row claims. Damage refuses as corrupted, an
+  //    over-cap file as kept-file-too-large (issue #235); a
   //    MISSING entry (never present, or bomb-filtered) is not corruption:
   //    the article arrives without its file and says so on this device.
   const keptFiles: ValidatedImportKeptFile[] = [];
   for (const meta of parsed.data.keptFiles ?? []) {
-    if (meta.entry !== `files/${meta.ownerId}.pdf` || meta.byteLength > PDF_MAX_BYTES) {
+    if (meta.entry !== `files/${meta.ownerId}.pdf`) {
       return { ok: false, refusal: { kind: "corrupted", failedBlocks: ["keptFiles"] } };
+    }
+    // Over the cap is not damage: a build with a higher cap made the bundle
+    // (issue #235). Refused whole, like any bad kept-file entry, but named
+    // honestly so the reader knows reloading fixes it.
+    if (meta.byteLength > PDF_MAX_BYTES) {
+      return { ok: false, refusal: { kind: "kept-file-too-large", byteLength: meta.byteLength } };
     }
     const entryBytes = entries[meta.entry];
     if (entryBytes === undefined) continue; // the "arrived without its file" state owns it

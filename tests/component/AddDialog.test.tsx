@@ -469,6 +469,23 @@ describe("AddDialog (16-02 Task 2)", () => {
     expect(fileInput().files?.[0]?.name).toBe("book.epub");
   });
 
+  // Issue #235 (ADR 0028) — the PDF cap is 100 MB, and refusing names the
+  // file's size and the limit.
+  it("refuses a PDF over 100 MB before reading it, naming its size and the limit", async () => {
+    const user = userEvent.setup();
+    const { ingestPdf } = await import("../../src/ingestion/IngestionClient");
+    renderDialog();
+    const file = new File(["%PDF"], "issue.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "size", { value: 140 * 1024 * 1024 });
+    await user.click(screen.getByRole("radio", { name: "Upload file" }));
+    await user.upload(fileInput(), file);
+    await user.click(screen.getByRole("button", { name: "Add file" }));
+    expect(screen.getByRole("status").textContent).toBe(
+      "This PDF is too long or too large to read here. This PDF is 140 MB; the limit is 100 MB.",
+    );
+    expect(ingestPdf).not.toHaveBeenCalled();
+  });
+
   // ── Always Web address (D16-08) ─────────────────────────────────────────
 
   it("opens on Web address — the url radio is checked and the others are not", () => {

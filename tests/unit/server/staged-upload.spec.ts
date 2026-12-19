@@ -58,7 +58,7 @@ async function reasonOf(promise: Promise<unknown>): Promise<string> {
 }
 
 describe("resolveStagedUpload", () => {
-  it("reads a staged PDF back into the ordinary pdf request and deletes it", async () => {
+  it("reads a staged PDF back as bytes for the pipeline and deletes it", async () => {
     const { store, deleted } = fakeStore({
       [PDF_PATH]: [new Uint8Array([37, 80]), new Uint8Array([68, 70])],
     });
@@ -66,17 +66,49 @@ describe("resolveStagedUpload", () => {
       { staged: { format: "pdf", pathname: PDF_PATH }, filename: "book.pdf" },
       store,
     );
-    expect(request).toEqual({ pdf: Buffer.from("%PDF").toString("base64"), filename: "book.pdf" });
+    expect(request).toEqual({ pdfBytes: new Uint8Array([37, 80, 68, 70]), filename: "book.pdf" });
     expect(deleted).toEqual([PDF_PATH]);
   });
 
-  it("reads a staged EPUB back into the ordinary epub request", async () => {
+  it("reads a staged EPUB back as bytes for the pipeline", async () => {
     const { store } = fakeStore({ [EPUB_PATH]: [new Uint8Array([80, 75])] });
     const request = await resolveStagedUpload(
       { staged: { format: "epub", pathname: EPUB_PATH } },
       store,
     );
-    expect(request).toEqual({ epub: Buffer.from("PK").toString("base64") });
+    expect(request).toEqual({ epubBytes: new Uint8Array([80, 75]) });
+  });
+
+  // Issue #235 — a staged upload is never re-encoded to base64: the joined
+  // bytes go straight to the pipeline (ADR 0028's memory budget).
+  it("never produces a base64 string of the file", async () => {
+    const toString = vi.spyOn(Buffer.prototype, "toString");
+    try {
+      const { store } = fakeStore({ [PDF_PATH]: [new Uint8Array(4096).fill(7)] });
+      await resolveStagedUpload({ staged: { format: "pdf", pathname: PDF_PATH } }, store);
+      expect(toString.mock.calls.some(([encoding]) => encoding === "base64")).toBe(false);
+    } finally {
+      toString.mockRestore();
+    }
+  });
+
+  it("accepts a 60 MB PDF and refuses one just over 100 MB, naming the size and the limit", async () => {
+    const MB = 1024 * 1024;
+    const sixty = fakeStore({ [PDF_PATH]: [new Uint8Array(60 * MB)] });
+    const accepted = await resolveStagedUpload(
+      { staged: { format: "pdf", pathname: PDF_PATH } },
+      sixty.store,
+    );
+    expect("pdfBytes" in accepted && accepted.pdfBytes.byteLength).toBe(60 * MB);
+
+    const over = fakeStore({ [PDF_PATH]: [new Uint8Array(100 * MB), new Uint8Array(1)] });
+    const refusal = await resolveStagedUpload(
+      { staged: { format: "pdf", pathname: PDF_PATH } },
+      over.store,
+    ).catch((err: unknown) => err);
+    expect(refusal).toBeInstanceOf(IngestionError);
+    expect((refusal as IngestionError).reason).toBe("pdf-too-large");
+    expect((refusal as IngestionError).message).toBe("This PDF is 100.1 MB; the limit is 100 MB.");
   });
 
   it("refuses an object over the format's cap while streaming, and still deletes it", async () => {
@@ -126,7 +158,7 @@ describe("resolveStagedUpload", () => {
     });
     await expect(
       resolveStagedUpload({ staged: { format: "pdf", pathname: PDF_PATH } }, store),
-    ).resolves.toEqual({ pdf: "AQ==" });
+    ).resolves.toEqual({ pdfBytes: new Uint8Array([1]) });
   });
 });
 
@@ -141,6 +173,14 @@ describe("stagedUploadTokenPolicy", () => {
       allowedContentTypes: ["application/epub+zip"],
       maximumSizeInBytes: EPUB_MAX_BYTES,
     });
+  });
+
+  it("signs a 60 MB PDF and nothing over 100 MB (issue #235)", () => {
+    const policy = stagedUploadTokenPolicy(
+      "ingest-uploads/0b8f3c1e-1234-4abc-9def-001122334455.pdf",
+    );
+    expect(policy.maximumSizeInBytes).toBe(100 * 1024 * 1024);
+    expect(60 * 1024 * 1024).toBeLessThanOrEqual(policy.maximumSizeInBytes);
   });
 
   it("refuses to sign any other pathname", () => {
@@ -160,7 +200,10 @@ describe("handleIngestBody — staged arm", () => {
       {},
       store,
     );
-    expect(ingestMock).toHaveBeenCalledWith({ pdf: "AQID", filename: "b.pdf" }, {});
+    expect(ingestMock).toHaveBeenCalledWith(
+      { pdfBytes: new Uint8Array([1, 2, 3]), filename: "b.pdf" },
+      {},
+    );
     expect(result).toEqual({ status: 400, body: { ok: false, reason: "pdf-scanned" } });
   });
 
