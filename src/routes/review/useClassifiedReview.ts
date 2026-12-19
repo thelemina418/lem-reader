@@ -85,13 +85,19 @@ function scheduleTask(run: () => void): () => void {
     const id = setTimeout(run, 0);
     return () => clearTimeout(id);
   }
+  // Closing the port is not enough to cancel: Firefox can still deliver a
+  // message already queued, so the flag is what stops a cancelled run.
+  let cancelled = false;
   const channel = new MessageChannel();
   channel.port1.onmessage = () => {
     channel.port1.close();
-    run();
+    if (!cancelled) run();
   };
   channel.port2.postMessage(null);
-  return () => channel.port1.close();
+  return () => {
+    cancelled = true;
+    channel.port1.close();
+  };
 }
 
 export function useClassifiedReview(
@@ -165,6 +171,9 @@ export function useClassifiedReview(
     let cancel = () => {};
     let firstRowsShown = job.progress !== null;
     const run = () => {
+      // A job's steps run once: a finished generator would hand back
+      // `undefined` as its result.
+      if (lastSettled.current?.job === job) return;
       const slice = runSlice(job.steps, sliceMs);
       if (!slice.done) {
         if (!firstRowsShown && job.firstRows.resolved) {
