@@ -130,8 +130,11 @@ async function uploadPdf(
   });
   // These flows add the PDF as one article. An outlined PDF suggests Book
   // once its outline is read, which can land before or after the click
-  // (it did in WebKit CI); choosing Article first is the reader's own
-  // choice, which a late suggestion never overrides.
+  // (it did in WebKit CI). Only a reader's own choice holds against a late
+  // suggestion, and checking Article while it is still the default changes
+  // nothing, so it records no choice: the suggestion then switched the add
+  // to Book. Choosing Book, then Article, is an explicit choice either way.
+  await page.getByRole("radio", { name: "Book", exact: true }).check();
   await page.getByRole("radio", { name: "Article", exact: true }).check();
   await page.getByRole("button", { name: /add file/i }).click();
   // Issue #208 — a PDF with uncertain headings opens Contents review first;
