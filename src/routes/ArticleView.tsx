@@ -28,7 +28,7 @@ import {
   invalidateLibrarySnapshot,
   onLibrarySnapshotInvalidated,
 } from "../ingestion/library/librarySnapshotBus";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { openArticle } from "../content/repository";
 import type { CanonicalArticle } from "../content/types";
 import type { Book } from "../content/schema";
@@ -1353,7 +1353,13 @@ export function ArticleView({
   const pendingModeSwapRef = useRef<ModeSwap | null>(null);
   // Issue #257 — a swap whose arrival (the line's landing, the selection's
   // return) waits for the other surface to be ready.
-  const swapArrivalRef = useRef<(ModeSwap & { to: ReadingMode }) | null>(null);
+  // `landedScrollY` marks a scrolling arrival whose line already landed
+  // before paint (the layout pass below), and where: the round-trip memory
+  // records THAT, not wherever the window is a frame later (the reader may
+  // already have scrolled on). The later pass only restores selection.
+  const swapArrivalRef = useRef<(ModeSwap & { to: ReadingMode; landedScrollY?: number }) | null>(
+    null,
+  );
   // Issue #257 — the line the last switch carried, and where it landed
   // (window scrollY in scrolling, the committed page anchor in pages). While
   // the reader has not moved since, switching back carries the SAME line at
@@ -2694,7 +2700,10 @@ export function ArticleView({
   // session-override fallback flip (which does NOT change settings.readingMode)
   // still triggers the paginated→scrolling re-anchor.
   const prevEffectiveModeRef = useRef(effectiveMode);
-  useEffect(() => {
+  // Layout phase (issue #257 follow-up): the arrival is handed over before
+  // the browser paints the other surface, so the scrolling landing below
+  // can run in the same frame — never a painted frame at the work's start.
+  useLayoutEffect(() => {
     const prev = prevEffectiveModeRef.current;
     prevEffectiveModeRef.current = effectiveMode;
     const swap = pendingModeSwapRef.current;
@@ -2777,6 +2786,48 @@ export function ArticleView({
     }
   }, [paginatedActive]);
 
+  // Issue #257 follow-up — into scrolling, the passage and the reader's line
+  // land in the layout phase of the commit that mounts the scrolling body,
+  // before it is painted. Waiting for the page state's reset (a passive
+  // effect) and a frame painted the scrolling body at the work's start for
+  // a moment first — long works visibly jumped to the beginning.
+  const landScrollingArrival = useCallback(
+    (
+      arrival: ModeSwap & { to: ReadingMode; landedScrollY?: number },
+      root: HTMLElement,
+    ): boolean => {
+      if (!article) return false;
+      const blocks = queryBlocks(root);
+      if (blocks.length === 0) return false;
+      const line = arrival.line ?? null;
+      if (line !== null || arrival.offset > 0) {
+        jumpProgrammatically(article, line?.offset ?? arrival.offset, {
+          mode: "scrolling",
+          surface: null,
+          blocks,
+          endLanding: line === null,
+        });
+      }
+      if (line !== null) {
+        const top = lineTopAt(article, root, line.offset);
+        if (top !== null && top !== line.y) {
+          window.scrollBy({ top: top - line.y, behavior: "instant" });
+        }
+      }
+      swapSaveHoldRef.current = { until: 0, landedScrollY: window.scrollY };
+      arrival.landedScrollY = window.scrollY;
+      return true;
+    },
+    [article, jumpProgrammatically],
+  );
+  useLayoutEffect(() => {
+    const arrival = swapArrivalRef.current;
+    if (!arrival || arrival.landedScrollY !== undefined || arrival.to !== "scrolling") return;
+    if (effectiveMode !== "scrolling" || paginatedActive) return;
+    const root = articleRef.current;
+    if (root) landScrollingArrival(arrival, root);
+  }, [effectiveMode, paginatedActive, landScrollingArrival]);
+
   // The Reading mode switch's arrival (D4-10 + issue #257), once the other
   // surface is ready: scrolling once the page state is gone (the selection
   // toolbar's surface reset has run), pages once the surface has prepared
@@ -2807,21 +2858,9 @@ export function ArticleView({
       swapArrivalRef.current = null;
       const line = arrival.line ?? null;
       if (arrival.to === "scrolling") {
-        if (line !== null || arrival.offset > 0) {
-          jumpProgrammatically(article, line?.offset ?? arrival.offset, {
-            mode: "scrolling",
-            surface: null,
-            blocks: queryBlocks(root),
-            endLanding: line === null,
-          });
-        }
-        if (line !== null) {
-          const top = lineTopAt(article, root, line.offset);
-          if (top !== null && top !== line.y) {
-            window.scrollBy({ top: top - line.y, behavior: "instant" });
-          }
-        }
-        swapSaveHoldRef.current = { until: 0, landedScrollY: window.scrollY };
+        // Normally landed already in the layout phase; this is the fallback
+        // for a body that had no blocks at that commit.
+        if (arrival.landedScrollY === undefined) landScrollingArrival(arrival, root);
       } else {
         swapSaveHoldRef.current = { until: 0, landedScrollY: null };
       }
@@ -2833,7 +2872,9 @@ export function ArticleView({
               to: arrival.to,
               line,
               landedAt:
-                arrival.to === "scrolling" ? window.scrollY : currentAnchorOffsetRef.current,
+                arrival.to === "scrolling"
+                  ? (arrival.landedScrollY ?? window.scrollY)
+                  : currentAnchorOffsetRef.current,
             };
       const carried = arrival.selection ?? null;
       const restored = carried === null ? null : restoreCarriedSelection(article, root, carried);
@@ -2841,7 +2882,7 @@ export function ArticleView({
         carried !== null && restored !== null ? { carried, restored } : null;
     });
     return () => cancelAnimationFrame(rafId);
-  }, [article, effectiveMode, pageState, paginatedActive, surfacePrepared, jumpProgrammatically]);
+  }, [article, effectiveMode, pageState, paginatedActive, surfacePrepared, landScrollingArrival]);
   // Issue #205 — the next chapter is prepared ahead from the last pages of
   // this one (read in idle time, its first pages measured offscreen), so the
   // turn past the chapter's end usually shows no loading state.

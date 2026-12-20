@@ -144,6 +144,19 @@ export function surfacePointAt(
   offset: number,
 ): SurfacePoint | null {
   const flat = new FlatText(readerTextNodes(root));
+  const found = findSurfacePosition(article, root, flat, offset);
+  if (found === null) return null;
+  const { node, offset: charOffset } = flat.pointAt(found.k);
+  return { node, offset: charOffset, globalOffset: found.g };
+}
+
+/** The flat position surfacePointAt resolves `offset` to (see there). */
+function findSurfacePosition(
+  article: CanonicalArticle,
+  root: HTMLElement,
+  flat: FlatText,
+  offset: number,
+): { k: number; g: number } | null {
   if (flat.total === 0) return null;
   const { resolveFrom, resolveLast } = makeResolver(article, root, flat);
   let lo = 0;
@@ -155,10 +168,7 @@ export function surfacePointAt(
     else lo = mid + 1;
   }
   const found = lo < flat.total ? resolveFrom(lo) : null;
-  const point = found ?? resolveLast();
-  if (point === null) return null;
-  const { node, offset: charOffset } = flat.pointAt(point.k);
-  return { node, offset: charOffset, globalOffset: point.g };
+  return found ?? resolveLast();
 }
 
 /** Viewport top of the character at (node, offset), or null when it has no
@@ -220,20 +230,28 @@ export function readingLineAt(
 }
 
 /** Viewport top of the line holding `offset` on the live surface, or null
- * when the surface does not render it. */
+ * when the surface does not render it.
+ *
+ * The search can land on a text node's END: where two text runs meet with
+ * no separator in the substrate (list items, a paragraph's inline runs), the
+ * end of one holds the same offset as the start of the next. An end has no
+ * character box, and the line holding the offset is the next run's — so a
+ * landing at an end moves on to the following characters, never falling
+ * back to the earlier run's line (a split list once landed an item early). */
 export function lineTopAt(
   article: CanonicalArticle,
   root: HTMLElement,
   offset: number,
 ): number | null {
-  const point = surfacePointAt(article, root, offset);
-  if (point === null) return null;
-  const flat = new FlatText([point.node]);
-  return (
-    boxedFrom(flat, point.offset)?.top ??
-    point.node.parentElement?.getBoundingClientRect().top ??
-    null
-  );
+  const flat = new FlatText(readerTextNodes(root));
+  const found = findSurfacePosition(article, root, flat, offset);
+  if (found === null) return null;
+  const { index, node, offset: charOffset } = flat.pointAt(found.k);
+  if (charOffset >= node.data.length && index + 1 < flat.nodes.length) {
+    const next = boxedFrom(flat, flat.prefix[index + 1]!);
+    if (next !== null) return next.top;
+  }
+  return boxedFrom(flat, found.k)?.top ?? node.parentElement?.getBoundingClientRect().top ?? null;
 }
 
 /**

@@ -362,3 +362,69 @@ test("the switch's own scrolls save no reading position", async ({ page }) => {
     .poll(async () => (await latestSavedLocation(page))?.savedAt, { timeout: 10_000 })
     .not.toBe(saved!.savedAt);
 });
+
+// Issue #257 follow-up — a list split across pages: the page opens on a
+// later item, whose text run starts where the previous item's run ends
+// (no separator between them in the substrate). The landing once measured
+// the earlier item's line and put it at the page's height — one item early.
+test("pages → scrolling on a page that opens inside a split list keeps that item's line at its height", async ({
+  page,
+}) => {
+  const dev = await openPaginated(page, "list-reference", { width: 1280, height: 520 });
+  expect(dev.status).toBe("ok");
+  // Turn to the first page that opens inside a list slice (engines break
+  // pages in different places, so the page number is not fixed).
+  const opensInList = () =>
+    page.evaluate(() => {
+      const first = document.querySelector(".page-fragment [data-block-index]");
+      return (
+        first !== null &&
+        /^(OL|UL)$/.test(first.tagName) &&
+        Number(first.getAttribute("data-block-grapheme-start") ?? "0") > 0
+      );
+    });
+  let found = await opensInList();
+  for (let idx = 1; !found && idx < dev.pagesLength; idx++) {
+    await page.getByRole("button", { name: "Next page" }).click();
+    await waitForPageSettled(page, idx);
+    found = await opensInList();
+  }
+  expect(found, "some page opens inside a split list").toBe(true);
+  const before = await pageFirstLine(page);
+
+  await toScrolling(page);
+  await settledScrollY(page);
+  const scrollingTop = await topOf(page, before.block, before.snippet);
+  expect(scrollingTop, "the item is on screen in scrolling").not.toBeNull();
+  expect(Math.abs(scrollingTop! - before.top)).toBeLessThanOrEqual(SAME_HEIGHT_PX);
+});
+
+// Issue #257 follow-up — the scrolling body is never painted at the work's
+// start on its way to the reader's line: the landing runs before the first
+// paint of the scrolling surface (long works visibly jumped to the top).
+test("pages → scrolling never paints the scrolling body away from where it lands", async ({
+  page,
+}) => {
+  await openOnPage3(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __swapFrames: { y: number; pages: boolean }[] };
+    w.__swapFrames = [];
+    const tick = () => {
+      w.__swapFrames.push({
+        y: window.scrollY,
+        pages: document.querySelector(".page-fragment") !== null,
+      });
+      if (w.__swapFrames.length < 90) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await toScrolling(page);
+  const landed = await settledScrollY(page);
+  expect(landed, "page 3 lands below the top").toBeGreaterThan(0);
+  const frames = await page.evaluate(
+    () => (window as unknown as { __swapFrames: { y: number; pages: boolean }[] }).__swapFrames,
+  );
+  const scrollingFrames = frames.filter((f) => !f.pages);
+  expect(scrollingFrames.length).toBeGreaterThan(0);
+  expect(scrollingFrames.map((f) => f.y)).toEqual(scrollingFrames.map(() => landed));
+});
