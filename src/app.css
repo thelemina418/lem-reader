@@ -9551,81 +9551,72 @@ dialog.annotation-panel[open] {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* 2026-11-25 rework — + Tag sits at the row's inline end; activating it
-   swaps the slot row for the tag field in the same 44px footprint, and
-   + Tag stays beside the field. */
-.annotation-panel-add-tag {
-  gap: var(--space-xs);
-  margin-inline-start: auto;
-  padding-inline: var(--space-sm);
-}
-.annotation-panel .annotation-panel-organization:has(> .annotation-panel-tag-field) {
-  align-content: center;
-}
-.annotation-panel-tag-field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-.annotation-panel-tag-field .tag-entry {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-inline-size: 0;
-}
-.annotation-panel-tag-field-close {
-  flex: 0 0 var(--touch);
-  min-width: var(--touch);
-  padding: 0;
-}
-.tag-picker-suggestions-floating {
-  position: fixed;
-  inset: auto;
-  z-index: 2;
-  box-sizing: border-box;
-  overflow-y: auto;
-}
-/* Tag pills: their own row below the slot / tag field + Tag row and above
-   the footer, rendered only when tags exist. Names wrap rather than
-   truncate. */
-.annotation-panel-tags {
+/* Issue #262 — the ONE tags line, below the slot row: chips first, then
+   + Tag, which becomes the field in the same spot. Built on the slot row's
+   grammar: every item is a 44px cell holding a smaller drawn shape (the
+   pills' 32px swatch → a 32px chip), so targets stay 44px while the line
+   reads as compact as the slots above it. Cells sit edge to edge, wrapped
+   lines too: each shape is inset 6px in its cell, so drawn chips stand
+   12px apart both ways and line up with the swatches above. */
+.annotation-panel-tags-line {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin: var(--space-xs) 0 0;
+  align-items: flex-start;
+  min-width: 0;
+  flex-shrink: 0;
+}
+/* The list joins the line's flow so the field wraps after the last chip;
+   role="list" in the markup keeps its semantics. */
+.annotation-panel-tags {
+  display: contents;
+  margin: 0;
   padding: 0;
   list-style: none;
-  flex-shrink: 0;
 }
 .annotation-panel-tags[hidden] {
   display: none;
 }
 .annotation-panel-tag {
+  position: relative;
   display: inline-flex;
   align-items: center;
   max-width: 100%;
   min-width: 0;
-  padding-inline-start: var(--space-sm);
+  min-height: var(--touch);
+  padding-inline-start: 18px;
+}
+/* The drawn chip: 32px tall inside its 44px cell, inset 6px all round, so
+   the × sits 16px from its edge. A 16px radius is the pill at one line and
+   stays calm when a long name wraps the chip to two. */
+.annotation-panel-tag::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  z-index: 0;
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
+  pointer-events: none;
 }
 .annotation-panel-tag-text {
+  position: relative;
+  z-index: 1;
   min-width: 0;
+  padding-block: 10px;
   font: 13px/1.45 var(--font-ui);
   color: var(--ink-soft);
   overflow-wrap: anywhere;
 }
 .annotation-panel-tag-remove {
+  position: relative;
+  z-index: 1;
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
+  align-self: stretch;
   width: var(--touch);
-  height: var(--touch);
+  min-height: var(--touch);
+  margin-inline-start: -6px;
   padding: 0;
   background: transparent;
   border: 0;
@@ -9634,11 +9625,42 @@ dialog.annotation-panel[open] {
   cursor: pointer;
 }
 .annotation-panel-tag-remove svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
-.annotation-panel-tag-remove:hover {
+.annotation-panel-tag-remove:hover,
+.annotation-panel-tag-remove:focus-visible {
   color: var(--accent);
+}
+.annotation-panel-tag-remove:focus-visible {
+  outline-offset: -4px;
+}
+/* + Tag closes the line at its natural width; the field it becomes takes
+   the rest of the line, and wraps to a line of its own only below 6rem
+   (about a dozen characters — enough to type into, since the suggestions
+   span the whole line). */
+.annotation-panel-add-tag {
+  gap: var(--space-xs);
+  padding-inline: 6px var(--space-sm);
+}
+.annotation-panel-tag-field {
+  box-sizing: border-box;
+  flex: 1 1 6rem;
+  min-width: min(6rem, 100%);
+  padding-inline: 6px;
+}
+.annotation-panel-tag-field .tag-entry {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.tag-picker-suggestions-floating {
+  position: fixed;
+  inset: auto;
+  z-index: 2;
+  box-sizing: border-box;
+  overflow-y: auto;
 }
 /* Footer: two pinned groups. Copy + Delete hold the inline start, Add note +
    Done the inline end; Add note leaving opens a gap, nothing moves. */

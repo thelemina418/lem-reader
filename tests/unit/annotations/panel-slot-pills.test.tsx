@@ -218,7 +218,7 @@ describe("annotation panel slot pills (issue #222)", () => {
     expect(within(surface).queryAllByRole("radio")).toEqual([]);
   });
 
-  it("shows tag names as pills and + Tag swaps the slot row for the field in place", async () => {
+  it("shows tag names as pills and + Tag opens the field while the slot row stays", async () => {
     const user = userEvent.setup();
     renderControls();
     const surface = await findSurface();
@@ -228,8 +228,10 @@ describe("annotation panel slot pills (issue #222)", () => {
     await user.click(within(surface).getByRole("button", { name: "Add tag" }));
     const input = within(surface).getByRole("combobox");
     await waitFor(() => expect(input).toBe(document.activeElement));
-    expect(surface.querySelector(".highlight-slot-picker")).toBeNull();
-    await user.click(within(surface).getByRole("button", { name: "Done adding tags" }));
+    // Issue #262 — the slots stay visible and usable while tagging.
+    expect(surface.querySelector(".highlight-slot-picker")).not.toBeNull();
+    expect(within(pills).getByText("reading")).toBeTruthy();
+    await user.keyboard("{Escape}");
     expect(within(surface).queryByRole("combobox")).toBeNull();
     expect(surface.querySelector(".highlight-slot-picker")).not.toBeNull();
   });

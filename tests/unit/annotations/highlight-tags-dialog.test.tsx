@@ -177,71 +177,74 @@ describe("HighlightTagsDialog — disclosed tag editing", () => {
     vi.clearAllMocks();
   });
 
-  it("shows tags as removable pills and swaps the slot row for a focused tag field on + Tag", async () => {
+  it("issue #262: one tags line — chips, then + Tag, which becomes the field in the same spot", async () => {
     mockData.highlightRecord.tags = ["essays"];
     renderTagsDialog();
 
     const dialog = await screen.findByRole("dialog", { name: "Highlight" });
     expect(dialog.classList.contains("annotation-panel")).toBe(true);
-    // Pills sit in their own named row, outside the field, with no summary.
+    const line = dialog.querySelector(".annotation-panel-tags-line")!;
+    // The chips form a named list inside the line, with no summary.
     const pills = within(dialog).getByRole("list", { name: "Highlight tags" });
+    expect(line.contains(pills)).toBe(true);
     expect(within(pills).getByText("essays")).toBeTruthy();
     expect(within(pills).getByRole("button", { name: "Remove tag essays" })).toBeTruthy();
     expect(dialog.querySelector(".annotation-panel-tag-summary")).toBeNull();
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(within(dialog).getByRole("button", { name: /^Apply slot 1/ })).toBeTruthy();
+    // + Tag closes the line, after the last chip.
+    const addTag = within(dialog).getByRole("button", { name: "Add tag" });
+    expect(line.lastElementChild).toBe(addTag);
 
-    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Add tag" }));
-    // The field takes the slot row's place and receives focus; the legend
-    // stays as the group's accessible name without repeating visually.
+    await userEvent.setup().click(addTag);
+    // The field takes + Tag's place at the end of the line and receives
+    // focus; the legend stays as the group's accessible name, visually hidden.
     const input = within(dialog).getByLabelText("Add or search a tag");
     expect(input.id).toBe("highlight-tags-input");
     await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(line.lastElementChild?.contains(input)).toBe(true);
+    expect(within(dialog).queryByRole("button", { name: "Add tag" })).toBeNull();
     expect(within(dialog).getByText("Tags", { selector: "legend" })).toHaveClass("visually-hidden");
-    expect(within(dialog).queryByRole("button", { name: /^Apply slot/ })).toBeNull();
-    // + Tag stays beside the field (tab order: field → + Tag → pills) and
-    // returns focus to the input when activated again.
-    const addTag = within(dialog).getByRole("button", { name: "Add tag" });
-    expect(addTag.getAttribute("aria-expanded")).toBe("true");
-    expect(addTag.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-    await userEvent.setup().click(addTag);
-    expect(within(dialog).getByLabelText("Add or search a tag")).toBe(input);
-    await waitFor(() => expect(document.activeElement).toBe(input));
-    // The picker's own chip list is suppressed: one remove control per tag.
+    // The slot row stays visible and usable while tagging.
+    expect(within(dialog).getByRole("button", { name: /^Apply slot 1/ })).toBeTruthy();
+    // No separate "Done adding tags" control, and one remove control per tag.
+    expect(within(dialog).queryByRole("button", { name: "Done adding tags" })).toBeNull();
     expect(within(dialog).getAllByRole("button", { name: "Remove tag essays" })).toHaveLength(1);
+    // Focus order: chips → field.
+    const remove = within(pills).getByRole("button", { name: "Remove tag essays" });
+    expect(remove.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("pressing × or + Tag never blurs the open field first (Safari focuses nothing on click)", async () => {
-    mockData.highlightRecord.tags = [];
-    renderTagsDialog();
-    const { input, dialog } = await openTagsInput();
-    const close = within(dialog).getByRole("button", { name: "Done adding tags" });
-    const addTag = within(dialog).getByRole("button", { name: "Add tag" });
-    // fireEvent returns false when the default (focus moving) was prevented.
-    expect(fireEvent.mouseDown(addTag)).toBe(false);
-    expect(fireEvent.mouseDown(close)).toBe(false);
-    expect(document.activeElement).toBe(input);
-    await act(async () => {
-      fireEvent.click(close);
-    });
-    expect(within(dialog).queryByRole("combobox")).toBeNull();
-    await waitFor(() =>
-      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Add tag" })),
-    );
-    // Closed, + Tag takes focus normally on press.
-    expect(fireEvent.mouseDown(within(dialog).getByRole("button", { name: "Add tag" }))).toBe(true);
-  });
-
-  it("the field closes from its × or an empty blur, returning the slot row", async () => {
+  it("Enter adds the tag as a chip before the field, and the field stays open for the next", async () => {
     mockData.highlightRecord.tags = [];
     renderTagsDialog();
     const { user, input, dialog } = await openTagsInput();
-    await user.click(within(dialog).getByRole("button", { name: "Done adding tags" }));
+    await user.type(input, "first");
+    await user.keyboard("{Enter}");
+    const pills = await within(dialog).findByRole("list", { name: "Highlight tags" });
+    await within(pills).findByText("first");
+    const field = within(dialog).getByRole("combobox");
+    expect(field).toHaveValue("");
+    expect(document.activeElement).toBe(field);
+    expect(pills.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("Backspace in an empty field never removes a chip", async () => {
+    mockData.highlightRecord.tags = ["essays", "keep"];
+    const { setHighlightTags } = await import("../../../src/ingestion/library/tagsStore");
+    renderTagsDialog();
+    const { user, input, dialog } = await openTagsInput();
+    await user.keyboard("{Backspace}{Backspace}");
+    expect(setHighlightTags).not.toHaveBeenCalled();
+    expect(within(dialog).getAllByRole("button", { name: /^Remove tag/ })).toHaveLength(2);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("the field closes on an empty blur and on an outside press, keeping focus in the panel", async () => {
+    mockData.highlightRecord.tags = [];
+    renderTagsDialog();
+    const { user, input, dialog } = await openTagsInput();
+    await user.click(within(dialog).getByRole("button", { name: "Copy highlight" }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(within(dialog).getByRole("button", { name: /^Apply slot 1/ })).toBeTruthy();
-    await waitFor(() =>
-      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Add tag" })),
-    );
 
     // Uncommitted text keeps the field open on blur — never committed, never discarded.
     const reopened = (await openTagsInput()).input;
@@ -251,8 +254,27 @@ describe("HighlightTagsDialog — disclosed tag editing", () => {
     expect(within(dialog).getByRole("combobox")).toHaveValue("draft");
     await user.click(within(dialog).getByRole("combobox"));
     await user.clear(within(dialog).getByRole("combobox"));
-    await user.click(within(dialog).getByRole("button", { name: "Copy highlight" }));
+
+    // Touch: a press on a bare spot (no blur on iOS) still closes the empty
+    // field, and focus returns to + Tag rather than dropping out of the panel.
+    await act(async () => {
+      fireEvent.pointerDown(dialog);
+    });
     expect(within(dialog).queryByRole("combobox")).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Add tag" })),
+    );
+  });
+
+  it("an outside press never closes a field holding typed text", async () => {
+    mockData.highlightRecord.tags = [];
+    renderTagsDialog();
+    const { user, input, dialog } = await openTagsInput();
+    await user.type(input, "draft");
+    await act(async () => {
+      fireEvent.pointerDown(dialog);
+    });
+    expect(within(dialog).getByRole("combobox")).toHaveValue("draft");
   });
 
   it("keyboard pick: typing + Enter commits the tag through the write seam", async () => {
@@ -398,45 +420,29 @@ describe("HighlightTagsDialog — disclosed tag editing", () => {
     });
   });
 
-  it("layered Escape 1: an open suggestion list dismisses; draft text and panel survive", async () => {
+  it("Escape 1 clears typed text (the suggestions go with it); the field and panel stay", async () => {
     mockData.highlightRecord.tags = [];
     renderTagsDialog();
 
     const { user, input, dialog } = await openTagsInput();
     await user.type(input, "philosophy");
     expect(screen.getByRole("listbox")).toBeTruthy();
-
     await user.keyboard("{Escape}");
+    expect((input as HTMLInputElement).value).toBe("");
     expect(screen.queryByRole("listbox")).toBeNull();
-    expect((input as HTMLInputElement).value).toBe("philosophy");
+    expect(within(dialog).getByRole("combobox")).toBe(input);
     expect(dialog).toHaveAttribute("open");
   });
 
-  it("layered Escape 2: with the list dismissed, Escape clears uncommitted draft text; the panel stays", async () => {
-    mockData.highlightRecord.tags = [];
+  it("Escape 2: an open, empty tag field closes before the panel and returns to + Tag", async () => {
+    mockData.highlightRecord.tags = ["essays"];
     renderTagsDialog();
 
     const { user, input, dialog } = await openTagsInput();
-    await user.type(input, "philosophy");
-    await user.keyboard("{Escape}"); // layer 1 — dismiss the list
-    await user.keyboard("{Escape}"); // layer 2 — clear the draft
-    expect((input as HTMLInputElement).value).toBe("");
-    expect(dialog).toHaveAttribute("open");
-    // A whitespace-only draft is not a layer — nothing to clear.
-    await user.type(input, "   ");
-    await user.keyboard("{Escape}");
-    expect(dialog).toHaveAttribute("open");
-  });
-
-  it("layered Escape 3: an open, empty tag field closes before the panel and returns to + Tag", async () => {
-    mockData.highlightRecord.tags = [];
-    renderTagsDialog();
-
-    const { user, dialog } = await openTagsInput();
-    // Focus opens the browse list; that layer peels first.
-    if (screen.queryByRole("listbox")) await user.keyboard("{Escape}");
-    expect(screen.queryByRole("listbox")).toBeNull();
-    await user.keyboard("{Escape}");
+    await user.type(input, "draft");
+    await user.keyboard("{Escape}"); // clears the draft
+    expect(within(dialog).getByRole("combobox")).toHaveValue("");
+    await user.keyboard("{Escape}"); // closes the field
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(dialog).toHaveAttribute("open");
     await waitFor(() =>
@@ -448,8 +454,7 @@ describe("HighlightTagsDialog — disclosed tag editing", () => {
     mockData.highlightRecord.tags = [];
     renderTagsDialog();
 
-    const { user, dialog } = await openTagsInput();
-    if (screen.queryByRole("listbox")) await user.keyboard("{Escape}");
+    const { dialog } = await openTagsInput();
     // Close the field; the input unmounts and focus is momentarily on <body>.
     await act(async () => {
       fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Escape" });
@@ -473,9 +478,6 @@ describe("HighlightTagsDialog — disclosed tag editing", () => {
       act(async () => {
         dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
       });
-    // The focus-opened browse list peels first, exactly as with keydown.
-    if (screen.queryByRole("listbox")) await cancel();
-    expect(screen.queryByRole("listbox")).toBeNull();
     await cancel();
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(dialog).toHaveAttribute("open");

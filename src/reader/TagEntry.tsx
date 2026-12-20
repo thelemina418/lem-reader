@@ -70,7 +70,8 @@ interface TagEntryProps {
    * Issue #207 — forwarded to the picker for the layered Escape: Escape
    * clears uncommitted tag text before the host dialog may close,
    * independent of dismissSuggestionsOnEscape. Only hosts that keep the
-   * field permanently visible (the annotation panel) opt in.
+   * field in view (the annotation panel, Reading details, the article note
+   * editor) opt in.
    */
   clearDraftOnEscape?: boolean;
   /** Forwarded to the picker: hosts with their own tag list hide its chips. */
