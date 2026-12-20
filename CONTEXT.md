@@ -200,6 +200,10 @@ _Avoid_: number shortcut, hotkey highlight
 The short window after a creation during which Escape deletes the just-created, unedited highlight. Retired by an edit, an open dialog, or a newer creation; it survives scrolling and new selections.
 _Avoid_: undo timer, auto-dismiss (that is the toolbar leaving)
 
+**Current highlight**:
+The one highlight the reader's attention is on outside the annotation panel: the highlight just made, the highlight highlight stepping landed on, or the highlight on the current block. It lasts until the reader does something else — a new selection, a page turn (in scrolling, the highlight leaving the screen), a step, another creation, or opening any panel — and has no timer. With nothing selected, N opens its annotation panel with the note ready to write, ahead of creating anything new. Unlike the undo grace it survives an edit and makes nothing deletable.
+_Avoid_: selected highlight (a selection is text the reader chose), last highlight, active highlight
+
 **Escape ladder**:
 Escape acts on the topmost layer only: the open dialog dismisses (saving), then a highlight being adjusted returns to its original passage, then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels, and only then does full-page reading end. Escape is never a blanket delete.
 _Avoid_: Escape deletes the highlight (as an unqualified description)
