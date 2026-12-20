@@ -1711,7 +1711,10 @@ export const HighlightRecordSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string(),
   articleId: z.string().regex(/^[a-z0-9-]+$/), // reuse LocationRecord regex (D-06)
-  revision: z.number().int().min(1), // revision AT CREATION TIME (orphan detection)
+  // The revision the passage was chosen on — at creation, or at the last
+  // Highlight adjusting (issue #258 restamps the text stamp with the new
+  // selectors; createdAt is kept). Orphan detection.
+  revision: z.number().int().min(1),
   fingerprint: TextFingerprintSchema,
   textId: TextIdSchema,
   position: TextPositionSelectorSchema, // D5-03: grapheme range (primary anchor)

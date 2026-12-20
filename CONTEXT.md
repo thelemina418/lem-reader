@@ -201,7 +201,7 @@ The short window after a creation during which Escape deletes the just-created, 
 _Avoid_: undo timer, auto-dismiss (that is the toolbar leaving)
 
 **Escape ladder**:
-Escape acts on the topmost layer only: the open dialog dismisses (saving), then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels, and only then does full-page reading end. Escape is never a blanket delete.
+Escape acts on the topmost layer only: the open dialog dismisses (saving), then a highlight being adjusted returns to its original passage, then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels, and only then does full-page reading end. Escape is never a blanket delete.
 _Avoid_: Escape deletes the highlight (as an unqualified description)
 
 **Footnote reference**:

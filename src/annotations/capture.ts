@@ -585,3 +585,22 @@ export function captureSelection(
     position: { start, end },
   };
 }
+
+/**
+ * Issue #258 — one DOM point → its article-global D-05 offset, through the
+ * SAME endpoint resolution a selection's ends take (eligibility, the figure
+ * and embed-card text windows, paginated slices, notes). Highlight
+ * adjusting reads a dragged handle's point and a mark's edges with it.
+ * Returns null for any point creation would refuse (the measurement body,
+ * ineligible content, chrome with no coordinates).
+ */
+export function resolvePointOffset(
+  article: CanonicalArticle,
+  readingRoot: HTMLElement,
+  node: Node,
+  offset: number,
+): number | null {
+  if (isInsideMeasurementBody(node)) return null;
+  const endpoint = resolveSelectionEndpoint(article, readingRoot, node, offset);
+  return endpoint.ok ? endpoint.globalOffset : null;
+}

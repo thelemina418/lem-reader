@@ -10963,3 +10963,88 @@ dialog.reprocess-book {
   .page-turn[aria-disabled="true"] {
   opacity: 0.4;
 }
+
+/* ── Issue #258 — Highlight adjusting ─────────────────────────────────────
+ * Two handles on the adjusting highlight's ends: a hairline caret the height
+ * of the line, with a round grip hanging off it (above the start, below the
+ * end) so a finger never covers the text being chosen. Each handle carries a
+ * full touch target (A11Y-07) and keeps the global :focus-visible ring. No
+ * transition or animation (A11Y-06 — handles move instantly). */
+.adjust-handle {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent-strong);
+  touch-action: none;
+  cursor: grab;
+}
+.adjust-handle:active {
+  cursor: grabbing;
+}
+.adjust-handle::before {
+  /* The touch target, centered on the grip. */
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: var(--touch);
+  height: var(--touch);
+  transform: translateX(-50%);
+}
+.adjust-handle--start::before {
+  bottom: calc(100% - var(--touch) / 3);
+}
+.adjust-handle--end::before {
+  top: calc(100% - var(--touch) / 3);
+}
+.adjust-handle-grip {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  transform: translateX(-50%);
+}
+.adjust-handle--start .adjust-handle-grip {
+  bottom: 100%;
+}
+.adjust-handle--end .adjust-handle-grip {
+  top: 100%;
+}
+/* An end not on the visible page: its handle waits at the page's corner on
+ * its side, quieter, still focusable and movable from the keyboard. */
+.adjust-handle--off-page {
+  opacity: 0.55;
+}
+/* While adjusting, the reading text is not selectable: a drag belongs to the
+ * handles, never a new selection. */
+[data-adjusting] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.adjust-bar {
+  position: fixed;
+  z-index: var(--z-popover);
+  left: 50%;
+  bottom: max(var(--space-md), env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  max-width: min(92vw, 520px);
+}
+.adjust-bar-label {
+  margin: 0 var(--space-sm) 0 0;
+  color: var(--ink-soft);
+}
+@media (forced-colors: active) {
+  .adjust-handle,
+  .adjust-handle-grip {
+    background: Highlight;
+  }
+}
