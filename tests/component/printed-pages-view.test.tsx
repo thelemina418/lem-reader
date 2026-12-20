@@ -242,7 +242,20 @@ describe("Printed pages within a memory budget (issue #252)", () => {
     vi.mocked(getKeptFile).mockResolvedValue({ data } as never);
     renderView();
     await screen.findByText("Page 3 of 5");
-    expect(openPrintedPdf).toHaveBeenCalledWith(data);
+    expect(vi.mocked(openPrintedPdf).mock.calls[0]![0]).toBe(data);
+  });
+
+  it("says the printed pages can't be shown when the kept file stops being readable", async () => {
+    let unreadable: (() => void) | undefined;
+    vi.mocked(openPrintedPdf).mockImplementation(async (_file, onUnreadable) => {
+      unreadable = onUnreadable;
+      return fakePdf;
+    });
+    renderView();
+    await screen.findByText("Page 3 of 5");
+    act(() => unreadable!());
+    expect(await screen.findByText(PRINTED_PAGES_NOT_SHOWN)).toBeInTheDocument();
+    expect(screen.queryByText(PRINTED_PAGES_PAGE_NOT_DRAWN)).toBeNull();
   });
 
   it("says in place when a page can't be drawn, and the other pages still turn and draw", async () => {

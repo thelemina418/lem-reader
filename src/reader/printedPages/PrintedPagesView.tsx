@@ -60,11 +60,18 @@ export const PRINTED_PAGES_NO_FILE =
 export const PRINTED_PAGES_NOT_SHOWN =
   "These printed pages could not be shown. The text is all here.";
 export const PRINTED_PAGES_PAGE_NOT_DRAWN =
-  "This page couldn’t be drawn on this device. Its words are still here, and the text is all here.";
+  "This page couldn’t be drawn on this device. You can still select its words, and the text is all here.";
 export const PRINTED_PAGES_SOFT =
   "This page is drawn at lower detail at this zoom, to stay within this device’s memory. Zoom out for a sharper page.";
 export const PRINTED_PAGES_NO_PAGE_EVIDENCE =
   "This article was added before Keepbook recorded which page its text is on, so printed pages open at the first page. Reprocessing it records the pages.";
+
+/** What the reader is told about a page's drawing (issue #252). */
+const DRAW_NOTES = {
+  drawn: "",
+  soft: PRINTED_PAGES_SOFT,
+  failed: PRINTED_PAGES_PAGE_NOT_DRAWN,
+} as const;
 
 /** Zoom steps over the page fitted to the view. */
 const ZOOMS = [1, 1.25, 1.5, 2, 3] as const;
@@ -133,7 +140,9 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
             return;
           }
           // The Blob itself: pdf.js reads the parts it needs (issue #252).
-          const pdf = await openPrintedPdf(kept.data);
+          const pdf = await openPrintedPdf(kept.data, () => {
+            if (live) setLoad({ kind: "failed" });
+          });
           if (!live) {
             void pdf.destroy();
             return;
@@ -266,7 +275,7 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
     // the pixel budget, says so in place; the other pages carry on.
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const drawnCanvasRef = useRef<HTMLCanvasElement | null>(null);
-    const [drawn, setDrawn] = useState<{
+    const [drawOutcome, setDrawOutcome] = useState<{
       page: number;
       result: Exclude<DrawResult, "replaced"> | "failed";
     } | null>(null);
@@ -277,10 +286,11 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
       let live = true;
       pdf.draw(clampedPage, canvas, scale).then(
         (result) => {
-          if (live && result !== "replaced") setDrawn({ page: clampedPage, result });
+          // A replaced draw says nothing: the draw that replaced it will.
+          if (live && result !== "replaced") setDrawOutcome({ page: clampedPage, result });
         },
         () => {
-          if (live) setDrawn({ page: clampedPage, result: "failed" });
+          if (live) setDrawOutcome({ page: clampedPage, result: "failed" });
         },
       );
       return () => {
@@ -299,14 +309,8 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
       },
       [],
     );
-    const drawNote =
-      drawn?.page !== clampedPage
-        ? ""
-        : drawn.result === "failed"
-          ? PRINTED_PAGES_PAGE_NOT_DRAWN
-          : drawn.result === "soft"
-            ? PRINTED_PAGES_SOFT
-            : "";
+    // An outcome belongs to its page: turning away clears its note.
+    const drawNote = pdf && drawOutcome?.page === clampedPage ? DRAW_NOTES[drawOutcome.result] : "";
 
     // ── Turning pages ────────────────────────────────────────────────
     const turnTo = useCallback(

@@ -61,7 +61,8 @@ export interface PrintedPdf {
    * the device's pixel ratio within the pixel budget. Resolves "soft" when
    * the budget held it below one canvas pixel per CSS pixel, "replaced"
    * when a newer draw on the same canvas took over; rejects when the page
-   * can't be drawn. Drawing a new page frees the one drawn before. */
+   * can't be drawn, leaving the canvas blank. Drawing a page frees the page
+   * drawn before it, on whichever canvas (one canvas per document). */
   draw(page: number, canvas: HTMLCanvasElement, scale: number): Promise<DrawResult>;
   text(page: number): Promise<PrintedPageText>;
   destroy(): Promise<void>;
@@ -72,10 +73,12 @@ export interface PrintedPdf {
 const RANGE_CHUNK_SIZE = 2 ** 16;
 
 /** Open a kept PDF from its Blob (issue #252). pdf.js reads only the byte
- * ranges it needs — the cross-reference table, then each page's objects as
- * it is shown — as Blob slices, and never fetches the rest in the
- * background: a 100 MB file is not loaded whole to show one page. */
-export async function openPrintedPdf(file: Blob): Promise<PrintedPdf> {
+ * ranges it needs — the cross-reference table, every page's dictionary,
+ * and each page's contents as it is read or drawn — as Blob slices, and
+ * never fetches the rest in the background: a 100 MB magazine is not loaded
+ * whole, and its images are read only for the pages drawn. A slice that
+ * can't be read after opening stops the document and calls `onUnreadable`. */
+export async function openPrintedPdf(file: Blob, onUnreadable?: () => void): Promise<PrintedPdf> {
   const { getResolvedPDFJS } = await import("unpdf");
   const { getDocument, PDFDataRangeTransport } = await getResolvedPDFJS();
   const transport = new PDFDataRangeTransport(file.size, null);
@@ -103,13 +106,67 @@ export async function openPrintedPdf(file: Blob): Promise<PrintedPdf> {
   // A slice that can't be read (the kept file went away underneath) would
   // leave pdf.js waiting for it forever: stop the document instead, which
   // fails whatever was waiting.
-  unreadable.catch(() => void loadingTask.destroy());
+  let opened = false;
+  unreadable.catch(() => {
+    void loadingTask.destroy();
+    if (opened) onUnreadable?.();
+  });
   const pdf: PdfDocument = await Promise.race([loadingTask.promise, unreadable]);
-  const running = new WeakMap<HTMLCanvasElement, { cancel(): void }>();
-  const latest = new WeakMap<HTMLCanvasElement, object>();
-  // The page last drawn: its decoded images and fonts are freed once
-  // another page takes its place.
-  let shown: number | null = null;
+  opened = true;
+  // Each canvas's latest draw. The entry is that draw's token: a draw that
+  // finds another entry in its place has been replaced.
+  const drawing = new WeakMap<HTMLCanvasElement, { task?: { cancel(): void } }>();
+  // Its decoded images and fonts are freed once another page is drawn.
+  let lastDrawnPage: number | null = null;
+
+  async function render(
+    n: number,
+    canvas: HTMLCanvasElement,
+    scale: number,
+    entry: { task?: { cancel(): void } },
+  ): Promise<DrawResult> {
+    const page = await pdf.getPage(n);
+    if (drawing.get(canvas) !== entry) return "replaced";
+    if (lastDrawnPage !== null && lastDrawnPage !== n) {
+      // pdf.js holds the cleanup until any draw of that page settles.
+      void pdf.getPage(lastDrawnPage).then((previous) => previous.cleanup());
+    }
+    lastDrawnPage = n;
+    const unscaled = page.getViewport({ scale: 1 });
+    const { ratio, soft } = drawResolution(
+      unscaled.width * scale,
+      unscaled.height * scale,
+      window.devicePixelRatio,
+    );
+    const viewport = page.getViewport({ scale: scale * ratio });
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+    const context = canvas.getContext("2d");
+    // No context: the browser has no canvas memory left to give.
+    if (!context) throw new Error("No canvas to draw this page on.");
+    // Paper under the drawing: a transparent page would take the
+    // reader's background colour.
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const task = page.render({
+      canvas,
+      canvasContext: context,
+      viewport,
+      annotationMode: ANNOTATION_MODE_DISABLE,
+    });
+    entry.task = task;
+    try {
+      await task.promise;
+    } catch (cause) {
+      // A cancelled draw was replaced by a newer one.
+      if ((cause as { name?: string } | null)?.name === "RenderingCancelledException") {
+        return "replaced";
+      }
+      throw cause;
+    }
+    return soft ? "soft" : "drawn";
+  }
+
   return {
     numPages: pdf.numPages,
     async size(n) {
@@ -118,51 +175,23 @@ export async function openPrintedPdf(file: Blob): Promise<PrintedPdf> {
       return { width: viewport.width, height: viewport.height };
     },
     async draw(n, canvas, scale) {
-      const token = {};
-      latest.set(canvas, token);
-      running.get(canvas)?.cancel();
-      const page = await pdf.getPage(n);
-      if (latest.get(canvas) !== token) return "replaced";
-      if (shown !== null && shown !== n) {
-        // pdf.js keeps the cleanup until any draw of that page settles.
-        void pdf.getPage(shown).then((previous) => previous.cleanup());
-      }
-      shown = n;
-      const unscaled = page.getViewport({ scale: 1 });
-      const { ratio, soft } = drawResolution(
-        unscaled.width * scale,
-        unscaled.height * scale,
-        window.devicePixelRatio,
-      );
-      const viewport = page.getViewport({ scale: scale * ratio });
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
-      const context = canvas.getContext("2d");
-      // No context: the browser has no canvas memory left to give.
-      if (!context) throw new Error("No canvas to draw this page on.");
-      // Paper under the drawing: a transparent page would take the
-      // reader's background colour.
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      const task = page.render({
-        canvas,
-        canvasContext: context,
-        viewport,
-        annotationMode: ANNOTATION_MODE_DISABLE,
-      });
-      running.set(canvas, task);
+      drawing.get(canvas)?.task?.cancel();
+      const entry = {};
+      drawing.set(canvas, entry);
       try {
-        await task.promise;
+        return await render(n, canvas, scale, entry);
       } catch (cause) {
-        // A cancelled draw was replaced by a newer one.
-        if ((cause as { name?: string } | null)?.name === "RenderingCancelledException") {
-          return "replaced";
+        if (drawing.get(canvas) === entry) {
+          // Nothing of this page, or of the page before it, stays on the
+          // canvas under the note that it couldn't be drawn; one pixel
+          // also gives its memory back.
+          canvas.width = 1;
+          canvas.height = 1;
         }
         throw cause;
       } finally {
-        if (running.get(canvas) === task) running.delete(canvas);
+        if (drawing.get(canvas) === entry) drawing.delete(canvas);
       }
-      return soft ? "soft" : "drawn";
     },
     async text(n) {
       const page = await pdf.getPage(n);
