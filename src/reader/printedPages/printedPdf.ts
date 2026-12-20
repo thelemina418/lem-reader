@@ -25,8 +25,31 @@ export interface PrintedPageText {
   readonly pieces: readonly PrintedTextPiece[];
 }
 
+/** Issue #252 — the most pixels one page's canvas may hold: 2²³ (32 MB of
+ * RGBA), half the 2²⁴ past which iOS Safari silently draws a blank canvas,
+ * leaving room for pdf.js's own scratch canvases. */
+export const MAX_CANVAS_PIXELS = 2 ** 23;
+
+/** Canvas pixels per CSS pixel for a page drawn `cssWidth`×`cssHeight`: the
+ * device's pixel ratio, lowered until the canvas fits the budget. `soft`
+ * when that is below one canvas pixel per CSS pixel — the page is visibly
+ * less sharp, and the reader is told. */
+export function drawResolution(
+  cssWidth: number,
+  cssHeight: number,
+  devicePixelRatio: number,
+  maxPixels: number = MAX_CANVAS_PIXELS,
+): { ratio: number; soft: boolean } {
+  const device = devicePixelRatio > 0 ? devicePixelRatio : 1;
+  const area = cssWidth * cssHeight;
+  const ratio = area > 0 ? Math.min(device, Math.sqrt(maxPixels / area)) : device;
+  return { ratio, soft: ratio < 1 };
+}
+
 /** pdf.js's AnnotationMode.DISABLE: no annotation is drawn or made live. */
 const ANNOTATION_MODE_DISABLE = 0;
+
+export type DrawResult = "drawn" | "soft" | "replaced";
 
 type PdfDocument = Awaited<ReturnType<typeof import("unpdf").getDocumentProxy>>;
 
@@ -34,19 +57,59 @@ export interface PrintedPdf {
   readonly numPages: number;
   /** Width and height of a page at scale 1. */
   size(page: number): Promise<{ width: number; height: number }>;
-  /** Draw a page onto a canvas, `scale` page units per CSS pixel, sharp at
-   * the device's pixel ratio. A newer draw on the same canvas cancels this
-   * one. */
-  draw(page: number, canvas: HTMLCanvasElement, scale: number): Promise<void>;
+  /** Draw a page onto a canvas, `scale` CSS pixels per page unit, sharp at
+   * the device's pixel ratio within the pixel budget. Resolves "soft" when
+   * the budget held it below one canvas pixel per CSS pixel, "replaced"
+   * when a newer draw on the same canvas took over; rejects when the page
+   * can't be drawn. Drawing a new page frees the one drawn before. */
+  draw(page: number, canvas: HTMLCanvasElement, scale: number): Promise<DrawResult>;
   text(page: number): Promise<PrintedPageText>;
   destroy(): Promise<void>;
 }
 
-/** Open a kept PDF. pdf.js takes ownership of what it is given: a copy. */
-export async function openPrintedPdf(bytes: Uint8Array): Promise<PrintedPdf> {
-  const { getDocumentProxy } = await import("unpdf");
-  const pdf: PdfDocument = await getDocumentProxy(new Uint8Array(bytes), { enableXfa: false });
+/** Bytes pdf.js asks for at a time (its own default). Small: opening a PDF
+ * visits every page's dictionary, and each visit reads a whole chunk. */
+const RANGE_CHUNK_SIZE = 2 ** 16;
+
+/** Open a kept PDF from its Blob (issue #252). pdf.js reads only the byte
+ * ranges it needs — the cross-reference table, then each page's objects as
+ * it is shown — as Blob slices, and never fetches the rest in the
+ * background: a 100 MB file is not loaded whole to show one page. */
+export async function openPrintedPdf(file: Blob): Promise<PrintedPdf> {
+  const { getResolvedPDFJS } = await import("unpdf");
+  const { getDocument, PDFDataRangeTransport } = await getResolvedPDFJS();
+  const transport = new PDFDataRangeTransport(file.size, null);
+  let readFailed: (cause: unknown) => void = () => {};
+  const unreadable = new Promise<never>((_, reject) => {
+    readFailed = reject;
+  });
+  transport.requestDataRange = (begin: number, end: number) => {
+    file
+      .slice(begin, end)
+      .arrayBuffer()
+      .then(
+        (buffer) => transport.onDataRange(begin, new Uint8Array(buffer)),
+        (cause: unknown) => readFailed(cause),
+      );
+  };
+  const loadingTask = getDocument({
+    range: transport,
+    rangeChunkSize: RANGE_CHUNK_SIZE,
+    disableAutoFetch: true,
+    disableStream: true,
+    useSystemFonts: true,
+    enableXfa: false,
+  });
+  // A slice that can't be read (the kept file went away underneath) would
+  // leave pdf.js waiting for it forever: stop the document instead, which
+  // fails whatever was waiting.
+  unreadable.catch(() => void loadingTask.destroy());
+  const pdf: PdfDocument = await Promise.race([loadingTask.promise, unreadable]);
   const running = new WeakMap<HTMLCanvasElement, { cancel(): void }>();
+  const latest = new WeakMap<HTMLCanvasElement, object>();
+  // The page last drawn: its decoded images and fonts are freed once
+  // another page takes its place.
+  let shown: number | null = null;
   return {
     numPages: pdf.numPages,
     async size(n) {
@@ -55,14 +118,28 @@ export async function openPrintedPdf(bytes: Uint8Array): Promise<PrintedPdf> {
       return { width: viewport.width, height: viewport.height };
     },
     async draw(n, canvas, scale) {
+      const token = {};
+      latest.set(canvas, token);
       running.get(canvas)?.cancel();
       const page = await pdf.getPage(n);
-      const ratio = window.devicePixelRatio || 1;
+      if (latest.get(canvas) !== token) return "replaced";
+      if (shown !== null && shown !== n) {
+        // pdf.js keeps the cleanup until any draw of that page settles.
+        void pdf.getPage(shown).then((previous) => previous.cleanup());
+      }
+      shown = n;
+      const unscaled = page.getViewport({ scale: 1 });
+      const { ratio, soft } = drawResolution(
+        unscaled.width * scale,
+        unscaled.height * scale,
+        window.devicePixelRatio,
+      );
       const viewport = page.getViewport({ scale: scale * ratio });
       canvas.width = Math.max(1, Math.floor(viewport.width));
       canvas.height = Math.max(1, Math.floor(viewport.height));
       const context = canvas.getContext("2d");
-      if (!context) return;
+      // No context: the browser has no canvas memory left to give.
+      if (!context) throw new Error("No canvas to draw this page on.");
       // Paper under the drawing: a transparent page would take the
       // reader's background colour.
       context.fillStyle = "#ffffff";
@@ -78,12 +155,14 @@ export async function openPrintedPdf(bytes: Uint8Array): Promise<PrintedPdf> {
         await task.promise;
       } catch (cause) {
         // A cancelled draw was replaced by a newer one.
-        if ((cause as { name?: string } | null)?.name !== "RenderingCancelledException") {
-          throw cause;
+        if ((cause as { name?: string } | null)?.name === "RenderingCancelledException") {
+          return "replaced";
         }
+        throw cause;
       } finally {
         if (running.get(canvas) === task) running.delete(canvas);
       }
+      return soft ? "soft" : "drawn";
     },
     async text(n) {
       const page = await pdf.getPage(n);
