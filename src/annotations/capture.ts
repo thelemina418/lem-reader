@@ -585,3 +585,22 @@ export function captureSelection(
     position: { start, end },
   };
 }
+
+/**
+ * Issue #257 — ONE DOM point → its article-global D-05 offset, through the
+ * SAME endpoint resolution captureSelection uses (figures, embed cards,
+ * paginated slices, notes — never a fork). Null where the point carries no
+ * substrate coordinates (chrome, the hidden measurement body, unsupported
+ * content). The Reading mode switch reads the reader's line and selection
+ * with it, and inverts it to put them back in the other layout.
+ */
+export function domPointToGlobalOffset(
+  article: CanonicalArticle,
+  readingRoot: HTMLElement,
+  node: Node,
+  offset: number,
+): number | null {
+  if (isInsideMeasurementBody(node)) return null;
+  const endpoint = resolveSelectionEndpoint(article, readingRoot, node, offset);
+  return endpoint.ok ? endpoint.globalOffset : null;
+}

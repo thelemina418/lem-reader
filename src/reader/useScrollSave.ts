@@ -97,6 +97,12 @@ interface UseScrollSaveOptions {
    * S2); callers that leave the excursion on purpose end it first.
    */
   heldOffset?: () => number | null;
+  /**
+   * Issue #257 — while it returns true, a window scroll saves nothing: the
+   * scroll is a Reading mode switch's own (the surface change, the landing),
+   * not the reader's. Scheduled saves from other sources are unaffected.
+   */
+  holdScrollSave?: () => boolean;
 }
 
 /**
@@ -308,6 +314,7 @@ export function useScrollSave(
       // it): window scrolls are not reading progress, so nothing is saved
       // until a reading surface is back.
       if (!articleElRef.current) return;
+      if (optionsRef.current?.holdScrollSave?.()) return;
       // 260908-oht scroll-bottom pin: at (or within BOTTOM_EPSILON_PX of)
       // the document bottom, persist the ONE end-pin (endPinOffset — Issue
       // #2's readingPosition module) so a fully-read article crosses the
