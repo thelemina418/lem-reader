@@ -78,27 +78,36 @@ function placeEditor(
   };
 }
 
-/** Float the inline tag field's suggestions inside the visible viewport
- *  (position: fixed escapes the panel's scroll clip). Prefer the space above
- *  the field so the list covers writing rather than Done; fall back below
- *  when above is the smaller side, scrolling the list within its side. */
-function placeTagSuggestions(list: HTMLElement, input: HTMLElement): void {
+/** Float the tags line's suggestions inside the visible viewport
+ *  (position: fixed escapes the panel's scroll clip), never over the tag
+ *  chips or the slot row (issue #262): below the whole tags line — covering
+ *  the footer is fine — or, when the list fits only above, above the slot
+ *  row (over the writing). With room on neither side it takes the larger
+ *  one and scrolls within it. The list spans the line's width, not the
+ *  field's, so a short field at the end of a line still reads its options. */
+export function placeTagSuggestions(list: HTMLElement, input: HTMLElement): void {
   const viewport = currentViewportRect();
   const edge = NOTE_EDITOR_EDGE_GUTTER;
   const gap = 4;
   const zoom = effectiveZoom();
-  const anchor = input.getBoundingClientRect();
+  const line = input.closest<HTMLElement>(".annotation-panel-tags-line") ?? input;
+  const lineRect = line.getBoundingClientRect();
+  const slotRow = line.parentElement?.querySelector<HTMLElement>(".annotation-panel-organization");
+  const topOfProtected = Math.min(lineRect.top, slotRow?.getBoundingClientRect().top ?? Infinity);
   list.style.maxHeight = "none";
   const natural = list.getBoundingClientRect().height;
-  const aboveSpace = Math.max(0, anchor.top - viewport.top - edge - gap);
-  const belowSpace = Math.max(0, viewport.top + viewport.height - anchor.bottom - edge - gap);
-  const above = natural <= aboveSpace || aboveSpace >= belowSpace;
-  const space = above ? aboveSpace : belowSpace;
+  const belowSpace = Math.max(0, viewport.top + viewport.height - lineRect.bottom - edge - gap);
+  const aboveSpace = Math.max(0, topOfProtected - viewport.top - edge - gap);
+  const below = natural <= belowSpace || (natural > aboveSpace && belowSpace >= aboveSpace);
+  const space = below ? belowSpace : aboveSpace;
   const height = Math.min(natural, space);
   list.style.maxHeight = `${space / zoom}px`;
-  list.style.left = `${anchor.left / zoom}px`;
-  list.style.width = `${anchor.width / zoom}px`;
-  list.style.top = `${(above ? anchor.top - gap - height : anchor.bottom + gap) / zoom}px`;
+  // The line's cells inset their drawn shapes 6px (app.css); the list
+  // takes the same column as the chips and the field.
+  const inset = Math.min(6, lineRect.width / 4);
+  list.style.left = `${(lineRect.left + inset) / zoom}px`;
+  list.style.width = `${(lineRect.width - inset * 2) / zoom}px`;
+  list.style.top = `${(below ? lineRect.bottom + gap : topOfProtected - gap - height) / zoom}px`;
 }
 
 /** Excerpt cap for the dialog's accessible description (UI-SPEC §Interaction
@@ -139,6 +148,20 @@ export const COPY_FAILED_COPY = "Couldn't copy. Select the highlighted text and 
  *  failure carries the same register. */
 export const TAG_REMOVE_FAILED_COPY = "Couldn't remove tag. Try again.";
 
+/** Issue #261 — focus the note with the caret at its end. */
+function focusNoteAtEnd(textarea: HTMLTextAreaElement | null): void {
+  if (!textarea) return;
+  textarea.focus();
+  const end = textarea.value.length;
+  textarea.setSelectionRange(end, end);
+}
+
+/** Issue #261 — a field the panel's N must type into rather than act on. */
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.closest("input, textarea, select") !== null;
+}
+
 export function NotePopover(): React.ReactElement | null {
   const {
     article,
@@ -173,21 +196,18 @@ export function NotePopover(): React.ReactElement | null {
 
   const [panelFor, setPanelFor] = useState<string | null>(null);
   const [noteExpanded, setNoteExpanded] = useState(false);
-  // The inline tag field: + Tag swaps the slot row for the field in the
-  // same footprint (+ Tag itself stays, keeping the tab order writing →
-  // field → + Tag → pills); Escape, the field's × and an empty blur swap
-  // it back.
+  // Issue #262 — ONE tags line: the chips, then + Tag at the end. + Tag
+  // becomes the field in that same spot (after the last chip); the slot row
+  // above stays put and usable. Escape (once the draft is clear), an empty
+  // blur and an outside tap turn the field back into + Tag. Tab order runs
+  // slots → chips → field → footer.
   const [tagFieldOpen, setTagFieldOpen] = useState(false);
   const [tagRemoveFailed, setTagRemoveFailed] = useState(false);
   const tagFieldOpenRef = useRef(false);
   tagFieldOpenRef.current = tagFieldOpen;
   const addTagRef = useRef<HTMLButtonElement>(null);
   const tagFieldRef = useRef<HTMLDivElement>(null);
-  // The slot row's height when + Tag opened the field: the field holds that
-  // footprint (the row can wrap to two lines on narrow sheets) so opening and
-  // closing never move the panel or the footer.
-  const organizationRef = useRef<HTMLDivElement>(null);
-  const [tagFieldMinHeight, setTagFieldMinHeight] = useState<number | null>(null);
+  const tagsLineRef = useRef<HTMLDivElement>(null);
   const pillRowRef = useRef<HTMLUListElement>(null);
   // One Escape press closes the field (or cancels the inline delete
   // confirmation); a WebKit `cancel` from the same press must not then also
@@ -203,6 +223,33 @@ export function NotePopover(): React.ReactElement | null {
     setTagFieldOpen(false);
     if (restoreFocus) requestAnimationFrame(() => addTagRef.current?.focus());
   }, []);
+  const tagDraftIsEmpty = () =>
+    (tagFieldRef.current?.querySelector<HTMLInputElement>("input")?.value ?? "").trim().length ===
+    0;
+  // Touch: tapping a non-focusable spot (the panel's padding, the passage
+  // behind the sheet) does not blur the input on iOS, so an outside press
+  // closes an empty field directly. Focus goes where the press sends it;
+  // when it lands nowhere (a bare spot, or a button Safari won't focus) it
+  // stays in the panel on + Tag. The suggestion list lives inside the line,
+  // so picking from it never counts as outside.
+  useEffect(() => {
+    if (!tagFieldOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && tagsLineRef.current?.contains(target)) return;
+      if (!tagDraftIsEmpty()) return;
+      closeTagField(false);
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const panel = popoverRef.current;
+        if (panel?.open && (!active || active === document.body || active === panel)) {
+          addTagRef.current?.focus();
+        }
+      });
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [tagFieldOpen, closeTagField]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
   const [session, setSession] = useState(0);
@@ -406,9 +453,9 @@ export function NotePopover(): React.ReactElement | null {
     const dlg = popoverRef.current;
     if (!dlg?.open) return;
     if (initialFocusRef.current === "note") {
-      const textarea = dlg.querySelector<HTMLTextAreaElement>("textarea");
-      textarea?.focus();
-      textarea?.select();
+      // Issue #261 — the caret lands at the end of the note, never over a
+      // select-all the next keystroke would replace.
+      focusNoteAtEnd(dlg.querySelector<HTMLTextAreaElement>("textarea"));
     } else
       // Add note while writing is hidden, otherwise Done — never a
       // destructive or clipboard action as the landing spot.
@@ -570,7 +617,7 @@ export function NotePopover(): React.ReactElement | null {
       // the sheet before its footer becomes stranded below the fold.
       panel
         .querySelectorAll(
-          ".highlight-popover-note, .annotation-panel-organization, .annotation-panel-tags, .annotation-panel-footer",
+          ".highlight-popover-note, .annotation-panel-organization, .annotation-panel-tags-line, .annotation-panel-footer",
         )
         .forEach((element) => boxObserver.observe(element));
     }
@@ -837,11 +884,29 @@ export function NotePopover(): React.ReactElement | null {
     };
   }, [flushNoteSave, setOpenPopoverFor, setConfirmDeleteFor, setControlsFor, closeTagField]);
 
-  /** Escape layers between the picker's own layers (suggestions, then
-   *  uncommitted text — they stop propagation when they act) and guarded
+  /** Escape layers between the picker's own layer (uncommitted text — it
+   *  stops propagation when it acts) and guarded
    *  panel dismissal: close the open tag field and return to + Tag; else
    *  cancel an inline delete confirmation (Keep's path). */
   const handleDialogKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
+    // Issue #261 — plain N outside a text field goes to the note: shown if
+    // hidden (Add note's path), focused, caret at the end; no "n" is typed.
+    // In a text field (note, tag input, slot name) N types as usual.
+    if (
+      (event.key === "n" || event.key === "N") &&
+      !event.defaultPrevented &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !isTextEntry(event.target) &&
+      !isConfirmRef.current &&
+      !isUnresolved
+    ) {
+      event.preventDefault();
+      revealNote();
+      return;
+    }
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (tagFieldOpenRef.current) {
       event.preventDefault();
@@ -853,6 +918,16 @@ export function NotePopover(): React.ReactElement | null {
       keepHighlight();
     }
   };
+
+  /** Show the note (if hidden) and move focus into it, caret at the end —
+   *  Add note and the panel's N share it. The rAF waits for the reveal's
+   *  render (a hidden field cannot take focus). */
+  function revealNote(): void {
+    setNoteExpanded(true);
+    requestAnimationFrame(() =>
+      focusNoteAtEnd(popoverRef.current?.querySelector<HTMLTextAreaElement>("textarea") ?? null),
+    );
+  }
 
   /** Pill removal moves focus to the next pill, else the previous, else the
    *  tag entry point (the open field's input, or + Tag). Focus lands after
@@ -1115,25 +1190,71 @@ export function NotePopover(): React.ReactElement | null {
               disabled={isUnresolved}
             />
           </div>
+          <div className="annotation-panel-organization">
+            <HighlightSlotEntry
+              key={`${activeId}-${session}`}
+              compact
+              slots={highlightSlots}
+              bases={bases}
+              onApply={(slot) => applyHighlightSlot(resolved.record.id, slot)}
+              // Issue #198 — absent without a Settings to open.
+              slotsFull={slotEditing?.atMax}
+              onEditSlots={slotEditing ? () => void dismissThen(slotEditing.editSlots) : undefined}
+              onNewSlot={
+                slotEditing
+                  ? () => {
+                      const highlightId = resolved.record.id;
+                      void dismissThen(
+                        () =>
+                          void slotEditing.newSlot(
+                            () => Promise.resolve(highlightId),
+                            applyHighlightSlot,
+                          ),
+                      );
+                    }
+                  : undefined
+              }
+            />
+          </div>
+          {/* Issue #262 — the ONE tags line: chips first, + Tag (or, once
+              pressed, the field in its place) after the last chip. It wraps
+              only when the chips don't fit, and is always mounted so the
+              placement observer re-pins the panel as it grows. */}
           <div
-            ref={organizationRef}
-            className="annotation-panel-organization"
-            style={
-              tagFieldOpen && tagFieldMinHeight !== null
-                ? { minHeight: `${tagFieldMinHeight}px` }
-                : undefined
-            }
+            ref={tagsLineRef}
+            className="annotation-panel-tags-line"
             onBlur={(event) => {
-              // Focus leaving the field and + Tag closes an empty field.
-              // Blur never commits and never discards: uncommitted text
-              // keeps the field open for the reader to finish or clear.
+              // Focus leaving the line closes an empty field. Blur never
+              // commits and never discards: uncommitted text keeps the field
+              // open for the reader to finish or clear.
               if (!tagFieldOpenRef.current) return;
               if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-              const draft =
-                tagFieldRef.current?.querySelector<HTMLInputElement>("input")?.value ?? "";
-              if (draft.trim().length === 0) closeTagField(false);
+              if (tagDraftIsEmpty()) closeTagField(false);
             }}
           >
+            {/* role="list" keeps list semantics through display: contents
+                (the chips join the line's own wrapping flow). */}
+            <ul
+              className="annotation-panel-tags"
+              role="list"
+              aria-label="Highlight tags"
+              ref={pillRowRef}
+              hidden={highlightTags.length === 0}
+            >
+              {highlightTags.map((name, index) => (
+                <li key={name} className="annotation-panel-tag">
+                  <span className="annotation-panel-tag-text">{name}</span>
+                  <button
+                    type="button"
+                    className="annotation-panel-tag-remove"
+                    aria-label={`Remove tag ${name}`}
+                    onClick={() => removeTag(index)}
+                  >
+                    <CloseIcon />
+                  </button>
+                </li>
+              ))}
+            </ul>
             {tagFieldOpen ? (
               <div ref={tagFieldRef} className="annotation-panel-tag-field">
                 <TagEntry
@@ -1142,7 +1263,8 @@ export function NotePopover(): React.ReactElement | null {
                   tags={highlightTags}
                   saveTags={(next) => updateHighlightTags(resolved.record.id, next)}
                   inputId="highlight-tags-input"
-                  dismissSuggestionsOnEscape
+                  // Escape clears typed text first (the list goes with it);
+                  // the next Escape closes the field (handleDialogKeyDown).
                   clearDraftOnEscape
                   showSelectedChips={false}
                   focusOnMount
@@ -1150,99 +1272,20 @@ export function NotePopover(): React.ReactElement | null {
                   hideLegend
                   placeSuggestions={placeTagSuggestions}
                 />
-                <button
-                  type="button"
-                  className="highlight-controls-button annotation-panel-tag-field-close"
-                  aria-label="Done adding tags"
-                  // Safari never focuses a clicked button: pressing it would
-                  // blur the empty field to nowhere, close it before this
-                  // click lands, and drop focus. Keep focus where it is; the
-                  // click closes the field and returns focus to + Tag.
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => closeTagField(true)}
-                >
-                  <CloseIcon />
-                </button>
               </div>
             ) : (
-              <HighlightSlotEntry
-                key={`${activeId}-${session}`}
-                compact
-                slots={highlightSlots}
-                bases={bases}
-                onApply={(slot) => applyHighlightSlot(resolved.record.id, slot)}
-                // Issue #198 — absent without a Settings to open.
-                slotsFull={slotEditing?.atMax}
-                onEditSlots={
-                  slotEditing ? () => void dismissThen(slotEditing.editSlots) : undefined
-                }
-                onNewSlot={
-                  slotEditing
-                    ? () => {
-                        const highlightId = resolved.record.id;
-                        void dismissThen(
-                          () =>
-                            void slotEditing.newSlot(
-                              () => Promise.resolve(highlightId),
-                              applyHighlightSlot,
-                            ),
-                        );
-                      }
-                    : undefined
-                }
-              />
+              <button
+                ref={addTagRef}
+                type="button"
+                className="highlight-controls-button annotation-panel-add-tag"
+                aria-label="Add tag"
+                onClick={() => setTagFieldOpen(true)}
+              >
+                <PlusIcon />
+                Tag
+              </button>
             )}
-            <button
-              ref={addTagRef}
-              type="button"
-              className="highlight-controls-button annotation-panel-add-tag"
-              aria-label="Add tag"
-              aria-expanded={tagFieldOpen}
-              // While the field is open, a press must not blur it closed
-              // first (Safari focuses nothing on click); the click refocuses
-              // the input.
-              onMouseDown={(event) => {
-                if (tagFieldOpen) event.preventDefault();
-              }}
-              onClick={() => {
-                if (tagFieldOpen) {
-                  // Already open: + Tag returns to the field's input.
-                  tagFieldRef.current?.querySelector<HTMLInputElement>("input")?.focus();
-                  return;
-                }
-                const row = organizationRef.current;
-                setTagFieldMinHeight(
-                  row ? row.getBoundingClientRect().height / effectiveZoom() : null,
-                );
-                setTagFieldOpen(true);
-              }}
-            >
-              <PlusIcon />
-              Tag
-            </button>
           </div>
-          {/* Always mounted (hidden at zero) so the placement observer
-                sees the row appear and re-pins the panel above its growth. */}
-          <ul
-            className="annotation-panel-tags"
-            aria-label="Highlight tags"
-            ref={pillRowRef}
-            hidden={highlightTags.length === 0}
-          >
-            {highlightTags.map((name, index) => (
-              <li key={name} className="annotation-panel-tag">
-                <span className="annotation-panel-tag-text">{name}</span>
-                <button
-                  type="button"
-                  className="annotation-panel-tag-remove"
-                  aria-label={`Remove tag ${name}`}
-                  onClick={() => removeTag(index)}
-                >
-                  <CloseIcon />
-                </button>
-              </li>
-            ))}
-          </ul>
           <StatusRegion>
             {deleteFailed && <p>{DELETE_FAILED_COPY}</p>}
             {tagRemoveFailed && <p>{TAG_REMOVE_FAILED_COPY}</p>}
@@ -1380,12 +1423,8 @@ export function NotePopover(): React.ReactElement | null {
                     icon={<EditIcon />}
                     align="end"
                     className="annotation-panel-add-note"
-                    onActivate={() => {
-                      setNoteExpanded(true);
-                      requestAnimationFrame(() =>
-                        popoverRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus(),
-                      );
-                    }}
+                    shortcut="N"
+                    onActivate={revealNote}
                   />
                 )}
                 {noteSavePhase === "error" && (

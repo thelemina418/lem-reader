@@ -1171,6 +1171,8 @@ export function ArticleView({
     handleHighlightAndNote,
     createWithNewSlot,
     dismissFromFocusExit: dismissToolbarFromFocusExit,
+    setCurrentHighlight,
+    endCurrentHighlight,
   } = useSelectionToolbar({
     article,
     readingRootRef: articleRef,
@@ -1838,9 +1840,11 @@ export function ArticleView({
     // Issue #57 — a page turn is reading on: the excursion ends and the
     // turn's commit saves normally.
     excursionRef.current = null;
+    // Issue #261 — a page turn ends the current highlight (CONTEXT.md).
+    endCurrentHighlight();
     follow.suspend();
     handoff.cancelPending();
-  }, [follow, handoff]);
+  }, [follow, handoff, endCurrentHighlight]);
 
   // Issue #239 — the transport's manual controls supersede an in-flight
   // whole-book handoff (the same newer-intent rule as the manual page turn
@@ -4139,6 +4143,10 @@ export function ArticleView({
         return;
       }
       locateHighlight(nextId, !fromPanel, () => {
+        // Issue #261 — the highlight stepping landed on is the current
+        // highlight: N opens its note. Marked on landing, after any page
+        // turn the step made.
+        setCurrentHighlight(nextId);
         if (!fromPanel) return;
         const entry = Array.from(
           document.querySelectorAll<HTMLElement>(".hn-panel .hn-entry"),
@@ -4146,7 +4154,7 @@ export function ArticleView({
         entry?.querySelector<HTMLElement>(".hn-jump")?.focus();
       });
     },
-    [currentHighlightId, locateHighlight],
+    [currentHighlightId, locateHighlight, setCurrentHighlight],
   );
   const stepRef = useRef(stepToHighlight);
   stepRef.current = stepToHighlight;
@@ -4776,11 +4784,12 @@ export function ArticleView({
           and Shift+Space turn pages. B turns block stepping on and off; then ArrowUp and ArrowDown,
           or K and J, move from block to block, and with nothing selected a slot number, H, N, or
           Enter acts on the current block. To highlight selected text, keyboard users can press H,
-          or N to highlight and open a note. Hold a slot number (1–9, or 0 for slot 10) while
-          selecting with the pointer to save a highlight; use Undo or Escape to remove the new
-          highlight. Screen-reader users: after selecting text, Tab to the "Highlight" toolbar
-          button and press Enter — screen readers reserve single-letter keys like H and N for their
-          own navigation.
+          or N to highlight and open a note. With nothing selected, N opens the note of the
+          highlight you just made or stepped to, and in an open highlight N moves to its note. Hold
+          a slot number (1–9, or 0 for slot 10) while selecting with the pointer to save a
+          highlight; use Undo or Escape to remove the new highlight. Screen-reader users: after
+          selecting text, Tab to the "Highlight" toolbar button and press Enter — screen readers
+          reserve single-letter keys like H and N for their own navigation.
         </p>
         {/* Phase 5 Plan 05-02 (D5-12, A11Y-08): polite live region for
             annotation announces. Concise copy ("Highlight saved." / "Highlight

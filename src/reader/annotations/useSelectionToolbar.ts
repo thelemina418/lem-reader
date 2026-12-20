@@ -29,6 +29,14 @@
 //     trap focus into the isFormField bail) → undo grace → fresh toolbar
 //     (dismiss + collapse + return focus to the reading surface) → armed
 //     hold (cancel) → nothing.
+//   - issue #261 — the Current highlight (CONTEXT.md; currentHighlight.ts):
+//     every creation path and highlight stepping (setCurrentHighlight) put
+//     the reader's attention on a highlight, and Block stepping's current
+//     block carries its own. It ends on a new selection, a page turn
+//     (endCurrentHighlight; in scrolling, the highlight leaving the screen),
+//     a step, another creation, or a dialog opening — no timer. Plain N with
+//     nothing selected opens its annotation panel with the note ready to
+//     write, ahead of creating anything over the current block.
 //
 // The route renders <SelectionToolbarHost> purely from the returned view
 // store and handlers; every lifecycle invariant is testable at hook level
@@ -51,6 +59,10 @@ import { slotSelectionTint } from "../../settings/highlightTint";
 import type { HighlightTintBases } from "../../settings/highlightTint";
 import { isFormField } from "../PageTurnControls";
 import type { BlockStepTarget } from "../blockStepping";
+// Issue #261 — the Current highlight's pure half.
+import { highlightOnBlock, resolveCurrentHighlight } from "./currentHighlight";
+import type { CurrentHighlightMark } from "./currentHighlight";
+import { visibleHighlightRect } from "./notePlacement";
 import type {
   CreateFromSelectionResult,
   HighlightOverlayValue,
@@ -130,6 +142,15 @@ export function heldSlotTintFor(
 /** Issue #211 — a bare key (the block path never rides a chord). */
 function noModifiers(event: KeyboardEvent): boolean {
   return !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
+/** Issue #261 — the highlight is still there, placed in the reading, and on
+ * the reader's screen (in scrolling, leaving the screen ends it; in pages,
+ * only the page on screen has marks). */
+function isLiveHighlight(api: HighlightOverlayValue, id: string): boolean {
+  const h = api.highlights.find((candidate) => candidate.record.id === id);
+  if (!h || h.status === "ambiguous" || h.status === "orphan" || !h.resolvedPosition) return false;
+  return visibleHighlightRect(id) !== null;
 }
 
 /** The shipped-slot fallback for callers without settings (the unit harness;
@@ -246,6 +267,11 @@ export interface SelectionToolbarController {
   createWithNewSlot: (slot: HighlightSlot) => Promise<string | null>;
   /** Focus-exit dismissal (the toolbar's focusout → this). */
   dismissFromFocusExit: () => void;
+  /** Issue #261 — highlight stepping landed on `id`: it becomes the current
+   * highlight (CONTEXT.md). */
+  setCurrentHighlight: (id: string) => void;
+  /** Issue #261 — a page turn ends the current highlight. */
+  endCurrentHighlight: () => void;
 }
 
 export function useSelectionToolbar({
@@ -290,6 +316,23 @@ export function useSelectionToolbar({
   const dialogGenerationRef = useRef(0);
   const graceRef = useRef(grace);
   graceRef.current = grace;
+  // Issue #261 — the Current highlight's last event (currentHighlight.ts),
+  // stamped with Block stepping's move count; read at N time.
+  const currentMarkRef = useRef<CurrentHighlightMark>(null);
+  /** Block stepping's move count now (0 without Block stepping). */
+  const blockMoves = useCallback(
+    (): number => blockTargetRef?.current?.moves() ?? 0,
+    [blockTargetRef],
+  );
+  const setCurrentHighlight = useCallback(
+    (id: string): void => {
+      currentMarkRef.current = { kind: "highlight", id, blockMoves: blockMoves() };
+    },
+    [blockMoves],
+  );
+  const endCurrentHighlight = useCallback((): void => {
+    currentMarkRef.current = { kind: "ended", blockMoves: blockMoves() };
+  }, [blockMoves]);
   // Issue #197/#220 — the armed slot-hold gesture, all read at EVENT time
   // (the listeners register once per article mount):
   //   armedSlotRef — the slot (0-based) a digit press armed for the current
@@ -391,6 +434,8 @@ export function useSelectionToolbar({
   // scrolling by contract.
   useEffect(() => {
     setGrace(null);
+    // Issue #261 — the current highlight belongs to its article too.
+    currentMarkRef.current = null;
   }, [article]);
 
   // Plan 13-11 (G6 — truth 4, the Tab-past exit): stable focus-exit
@@ -469,6 +514,8 @@ export function useSelectionToolbar({
     // activation path's restore branch. Cloned — the live Range mutates
     // with the selection.
     lastValidRangeRef.current = range.cloneRange();
+    // Issue #261 — a new selection ends the current highlight.
+    endCurrentHighlight();
     // Enriched capture result (capture + D5-13 overlap check — no
     // highlight created).
     const api = highlightApiRef.current;
@@ -476,7 +523,7 @@ export function useSelectionToolbar({
       selectionRect: range.getBoundingClientRect(),
       ...(api ? { captureResult: api.captureCurrentSelection(articleNode) } : {}),
     });
-  }, [readingRootRef, highlightApiRef, clearToolbarState, view]);
+  }, [readingRootRef, highlightApiRef, clearToolbarState, view, endCurrentHighlight]);
 
   // Issue #220 — the undo-grace expiry: one timer per grace target; a newer
   // creation replaces the target (new object identity → fresh full window).
@@ -506,13 +553,15 @@ export function useSelectionToolbar({
       if (target instanceof Element && target.closest("dialog[open]") !== null) {
         dialogGenerationRef.current += 1;
         setGrace(null);
+        // Issue #261 — opening any panel ends the current highlight.
+        endCurrentHighlight();
       }
     };
     document.addEventListener("focusin", onFocusIn, true);
     return () => {
       document.removeEventListener("focusin", onFocusIn, true);
     };
-  }, [article, articleEl]);
+  }, [article, articleEl, endCurrentHighlight]);
 
   /** Issue #220 — arm the undo grace for a fresh creation. A newer creation
    * replaces the target (and restarts the window). */
@@ -583,6 +632,9 @@ export function useSelectionToolbar({
       // Issue #198 — New slot ("+") arms no undo grace: Settings takes over
       // at once (the reader deletes the highlight from the panel if unwanted).
       if (armUndo) armGrace(result.highlightId, dialogGeneration);
+      // Issue #261 — the highlight just made is the current highlight (a
+      // panel opening next — N, New slot's Settings — ends it at once).
+      setCurrentHighlight(result.highlightId);
       if (withNote) {
         // N: open the note popover for the new highlight. Strictly ordered:
         // state-clear → toolbar unmount → popover opens — any focusout the
@@ -594,7 +646,7 @@ export function useSelectionToolbar({
       }
       return result.highlightId;
     },
-    [highlightApiRef, readingRootRef, clearToolbarState, armGrace],
+    [highlightApiRef, readingRootRef, clearToolbarState, armGrace, setCurrentHighlight],
   );
 
   /**
@@ -617,12 +669,42 @@ export function useSelectionToolbar({
         if (!result.ok) return; // refused (overlap) — announced by the overlay
         clearToolbarState();
         armGrace(result.highlightId, dialogGeneration);
+        setCurrentHighlight(result.highlightId); // issue #261
         if (withNote) api.setOpenPopoverFor(result.highlightId);
       })();
       return true;
     },
-    [highlightApiRef, blockTargetRef, clearToolbarState, armGrace],
+    [highlightApiRef, blockTargetRef, clearToolbarState, armGrace, setCurrentHighlight],
   );
+  /**
+   * Issue #261 — plain N with nothing selected: open the current
+   * highlight's annotation panel with the note ready to write. Returns
+   * false when there is no current highlight, so the caller falls through
+   * to the block creation and then the ordinary behavior.
+   */
+  const openCurrentHighlightNote = useCallback((): boolean => {
+    const api = highlightApiRef.current;
+    if (!api) return false;
+    const id = resolveCurrentHighlight(currentMarkRef.current, {
+      blockMoves: blockMoves(),
+      isLive: (candidate) => isLiveHighlight(api, candidate),
+      blockHighlightId: () => {
+        const stop = blockTargetRef?.current?.current() ?? null;
+        if (!stop) return null;
+        return highlightOnBlock(
+          api.highlights.map((h) => ({
+            id: h.record.id,
+            start: h.resolvedPosition?.start ?? null,
+            end: h.resolvedPosition?.end ?? null,
+          })),
+          stop,
+        );
+      },
+    });
+    if (id === null) return false;
+    api.setOpenPopoverFor(id);
+    return true;
+  }, [highlightApiRef, blockTargetRef, blockMoves]);
   /** Issue #211 — "nothing selected": no live selection and no toolbar
    * (focus moving into the toolbar collapses the live selection in
    * Gecko/WebKit; the mounted toolbar still owns the keys then). */
@@ -633,6 +715,8 @@ export function useSelectionToolbar({
   }, [isToolbarRectActive]);
   const runBlockCreationRef = useRef(runBlockCreation);
   runBlockCreationRef.current = runBlockCreation;
+  const openCurrentHighlightNoteRef = useRef(openCurrentHighlightNote);
+  openCurrentHighlightNoteRef.current = openCurrentHighlightNote;
   const nothingSelectedRef = useRef(nothingSelected);
   nothingSelectedRef.current = nothingSelected;
   const defaultPresetRef = useRef(defaultPreset);
@@ -899,6 +983,18 @@ export function useSelectionToolbar({
           handleHighlightRef.current();
         }
       } else if (key === "n" || key === "N") {
+        // Issue #261 — the current highlight comes first: plain N with
+        // nothing selected opens its note (ahead of block stepping's
+        // N-creates, which would refuse the overlap anyway).
+        if (
+          noModifiers(event) &&
+          !event.shiftKey &&
+          nothingSelectedRef.current() &&
+          openCurrentHighlightNoteRef.current()
+        ) {
+          event.preventDefault();
+          return;
+        }
         if (!(
           noModifiers(event) &&
           nothingSelectedRef.current() &&
@@ -1138,6 +1234,7 @@ export function useSelectionToolbar({
           clearToolbarState();
           disarmHold();
           armGrace(result.highlightId, dialogGeneration);
+          setCurrentHighlight(result.highlightId); // issue #261
         } finally {
           pendingSavesRef.current -= 1;
           armedSaveInFlightRef.current = false;
@@ -1183,6 +1280,7 @@ export function useSelectionToolbar({
     disarmHold,
     armGrace,
     setPaintSlot,
+    setCurrentHighlight,
   ]);
 
   // UI-SPEC §Interaction 24: selectionchange tracking for the toolbar.
@@ -1219,5 +1317,7 @@ export function useSelectionToolbar({
     handleHighlightAndNote,
     createWithNewSlot,
     dismissFromFocusExit,
+    setCurrentHighlight,
+    endCurrentHighlight,
   };
 }

@@ -50,6 +50,8 @@ import { slotDisplayName, slotLabel } from "../../annotations/highlightSlots";
 // Issue #198 — New slot ("+"): its icon and the full-list explanation.
 import { PlusIcon } from "../../ui/icons";
 import { SLOTS_FULL_COPY } from "./useSlotEditing";
+// Issue #261 — the N cue in the Highlight + note name.
+import { withShortcutLetter } from "../../ui/ShortcutLetter";
 
 /** The visible hold label ("Save as 2: Yellow"; an unnamed slot already
  * carries its number — "Save as Slot 6 · Neutral", never a doubled one). */
@@ -59,6 +61,9 @@ function saveAsLabel(slot: HighlightSlot, index: number, isDefault: boolean): st
   return `${base}${isDefault ? " — default slot" : ""}`;
 }
 import type { HighlightTintBases } from "../../settings/highlightTint";
+
+/** The Highlight + note button's name (accessible and floating). */
+const HIGHLIGHT_AND_NOTE_LABEL = "Highlight + note";
 
 export interface SelectionToolbarProps {
   /**
@@ -348,7 +353,8 @@ export function SelectionToolbar({
               className="selection-toolbar-button"
               aria-label="Highlight + note"
               aria-describedby={descriptionId}
-              {...inspectionProps("Highlight + note", onHighlightAndNote)}
+              aria-keyshortcuts="N"
+              {...inspectionProps(HIGHLIGHT_AND_NOTE_LABEL, onHighlightAndNote)}
             >
               <svg
                 width="20"
@@ -390,7 +396,12 @@ export function SelectionToolbar({
                 {slotsFull ? SLOTS_FULL_COPY : "New slot"}
               </span>
             )}
-            <span className="selection-toolbar-label-text">{activeLabel}</span>
+            <span className="selection-toolbar-label-text">
+              {/* Issue #261 — N, the one visible key cue, is underlined. */}
+              {activeLabel === HIGHLIGHT_AND_NOTE_LABEL
+                ? withShortcutLetter(activeLabel, "N")
+                : activeLabel}
+            </span>
           </div>
         </>
       ) : (

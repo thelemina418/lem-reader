@@ -45,11 +45,9 @@ test("one session keeps slots and inline tags available; Escape closes the field
   await expect(tags).toBeFocused();
   await expect(tags).toHaveValue("");
   await expect(noteTextarea(page)).toBeVisible();
-  // Escape peels the browse list (if open), then the field, then the panel.
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(tags).toHaveCount(0, { timeout: 200 });
-  }).toPass({ intervals: [0] });
+  // With the draft empty, Escape closes the field, then the panel.
+  await page.keyboard.press("Escape");
+  await expect(tags).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
@@ -61,15 +59,21 @@ test("one session keeps slots and inline tags available; Escape closes the field
   // Pills show without opening anything.
   await expect(panel.getByRole("list", { name: "Highlight tags" })).toHaveText("thoughts");
   await expect(panel.getByRole("button", { name: "Remove tag thoughts" })).toBeVisible();
-  // Pills sit below the slot / + Tag row and above the footer, in DOM and on screen.
-  const pillBox = await panel.getByRole("list", { name: "Highlight tags" }).boundingBox();
+  // Issue #262 — one tags line below the slot row and above the footer:
+  // the chip, then + Tag on the same line, in DOM and on screen.
+  const slotBox = await panel.locator(".annotation-panel-organization").boundingBox();
+  const chipBox = await panel.locator(".annotation-panel-tag").boundingBox();
   const addTagBox = await panel.getByRole("button", { name: "Add tag", exact: true }).boundingBox();
   const doneBox = await panel.getByRole("button", { name: "Done", exact: true }).boundingBox();
-  expect(pillBox!.y).toBeGreaterThanOrEqual(addTagBox!.y + addTagBox!.height);
-  expect(doneBox!.y).toBeGreaterThanOrEqual(pillBox!.y + pillBox!.height);
-  await panel.getByRole("button", { name: "Add tag", exact: true }).focus();
+  expect(chipBox!.y).toBeGreaterThanOrEqual(slotBox!.y + slotBox!.height - 1);
+  expect(Math.abs(addTagBox!.y - chipBox!.y)).toBeLessThanOrEqual(1);
+  expect(addTagBox!.x).toBeGreaterThan(chipBox!.x + chipBox!.width - 1);
+  expect(chipBox!.height).toBe(44);
+  expect(doneBox!.y).toBeGreaterThanOrEqual(chipBox!.y + chipBox!.height);
+  // Focus order: chips → + Tag → footer.
+  await panel.getByRole("button", { name: "Remove tag thoughts" }).focus();
   await pressTab(page);
-  await expect(panel.getByRole("button", { name: "Remove tag thoughts" })).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
   await panel.getByRole("button", { name: "Remove tag thoughts" }).click();
   await expect(panel.getByRole("list", { name: "Highlight tags" })).toBeHidden();
   await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
@@ -114,31 +118,26 @@ for (const width of [320, 390, 1600]) {
       await expect(del.locator(".action-button-text")).toHaveText("Delete");
     }
     expect(await Promise.all(targets.map((target) => target.boundingBox()))).toEqual(before);
-    // + Tag swaps the slot row for the field in the same footprint.
+    // Issue #262 — + Tag becomes the field in the same spot; the slot row
+    // stays visible and nothing else moves.
     await addTag.click();
     await expect(panel.getByRole("combobox")).toBeFocused();
-    await expect(panel.locator(".highlight-slot-picker")).toHaveCount(0);
+    await expect(panel.locator(".highlight-slot-picker")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Apply slot 3: Green" })).toBeVisible();
     expect(await Promise.all(targets.map((target) => target.boundingBox()))).toEqual(before);
     const field = await panel.locator(".annotation-panel-tag-field").boundingBox();
     expect(field!.x).toBeGreaterThanOrEqual(0);
     expect(field!.x + field!.width).toBeLessThanOrEqual(width);
-    // + Tag stays beside the open field, inside the held footprint, and
-    // follows it in tab order without closing the field.
-    await expect(addTag).toBeVisible();
-    await expect(addTag).toHaveAttribute("aria-expanded", "true");
-    const addTagOpen = await addTag.boundingBox();
-    const organizationOpen = await organization.boundingBox();
-    expect(addTagOpen!.y).toBeGreaterThanOrEqual(organizationOpen!.y - 1);
-    expect(addTagOpen!.y + addTagOpen!.height).toBeLessThanOrEqual(
-      organizationOpen!.y + organizationOpen!.height + 1,
-    );
-    await panel.getByRole("button", { name: "Done adding tags" }).focus();
+    await expect(panel.getByRole("button", { name: "Done adding tags" })).toHaveCount(0);
+    // The field is followed by the footer in tab order.
     await pressTab(page);
-    await expect(addTag).toBeFocused();
-    await expect(panel.getByRole("combobox")).toBeVisible();
+    await expect(copy).toBeFocused();
+    await expect(panel.getByRole("combobox")).toHaveCount(0);
     if (testInfo.project.name === "chromium")
       await page.screenshot({ path: testInfo.outputPath("tag-field.png") });
-    await panel.getByRole("button", { name: "Done adding tags" }).click();
+    await addTag.click();
+    await expect(panel.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Escape");
     await expect(addTag).toBeFocused();
     expect(await Promise.all(targets.map((target) => target.boundingBox()))).toEqual(before);
   });
@@ -273,7 +272,7 @@ test("delete confirms unsaved writing and Keep restores it within the same panel
   ).toBe(0);
 });
 
-test("Escape peels one layer at a time: suggestions, draft text, the tag field, then the panel", async ({
+test("Escape peels one layer at a time: draft text, the tag field, then the panel", async ({
   page,
 }) => {
   await create(page);
@@ -283,23 +282,17 @@ test("Escape peels one layer at a time: suggestions, draft text, the tag field, 
   await expect(tags).toBeFocused();
   await tags.fill("new tag");
   await expect(panel.getByRole("listbox")).toBeVisible();
-  // Layer 1 — dismiss the suggestion list; the draft text survives.
-  await page.keyboard.press("Escape");
-  await expect(panel.getByRole("listbox")).not.toBeVisible();
-  await expect(tags).toHaveValue("new tag");
-  await expect(panel).toBeVisible();
-  // Layer 2 — clear the uncommitted draft; the panel stays open.
+  // Layer 1 — clear the uncommitted draft; its suggestions go with it.
   await page.keyboard.press("Escape");
   await expect(tags).toHaveValue("");
+  await expect(panel.getByRole("listbox")).not.toBeVisible();
   await expect(panel).toBeVisible();
-  // Layer 3 — the (re-opened browse list, then the) field closes; + Tag holds focus.
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(tags).toHaveCount(0, { timeout: 200 });
-  }).toPass({ intervals: [0] });
+  // Layer 2 — the field closes; + Tag holds focus.
+  await page.keyboard.press("Escape");
+  await expect(tags).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
   await expect(panel).toBeVisible();
-  // Layer 4 — the panel closes through the guarded save.
+  // Layer 3 — the panel closes through the guarded save.
   await page.keyboard.press("Escape");
   await expect(panel).not.toBeVisible();
 });

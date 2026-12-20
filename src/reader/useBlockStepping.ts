@@ -109,6 +109,9 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
   // The current block, by stop key — kept across page turns, mode switches
   // and the Correction view (the element is re-found on each surface).
   const currentKeyRef = useRef<string | null>(null);
+  // Issue #261 — counts every move of the current block (BlockStepTarget's
+  // `moves`): the current highlight follows a block step.
+  const movesRef = useRef(0);
   const markedElRef = useRef<HTMLElement | null>(null);
   const addedTabIndexRef = useRef(false);
   // Focus last landed by a step/click is still ours (focusin elsewhere
@@ -258,6 +261,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     (r: RenderedStop, how: { focus: boolean; scroll: boolean; moveSpeech: boolean }) => {
       const o = optionsRef.current;
       currentKeyRef.current = r.stop.key;
+      movesRef.current += 1;
       applyMarker(r.el);
       if (how.scroll && o.articleEl && !isPaginated()) keepInView(r.el, o.articleEl);
       if (how.focus) {
@@ -499,6 +503,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     const focusFollows =
       active === document.body || (active !== null && active === markedElRef.current);
     currentKeyRef.current = stop.key;
+    movesRef.current += 1;
     const r = locateCurrent();
     applyMarker(r?.el ?? null);
     if (r && focusFollows) {
@@ -528,6 +533,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
       if (!r || !onScreen(r.el, o.articleEl)) return false;
       return selectElementText(r.el);
     },
+    moves: () => movesRef.current,
   };
 
   // Play from the rest of a split block starts at the block's START (on

@@ -660,7 +660,8 @@ export function HighlightSlotSettings({
       <p className="settings-help">
         Up to ten numbered presets for new highlights. A preset&apos;s number is its place in the
         list and its shortcut key (0 for the tenth). Editing, moving, or removing a preset never
-        changes highlights you already made.
+        changes highlights you already made. After saving a highlight, or stepping to one, press N
+        to write its note.
       </p>
       <div className="highlight-slot-rows">
         {slots.map((slot, i) => {

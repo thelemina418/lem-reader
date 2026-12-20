@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { useActionInspection } from "../reader/annotations/useActionInspection";
+import { withShortcutLetter } from "./ShortcutLetter";
 
 /**
  * The ONE note/annotation action treatment (the annotation panel footer, the
@@ -17,7 +18,9 @@ import { useActionInspection } from "../reader/annotations/useActionInspection";
  * keeps the floating caption inside its container for controls pinned to
  * an inline end. `compact` keeps the icon-square form at every width, for a
  * header row that has no room for captions (the floating name still
- * applies).
+ * applies). `shortcut` (issue #261) names the control's single-letter key:
+ * it rides `aria-keyshortcuts`, and its letter is underlined in the caption
+ * and the floating name.
  */
 export function ActionButton({
   label,
@@ -30,6 +33,7 @@ export function ActionButton({
   disabled = false,
   className,
   buttonRef,
+  shortcut,
 }: {
   label: string;
   text?: string;
@@ -41,6 +45,7 @@ export function ActionButton({
   disabled?: boolean;
   className?: string;
   buttonRef?: Ref<HTMLButtonElement>;
+  shortcut?: string;
 }) {
   const { activeLabel, inspectionProps } = useActionInspection({ keyboardFocusOnly: true });
   const classes = `btn btn-quiet action-button${compact ? " action-button-compact" : ""}${
@@ -50,7 +55,7 @@ export function ActionButton({
     <>
       {icon}
       <span className="action-button-text" aria-hidden="true">
-        {text}
+        {shortcut ? withShortcutLetter(text, shortcut) : text}
       </span>
     </>
   );
@@ -77,6 +82,7 @@ export function ActionButton({
           type="button"
           className={classes}
           aria-label={label}
+          aria-keyshortcuts={shortcut}
           disabled={disabled}
           {...handlers}
           onClick={onClick}
@@ -85,7 +91,7 @@ export function ActionButton({
         </button>
       )}
       <span className="action-button-tip" aria-hidden="true" hidden={!activeLabel}>
-        {activeLabel}
+        {shortcut && activeLabel ? withShortcutLetter(activeLabel, shortcut) : activeLabel}
       </span>
     </span>
   );
