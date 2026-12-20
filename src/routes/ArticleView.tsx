@@ -543,6 +543,10 @@ const NO_CORRECTIONS: readonly Correction[] = Object.freeze([]);
  * window stays where it put it). A bound, so a switch that never arrives
  * cannot silence saving. */
 const SWAP_SAVE_HOLD_MS = 2000;
+/** Issue #257 — how far the window may sit from a scrolling landing and
+ * still count as "where the switch put it" (WebKit settles a fractional
+ * landing up to a pixel off a frame later). Any reader scroll moves further. */
+const SWAP_LANDING_SLACK_PX = 2;
 
 export function ArticleView({
   articleId,
@@ -1250,8 +1254,10 @@ export function ArticleView({
   } | null>(null);
   // Issue #257 — the Reading mode switch's own scrolls (the surface change,
   // then the landing) are not the reader's: while `until` runs, and while
-  // the window still sits exactly where the landing put it, no scroll saves
-  // a position. The reader's place was saved before the switch.
+  // the window still sits where the landing put it, no scroll saves a
+  // position. The reader's place was saved before the switch. "Where it
+  // landed" allows SWAP_LANDING_SLACK_PX: WebKit can settle a fractional
+  // landing a pixel off on the next frame, and that is not the reader.
   const swapSaveHoldRef = useRef<{ until: number; landedScrollY: number | null }>({
     until: 0,
     landedScrollY: null,
@@ -1260,7 +1266,7 @@ export function ArticleView({
     const hold = swapSaveHoldRef.current;
     if (performance.now() < hold.until) return true;
     if (hold.landedScrollY === null) return false;
-    if (window.scrollY === hold.landedScrollY) return true;
+    if (Math.abs(window.scrollY - hold.landedScrollY) <= SWAP_LANDING_SLACK_PX) return true;
     hold.landedScrollY = null; // the reader moved on: saves resume
     return false;
   }, []);
@@ -1959,7 +1965,9 @@ export function ArticleView({
         memory !== null &&
         memory.articleId === article.id &&
         memory.to === from &&
-        memory.landedAt === landedAt
+        (from === "scrolling"
+          ? Math.abs(memory.landedAt - landedAt) <= SWAP_LANDING_SLACK_PX
+          : memory.landedAt === landedAt)
       ) {
         return { line: memory.line, selection };
       }

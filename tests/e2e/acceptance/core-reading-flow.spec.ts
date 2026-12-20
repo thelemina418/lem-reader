@@ -149,6 +149,15 @@ test.describe("ACPT-01 core reading flow (06-02)", () => {
       // scrolling mode.
       const blockIdx = await findFirstBlockWithText(page, 24);
       expect(blockIdx, `${fixture}: must have a selectable block`).not.toBe(-1);
+      // The reload restores the place turned to before the switch, so the
+      // first block can sit above the viewport. Bring it to the middle of the
+      // screen first: a selection there puts its toolbar clear of the header.
+      await page.evaluate((idx) => {
+        const el = Array.from(document.querySelectorAll(`[data-block-index="${idx}"]`)).find(
+          (b) => b.closest(".article-body-measurement") === null,
+        );
+        el?.scrollIntoView({ block: "center" });
+      }, blockIdx);
       const ok = await selectRangeInBlock(page, blockIdx, 0, 18);
       expect(ok, `${fixture}: selection must be set on block ${blockIdx}`).toBeTruthy();
       const toolbar = page.locator(".selection-toolbar");

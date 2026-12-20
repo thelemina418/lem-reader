@@ -109,6 +109,8 @@ test.describe("issue #258 — Highlight adjusting", () => {
     // A note on the highlight, written through the panel.
     await page.locator("mark.highlight").first().click();
     await highlightControls(page).getByRole("button", { name: "Add note" }).click();
+    // Type only once the note box holds focus, or the first key is lost.
+    await expect(highlightControls(page).getByRole("textbox", { name: "Note" })).toBeFocused();
     await page.keyboard.type("Kept note");
     await highlightControls(page).getByRole("button", { name: "Done" }).click();
     await expect(highlightControls(page)).toBeHidden();

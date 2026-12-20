@@ -426,5 +426,7 @@ test("pages → scrolling never paints the scrolling body away from where it lan
   );
   const scrollingFrames = frames.filter((f) => !f.pages);
   expect(scrollingFrames.length).toBeGreaterThan(0);
-  expect(scrollingFrames.map((f) => f.y)).toEqual(scrollingFrames.map(() => landed));
+  // Within a pixel or two: WebKit can settle a fractional landing a pixel
+  // off a frame later. A flash to the opening would be hundreds of pixels.
+  for (const f of scrollingFrames) expect(Math.abs(f.y - landed)).toBeLessThanOrEqual(2);
 });
