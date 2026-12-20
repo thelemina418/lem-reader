@@ -295,7 +295,12 @@ ANNO-01.)
 > selection, but screen readers intercept bare single letters for their own
 > navigation (see the note above), so H/N are documented as keyboard/mouse
 > conveniences and are intentionally NOT part of this SR flow. The toolbar
-> buttons are the equivalent SR path for both actions.
+> buttons are the equivalent SR path for both actions. With nothing
+> selected, **N** opens the **current highlight**'s note (the highlight just
+> made, or the one highlight stepping landed on; `CONTEXT.md`), and inside
+> the open annotation panel **N** (focus outside a text field) shows and
+> focuses the note. Add note and Highlight + note carry
+> `aria-keyshortcuts="N"`.
 
 > **NVDA Native Selection Mode (required at C1):** **WHY** — by default on
 > every NVDA since 2024.1 (the per-document toggle; NVDA 2026.3 adds a
