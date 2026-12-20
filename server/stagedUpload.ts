@@ -3,9 +3,11 @@
 // Production's host refuses a request body over 4.5MB before our code runs,
 // so a large file is uploaded by the browser to a private, short-lived object
 // store and /api/ingest receives only `{ staged: { format, pathname } }`.
-// This module turns that request back into the ordinary `{ pdf | epub }`
-// request the orchestrator already handles, so the pipeline, its caps, and
-// its refusals are the same for every file, however it arrived.
+// This module turns that request into the orchestrator's bytes entry
+// (`{ pdfBytes | epubBytes }`), the same one a direct base64 upload is
+// decoded into, so the pipeline, its caps, and its refusals are the same for
+// every file, however it arrived. The bytes are never re-encoded to base64
+// (issue #235, ADR 0028 — that round trip cost about 8x the file in memory).
 //
 // Platform-agnostic (D7-05): the object store is injected. The Vercel
 // adapter (api-src/) wires @vercel/blob; tests pass an in-memory store.
@@ -15,17 +17,19 @@
 //     deleted, and its extension must match the declared format. The server
 //     never fetches a client-supplied URL (SSRF stays closed).
 //   - The read is capped at the format's decoded-byte cap while streaming;
-//     an over-cap object refuses with the format's `*-too-large` reason.
+//     an over-cap object refuses with the format's `*-too-large` reason and
+//     the read stops there. (No size detail: a cancelled read knows only a
+//     lower bound, and the upload token already refuses an over-cap file.)
 //   - The staged object is deleted once read, whatever the outcome. The
 //     upload token also sets a one-day TTL, so an object a failed request
 //     never reaches still expires on its own.
 import { IngestionError } from "./errors";
+import type { UploadBytesRequest } from "./ingest";
 import {
   EPUB_MAX_BYTES,
   PDF_MAX_BYTES,
   StagedUploadRequestSchema,
   STAGED_UPLOAD_PATHNAME,
-  type IngestionFailureReason,
 } from "../src/ingestion/types";
 
 /** The two operations the ingest route needs from the object store. */
@@ -41,6 +45,7 @@ export const STAGED_CONTENT_TYPES = {
   epub: ["application/epub+zip"],
 } as const;
 
+type StagedFormat = keyof typeof STAGED_CONTENT_TYPES;
 const MAX_BYTES = { pdf: PDF_MAX_BYTES, epub: EPUB_MAX_BYTES } as const;
 const TOO_LARGE = { pdf: "pdf-too-large", epub: "epub-too-large" } as const;
 
@@ -72,10 +77,14 @@ export function stagedUploadTokenPolicy(pathname: string): {
   };
 }
 
+/**
+ * readCapped — the object's bytes, joined into one array that owns its whole
+ * buffer, so the parser can take it without another copy (issue #235). The
+ * read stops as soon as it passes the format's cap.
+ */
 async function readCapped(
   stream: ReadableStream<Uint8Array>,
-  maxBytes: number,
-  tooLarge: IngestionFailureReason,
+  format: StagedFormat,
 ): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
@@ -84,9 +93,9 @@ async function readCapped(
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > maxBytes) {
+    if (total > MAX_BYTES[format]) {
       await reader.cancel();
-      throw new IngestionError(tooLarge);
+      throw new IngestionError(TOO_LARGE[format]);
     }
     chunks.push(value);
   }
@@ -100,8 +109,8 @@ async function readCapped(
 }
 
 /**
- * resolveStagedUpload — read a staged upload and return the ordinary
- * `{ pdf | epub, filename? }` request for the orchestrator. Deletes the
+ * resolveStagedUpload — read a staged upload and return the orchestrator's
+ * bytes request, `{ pdfBytes | epubBytes, filename? }`. Deletes the
  * staged object whether or not the read succeeds. Throws IngestionError:
  * `server-error` for a malformed request or a missing object, the format's
  * `*-too-large` reason for an object over the format's cap.
@@ -109,7 +118,7 @@ async function readCapped(
 export async function resolveStagedUpload(
   body: unknown,
   store: StagedUploadStore,
-): Promise<{ pdf: string; filename?: string } | { epub: string; filename?: string }> {
+): Promise<UploadBytesRequest> {
   const parsed = StagedUploadRequestSchema.safeParse(body);
   if (!parsed.success) throw new IngestionError("server-error");
   const { staged, filename } = parsed.data;
@@ -121,14 +130,13 @@ export async function resolveStagedUpload(
   try {
     const stream = await store.read(staged.pathname);
     if (stream === null) throw new IngestionError("server-error");
-    bytes = await readCapped(stream, MAX_BYTES[staged.format], TOO_LARGE[staged.format]);
+    bytes = await readCapped(stream, staged.format);
   } finally {
     // Best effort: a failed delete must not fail the reader's ingest — the
     // upload's one-day TTL removes the object anyway.
     await store.delete(staged.pathname).catch(() => undefined);
   }
 
-  const encoded = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
   const name = filename !== undefined ? { filename } : {};
-  return staged.format === "pdf" ? { pdf: encoded, ...name } : { epub: encoded, ...name };
+  return staged.format === "pdf" ? { pdfBytes: bytes, ...name } : { epubBytes: bytes, ...name };
 }

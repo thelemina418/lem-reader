@@ -96,7 +96,7 @@ import { EPUB_MAX_BYTES, MAX_PASTED_TRANSCRIPT_CHARS, PDF_MAX_BYTES } from "./ty
 // dialog consumes the same export the retired control did (no fork — the
 // byte-pinned DOC-06 catalog is load-bearing surface). Issue #163 — the
 // D12-11 skip sentence (skippedChaptersCopy) rides the same copy home.
-import { mapReasonToCopy, skippedChaptersCopy } from "./ingestCopy";
+import { mapReasonToCopy, pdfTooLargeCopy, skippedChaptersCopy } from "./ingestCopy";
 // Issue #4 — the ingest-and-persist policy service; ONE call per
 // submission arm.
 import { addToLibrary, prepareFile } from "./addToLibrary";
@@ -866,7 +866,7 @@ export function AddDialog({
     if (isPdf) {
       if (file.size > PDF_MAX_BYTES) {
         setStatus("error");
-        setMessage(mapReasonToCopy("pdf-too-large"));
+        setMessage(pdfTooLargeCopy(file.size));
         resetFilePick();
         return;
       }

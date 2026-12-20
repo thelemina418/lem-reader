@@ -68,7 +68,7 @@ import { useVoiceChoices } from "./useVoiceChoices";
 // instantly openable on every network). Type imports stay static (erased
 // at runtime); the actions import inside their handlers, riding the
 // cluster's existing busy states while the chunk arrives.
-import type { ImportRefusal } from "../portability/ExportImportService";
+import { importRefusalCopy } from "../portability/importRefusalCopy";
 import type {
   ImportPreviewData,
   Overrides,
@@ -218,28 +218,6 @@ function ThemeRow({
       </span>
     </label>
   );
-}
-
-/**
- * The six refusal kinds → the locked calm .status copy (verbatim strings —
- * the 09-06 e2e asserts them). Never throws, never reveals internals: each
- * line names what happened and confirms nothing was imported.
- */
-function refusalCopy(refusal: ImportRefusal): string {
-  switch (refusal.kind) {
-    case "not-a-zip":
-      return "This file isn't a Keepbook bundle. Nothing was imported.";
-    case "unsafe-entry":
-      return "This bundle contains an unsafe file entry and can't be imported. Nothing was imported.";
-    case "missing-entry":
-      return `This bundle is incomplete — ${refusal.name} is missing. Nothing was imported.`;
-    case "newer-schema-version":
-      return "This bundle was exported by a newer Keepbook version. Please update Keepbook and try again.";
-    case "invalid":
-      return `This bundle contains ${refusal.issues.length} problems and can't be imported. Nothing was imported.`;
-    case "corrupted":
-      return `This bundle may be corrupted — ${refusal.failedBlocks.length} record types failed integrity checking. Nothing was imported.`;
-  }
 }
 
 /**
@@ -541,7 +519,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       ]);
       const result = await validateBundle(file);
       if (!result.ok) {
-        setDataMessage(refusalCopy(result.refusal));
+        setDataMessage(importRefusalCopy(result.refusal));
         // Reset so re-picking the SAME refused file re-fires onChange —
         // the retry path must never be a silent no-op.
         e.target.value = "";

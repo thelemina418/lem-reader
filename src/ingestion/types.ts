@@ -129,17 +129,18 @@ export const IngestionRequestSchema = z.union([
 export type IngestionRequest = z.infer<typeof IngestionRequestSchema>;
 
 /**
- * PDF_MAX_BYTES — the decoded-byte cap for the Phase 11 PDF upload path
- * (ING-04), shared by THREE enforcement points: the client file picker
- * (the add dialog refuses file.size > PDF_MAX_BYTES before reading), the
- * middleware content-length guard (MAX_INGEST_BODY_BYTES derives from it), and
- * the orchestrator re-check after base64 decode (defense-in-depth). Lives HERE
+ * PDF_MAX_BYTES — the one PDF byte cap (ADR 0028: 100 MB, so magazine issues
+ * fit), whether or not Printed pages keeps the file. Every check follows this
+ * constant: the Add dialog (submit and the outline peek), reprocessing, the
+ * repair panel, the staged-upload token policy and streaming read
+ * (server/stagedUpload.ts), the derived transport cap (MAX_INGEST_BODY_BYTES),
+ * the orchestrator's decoded re-check, and import of a kept file. Lives HERE
  * (not in /server) because the /src→/server import direction is forbidden —
  * `server/limits.ts` re-exports it so server modules share one constant.
- * ~10MB mirrors the 07-RESEARCH fetch-body philosophy: generous for real
- * long-form documents, tight enough to prevent DoS amplification.
+ * The ingest function's memory (2048 MB in vercel.json) is sized against it:
+ * raise it again only with the memory figures re-measured (ADR 0028).
  */
-export const PDF_MAX_BYTES = 10 * 1024 * 1024;
+export const PDF_MAX_BYTES = 100 * 1024 * 1024;
 
 /**
  * EPUB_MAX_BYTES — the decoded-byte cap for the Phase 12 EPUB upload path

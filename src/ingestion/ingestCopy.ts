@@ -11,7 +11,7 @@
 // Plan 16-03 deleted the original three-form control along with its
 // LibraryView mount; AddDialog (Plan 16-02 Task 2) is the sole consumer
 // of this pair — no fork.
-import type { IngestionFailureReason } from "./types";
+import { PDF_MAX_BYTES, type IngestionFailureReason } from "./types";
 
 /**
  * mapReasonToCopy — D7-04 honest-failure copy mapping. Every
@@ -104,6 +104,44 @@ export function mapFeedReasonToCopy(reason: IngestionFailureReason): string {
     default:
       return mapReasonToCopy(reason);
   }
+}
+
+const MB = 1024 * 1024;
+
+/**
+ * pdfTooLargeDetail — issue #235 (ADR 0028): the detail line every PDF
+ * byte-cap check gives with `pdf-too-large`, in the shape of the page cap's
+ * ("This PDF has N pages; the limit is 1500."). Sizes round to whole MB; a
+ * size that would round to the limit shows one decimal (never below the
+ * limit + 0.1), so an over-cap file never reads as "100 MB; the limit is 100 MB".
+ */
+export function pdfTooLargeDetail(byteLength: number): string {
+  return `This PDF is ${pdfSizeMb(byteLength)}; the limit is ${pdfSizeMb(PDF_MAX_BYTES)}.`;
+}
+
+/** A PDF's size for reader copy, by the pdfTooLargeDetail rounding rule. */
+export function pdfSizeMb(byteLength: number): string {
+  const limit = Math.round(PDF_MAX_BYTES / MB);
+  const whole = Math.round(byteLength / MB);
+  const size =
+    whole === limit && byteLength > PDF_MAX_BYTES
+      ? Math.max(Math.round((byteLength / MB) * 10) / 10, limit + 0.1).toFixed(1)
+      : String(whole);
+  return `${size} MB`;
+}
+
+/** The `pdf-too-large` refusal copy followed by its size detail. */
+export function pdfTooLargeCopy(byteLength: number): string {
+  return `${mapReasonToCopy("pdf-too-large")} ${pdfTooLargeDetail(byteLength)}`;
+}
+
+/** A refusal's copy, followed by its detail line when it carries one. */
+export function ingestionRefusalCopy(refusal: {
+  reason: IngestionFailureReason;
+  detail?: string;
+}): string {
+  const copy = mapReasonToCopy(refusal.reason);
+  return refusal.detail !== undefined ? `${copy} ${refusal.detail}` : copy;
 }
 
 /**

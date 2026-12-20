@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { CanonicalArticle } from "../../content/schema";
 import { ingestPdf, IngestionError } from "../IngestionClient";
-import { bytesToBase64, mapReasonToCopy } from "../ingestCopy";
+import { bytesToBase64, ingestionRefusalCopy, pdfTooLargeCopy } from "../ingestCopy";
 import { PDF_MAX_BYTES } from "../types";
 import {
   applyPdfRepair,
@@ -58,7 +58,7 @@ export function PdfRepairPanel({
         cause instanceof PdfRepairRefusal
           ? cause.message
           : cause instanceof IngestionError
-            ? mapReasonToCopy(cause.reason)
+            ? ingestionRefusalCopy(cause)
             : "Repair could not be completed. Nothing was changed; close and try again.",
       );
     } finally {
@@ -100,10 +100,14 @@ export function PdfRepairPanel({
             accept=".pdf,application/pdf"
             disabled={busy}
             onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
+              const chosen = event.target.files?.[0] ?? null;
+              // Issue #235 — an over-cap file is refused as it is chosen,
+              // with the same refusal and size detail as every cap check.
+              const oversized = chosen !== null && chosen.size > PDF_MAX_BYTES;
+              setFile(oversized ? null : chosen);
               setPreview(null);
               setAccepted(new Set());
-              setError("");
+              setError(oversized ? pdfTooLargeCopy(chosen.size) : "");
             }}
           />
           <button
@@ -112,10 +116,9 @@ export function PdfRepairPanel({
             disabled={!file || busy}
             onClick={() =>
               void run(async () => {
-                if (!file || file.size > PDF_MAX_BYTES)
-                  throw new PdfRepairRefusal(
-                    "Choose an original PDF within the PDF upload size limit.",
-                  );
+                if (!file) return;
+                if (file.size > PDF_MAX_BYTES)
+                  throw new PdfRepairRefusal(pdfTooLargeCopy(file.size));
                 const result = await ingestPdf(
                   bytesToBase64(new Uint8Array(await file.arrayBuffer())),
                   file.name,

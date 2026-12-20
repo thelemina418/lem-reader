@@ -56,11 +56,15 @@ import type { StagedUploadRequest } from "./types";
  */
 export class IngestionError extends Error {
   readonly reason: IngestionFailureReason;
+  /** A reader-facing detail line that follows the reason's copy, e.g. a
+   * PDF's size and the limit (issue #235). See ingestionRefusalCopy. */
+  readonly detail?: string;
 
-  constructor(reason: IngestionFailureReason, message?: string) {
+  constructor(reason: IngestionFailureReason, message?: string, options?: { detail?: string }) {
     super(message ?? reason);
     this.name = "IngestionError";
     this.reason = reason;
+    if (options?.detail !== undefined) this.detail = options.detail;
   }
 }
 

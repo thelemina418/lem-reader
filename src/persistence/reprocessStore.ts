@@ -86,7 +86,7 @@ import {
   type IngestionSuccess,
   type ValidatedAsset,
 } from "../ingestion/IngestionClient";
-import { bytesToBase64 } from "../ingestion/ingestCopy";
+import { bytesToBase64, pdfTooLargeDetail } from "../ingestion/ingestCopy";
 import { EPUB_MAX_BYTES, PDF_MAX_BYTES, type PdfEvidence } from "../ingestion/types";
 import { carryEpubChoice, carryPdfChoice } from "../ingestion/contents/chapterChoiceCarry";
 import { renderPdfCover } from "../ingestion/pdfClient";
@@ -792,7 +792,11 @@ export interface OriginalPdf {
 
 /** Read a PDF book's original file again through the ingest pipeline. */
 export async function readOriginalPdf(file: File): Promise<OriginalPdf> {
-  if (file.size > PDF_MAX_BYTES) throw new IngestionError("pdf-too-large");
+  if (file.size > PDF_MAX_BYTES) {
+    throw new IngestionError("pdf-too-large", undefined, {
+      detail: pdfTooLargeDetail(file.size),
+    });
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const result = await ingestPdf(bytesToBase64(bytes), file.name);
   return {

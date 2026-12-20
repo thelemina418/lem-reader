@@ -86,6 +86,7 @@ import type {
 } from "../src/ingestion/types";
 import { FeedPreviewSchema } from "../src/ingestion/types";
 import { normalizeForTitleMatch } from "./titleMatch";
+import { pdfTooLargeDetail } from "../src/ingestion/ingestCopy";
 
 // probeRoundTripAnchor (the SC#1 anchor probe, ADR-0003) lives in
 // src/content/anchorProbe.ts since issue #208: a PDF added as a book is
@@ -182,6 +183,82 @@ export function looksLikePlainText(content: string): boolean {
  */
 function shortHash(s: string): string {
   return createHash("sha256").update(s).digest("hex").slice(0, 12);
+}
+
+// ── Issue #235 — uploads enter the pipeline as bytes (ADR 0028) ──────────────
+
+/**
+ * UploadBytesRequest — the server-only form of a PDF/EPUB upload: its bytes,
+ * already in hand. The staged path (server/stagedUpload.ts) reads its object
+ * into exactly this, so a large file is never re-encoded to base64; the
+ * direct `{ pdf | epub }` base64 request is decoded once into the same shape.
+ * Never crosses the network (the wire schema is IngestionRequestSchema).
+ */
+export type UploadBytesRequest =
+  { pdfBytes: Uint8Array; filename?: string } | { epubBytes: Uint8Array; filename?: string };
+
+/** A PDF upload in either form: the wire's base64, or bytes in hand. */
+type PdfUpload = { pdf: string; filename?: string } | { pdfBytes: Uint8Array; filename?: string };
+/** An EPUB upload in either form: the wire's base64, or bytes in hand. */
+type EpubUpload =
+  { epub: string; filename?: string } | { epubBytes: Uint8Array; filename?: string };
+
+/** True when the request is a PDF upload, in either form. */
+function isPdfUpload(request: IngestionRequest | UploadBytesRequest): request is PdfUpload {
+  return (
+    ("pdf" in request && request.pdf !== undefined) ||
+    ("pdfBytes" in request && request.pdfBytes !== undefined)
+  );
+}
+
+/** True when the request is an EPUB upload, in either form. */
+function isEpubUpload(request: IngestionRequest | UploadBytesRequest): request is EpubUpload {
+  return (
+    ("epub" in request && request.epub !== undefined) ||
+    ("epubBytes" in request && request.epubBytes !== undefined)
+  );
+}
+
+/** Hash chunk for sha256OfBase64View: a multiple of 3, so each chunk's
+ * base64 is unpadded and the pieces concatenate to the whole file's base64. */
+const BASE64_HASH_CHUNK_BYTES = 3 * 1024 * 1024;
+
+/**
+ * sha256OfBase64View — hex SHA-256 of the file's base64 text, computed from
+ * its bytes a chunk at a time. Upload ids (`pdf-<hash>`, `epub-<hash>`) and a
+ * PDF's originalHtmlHash have always hashed the base64 request string; this
+ * gives the identical digest without ever holding that whole string (about
+ * 4/3 of the file), so existing library ids and duplicate detection never
+ * move (issue #235).
+ */
+function sha256OfBase64View(bytes: Uint8Array): string {
+  const hash = createHash("sha256");
+  for (let offset = 0; offset < bytes.byteLength; offset += BASE64_HASH_CHUNK_BYTES) {
+    const length = Math.min(BASE64_HASH_CHUNK_BYTES, bytes.byteLength - offset);
+    hash.update(Buffer.from(bytes.buffer, bytes.byteOffset + offset, length).toString("base64"));
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * uploadBytes — the upload's bytes as a plain Uint8Array that owns its whole
+ * ArrayBuffer, for the parser with no further copy where that is safe.
+ *
+ * pdf.js refuses a Node Buffer outright, copies any view that does not span
+ * its whole ArrayBuffer, and otherwise takes ownership of (transfers, so
+ * detaches) the buffer it is given. So a whole-buffer array — what the staged
+ * read builds, and what Buffer.from(base64) allocates for any non-trivial
+ * file — is re-viewed without copying. A view into a shared buffer (Node's
+ * small-Buffer pool, under 4 KB) is copied ONCE, here: transferring the pool
+ * would detach every other Buffer allocated from it. Callers must finish
+ * with the bytes (hashing included) before handing them to the parser.
+ */
+function uploadBytes(request: { b64: string } | { bytes: Uint8Array }): Uint8Array {
+  const view = "bytes" in request ? request.bytes : Buffer.from(request.b64, "base64");
+  if (view.byteOffset === 0 && view.byteLength === view.buffer.byteLength) {
+    return new Uint8Array(view.buffer, 0, view.byteLength);
+  }
+  return new Uint8Array(view);
 }
 
 // ── Issue #39 — the YouTube transcript branch ────────────────────────────────
@@ -351,19 +428,22 @@ export function shiftOutlineChapters<T extends OutlineChapter>(
  *   - T-12-07 (DRM posture): refusal reasons pass through the shared catch
  *     envelope verbatim — no orchestrator DRM-specific code.
  */
-async function ingestEpubBook(input: {
-  epub: string;
-  filename?: string;
-}): Promise<IngestionResponse> {
-  const { epub: b64, filename } = input;
+async function ingestEpubBook(input: EpubUpload): Promise<IngestionResponse> {
+  const { filename } = input;
 
   // Stage 1, layer 3 — decoded re-check (base64 hides size from the
   // transport layers' view of decoded bytes; this is the authoritative
   // check before any parsing work begins — the pdf branch's exact pattern).
-  const bytes = Buffer.from(b64, "base64");
+  // Issue #235: a staged upload arrives as bytes and is never re-encoded.
+  const bytes = uploadBytes(
+    "epubBytes" in input ? { bytes: input.epubBytes } : { b64: input.epub },
+  );
   if (bytes.byteLength > EPUB_MAX_BYTES) {
     throw new IngestionError("epub-too-large");
   }
+  // The id hashes the base64 view, as it always has (sha256OfBase64View) —
+  // taken before the adapter sees the bytes.
+  const bookBase = `epub-${sha256OfBase64View(bytes).slice(0, 12)}`;
 
   // Stage 1 — the adapter owns its timeout race (withEpubTimeout) and has
   // already run the D12-10 admission + D12-09 TOC-merge; both hashes were
@@ -374,9 +454,8 @@ async function ingestEpubBook(input: {
     skippedCount: adapterSkipped,
     originalFileHash,
     cover,
-  } = await epubToBooks(new Uint8Array(bytes));
+  } = await epubToBooks(bytes);
 
-  const bookBase = `epub-${shortHash(b64)}`;
   const admitted: CanonicalArticle[] = [];
   const chapterArticleIds: string[] = [];
   // 20-06: the envelope carries ONLY admitted chapters' container-extracted
@@ -642,10 +721,11 @@ export interface IngestOptions {
  *
  * Input validation (exactly one of url/html/markdown/pdf/epub) throws
  * IngestionError — the caller is expected to pass a Zod-validated
- * IngestionRequest, so reaching this throw is a programming error.
+ * IngestionRequest, or an UploadBytesRequest the server built itself (the
+ * staged read, issue #235), so reaching this throw is a programming error.
  */
 export async function ingest(
-  input: IngestionRequest,
+  input: IngestionRequest | UploadBytesRequest,
   options: IngestOptions = {},
 ): Promise<IngestionResponse> {
   // Stage 0 — input validation: exactly one of {url} | {html} | {markdown} |
@@ -659,8 +739,8 @@ export async function ingest(
   const inputHasUrl = "url" in input && input.url !== undefined;
   const inputHasHtml = "html" in input && input.html !== undefined;
   const inputHasMarkdown = "markdown" in input && input.markdown !== undefined;
-  const inputHasPdf = "pdf" in input && input.pdf !== undefined;
-  const inputHasEpub = "epub" in input && input.epub !== undefined;
+  const inputHasPdf = isPdfUpload(input);
+  const inputHasEpub = isEpubUpload(input);
   const inputHasTranscript = "transcript" in input && input.transcript !== undefined;
   const inputHasFeedUrl = "feedUrl" in input && input.feedUrl !== undefined;
   if (
@@ -692,7 +772,7 @@ export async function ingest(
   // construction; downstream (ArticleSchema.parse, probeRoundTripAnchor,
   // deriveConfidence, persistence, dedupe) is shared and unchanged. The
   // `"html" in input` narrowing makes input.html type-safe with no cast.
-  const request: IngestionRequest =
+  const request: IngestionRequest | UploadBytesRequest =
     "html" in input && looksLikePlainText(input.html) ? { markdown: input.html } : input;
 
   // Dispatch flags read the REROUTED request (260821-ov7): a tag-less {html}
@@ -706,8 +786,8 @@ export async function ingest(
   const youTubeVideoId = hasUrl ? extractYouTubeVideoId(request.url) : null;
   const hasHtml = "html" in request && request.html !== undefined;
   const hasMarkdown = "markdown" in request && request.markdown !== undefined;
-  const hasPdf = "pdf" in request && request.pdf !== undefined;
-  const hasEpub = "epub" in request && request.epub !== undefined;
+  const hasPdf = isPdfUpload(request);
+  const hasEpub = isEpubUpload(request);
   // The youtube-bot-check fallback — the reader pasted the transcript text.
   // The source URL (when the dialog supplies one) is NESTED inside the
   // variant, so it never collides with the top-level {url} dispatch above.
@@ -736,7 +816,7 @@ export async function ingest(
     // below (T-7-23). Placed first so the four single-article branches and
     // the shared stages 2+ tail stay byte-stable for existing formats.
     if (hasEpub) {
-      return await ingestEpubBook(request as { epub: string; filename?: string });
+      return await ingestEpubBook(request as EpubUpload);
     }
 
     // Stage 1: SOURCE → EXTRACT → NORMALIZE. Three branches share the same
@@ -766,7 +846,9 @@ export async function ingest(
     let finalUrl: string | undefined;
     // sourceBytes — the raw bytes the article was derived from; used for the
     // originalHtmlHash traceability field (D8-17 preserves this for markdown).
-    let sourceBytes: string;
+    // The pdf branch supplies its digest instead (issue #235): it hashes the
+    // base64 view of its bytes chunk by chunk, never the whole string.
+    let sourceBytes: string | { sha256: string };
     // markdownFilenameHint — the optional `filename` from the markdown branch,
     // stashed on the closure so the D8-17 title-fallback chain below can read
     // it without re-extracting from the request. Undefined for url + paste paths.
@@ -951,20 +1033,25 @@ export async function ingest(
       sourceBytes = htmlInput;
     } else if (hasPdf) {
       // PDF path — Phase 11 Plan 11-03 (ING-04 + D11-07 + D11-09 + D8-18
-      // mirror). The request carries base64-in-JSON (locked transport
-      // decision); the id content-hashes the base64 channel exactly like
+      // mirror). A direct upload carries base64-in-JSON (decoded once); a
+      // staged upload arrives as bytes and is never re-encoded (issue #235,
+      // ADR 0028). The id content-hashes the base64 view exactly like
       // md-<hash> (D8-18) so identical PDF bytes always dedupe to one id.
-      const { pdf: b64, filename } = request as { pdf: string; filename?: string };
-      const bytes = Buffer.from(b64, "base64");
-      // Decoded re-check — the third enforcement layer (after the client
-      // picker cap and the middleware content-length guard). Base64 hides
-      // size from the transport layers' view of decoded bytes; this is the
-      // authoritative check before any parsing work begins.
+      const pdfRequest = request as PdfUpload;
+      const { filename } = pdfRequest;
+      const bytes = uploadBytes(
+        "pdfBytes" in pdfRequest ? { bytes: pdfRequest.pdfBytes } : { b64: pdfRequest.pdf },
+      );
+      // Decoded re-check — the authoritative check before any parsing work
+      // begins (the client picker, the transport cap and the staged read
+      // come first). Names the size and the limit (issue #235).
       if (bytes.byteLength > PDF_MAX_BYTES) {
-        throw new IngestionError("pdf-too-large");
+        throw new IngestionError("pdf-too-large", pdfTooLargeDetail(bytes.byteLength));
       }
+      // Hash BEFORE extraction: pdf.js takes ownership of the bytes.
+      const digest = sha256OfBase64View(bytes);
       finalUrl = undefined;
-      const extracted = await pdfToBlocks(new Uint8Array(bytes));
+      const extracted = await pdfToBlocks(bytes);
       ({ blocks, footnotes, lang, provenancePartial, isReaderable, readingOrderUncertainPages } =
         extracted);
       // PDF outline evidence is positional (issue #121), not title-matched.
@@ -978,12 +1065,12 @@ export async function ingest(
         MAX_UNPLACED_OUTLINE_ENTRIES,
       );
       pdfBlockPages = extracted.blockPages;
-      // D7-07 immutability mirror — id = pdf-<shortHash(base64 channel)>.
-      id = `pdf-${shortHash(b64)}`;
+      // D7-07 immutability mirror — id = pdf-<shortHash(base64 view)>.
+      id = `pdf-${digest.slice(0, 12)}`;
       source = "pdf";
       origin = "upload";
       fetchedAt = undefined;
-      sourceBytes = b64;
+      sourceBytes = { sha256: digest };
       // Stash filename on a closure variable the D11-07 title chain reads
       // below (checked Info-title → filename → neutral).
       pdfFilenameHint = filename;
@@ -1100,7 +1187,11 @@ export async function ingest(
     // - id: per-source (url slug / paste hash / md hash) — set above.
     // - originalHtmlHash: SHA-256 of the source bytes (url HTML / paste HTML /
     //   markdown source). Preserves traceability per D8-17.
-    const originalHtmlHash = "sha256:" + createHash("sha256").update(sourceBytes).digest("hex");
+    const originalHtmlHash =
+      "sha256:" +
+      (typeof sourceBytes === "string"
+        ? createHash("sha256").update(sourceBytes).digest("hex")
+        : sourceBytes.sha256);
     const retrievedAt = new Date().toISOString();
     // Title fallback chain (per-source):
     //   url:     provenancePartial.title (from <meta og:title>/<title>/<h1>)

@@ -151,8 +151,8 @@ export const EPUB_MAX_ENTRY_BYTES = 64 * 1024 * 1024;
  * middleware must refuse on `content-length` BEFORE readBody accumulates,
  * and this is the number it checks against. Derived from the LARGER of the
  * two decoded caps so whichever format diverges upward stays admissible —
- * numerically identical today (equal 10MB caps) but structurally correct
- * for future divergence. The +2048 slack absorbs the envelope; the
+ * since ADR 0028 the PDF cap (100MB) is the larger, and EPUB (10MB) stays
+ * covered. The +2048 slack absorbs the envelope; the
  * Math.ceil rounds the 4/3 base64 ratio up so a maximum-size valid upload
  * is never refused by the transport guard. */
 export const MAX_INGEST_BODY_BYTES =

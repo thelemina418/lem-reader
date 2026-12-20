@@ -24,7 +24,7 @@
 // IngestionResponse) is mitigated downstream by IngestionClient's
 // ArticleSchema.parse re-validation (STATE-04 defense-in-depth on the read).
 import { IngestionError } from "./errors";
-import { ingest, type IngestOptions } from "./ingest";
+import { ingest, type IngestOptions, type UploadBytesRequest } from "./ingest";
 import { isStagedUploadBody, resolveStagedUpload, type StagedUploadStore } from "./stagedUpload";
 import type {
   IngestionFailureReason,
@@ -54,7 +54,7 @@ export interface IngestAdapterResult {
  *
  * `stagedUploads` is the object store a host with staged uploads provides
  * (ADR 0026 — production's Vercel Blob). A `{ staged }` body is read back
- * into the ordinary `{ pdf | epub }` request first; a host without a store
+ * into the orchestrator's bytes request first; a host without a store
  * refuses it as `server-error` (the client only stages when the host says
  * staging is available).
  */
@@ -88,7 +88,7 @@ export async function handleIngestBody(
 
   // Spec #81 — the wrapper's request abort signal (the client went away)
   // stops the article's media work; the ingest itself still completes.
-  const result = await ingest(body as IngestionRequest, options);
+  const result = await ingest(body as IngestionRequest | UploadBytesRequest, options);
   return result.ok ? { status: 200, body: result } : { status: 400, body: result };
 }
 
