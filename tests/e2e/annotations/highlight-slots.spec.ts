@@ -379,8 +379,7 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     await controls2.getByRole("button", { name: "Add tag", exact: true }).click();
     await controls2.locator("input#highlight-tags-input").fill("manual");
     await controls2.locator("input#highlight-tags-input").press("Enter");
-    // Close the field so the slot row returns for the application below.
-    await controls2.getByRole("button", { name: "Done adding tags" }).click();
+    // Issue #262 — the slot row stays usable while the field is open.
     await expect(
       controls2.getByLabel("Highlight tags", { exact: true }).getByText("manual", { exact: true }),
     ).toBeVisible();
