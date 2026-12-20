@@ -348,7 +348,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     // chaptered or not — issue #17). All keeps the finished row listed (the
     // Unfinished landing drops it).
     await page.getByRole("link", { name: /^All \(/ }).click();
-    await row.getByRole("button", { name: `Mark as read: ${CHAPTERED.provenance.title}` }).click();
+    await row.getByRole("button", { name: `Mark finished: ${CHAPTERED.provenance.title}` }).click();
     await expect(row.locator(".finished-mark")).toHaveText("Finished");
     await page.reload();
     await expect(row.locator(".finished-mark")).toHaveText("Finished");

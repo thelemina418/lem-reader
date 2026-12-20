@@ -93,6 +93,7 @@ function snapshot(over: {
     latestLocationByArticleId: latestLocationByArticle(over.locations ?? []),
     totalsByArticleId: new Map(Object.entries(over.totals ?? {})),
     timeReadSecondsByArticleId: new Map(Object.entries(over.timeRead ?? {})),
+    inProgressSecondsByArticleId: new Map(Object.entries(over.timeRead ?? {})),
   };
 }
 

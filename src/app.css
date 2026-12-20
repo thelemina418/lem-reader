@@ -4922,6 +4922,17 @@ mark.highlight[data-located] {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Issue #259 — the card's ⋯ menu at its top end, above the stretched title
+   link (the row clusters' elevation). */
+.continue-reading-more {
+  flex: 0 0 auto;
+  margin-block-start: calc(-1 * var(--space-xs));
+  margin-inline-end: calc(-1 * var(--space-xs));
+}
+.continue-reading-more .overflow-menu-trigger {
+  position: relative;
+  z-index: var(--z-row-actions);
+}
 .continue-reading-progress {
   display: flex;
   flex-direction: column;
@@ -6853,6 +6864,22 @@ a.shelf-link:hover .shelf-title {
 }
 .btn.overflow-menu-item-destructive:hover:not(:disabled) {
   border-color: var(--destructive);
+}
+/* Issue #259 — a question confirmed in place inside the panel (Mark
+   unread): the question wraps at a readable measure under its item, then
+   the action and the keep-it answer. */
+.overflow-menu-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  max-width: 18rem;
+  padding: var(--space-sm);
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+.overflow-menu-confirm p {
+  margin: 0;
+  white-space: normal;
 }
 
 /* The book page (#/book/<id>) — the large cover beside the book's details
@@ -10962,4 +10989,89 @@ dialog.reprocess-book {
   )
   .page-turn[aria-disabled="true"] {
   opacity: 0.4;
+}
+
+/* ── Issue #258 — Highlight adjusting ─────────────────────────────────────
+ * Two handles on the adjusting highlight's ends: a hairline caret the height
+ * of the line, with a round grip hanging off it (above the start, below the
+ * end) so a finger never covers the text being chosen. Each handle carries a
+ * full touch target (A11Y-07) and keeps the global :focus-visible ring. No
+ * transition or animation (A11Y-06 — handles move instantly). */
+.adjust-handle {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent-strong);
+  touch-action: none;
+  cursor: grab;
+}
+.adjust-handle:active {
+  cursor: grabbing;
+}
+.adjust-handle::before {
+  /* The touch target, centered on the grip. */
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: var(--touch);
+  height: var(--touch);
+  transform: translateX(-50%);
+}
+.adjust-handle--start::before {
+  bottom: calc(100% - var(--touch) / 3);
+}
+.adjust-handle--end::before {
+  top: calc(100% - var(--touch) / 3);
+}
+.adjust-handle-grip {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  transform: translateX(-50%);
+}
+.adjust-handle--start .adjust-handle-grip {
+  bottom: 100%;
+}
+.adjust-handle--end .adjust-handle-grip {
+  top: 100%;
+}
+/* An end not on the visible page: its handle waits at the page's corner on
+ * its side, quieter, still focusable and movable from the keyboard. */
+.adjust-handle--off-page {
+  opacity: 0.55;
+}
+/* While adjusting, the reading text is not selectable: a drag belongs to the
+ * handles, never a new selection. */
+[data-adjusting] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.adjust-bar {
+  position: fixed;
+  z-index: var(--z-popover);
+  left: 50%;
+  bottom: max(var(--space-md), env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  max-width: min(92vw, 520px);
+}
+.adjust-bar-label {
+  margin: 0 var(--space-sm) 0 0;
+  color: var(--ink-soft);
+}
+@media (forced-colors: active) {
+  .adjust-handle,
+  .adjust-handle-grip {
+    background: Highlight;
+  }
 }

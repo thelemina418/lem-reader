@@ -12,6 +12,14 @@ _Avoid_: canonical URL (the page's own declared link), source URL
 The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it — until the reader turns the page: a page turn never opens a panel, and the reader's place follows the new page rather than staying on a highlight left behind. Deleting a highlight that carries a note is confirmed in place within the panel, with the note still in view; a highlight without a note deletes at once. Opened from Highlights and notes while it sits in the margin, the panel opens within that entry, with the passage kept in view in the reading.
 _Avoid_: separate highlighter and note windows, annotation editor
 
+**Highlight adjusting**:
+Changing where an existing highlight starts and ends, begun deliberately with Adjust in the annotation panel. While adjusting, each end of the highlight has a handle that can be dragged or moved from the keyboard, and in pages the page can turn so an end crosses onto the next page. Handles snap to words (a single character with a modifier), stop at a neighboring highlight's edge — highlights touch but never overlap — and never bring the two ends closer than one word; an adjusted extent obeys the same rules as a new highlight. Done saves the new extent and Escape cancels. The highlight stays the same highlight — its note, highlight tags, color and creation time are kept; only its passage changes.
+_Avoid_: resize, re-highlight, editing a highlight (that is the annotation panel's whole session)
+
+**Reading mode switch**:
+Moving between pages and scrolling. The line the reader is reading stays at the same height on the screen, moving only as far as the other layout forces, and a selection in progress carries across with the selection toolbar back on it — arriving in pages, on the page holding the end the reader was last extending.
+_Avoid_: view toggle, layout switch
+
 **Margin note**:
 A highlight's note shown read-only in the margin beside its passage, tied visibly to its highlight, without the reader opening anything; opening it opens the annotation panel. On unless the reader turns it off, in both reading modes, and simply absent when the margin is too narrow — never moved above, below, or into a sheet. While Highlights and notes sits in the margin it stands in for them. Article notes are never margin notes: they have no passage.
 _Avoid_: sticky note, comment, popover, gutter note
@@ -40,8 +48,12 @@ _Avoid_: To read, Queue, Inbox, Active
 A reading the reader has actually begun reading — moved past its opening or spent some time reading it — and not finished. Opening a reading, including the open that follows adding it, does not make it in progress; until real reading happens it is unread. In-progress readings are what Continue reading shows; the library's views are Unfinished, Finished, and All.
 _Avoid_: opened, started (when meaning merely opened), active
 
+**Mark unread**:
+Returning a begun reading to unread on purpose: its place goes back to the opening and the time already spent no longer counts toward its being in progress, though reading stats keep that time. For a book, every chapter goes back to its opening. Annotations are never touched. Offered from the ⋯ menu of an in-progress or finished reading; it gives up the reader's place, so it is confirmed in place. Distinct from Mark unfinished, which undoes finished and keeps the place.
+_Avoid_: not started, reset, remove from Continue reading (nothing is hidden; the reading is unread)
+
 **Continue reading**:
-The library section holding every in-progress reading, most recently read first, each as a card with enough to recognize it at a glance: its full title, author, where it came from (or which chapter, for a book), how much is read, and when it was last read. It runs sideways on wide screens and stacks downward on narrow ones.
+The library section holding every in-progress reading, most recently read first, each as a card with enough to recognize it at a glance: its full title, author, where it came from (or which chapter, for a book), how much is read, and when it was last read. It runs sideways on wide screens and stacks downward on narrow ones. Each card has a ⋯ menu with Mark finished and Mark unread.
 _Avoid_: rail, recent, In progress view (there is no such view)
 
 **Library section**:
@@ -189,7 +201,7 @@ The short window after a creation during which Escape deletes the just-created, 
 _Avoid_: undo timer, auto-dismiss (that is the toolbar leaving)
 
 **Escape ladder**:
-Escape acts on the topmost layer only: the open dialog dismisses (saving), then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels, and only then does full-page reading end. Escape is never a blanket delete.
+Escape acts on the topmost layer only: the open dialog dismisses (saving), then a highlight being adjusted returns to its original passage, then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels, and only then does full-page reading end. Escape is never a blanket delete.
 _Avoid_: Escape deletes the highlight (as an unqualified description)
 
 **Footnote reference**:

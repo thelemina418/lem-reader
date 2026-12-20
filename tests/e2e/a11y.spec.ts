@@ -1056,7 +1056,8 @@ test.describe("a11y 12-06 — library with a book", () => {
           page,
           "li.book-row > .book-card > .library-row-actions .overflow-menu-trigger",
           "li.book-row > .book-card > .library-row-actions .book-actions-remove",
-          4,
+          // A begun book also offers Mark unread before Remove (issue #259).
+          6,
         ),
         "Tab must reach the Remove book item",
       ).toBe(true);

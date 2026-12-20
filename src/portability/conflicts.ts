@@ -594,6 +594,29 @@ export interface ResolvedImportPlan {
 
 // ── Shared helpers ───────────────────────────────────────────────────────────
 
+/** Issue #259 — the later of two completion rows' Mark unread stamps
+ * (ISO-8601 strings compare chronologically), or undefined when neither has
+ * one. */
+function laterUnreadStamp(
+  a: CompletionRecord,
+  b: CompletionRecord | undefined,
+): string | undefined {
+  const x = a.markedUnreadAt;
+  const y = b?.markedUnreadAt;
+  if (x === undefined) return y;
+  if (y === undefined) return x;
+  return x > y ? x : y;
+}
+
+/** `winner` carrying the later of its own and `other`'s Mark unread stamp. */
+function withLaterUnreadStamp(
+  winner: CompletionRecord,
+  other: CompletionRecord | undefined,
+): CompletionRecord {
+  const markedUnreadAt = laterUnreadStamp(winner, other);
+  return markedUnreadAt === winner.markedUnreadAt ? winner : { ...winner, markedUnreadAt };
+}
+
 /** Deterministic string form of the location compound key [articleId+revision]
  * (D-06) — array keys are awkward as Map keys; this keeps one canonical form. */
 function locationKey(l: Pick<LocationRecord, "articleId" | "revision">): string {
@@ -1940,6 +1963,12 @@ export async function resolveImportPlan(
   // unavailable reading rides inertly (the orphan-tolerant session
   // precedent: the assertion happened; the derivation only ever reads rows
   // whose key matches a live target).
+  //
+  // Issue #259 — the Mark unread stamp (markedUnreadAt) merges apart from
+  // the newest-signal rule: the LATER of the two stamps survives either
+  // way. A newer finished/unfinished signal from a device that never saw
+  // the Mark unread must not revive the Time read the reader gave up, and a
+  // Mark unread made elsewhere reaches a local row that is otherwise newer.
   const localCompletionByKey = new Map(localCompletions.map((r) => [r.targetKey, r]));
   const planCompletionKeys = new Set<string>();
   for (const row of bundle.completions ?? []) {
@@ -1947,7 +1976,12 @@ export async function resolveImportPlan(
     if (planCompletionKeys.has(row.targetKey)) continue; // over-determined bundle — first wins
     const local = localCompletionByKey.get(row.targetKey);
     if (local === undefined || row.updatedAt > local.updatedAt) {
-      plan.completionsToWrite.push(row);
+      plan.completionsToWrite.push(withLaterUnreadStamp(row, local));
+      planCompletionKeys.add(row.targetKey);
+    } else if (laterUnreadStamp(row, local) !== local.markedUnreadAt) {
+      // Same-or-older incoming signal — the LOCAL row stands, gaining only
+      // the incoming row's later Mark unread stamp.
+      plan.completionsToWrite.push(withLaterUnreadStamp(local, row));
       planCompletionKeys.add(row.targetKey);
     }
     // else: same-or-older incoming signal — keep the LOCAL row.

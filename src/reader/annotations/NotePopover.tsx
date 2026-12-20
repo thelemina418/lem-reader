@@ -47,7 +47,7 @@ import { effectiveZoom } from "./anchorPosition";
 import { marginNoteTopFor } from "./MarginNotes";
 import { dockedEntryRectFor } from "./HighlightsAndNotes";
 import { ActionButton } from "../../ui/ActionButton";
-import { CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/icons";
+import { AdjustIcon, CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/icons";
 
 /** Issue #176 — the ONE measure-and-choose step shared by the open path and
  *  the viewport-change reposition (they must never drift): read the open
@@ -166,6 +166,9 @@ export function NotePopover(): React.ReactElement | null {
     // Issue #196 — the active-theme base pair for the custom-color tints
     // (swatch + picker pill; same derivation as every other paint site).
     bases,
+    // Issue #258 — Adjust: Highlight adjusting begins in the reading.
+    adjustAvailable,
+    beginAdjusting,
   } = useHighlightOverlay();
 
   const [panelFor, setPanelFor] = useState<string | null>(null);
@@ -1305,13 +1308,35 @@ export function NotePopover(): React.ReactElement | null {
                  note + Done at the inline end. Add note leaving (writing
                  opened) leaves its gap empty — no other control moves. */
               <div className="annotation-panel-footer-start">
+                {/* Issue #258 — Copy and Adjust are icon-only (each name
+                    floats on hover/focus) so the 380px footer keeps one row
+                    with Adjust added; Delete keeps its caption. */}
                 <ActionButton
                   label="Copy highlight"
                   text="Copy"
                   icon={<CopyIcon />}
+                  compact
                   disabled={working}
                   onActivate={() => void handleCopy()}
                 />
+                {/* Issue #258 — Adjust closes the panel the normal way (the
+                    guarded dismissal saves the note first), then the
+                    highlight enters adjusting in the reading. Only a placed
+                    highlight on a reading surface can be adjusted. */}
+                {adjustAvailable && !isUnresolved && (
+                  <ActionButton
+                    label="Adjust highlight"
+                    text="Adjust"
+                    icon={<AdjustIcon />}
+                    compact
+                    className="annotation-panel-adjust"
+                    disabled={working}
+                    onActivate={() => {
+                      const highlightId = resolved.record.id;
+                      void dismissThen(() => beginAdjusting(highlightId));
+                    }}
+                  />
+                )}
                 <ActionButton
                   label="Delete highlight"
                   text="Delete"

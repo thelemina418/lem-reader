@@ -6,6 +6,7 @@ import { articleReadingState } from "./readingState";
 import { RowProgress, RowTags } from "./RowAnatomy";
 import { EditIcon } from "../../ui/icons";
 import { OverflowMenu } from "../../ui/OverflowMenu";
+import { ReadingStateMenuItems } from "./ReadingStateMenuItems";
 import { effectiveTitle, effectiveAuthor, videoDuration } from "./effectiveMetadata";
 
 /** h2 (the default) through h5 — see LibraryRowProps.headingLevel. */
@@ -50,6 +51,12 @@ interface LibraryRowProps {
    */
   onAddToList?: (opener: HTMLElement) => void;
   onReadingStateChange?: (read: boolean) => Promise<void>;
+  /**
+   * Issue #259 — Mark unread (CONTEXT.md): when present, the row's ⋯ menu
+   * carries it, confirmed in place. LibraryView passes it only while the
+   * reading is begun (in progress or finished).
+   */
+  onMarkUnread?: () => Promise<void>;
   /**
    * Heading level for the row title (Plan 12-05 — BookRow chapter sub-rows).
    * One below whatever heads the row: the library's section h2 (issue
@@ -102,6 +109,7 @@ export function LibraryRow({
   onEdit,
   onAddToList,
   onReadingStateChange,
+  onMarkUnread,
   headingLevel = 2,
   timeReadLabel,
   estimatedReadingTime,
@@ -202,6 +210,7 @@ export function LibraryRow({
             title={title}
             highlightCount={highlightCount ?? 0}
             onAddToList={onAddToList}
+            onMarkUnread={onMarkUnread}
             onRemove={onRemove}
           />
         </div>
@@ -214,7 +223,8 @@ export function LibraryRow({
  * Issue #245 — a row's secondary actions behind one quiet ⋯ button (the
  * shared OverflowMenu, styled as the shelf's book actions). Items are
  * listed in their reading order, the destructive Remove last; issue #246's
- * "Add to list…" sits above Remove.
+ * "Add to list…" sits above Remove, and issue #259's Mark unread (confirmed
+ * in place — ReadingStateMenuItems) between them.
  *
  * Each item's accessible name starts with its visible words and ends with
  * the reading's title (label-in-name), so a run of rows never reads as
@@ -227,12 +237,14 @@ function RowMoreActions({
   title,
   highlightCount,
   onAddToList,
+  onMarkUnread,
   onRemove,
 }: {
   id: string;
   title: string;
   highlightCount: number;
   onAddToList?: (opener: HTMLElement) => void;
+  onMarkUnread?: () => Promise<void>;
   onRemove?: () => void;
 }) {
   return (
@@ -278,6 +290,9 @@ function RowMoreActions({
                 Add to list… <span className="visually-hidden">{title}</span>
               </button>
             </li>
+          )}
+          {onMarkUnread && (
+            <ReadingStateMenuItems title={title} onMarkUnread={onMarkUnread} choose={choose} />
           )}
           {onRemove && (
             <li>

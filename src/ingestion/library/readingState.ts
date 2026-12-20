@@ -33,7 +33,18 @@
 // unfinished targets; corrections never manufacture or erase a resume
 // position, so a reading marked unfinished stays unread unless real
 // reading happened.
-import type { Book, CompletionRecord, LocationRecord } from "../../content/schema";
+//
+// Issue #259 (CONTEXT.md "Mark unread") — the Time read input is the time
+// that COUNTS TOWARD in progress: a visit begun before the reading was last
+// marked unread counts only in reading stats, never here
+// (countsTowardInProgress / inProgressSecondsByArticle below). Callers pass
+// snapshot.inProgressSecondsByArticleId, never the stats total.
+import type {
+  Book,
+  CompletionRecord,
+  LocationRecord,
+  ReadingSessionRecord,
+} from "../../content/schema";
 import {
   articleCompletionFinished,
   completionTargetKey,
@@ -55,6 +66,33 @@ export const IN_PROGRESS_MINIMUM_SECONDS = 30;
  * or above), so a caller reacts once, never on every later save. */
 export function crossesInProgressTime(secondsBefore: number, secondsAfter: number): boolean {
   return secondsBefore < IN_PROGRESS_MINIMUM_SECONDS && secondsAfter >= IN_PROGRESS_MINIMUM_SECONDS;
+}
+
+/** Issue #259 — does a visit's Time read count toward in progress? Not when
+ * the visit began before the reading was last marked unread (Mark unread
+ * gives that time up for in-progress purposes; reading stats keep it). */
+export function countsTowardInProgress(
+  session: Pick<ReadingSessionRecord, "startedAt">,
+  markedUnreadAt: string | undefined,
+): boolean {
+  return markedUnreadAt === undefined || session.startedAt >= markedUnreadAt;
+}
+
+/** Issue #259 — the Time read that counts toward in progress, seconds per
+ * article id: the stats fold's sessions (orphans excluded the same way)
+ * minus visits begun before the article's Mark unread stamp. */
+export function inProgressSecondsByArticle(
+  sessions: readonly ReadingSessionRecord[],
+  knownArticleIds: ReadonlySet<string>,
+  markedUnreadAtOf: (articleId: string) => string | undefined,
+): Map<string, number> {
+  const seconds = new Map<string, number>();
+  for (const session of sessions) {
+    if (!knownArticleIds.has(session.articleId)) continue;
+    if (!countsTowardInProgress(session, markedUnreadAtOf(session.articleId))) continue;
+    seconds.set(session.articleId, (seconds.get(session.articleId) ?? 0) + session.activeSeconds);
+  }
+  return seconds;
 }
 
 /** Issue #240 — has real reading happened? Moved past the opening, or
@@ -94,7 +132,8 @@ export function percentRead(progress: number): number {
  *                    (`graphemeClusters(normalizeText(article), lang).length`).
  * @param completion  The article's completion record, if any.
  * @param secondsRead The article's accrued Time read in seconds — pass
- *                    `snapshot.timeReadSecondsByArticleId.get(id) ?? 0`.
+ *                    `snapshot.inProgressSecondsByArticleId.get(id) ?? 0`
+ *                    (issue #259 — time since the last Mark unread).
  */
 export function articleReadingState(
   location: LocationRecord | undefined,
@@ -126,8 +165,9 @@ export function articleReadingState(
  *                          row is absent (partial import) — such chapters
  *                          count as UNFINISHED, never as errors.
  * @param completions       THE completion fold (snapshot.completionByTargetKey).
- * @param timeReadByArticleId THE Time read fold, seconds per article id
- *                          (snapshot.timeReadSecondsByArticleId).
+ * @param timeReadByArticleId THE in-progress Time read fold, seconds per
+ *                          article id (snapshot.inProgressSecondsByArticleId —
+ *                          issue #259: time since each chapter's Mark unread).
  */
 export function bookReadingState(
   book: Book,
@@ -165,7 +205,8 @@ export function bookReadingState(
 /**
  * A standalone-article entry for countByState — the article id, its latest
  * (caller-folded) location, its normalized-text grapheme total, and its
- * accrued Time read in seconds (issue #240; absent reads as zero).
+ * Time read counting toward in progress in seconds (issue #240/#259; absent
+ * reads as zero).
  */
 export interface StandaloneArticleEntry {
   id: string;
@@ -188,7 +229,7 @@ export interface StandaloneArticleEntry {
  *                          (chapters included); undefined when the row is
  *                          absent.
  * @param completions       THE completion fold (snapshot.completionByTargetKey).
- * @param timeReadByArticleId THE Time read fold (snapshot.timeReadSecondsByArticleId)
+ * @param timeReadByArticleId THE in-progress Time read fold (snapshot.inProgressSecondsByArticleId)
  *                          — the books' chapter input; standalone entries
  *                          carry their own secondsRead.
  */

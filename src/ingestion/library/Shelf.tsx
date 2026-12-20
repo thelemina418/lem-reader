@@ -42,6 +42,9 @@ interface ShelfProps {
   onEdit?: (book: Book, opener: HTMLElement) => void;
   /** Issue #246 — Add to list for the whole book. */
   onAddToList?: (book: Book, opener: HTMLElement) => void;
+  /** Issue #259 — the book's Mark unread write, or undefined while the
+   *  book is unread (the item is offered only for a begun reading). */
+  markUnreadFor?: (book: Book) => (() => Promise<void>) | undefined;
 }
 
 export function Shelf({
@@ -53,6 +56,7 @@ export function Shelf({
   onRemove,
   onEdit,
   onAddToList,
+  markUnreadFor,
 }: ShelfProps) {
   if (books.length === 0) return null;
   const style = { "--shelf-cover": shelfCoverWidth(coverSize) } as CSSProperties;
@@ -69,6 +73,7 @@ export function Shelf({
             onRemove={() => onRemove(book)}
             onEdit={onEdit ? (opener) => onEdit(book, opener) : undefined}
             onAddToList={onAddToList ? (opener) => onAddToList(book, opener) : undefined}
+            onMarkUnread={markUnreadFor?.(book)}
           />
         ))}
       </ul>
@@ -84,6 +89,7 @@ interface ShelfTileProps {
   onRemove: () => void;
   onEdit?: (opener: HTMLElement) => void;
   onAddToList?: (opener: HTMLElement) => void;
+  onMarkUnread?: () => Promise<void>;
 }
 
 export function ShelfTile({
@@ -94,6 +100,7 @@ export function ShelfTile({
   onRemove,
   onEdit,
   onAddToList,
+  onMarkUnread,
 }: ShelfTileProps) {
   const Title = headingLevel === 3 ? "h3" : "h4";
   const summary = summarizeBook(book, snapshot.chaptersByBook.get(book.id) ?? [], snapshot);
@@ -131,6 +138,7 @@ export function ShelfTile({
             onRemove={onRemove}
             onEdit={onEdit}
             onAddToList={onAddToList}
+            onMarkUnread={onMarkUnread}
           />
         </div>
       </article>

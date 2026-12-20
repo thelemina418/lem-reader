@@ -181,6 +181,13 @@ function makeApi(overrides?: {
     setControlsFor: vi.fn(),
     confirmDeleteFor: null,
     setConfirmDeleteFor: vi.fn(),
+    adjusting: null,
+    beginAdjusting: vi.fn(() => false),
+    setAdjustingExtent: vi.fn(),
+    finishAdjusting: vi.fn(async () => true),
+    cancelAdjusting: vi.fn(),
+    adjustAvailable: false,
+    registerAdjustHost: vi.fn(() => () => {}),
     storageState: "ok",
   };
   return api;

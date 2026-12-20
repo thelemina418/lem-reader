@@ -85,6 +85,8 @@ import type { HighlightSlot } from "../../content/schema";
 import { normalizeTags } from "../../ingestion/library/tagText";
 import { classifyStorageError } from "../../persistence/errors";
 import { textStamp } from "../../content/sameText";
+// Issue #258 — Highlight adjusting: the same highlight over a new passage.
+import { reextentRecord } from "../../annotations/adjust";
 
 /** D5-02 tri-state — drives Plan 05-04 ambiguous/orphan surfacing. */
 export type HighlightStatus = "confident" | "ambiguous" | "orphan";
@@ -319,6 +321,17 @@ export interface UseAnnotationStateResult {
    * rethrown for the host's inline status.
    */
   applyHighlightSlot: (id: string, slot: HighlightSlot) => Promise<void>;
+  /**
+   * Issue #258 — Highlight adjusting's Done: move a highlight to a new
+   * passage. The SAME record is rewritten (id, note, tags, color, custom
+   * color, createdAt kept; only the selectors and their text stamp change —
+   * reextentRecord), so export and every reader of the row see an ordinary
+   * highlight edit. The caller has already applied the adjusting rules
+   * (src/annotations/adjust.ts). The shared commitHighlightEdit contract:
+   * optimistic in memory, rolled back to the prior passage on a failed
+   * write, routed to StorageBanner and rethrown.
+   */
+  adjustHighlight: (id: string, position: TextPositionSelector) => Promise<void>;
   storageState: AnnotationStorageState;
 }
 
@@ -1114,6 +1127,51 @@ export function useAnnotationState(
     [updateHighlightTags, updateHighlightColor],
   );
 
+  // Issue #258 — Highlight adjusting's Done (see the interface doc).
+  const adjustHighlight = useCallback(
+    async (id: string, position: TextPositionSelector): Promise<void> => {
+      const previous = highlightsRef.current.find((h) => h.record.id === id);
+      if (!previous) return;
+      // An adjustment is an edit: it retires the creation's undo grace (the
+      // grace must never delete a passage the reader has since reshaped).
+      callbacksRef.current.onHighlightEdited?.(id);
+      const record = reextentRecord(article, previous.record, position);
+      // Only the passage moves: the optimistic write and its rollback carry
+      // the selector fields alone, so a concurrent tag/color/note edit on the
+      // same highlight is never overwritten by either.
+      const passageOf = (h: ResolvedHighlight, from: ResolvedHighlight): ResolvedHighlight => ({
+        ...h,
+        status: from.status,
+        resolvedPosition: from.resolvedPosition,
+        record: {
+          ...h.record,
+          revision: from.record.revision,
+          fingerprint: from.record.fingerprint,
+          textId: from.record.textId,
+          position: from.record.position,
+          quote: from.record.quote,
+        },
+      });
+      // Adjusted on the text being read: confident by construction.
+      const moved: ResolvedHighlight = {
+        ...previous,
+        record,
+        status: "confident",
+        resolvedPosition: record.position,
+      };
+      await commitHighlightEdit({
+        key: `position:${id}`,
+        applyOptimistic: (prev) => prev.map((h) => (h.record.id === id ? passageOf(h, moved) : h)),
+        seam: () => saveHighlight(record),
+        rollback: () =>
+          setHighlights((prev) =>
+            prev.map((h) => (h.record.id === id ? passageOf(h, previous) : h)),
+          ),
+      });
+    },
+    [article, commitHighlightEdit],
+  );
+
   // Referentially stable result: HighlightOverlayProvider memoizes its
   // context value on this object, and every context consumer — including
   // the memoized ArticleBody (the whole block tree) — re-renders when that
@@ -1136,6 +1194,7 @@ export function useAnnotationState(
       updateHighlightTags,
       updateHighlightColor,
       applyHighlightSlot,
+      adjustHighlight,
       storageState,
     }),
     [
@@ -1151,6 +1210,7 @@ export function useAnnotationState(
       updateHighlightTags,
       updateHighlightColor,
       applyHighlightSlot,
+      adjustHighlight,
       storageState,
     ],
   );

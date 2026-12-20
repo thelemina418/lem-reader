@@ -268,7 +268,7 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
     if (result.success) expect(result.data.articles[0]!.blocks.at(-1)).toEqual(card);
   });
 
-  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 20", () => {
+  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 21", () => {
     const bad = ExportBundleSchema.safeParse({
       ...sampleBundle(),
       schemaVersion: 12,
@@ -276,12 +276,12 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
       corrections: [{ ...correctionsRecord(), corrections: [{ kind: "rewrite" }] }],
     });
     expect(bad.success).toBe(false);
-    const v20 = ExportBundleSchema.safeParse({
+    const v21 = ExportBundleSchema.safeParse({
       ...sampleBundle(),
-      schemaVersion: 20,
+      schemaVersion: 21,
       starterRemoved: true,
     });
-    expect(v20.success).toBe(false);
+    expect(v21.success).toBe(false);
   });
 
   // Issue #144 — records gain an optional textId an older build would strip
@@ -290,9 +290,9 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
   // Issue #169 moved the writer version to 15 (theme families), #171 to 16
   // (named custom themes), #208 to 17 (PDF books, heading renames), #234 to
   // 18 (kept PDFs and the Printed pages choices), #243 to 19 (the Library
-  // name).
-  it("writes v19 and keeps a record's textId through the parse", () => {
-    expect(BUNDLE_WRITER_VERSION).toBe(19);
+  // name), #259 to 20 (completion rows' Mark unread stamp).
+  it("writes v20 and keeps a record's textId through the parse", () => {
+    expect(BUNDLE_WRITER_VERSION).toBe(20);
     const bundle = sampleBundle();
     const result = ExportBundleSchema.safeParse({
       ...bundle,

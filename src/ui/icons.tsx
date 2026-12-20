@@ -256,6 +256,18 @@ export function CopyIcon(props: IconProps) {
   );
 }
 
+/** Two brackets pushed apart — Highlight adjusting (issue #258): move a
+ * highlight's ends. */
+export function AdjustIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M7 5H4v14h3" />
+      <path d="M17 5h3v14h-3" />
+      <path d="M9 12h6" />
+    </Svg>
+  );
+}
+
 /** Waste-bin — remove affordance. */
 export function TrashIcon(props: IconProps) {
   return (

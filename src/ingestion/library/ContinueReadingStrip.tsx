@@ -78,7 +78,21 @@
 // was last read (formatLastRead). Still one stretched link per card and no
 // other keyboard stop. The cards keep a fixed width and run sideways in a
 // scrolling row on wide screens; under 640px they stack, full width (app.css).
+//
+// Issue #259 (CONTEXT.md "Continue reading", "Mark unread") — #67's
+// links-only card is partly reversed: each card gets a ⋯ menu (the shared
+// OverflowMenu) with Mark finished and Mark unread, one extra keyboard stop
+// per card, accepted so a reader can say "I'm done with this" or "I haven't
+// really started this" where the reading is. Either write takes the card
+// out of Continue reading; focus then moves to the neighboring card's ⋯
+// (the following one first), or to the page heading when none is left.
+// Curation beyond reading state (Add to list, Remove, Reading details)
+// still lives in the row action clusters.
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { OverflowMenu } from "../../ui/OverflowMenu";
+import { captureRowNeighbors, connectedNeighbor, type RowNeighbors } from "../../ui/rowNeighbors";
+import { ReadingStateMenuItems } from "./ReadingStateMenuItems";
 import { ProgressHairline } from "../../reader/ProgressHairline";
 import { percentRead } from "./readingState";
 import {
@@ -92,20 +106,59 @@ import { formatLastRead } from "./formatDate";
 import { BookCover } from "./BookCover";
 import type { ResumeTargetEntry } from "./resumeTarget";
 
+/** A card's reading-state write (issue #259). */
+type CardWrite = (entry: ResumeTargetEntry) => Promise<void>;
+
+const CARD_SELECTOR = ".continue-reading-row";
+
 /**
  * ContinueReadingStrip — a card for every entry LibraryView chose (the ONE
  * shared resume-target derivation, narrowed by the search and tag).
  */
-export function ContinueReadingStrip({ entries }: { entries: readonly ResumeTargetEntry[] }) {
+export function ContinueReadingStrip({
+  entries,
+  onMarkFinished,
+  onMarkUnread,
+}: {
+  entries: readonly ResumeTargetEntry[];
+  onMarkFinished: CardWrite;
+  onMarkUnread: CardWrite;
+}) {
   const now = new Date();
+  // Issue #259 — the card a landed write is taking away, with its
+  // neighbors captured at that moment; once the card is gone (the snapshot
+  // reload re-derived the entries), focus moves on instead of dropping to
+  // the page.
+  const leaving = useRef<{ card: Element; neighbors: RowNeighbors } | null>(null);
+  useEffect(() => {
+    const pending = leaving.current;
+    if (pending === null || pending.card.isConnected) return;
+    leaving.current = null;
+    const neighbor = connectedNeighbor(pending.neighbors);
+    const target =
+      neighbor?.querySelector<HTMLElement>(".overflow-menu-trigger") ??
+      document.querySelector<HTMLElement>("main h1[tabindex]");
+    target?.focus();
+  }, [entries]);
+  const onDone = (trigger: HTMLButtonElement) => {
+    const card = trigger.closest(CARD_SELECTOR);
+    if (card !== null)
+      leaving.current = { card, neighbors: captureRowNeighbors(trigger, CARD_SELECTOR) };
+  };
+  const cardProps = (entry: ResumeTargetEntry) => ({
+    entry,
+    now,
+    onMarkFinished: () => onMarkFinished(entry),
+    onMarkUnread: () => onMarkUnread(entry),
+    onDone,
+  });
   return (
     <ul className="continue-reading">
       {entries.map((entry) =>
         entry.kind === "article" ? (
           <ContinueReadingCard
             key={`a-${entry.article.id}`}
-            entry={entry}
-            now={now}
+            {...cardProps(entry)}
             // Plan 17-02 (D17-09) — the ONE effective name.
             title={effectiveTitle(entry.article)}
             author={effectiveAuthor(entry.article)}
@@ -114,8 +167,7 @@ export function ContinueReadingStrip({ entries }: { entries: readonly ResumeTarg
         ) : (
           <ContinueReadingCard
             key={`b-${entry.book.id}`}
-            entry={entry}
-            now={now}
+            {...cardProps(entry)}
             title={effectiveBookTitle(entry.book)}
             author={effectiveBookAuthor(entry.book)}
             // D12-06 — the book's own TOC numbering of the resume chapter.
@@ -135,6 +187,9 @@ function ContinueReadingCard({
   author,
   where,
   cover,
+  onMarkFinished,
+  onMarkUnread,
+  onDone,
 }: {
   entry: ResumeTargetEntry;
   now: Date;
@@ -142,6 +197,9 @@ function ContinueReadingCard({
   author: string | undefined;
   where: string;
   cover?: ReactNode;
+  onMarkFinished: () => Promise<void>;
+  onMarkUnread: () => Promise<void>;
+  onDone: (trigger: HTMLButtonElement) => void;
 }) {
   return (
     <li className={`continue-reading-row${cover ? " continue-reading-row-book" : ""}`}>
@@ -167,6 +225,23 @@ function ContinueReadingCard({
           <ProgressHairline progress={entry.progress} />
         </div>
       </div>
+      {/* Issue #259 — the card's ⋯ menu: Mark finished, Mark unread. */}
+      <OverflowMenu
+        label={`More actions for ${title}`}
+        className="continue-reading-more"
+        triggerClassName="continue-reading-more-toggle"
+      >
+        {({ choose }) => (
+          <ReadingStateMenuItems
+            title={title}
+            book={entry.kind === "book"}
+            onMarkFinished={onMarkFinished}
+            onMarkUnread={onMarkUnread}
+            choose={choose}
+            onDone={onDone}
+          />
+        )}
+      </OverflowMenu>
     </li>
   );
 }

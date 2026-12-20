@@ -176,7 +176,9 @@ test.describe("the shelf (issue #207)", () => {
       await expectNoSidewaysScroll(page, `open book actions @${width}`);
 
       // A press outside closes it.
-      await page.mouse.click(5, menuBox.y + menuBox.height + 40);
+      // Below the panel, kept inside the viewport: a begun book's panel also
+      // carries Mark unread (issue #259) and can reach near the bottom.
+      await page.mouse.click(5, Math.min(menuBox.y + menuBox.height + 40, 800 - 5));
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await expect(menu).toBeHidden();
     }
