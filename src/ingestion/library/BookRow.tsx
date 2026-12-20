@@ -83,6 +83,9 @@ interface BookRowProps {
   onEdit?: (opener: HTMLElement) => void;
   /** Issue #246 — Add to list for the whole book (the ⋯ menu's item). */
   onAddToList?: (opener: HTMLElement) => void;
+  /** Issue #259 — Mark unread (the ⋯ menu's item); undefined while the
+   * book is unread. */
+  onMarkUnread?: () => Promise<void>;
   /** The book title's heading level (default h2); its chapter sub-rows sit
    * one level below. The library passes 3 or 4 (issue #241 — under its
    * section h2, or under a group h3). */
@@ -97,6 +100,7 @@ export function BookRow({
   onReprocess,
   onEdit,
   onAddToList,
+  onMarkUnread,
   headingLevel = 2,
 }: BookRowProps) {
   const [open, setOpen] = useState(false);
@@ -285,6 +289,7 @@ export function BookRow({
             onReprocess={onReprocess}
             onRemove={onRemove}
             onAddToList={onAddToList}
+            onMarkUnread={onMarkUnread}
           />
         </div>
       </article>

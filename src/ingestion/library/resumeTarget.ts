@@ -14,7 +14,7 @@
 //   - Standalone articles (never chapter members — D12-02) with a latest
 //     location whose articleReadingState is "in-progress" (issue #240:
 //     real reading — past the opening or enough Time read — not a mere
-//     open; Time read rides the snapshot's timeReadSecondsByArticleId).
+//     open; Time read rides the snapshot's inProgressSecondsByArticleId — issue #259).
 //   - ONE book entry per bookReadingState "in-progress" book, articleId =
 //     the D12-07 resume chapter (max savedAt within the book), sort key =
 //     that chapter's location savedAt (genuine recency — D8-10).
@@ -75,7 +75,7 @@ export type ResumeTargetEntry =
 export function deriveResumeTargets(snapshot: LibrarySnapshot): ResumeTargetEntry[] {
   const latestByArticle = snapshot.latestLocationByArticleId;
   const totalsById = snapshot.totalsByArticleId;
-  const timeReadById = snapshot.timeReadSecondsByArticleId;
+  const timeReadById = snapshot.inProgressSecondsByArticleId;
 
   // Standalone article entries (D12-02: chapter members — articles
   // carrying ingestionMeta.bookId — NEVER emit their own entry; the

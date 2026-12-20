@@ -89,6 +89,15 @@
 //                             "read here" lines and the stats strip read,
 //                             orphan sessions excluded). readingState.ts
 //                             reads it to tell in progress from unread.
+//                             Issue #259 — no longer: the policy reads
+//                             inProgressSecondsByArticleId (below); this
+//                             stays the whole Time read (stats totals).
+//   - inProgressSecondsByArticleId — issue #259 — THE in-progress Time read
+//                             fold: the same sessions minus visits begun
+//                             before the article's Mark unread stamp
+//                             (CompletionRecord.markedUnreadAt).
+//                             readingState.ts reads THIS to tell in
+//                             progress from unread.
 //
 // The module is a data seam, not a cache: every load re-reads the stores.
 // Invalidation is a broadcast, not state — subscribers (useLibrarySnapshot)
@@ -119,6 +128,8 @@ import { listBooks } from "../../persistence/booksStore";
 import { loadAllCompletions } from "../../persistence/completionsStore";
 import { loadAllTags } from "./tagsStore";
 import { deriveLibraryReadingStats } from "./readingStats";
+import { inProgressSecondsByArticle } from "./readingState";
+import { completionTargetKey } from "../../content/completion";
 // Issue #117 — the ONE pure tag-text vocabulary backs the highlight-tag
 // fold (the tagText module header's "every seam that touches tag strings").
 import { normalizeTags } from "./tagText";
@@ -191,6 +202,11 @@ export interface LibrarySnapshot {
    * `readingSessions` (deriveLibraryReadingStats — orphan sessions count
    * nowhere). The reading-state policy's in-progress input. */
   timeReadSecondsByArticleId: Map<string, number>;
+  /** Issue #259 — THE in-progress Time read fold: like
+   * `timeReadSecondsByArticleId`, minus visits begun before each article's
+   * Mark unread stamp (readingState.inProgressSecondsByArticle). The
+   * reading-state policy's in-progress input; stats never read it. */
+  inProgressSecondsByArticleId: Map<string, number>;
   /** Issue #246 — THE completion fold: completionTargetKey → record (one
    * pass per load; the collection entry derivation reads THIS map). The raw
    * rows are NOT carried — no consumer reads them unkeyed (the fold is the
@@ -228,6 +244,7 @@ export const EMPTY_LIBRARY_SNAPSHOT: LibrarySnapshot = {
   articleNotes: [],
   readingSessions: [],
   timeReadSecondsByArticleId: new Map(),
+  inProgressSecondsByArticleId: new Map(),
   completionByTargetKey: new Map(),
   collectionCount: 0,
   collections: [],
@@ -442,6 +459,13 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     readingSessions,
     timeReadSecondsByArticleId: deriveLibraryReadingStats({ articles, readingSessions })
       .secondsByArticleId,
+    inProgressSecondsByArticleId: inProgressSecondsByArticle(
+      readingSessions,
+      new Set(articles.map((article) => article.id)),
+      (articleId) =>
+        completionByTargetKey.get(completionTargetKey({ kind: "article", articleId }))
+          ?.markedUnreadAt,
+    ),
     completionByTargetKey,
     collectionCount: collections.length,
     collections,

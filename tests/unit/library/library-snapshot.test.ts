@@ -790,6 +790,27 @@ describe("loadLibrarySnapshot — reading sessions (issue #38)", () => {
     expect(snapshot.timeReadSecondsByArticleId.has("no-such-article")).toBe(false);
   });
 
+  it("leaves visits begun before Mark unread out of the in-progress fold only (issue #259)", async () => {
+    const standaloneId = await seedStandaloneAndBook();
+    const { putReadingSession } = await import("../../../src/persistence/readingSessionsStore");
+    const { markArticleUnread } = await import("../../../src/persistence/markUnread");
+    const { loadLibrarySnapshot } = await loadSnapshot();
+
+    await putReadingSession(sampleSession("visit-1", standaloneId)); // begun 2026-09-15
+    await markArticleUnread(standaloneId, new Date("2026-09-16T00:00:00.000Z"));
+    await putReadingSession({
+      ...sampleSession("visit-2", standaloneId),
+      startedAt: "2026-09-17T10:00:00.000Z",
+      endedAt: "2026-09-17T10:05:00.000Z",
+    });
+
+    const snapshot = await loadLibrarySnapshot();
+
+    // Reading stats keep every visit; in progress counts only the new one.
+    expect(snapshot.timeReadSecondsByArticleId.get(standaloneId)).toBe(180);
+    expect(snapshot.inProgressSecondsByArticleId.get(standaloneId)).toBe(90);
+  });
+
   it("a session-free library yields an empty array (EMPTY snapshot parity)", async () => {
     const { loadLibrarySnapshot } = await loadSnapshot();
 

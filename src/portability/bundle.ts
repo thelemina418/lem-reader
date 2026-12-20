@@ -226,6 +226,18 @@
 //     the local name is untouched); a v20+ bundle forward-rejects, and
 //     writers emit schemaVersion 19.
 //
+//   - Issue #259 (CONTEXT.md "Mark unread") — the TWENTIETH application:
+//     schemaVersion is the 1|..|20 UNION. No new block: completion rows may
+//     carry `markedUnreadAt`, the moment the reader last returned that
+//     reading to unread (visits begun before it no longer count toward in
+//     progress). The bump exists because an older build strips the unknown
+//     field at parse time — reviving given-up Time read and failing the
+//     manifest recompute; with it, the older build refuses calmly as "made
+//     by a newer version". v1..v19 bundles parse exactly as before (no row
+//     carries a stamp); import keeps the later of the incoming and local
+//     stamps (conflicts.ts). A v21+ bundle forward-rejects, and writers
+//     emit schemaVersion 20.
+//
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
 // boundary shared with every Dexie read/write path).
@@ -330,6 +342,7 @@ export const ExportBundleSchema = z
       z.literal(17),
       z.literal(18),
       z.literal(19),
+      z.literal(20),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -413,7 +426,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 19 as const;
+export const BUNDLE_WRITER_VERSION = 20 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";

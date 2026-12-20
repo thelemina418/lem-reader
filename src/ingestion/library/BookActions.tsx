@@ -1,7 +1,9 @@
 // src/ingestion/library/BookActions.tsx
 // Issue #207 — a shelf tile's book actions: one quiet button that discloses
 // the actions for the whole book (Chapters → the book page, Reading
-// details, Reprocess, Add to list…, Remove). Issue #239 — the panel is the shared
+// details, Reprocess, Add to list…, Mark unread, Remove). Issue #259 —
+// Mark unread (CONTEXT.md) is offered while the book is begun, confirmed in
+// place inside the panel (ReadingStateMenuItems). Issue #239 — the panel is the shared
 // OverflowMenu (src/ui/OverflowMenu.tsx): it floats over the shelf below
 // the button instead of opening in flow, so opening it never pushes the
 // library down. Tab moves through the actions, Escape closes and returns
@@ -15,6 +17,7 @@
 // focus back on the button BEFORE the dialog opens (OverflowMenu's choose),
 // so the dialog's focus return lands on a control that still exists.
 import { OverflowMenu } from "../../ui/OverflowMenu";
+import { ReadingStateMenuItems } from "./ReadingStateMenuItems";
 
 interface BookActionsProps {
   bookId: string;
@@ -27,6 +30,9 @@ interface BookActionsProps {
   /** Issue #246 — open Add to list for the whole book; the actions button
    *  is the opener focus returns to. */
   onAddToList?: (opener: HTMLElement) => void;
+  /** Issue #259 — Mark unread for the whole book; undefined while the
+   *  book is unread. */
+  onMarkUnread?: () => Promise<void>;
 }
 
 export function BookActions({
@@ -36,6 +42,7 @@ export function BookActions({
   onRemove,
   onEdit,
   onAddToList,
+  onMarkUnread,
 }: BookActionsProps) {
   return (
     <OverflowMenu
@@ -85,6 +92,9 @@ export function BookActions({
                 Add to list… <span className="visually-hidden">{title}</span>
               </button>
             </li>
+          )}
+          {onMarkUnread && (
+            <ReadingStateMenuItems title={title} book onMarkUnread={onMarkUnread} choose={choose} />
           )}
           <li>
             <button

@@ -6,15 +6,15 @@ test("card navigation and read status stay independent and persist", async ({ pa
   // All keeps finished rows in view (the Unfinished landing at #/ drops them).
   await page.goto(`${BASE}/#/all`);
   const card = page.locator(".library-row").filter({ hasText: "Getting started with Keepbook" });
-  await card.getByRole("button", { name: /^Mark as read:/ }).click();
+  await card.getByRole("button", { name: /^Mark finished:/ }).click();
   await expect(card.getByText("Finished", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(BASE + "/#/all");
   await page.reload();
-  await card.getByRole("button", { name: /^Mark as unread:/ }).click();
-  await expect(card.getByRole("button", { name: /^Mark as read:/ })).toBeVisible();
+  await card.getByRole("button", { name: /^Mark unfinished:/ }).click();
+  await expect(card.getByRole("button", { name: /^Mark finished:/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Unfinished (1)", exact: true })).toBeVisible();
   await page.reload();
-  await expect(card.getByRole("button", { name: /^Mark as read:/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: /^Mark finished:/ })).toBeVisible();
   // The bare corner is covered by the title's native link.
   await card.click({ position: { x: 10, y: 10 } });
   await expect(page).toHaveURL(/#\/article\//);
@@ -43,7 +43,7 @@ for (const width of [1280, 375]) {
     await expect(highlights).toBeDisabled();
     await expect(remove).toBeVisible();
 
-    for (const target of [card.getByRole("button", { name: /^Mark as read:/ }), more, remove]) {
+    for (const target of [card.getByRole("button", { name: /^Mark finished:/ }), more, remove]) {
       const box = (await target.boundingBox())!;
       expect(box.width, `width @${width}`).toBeGreaterThanOrEqual(44);
       expect(box.height, `height @${width}`).toBeGreaterThanOrEqual(44);

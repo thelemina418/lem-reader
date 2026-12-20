@@ -904,6 +904,14 @@ export const CompletionRecordSchema = z.object({
   finished: z.boolean(),
   source: z.enum(["reading", "reader"]),
   updatedAt: z.string().datetime(), // the arbitration stamp against newer reading signals
+  // Issue #259 (CONTEXT.md "Mark unread") — when the reader last returned
+  // this reading to unread. Time read from visits begun before it no longer
+  // counts toward in progress (reading stats keep it). Absent when the
+  // reading was never marked unread. Only article targets carry it (a book's
+  // Mark unread stamps each chapter's article row). Every completion write
+  // carries it forward, and import keeps the later of two stamps, so a
+  // newer finished/unfinished signal never revives time the reader gave up.
+  markedUnreadAt: z.string().datetime().optional(),
 });
 export type CompletionRecord = z.infer<typeof CompletionRecordSchema>;
 

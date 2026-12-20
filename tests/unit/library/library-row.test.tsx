@@ -168,7 +168,7 @@ describe("LibraryRow — modern row actions (issue #245)", () => {
       button.getAttribute("aria-label"),
     );
     expect(names).toEqual([
-      "Mark as read: Row Article",
+      "Mark finished: Row Article",
       "Edit reading details for Row Article",
       "More actions for Row Article",
     ]);
@@ -256,7 +256,7 @@ describe("LibraryRow — the reading-state action (issue #17)", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: /^Reading status for / })).toBeNull();
-    screen.getByRole("button", { name: "Mark as read: Chaptered Reading" }).click();
+    screen.getByRole("button", { name: "Mark finished: Chaptered Reading" }).click();
     expect(onReadingStateChange).toHaveBeenCalledWith(true);
   });
 });

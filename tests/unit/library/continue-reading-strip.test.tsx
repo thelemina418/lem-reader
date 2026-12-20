@@ -5,7 +5,7 @@
 // book), the % read over its hairline, and when it was last read in calm
 // relative words; a book card carries its cover (the reader's own first).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const bulkGetAssets = vi.fn();
 vi.mock("../../../src/persistence/assetsStore", () => ({
@@ -87,7 +87,14 @@ function bookEntry(book: Book, lastOpenedAt: string): ResumeTargetEntry {
   };
 }
 
+const writes = {
+  onMarkFinished: vi.fn(async (_entry: ResumeTargetEntry) => {}),
+  onMarkUnread: vi.fn(async (_entry: ResumeTargetEntry) => {}),
+};
+
 beforeEach(() => {
+  writes.onMarkFinished.mockReset().mockResolvedValue(undefined);
+  writes.onMarkUnread.mockReset().mockResolvedValue(undefined);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   bulkGetAssets.mockReset();
@@ -102,7 +109,7 @@ describe("ContinueReadingStrip (issue #242)", () => {
     const entries = Array.from({ length: 7 }, (_, i) =>
       articleEntry(makeArticle(`a${i}`, `Reading ${i}`), 0.2, "2026-12-18T09:00:00.000Z"),
     );
-    render(<ContinueReadingStrip entries={entries} />);
+    render(<ContinueReadingStrip {...writes} entries={entries} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(7);
     expect(screen.getAllByRole("link")).toHaveLength(7);
   });
@@ -117,6 +124,7 @@ describe("ContinueReadingStrip (issue #242)", () => {
     });
     render(
       <ContinueReadingStrip
+        {...writes}
         entries={[articleEntry(article, 0.995, new Date(2026, 11, 17, 21).toISOString())]}
       />,
     );
@@ -138,7 +146,10 @@ describe("ContinueReadingStrip (issue #242)", () => {
   it("a file article names its kind of file; no author line when there is none", () => {
     const article = makeArticle("a2", "Scanned Notes", { source: "pdf" });
     render(
-      <ContinueReadingStrip entries={[articleEntry(article, 0.3, "2026-12-18T08:00:00.000Z")]} />,
+      <ContinueReadingStrip
+        {...writes}
+        entries={[articleEntry(article, 0.3, "2026-12-18T08:00:00.000Z")]}
+      />,
     );
     const card = screen.getByRole("listitem");
     expect(card).toHaveTextContent("PDF file");
@@ -155,7 +166,9 @@ describe("ContinueReadingStrip (issue #242)", () => {
     const createObjectURL = vi.fn(() => "blob:img-readercover1");
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = vi.fn();
-    render(<ContinueReadingStrip entries={[bookEntry(book, "2026-12-10T08:00:00.000Z")]} />);
+    render(
+      <ContinueReadingStrip {...writes} entries={[bookEntry(book, "2026-12-10T08:00:00.000Z")]} />,
+    );
     const card = screen.getByRole("listitem");
     const link = within(card).getByRole("link");
     expect(link).toHaveAccessibleName("The Synthetic Book");
@@ -173,6 +186,86 @@ describe("ContinueReadingStrip (issue #242)", () => {
     );
     // Decorative beside the title: the cover adds no name and no stop.
     expect(card.querySelector(".continue-reading-cover img")).toHaveAttribute("alt", "");
+  });
+});
+
+describe("ContinueReadingStrip ⋯ menu (issue #259)", () => {
+  const entry = () =>
+    articleEntry(makeArticle("a1", "Card Reading"), 0.3, "2026-12-18T08:00:00.000Z");
+  const openMenu = () =>
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Card Reading" }));
+
+  it("each card has one ⋯ stop besides its link, offering Mark finished and Mark unread", () => {
+    render(<ContinueReadingStrip {...writes} entries={[entry()]} />);
+    const card = screen.getByRole("listitem");
+    expect(within(card).getAllByRole("button")).toHaveLength(1);
+    openMenu();
+    expect(screen.getByRole("button", { name: "Mark finished Card Reading" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark unread Card Reading" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("Mark finished writes at once and closes the menu", async () => {
+    render(<ContinueReadingStrip {...writes} entries={[entry()]} />);
+    openMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mark finished Card Reading" }));
+    });
+    expect(writes.onMarkFinished).toHaveBeenCalledTimes(1);
+    expect(writes.onMarkFinished.mock.calls[0]![0]).toMatchObject({ articleId: "a1" });
+    expect(screen.queryByRole("button", { name: "Mark finished Card Reading" })).toBeNull();
+  });
+
+  it("Mark unread is confirmed in place: nothing is written until the confirm", async () => {
+    render(<ContinueReadingStrip {...writes} entries={[entry()]} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Mark unread Card Reading" }));
+    const question = screen.getByRole("group", { name: /Mark unread\? Your place goes back/ });
+    expect(question).toHaveTextContent("Highlights and notes stay.");
+    const confirm = within(question).getByRole("button", { name: "Mark unread Card Reading" });
+    expect(confirm).toHaveFocus();
+    expect(writes.onMarkUnread).not.toHaveBeenCalled();
+
+    // Keep my place backs out, focus returning to the item.
+    fireEvent.click(within(question).getByRole("button", { name: "Keep my place" }));
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark unread Card Reading" })).toHaveFocus();
+    expect(writes.onMarkUnread).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark unread Card Reading" }));
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole("group")).getByRole("button", { name: "Mark unread Card Reading" }),
+      );
+    });
+    expect(writes.onMarkUnread).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed write keeps the menu open with the calm error line", async () => {
+    writes.onMarkFinished.mockRejectedValue(new Error("quota"));
+    render(<ContinueReadingStrip {...writes} entries={[entry()]} />);
+    openMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mark finished Card Reading" }));
+    });
+    expect(screen.getByText("Couldn't save reading status. Try again.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Mark finished Card Reading" })).toBeEnabled();
+  });
+
+  it("a book card's question names every chapter", () => {
+    render(
+      <ContinueReadingStrip
+        {...writes}
+        entries={[bookEntry(makeBook("bk1"), "2026-12-10T08:00:00.000Z")]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More actions for The Synthetic Book" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark unread The Synthetic Book" }));
+    expect(screen.getByRole("group")).toHaveTextContent(
+      "Mark unread? Every chapter goes back to its opening.",
+    );
   });
 });
 

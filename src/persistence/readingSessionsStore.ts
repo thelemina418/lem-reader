@@ -26,6 +26,8 @@ import { db } from "./db";
 import type { ReadingSessionRecordRow } from "./db";
 import { ReadingSessionRecordSchema } from "../content/schema";
 import type { ReadingSessionRecord } from "../content/schema";
+import { getCompletion } from "./completionsStore";
+import { countsTowardInProgress } from "../ingestion/library/readingState";
 
 /**
  * putReadingSession — upsert one visit's row by its per-visit uuid primary
@@ -77,18 +79,23 @@ export async function loadAllReadingSessions(): Promise<ReadingSessionRecord[]> 
  * except `excludeSessionId` (the visit still being recorded). Issue #242 —
  * the session hook's starting point for noticing the moment the reading
  * becomes in progress by time alone. Corrupt rows are dropped, as in
- * loadAllReadingSessions.
+ * loadAllReadingSessions. Issue #259 — only the time that counts toward in
+ * progress: visits begun before the article was last marked unread are
+ * left out (readingState.countsTowardInProgress).
  */
 export async function loadArticleTimeReadSeconds(
   articleId: string,
   excludeSessionId: string,
 ): Promise<number> {
   const rows = await db.readingSessions.where("articleId").equals(articleId).toArray();
+  const markedUnreadAt = (await getCompletion({ kind: "article", articleId }))?.markedUnreadAt;
   let seconds = 0;
   for (const row of rows) {
     if (row.id === excludeSessionId) continue;
     const parsed = ReadingSessionRecordSchema.safeParse(row);
-    if (parsed.success) seconds += parsed.data.activeSeconds;
+    if (parsed.success && countsTowardInProgress(parsed.data, markedUnreadAt)) {
+      seconds += parsed.data.activeSeconds;
+    }
   }
   return seconds;
 }

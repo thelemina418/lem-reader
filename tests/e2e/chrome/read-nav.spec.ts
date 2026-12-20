@@ -380,7 +380,7 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     // the Unfinished landing proves the invalidation reload has landed (the
     // ordering gate for the pointer assertion below).
     const rowA = libraryRowFor(page, A_ID);
-    await rowA.getByRole("button", { name: /^Mark as read:/ }).click();
+    await rowA.getByRole("button", { name: /^Mark finished:/ }).click();
     await expect(rowA).toHaveCount(0);
 
     // The SAME derivation now yields B — no reload needed (the snapshot
@@ -390,7 +390,7 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     // Finishing the last unfinished article leaves no target: Read is
     // hidden ENTIRELY (count 0 — never a disabled shell).
     const rowB = libraryRowFor(page, B_ID);
-    await rowB.getByRole("button", { name: /^Mark as read:/ }).click();
+    await rowB.getByRole("button", { name: /^Mark finished:/ }).click();
     await expect(rowB).toHaveCount(0);
     await expect(readLink(page)).toHaveCount(0);
   });
