@@ -43,7 +43,12 @@ import {
   textOfRange,
   type PageText,
 } from "./placement";
-import { openPrintedPdf, type PrintedPageText, type PrintedPdf } from "./printedPdf";
+import {
+  openPrintedPdf,
+  type DrawResult,
+  type PrintedPageText,
+  type PrintedPdf,
+} from "./printedPdf";
 import "./printedPages.css";
 
 export const PRINTED_PAGES_SR_NOTE =
@@ -54,8 +59,19 @@ export const PRINTED_PAGES_NO_FILE =
   "This PDF’s file did not come with it, so its printed pages can’t be shown here. Choose the PDF you added; it is checked against the fingerprint saved then. The text is all here.";
 export const PRINTED_PAGES_NOT_SHOWN =
   "These printed pages could not be shown. The text is all here.";
+export const PRINTED_PAGES_PAGE_NOT_DRAWN =
+  "This page couldn’t be drawn on this device. You can still select its words, and the text is all here.";
+export const PRINTED_PAGES_SOFT =
+  "This page is drawn at lower detail at this zoom, to stay within this device’s memory. Zoom out for a sharper page.";
 export const PRINTED_PAGES_NO_PAGE_EVIDENCE =
   "This article was added before Keepbook recorded which page its text is on, so printed pages open at the first page. Reprocessing it records the pages.";
+
+/** What the reader is told about a page's drawing (issue #252). */
+const DRAW_NOTES = {
+  drawn: "",
+  soft: PRINTED_PAGES_SOFT,
+  failed: PRINTED_PAGES_PAGE_NOT_DRAWN,
+} as const;
 
 /** Zoom steps over the page fitted to the view. */
 const ZOOMS = [1, 1.25, 1.5, 2, 3] as const;
@@ -123,7 +139,10 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
             setLoad({ kind: "no-file" });
             return;
           }
-          const pdf = await openPrintedPdf(new Uint8Array(await kept.data.arrayBuffer()));
+          // The Blob itself: pdf.js reads the parts it needs (issue #252).
+          const pdf = await openPrintedPdf(kept.data, () => {
+            if (live) setLoad({ kind: "failed" });
+          });
           if (!live) {
             void pdf.destroy();
             return;
@@ -252,12 +271,46 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
         : null;
 
     // ── Drawing ──────────────────────────────────────────────────────
+    // Issue #252: a page that can't be drawn, or is drawn soft to stay in
+    // the pixel budget, says so in place; the other pages carry on.
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const drawnCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const [drawOutcome, setDrawOutcome] = useState<{
+      page: number;
+      result: Exclude<DrawResult, "replaced"> | "failed";
+    } | null>(null);
     useEffect(() => {
       const canvas = canvasRef.current;
       if (!pdf || !canvas || scale === null) return;
-      pdf.draw(clampedPage, canvas, scale).catch(() => setLoad({ kind: "failed" }));
+      drawnCanvasRef.current = canvas;
+      let live = true;
+      pdf.draw(clampedPage, canvas, scale).then(
+        (result) => {
+          // A replaced draw says nothing: the draw that replaced it will.
+          if (live && result !== "replaced") setDrawOutcome({ page: clampedPage, result });
+        },
+        () => {
+          if (live) setDrawOutcome({ page: clampedPage, result: "failed" });
+        },
+      );
+      return () => {
+        live = false;
+      };
     }, [pdf, clampedPage, scale]);
+    // Closing printed pages gives the canvas's pixels back at once, rather
+    // than whenever the browser collects it (iOS Safari counts them).
+    useEffect(
+      () => () => {
+        const canvas = drawnCanvasRef.current;
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      },
+      [],
+    );
+    // An outcome belongs to its page: turning away clears its note.
+    const drawNote = pdf && drawOutcome?.page === clampedPage ? DRAW_NOTES[drawOutcome.result] : "";
 
     // ── Turning pages ────────────────────────────────────────────────
     const turnTo = useCallback(
@@ -460,6 +513,9 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
           </button>
         </div>
         <StatusRegion className="printed-pages-notice">{notice}</StatusRegion>
+        <StatusRegion className="printed-pages-notice printed-pages-draw-note">
+          {drawNote}
+        </StatusRegion>
         <div
           ref={stageRef}
           className="printed-pages-stage"

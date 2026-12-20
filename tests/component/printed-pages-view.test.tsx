@@ -20,7 +20,10 @@ vi.mock("../../src/reader/annotations/HighlightOverlay", () => ({
 
 import {
   PRINTED_PAGES_NO_FILE,
+  PRINTED_PAGES_NOT_SHOWN,
+  PRINTED_PAGES_PAGE_NOT_DRAWN,
   PRINTED_PAGES_REFUSAL,
+  PRINTED_PAGES_SOFT,
   PRINTED_PAGES_SR_NOTE,
   PrintedPagesView,
   type PrintedPagesHandle,
@@ -58,7 +61,7 @@ const PAGE_TEXT: Record<number, ReturnType<typeof piece>[]> = {
   ],
   5: [piece("Notes on Sources"), piece("Every source for these chapters is listed at the end.")],
 };
-const draw = vi.fn(async (_page: number) => {});
+const draw = vi.fn<PrintedPdf["draw"]>(async () => "drawn");
 const fakePdf: PrintedPdf = {
   numPages: 5,
   size: async () => ({ width: 600, height: 800 }),
@@ -81,7 +84,7 @@ function resolved(id: string, words: string, block: number) {
 }
 
 beforeEach(() => {
-  draw.mockClear();
+  draw.mockReset().mockResolvedValue("drawn");
   announce.mockClear();
   createHighlightAt.mockClear();
   overlay.current = { highlights: [], createHighlightAt };
@@ -98,7 +101,7 @@ function renderView(
 ) {
   const onPlaceChange = vi.fn();
   const onNotShownChange = vi.fn();
-  render(
+  const { unmount } = render(
     <PrintedPagesView
       ref={ref}
       owner={owner}
@@ -112,7 +115,7 @@ function renderView(
       {...props}
     />,
   );
-  return { ref, onPlaceChange, onNotShownChange };
+  return { ref, onPlaceChange, onNotShownChange, unmount };
 }
 
 describe("Printed pages (issue #234)", () => {
@@ -230,5 +233,70 @@ describe("Printed pages (issue #234)", () => {
     await user.click(screen.getByRole("button", { name: "Use this file" }));
     expect(turnOnPrintedPages).toHaveBeenCalled();
     expect(await screen.findByText("Page 3 of 5")).toBeInTheDocument();
+  });
+});
+
+describe("Printed pages within a memory budget (issue #252)", () => {
+  it("opens the kept file as its Blob, never copying the whole file into memory", async () => {
+    const data = new Blob([new Uint8Array([37, 80, 68, 70])]);
+    vi.mocked(getKeptFile).mockResolvedValue({ data } as never);
+    renderView();
+    await screen.findByText("Page 3 of 5");
+    expect(vi.mocked(openPrintedPdf).mock.calls[0]![0]).toBe(data);
+  });
+
+  it("says the printed pages can't be shown when the kept file stops being readable", async () => {
+    let unreadable: (() => void) | undefined;
+    vi.mocked(openPrintedPdf).mockImplementation(async (_file, onUnreadable) => {
+      unreadable = onUnreadable;
+      return fakePdf;
+    });
+    renderView();
+    await screen.findByText("Page 3 of 5");
+    act(() => unreadable!());
+    expect(await screen.findByText(PRINTED_PAGES_NOT_SHOWN)).toBeInTheDocument();
+    expect(screen.queryByText(PRINTED_PAGES_PAGE_NOT_DRAWN)).toBeNull();
+  });
+
+  it("says in place when a page can't be drawn, and the other pages still turn and draw", async () => {
+    draw.mockImplementation(async (page) => {
+      if (page === 3) throw new Error("canvas too large");
+      return "drawn";
+    });
+    const user = userEvent.setup();
+    renderView();
+    expect(await screen.findByText(PRINTED_PAGES_PAGE_NOT_DRAWN)).toBeInTheDocument();
+    expect(screen.queryByText(PRINTED_PAGES_NOT_SHOWN)).toBeNull();
+    // Its words are still there to select.
+    expect(
+      screen.getByText("Cattle cross at the ford when the water is low in late summer."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Page 4 of 5")).toBeInTheDocument();
+    await waitFor(() => expect(draw.mock.calls.at(-1)![0]).toBe(4));
+    await waitFor(() => expect(screen.queryByText(PRINTED_PAGES_PAGE_NOT_DRAWN)).toBeNull());
+  });
+
+  it("says when a page is drawn at lower detail to stay within memory", async () => {
+    draw.mockResolvedValue("soft");
+    const user = userEvent.setup();
+    renderView();
+    expect(await screen.findByText(PRINTED_PAGES_SOFT)).toBeInTheDocument();
+    draw.mockResolvedValue("drawn");
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(draw.mock.calls.at(-1)![0]).toBe(4));
+    await waitFor(() => expect(screen.queryByText(PRINTED_PAGES_SOFT)).toBeNull());
+  });
+
+  it("gives back the page's canvas memory when printed pages close", async () => {
+    const view = renderView();
+    await screen.findByText("Page 3 of 5");
+    await waitFor(() => expect(draw).toHaveBeenCalled());
+    const canvas = document.querySelector<HTMLCanvasElement>(".printed-pages-canvas")!;
+    canvas.width = 800;
+    canvas.height = 600;
+    view.unmount();
+    expect(canvas.width).toBe(0);
+    expect(canvas.height).toBe(0);
   });
 });
