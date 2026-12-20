@@ -884,8 +884,8 @@ export function NotePopover(): React.ReactElement | null {
     };
   }, [flushNoteSave, setOpenPopoverFor, setConfirmDeleteFor, setControlsFor, closeTagField]);
 
-  /** Escape layers between the picker's own layers (suggestions, then
-   *  uncommitted text — they stop propagation when they act) and guarded
+  /** Escape layers between the picker's own layer (uncommitted text — it
+   *  stops propagation when it acts) and guarded
    *  panel dismissal: close the open tag field and return to + Tag; else
    *  cancel an inline delete confirmation (Keep's path). */
   const handleDialogKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
