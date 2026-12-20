@@ -29,6 +29,7 @@ import {
   announcementRegion,
   waitForReadingSurface,
   zoomBodyAndSettle,
+  pressTab,
 } from "./_fixtures";
 import { makeArticle, prepareFreshPage, seedRows } from "../portability/_portability";
 
@@ -590,9 +591,9 @@ test.describe("one tags line in the annotation panel (issue #262)", () => {
       // Remove buttons stay reachable and labeled: chips → field → footer.
       const lastRemove = editor.getByRole("button", { name: `Remove tag ${longName}` });
       await lastRemove.focus();
-      await page.keyboard.press("Tab");
+      await pressTab(page);
       await expect(reopened).toBeFocused();
-      await page.keyboard.press("Tab");
+      await pressTab(page);
       await expect(editor.getByRole("button", { name: "Copy highlight" })).toBeFocused();
       await expect(reopened).toHaveCount(0);
 
