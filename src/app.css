@@ -10854,15 +10854,14 @@ dialog.reprocess-book {
 }
 
 /* "Show more" at the end of a batched list (Library, Notebook): a quiet
-   button centered under the last row, on the list's own measure. */
+   button centered under the last row, on the list's own measure. The gap
+   above is its own: the lists it follows end without a bottom margin, so
+   a negative pull-up here would overlap the last card. */
 .list-show-more {
   display: flex;
   justify-content: center;
   max-width: 1100px;
-  margin: calc(-1 * var(--space-md)) auto var(--space-xl);
-}
-.review-show-more {
-  margin-block-start: var(--space-lg);
+  margin: var(--space-lg) auto var(--space-xl);
 }
 
 /* ── Full-page reading (issue #195, CONTEXT.md) ─────────────────────────────
