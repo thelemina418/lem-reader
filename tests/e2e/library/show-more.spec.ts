@@ -30,6 +30,10 @@ test.describe("Library — Show more batches", () => {
     await expect(rows).toHaveCount(50);
     const more = page.getByRole("button", { name: `Show 50 more (${total - 50} left)` });
     await expect(more).toBeVisible();
+    // The button sits below the last drawn card, never over it.
+    const lastCard = await rows.nth(49).boundingBox();
+    const moreBox = await more.boundingBox();
+    expect(moreBox!.y).toBeGreaterThanOrEqual(lastCard!.y + lastCard!.height);
 
     await more.click();
     await expect(rows).toHaveCount(100);
