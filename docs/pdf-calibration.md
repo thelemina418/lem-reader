@@ -87,9 +87,43 @@ through `pdfToBlocks`: no page out of sequence, none flagged. It caught the
 caption-woven-into-column defect the rebuild now handles. It joins the
 manifest if the import cap is raised for it.
 
+## Where the corpus lives
+
+The PDFs are kept, by hand, in `corpus/pdf/` at the root of the **main
+checkout** on two machines:
+
+- **lemcentre**, the shared Linux development box, where agent sessions run
+- **the owner's Mac**
+
+Nowhere else holds them. A fresh clone, CI and the container lane only have
+this directory's README. If a copy goes stale, refresh it from the other
+machine.
+
+**Worktrees don't inherit it.** The directory is gitignored, so a new git
+worktree (a T3 or agent session checkout) starts with only the README, and
+the derive looks for the corpus in the worktree it runs from. To derive from
+a worktree, link the main checkout's PDFs into it first, from the worktree
+root:
+
+```sh
+MAIN="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+for f in "$MAIN"/corpus/pdf/*.pdf; do ln -s "$f" corpus/pdf/; done
+```
+
+The links are gitignored too. Remove them when you are done:
+`find corpus/pdf -type l -delete`. The SHA-256 check in the manifest still
+catches a missing or changed file, so a stale copy fails the derive
+loudly; it never gets recorded.
+
+If `corpus/pdf/` holds only the README and no copy can be reached, don't
+derive. Land the code and its synthetic tests, and say in the PR that the
+evidence refresh is waiting for corpus access. Never hand-edit
+`pdf-evidence.json` or carry results forward by hand.
+
 ## Local derive workflow
 
-1. **Place the corpus.** Put 6–10 real PDFs into `corpus/pdf/` spanning all
+1. **Place the corpus.** Put 6–10 real PDFs into `corpus/pdf/` (see
+   [Where the corpus lives](#where-the-corpus-lives)) spanning all
    four classes (see that directory's README for composition) with varied
    producers (Word, LaTeX, InDesign/print where available).
 2. **Report the classification.** Tell the agent each filename → class (+

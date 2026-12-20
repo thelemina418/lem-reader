@@ -11,6 +11,13 @@ thresholds are calibrated against. It is **local-only**:
   calibration numbers tuned against synthetic documents prove nothing about
   real producers. D11-04 explicitly forbids it.
 
+## Where the copies are
+
+The corpus is kept in this directory in the main checkout on **lemcentre**
+(the shared Linux dev box) and on **the owner's Mac**. Worktrees start
+empty: link the main checkout's PDFs in before deriving. The recipe and the
+rules are in `docs/pdf-calibration.md`, under "Where the corpus lives".
+
 ## What belongs here
 
 6–10 real PDFs spanning all four corpus classes (D11-05):
