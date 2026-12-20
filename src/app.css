@@ -9768,6 +9768,17 @@ dialog.annotation-panel[open] {
 .action-button-wrap:has(> .review-jump) .action-button-tip {
   display: none;
 }
+/* Issue #261 — a keyboard shortcut's letter in a visible label (the N of
+   Add note's "Note" and of Highlight + note's floating name;
+   src/ui/ShortcutLetter.tsx). A thin line set a little below the letter, in
+   the label's own color, so it reads as a key cue rather than a link. */
+.shortcut-letter {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: currentColor;
+  text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none;
+}
 .annotation-panel-footer > .status {
   padding: 0;
   margin: 0;

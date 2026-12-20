@@ -387,4 +387,8 @@ export interface BlockStepTarget {
   /** Select the current block's visible text — Enter's "select the block
    * under the selection toolbar". False when there is nothing to select. */
   selectText: () => boolean;
+  /** Issue #261 — how many times the current block has moved (a step, a
+   * click, turning stepping on, speech moving on). A move hands the current
+   * highlight to the new current block. */
+  moves: () => number;
 }

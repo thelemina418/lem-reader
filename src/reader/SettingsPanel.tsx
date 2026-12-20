@@ -804,8 +804,9 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               </label>
               <p id="block-stepping-help" className="settings-help">
                 Up and Down, or K and J, move a marker from one paragraph, heading or list item to
-                the next. With nothing selected, a slot number, H or N highlights the marked block.
-                Press B while reading to turn it on or off.
+                the next. With nothing selected, a slot number, H or N highlights the marked block;
+                if it already has a highlight, N opens its note. Press B while reading to turn it on
+                or off.
               </p>
             </fieldset>
             <fieldset className="settings-section" aria-describedby="block-step-scroll-help">
