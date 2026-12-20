@@ -139,6 +139,20 @@ export const COPY_FAILED_COPY = "Couldn't copy. Select the highlighted text and 
  *  failure carries the same register. */
 export const TAG_REMOVE_FAILED_COPY = "Couldn't remove tag. Try again.";
 
+/** Issue #261 — focus the note with the caret at its end. */
+function focusNoteAtEnd(textarea: HTMLTextAreaElement | null): void {
+  if (!textarea) return;
+  textarea.focus();
+  const end = textarea.value.length;
+  textarea.setSelectionRange(end, end);
+}
+
+/** Issue #261 — a field the panel's N must type into rather than act on. */
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.closest("input, textarea, select") !== null;
+}
+
 export function NotePopover(): React.ReactElement | null {
   const {
     article,
@@ -406,9 +420,9 @@ export function NotePopover(): React.ReactElement | null {
     const dlg = popoverRef.current;
     if (!dlg?.open) return;
     if (initialFocusRef.current === "note") {
-      const textarea = dlg.querySelector<HTMLTextAreaElement>("textarea");
-      textarea?.focus();
-      textarea?.select();
+      // Issue #261 — the caret lands at the end of the note, never over a
+      // select-all the next keystroke would replace.
+      focusNoteAtEnd(dlg.querySelector<HTMLTextAreaElement>("textarea"));
     } else
       // Add note while writing is hidden, otherwise Done — never a
       // destructive or clipboard action as the landing spot.
@@ -842,6 +856,24 @@ export function NotePopover(): React.ReactElement | null {
    *  panel dismissal: close the open tag field and return to + Tag; else
    *  cancel an inline delete confirmation (Keep's path). */
   const handleDialogKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
+    // Issue #261 — plain N outside a text field goes to the note: shown if
+    // hidden (Add note's path), focused, caret at the end; no "n" is typed.
+    // In a text field (note, tag input, slot name) N types as usual.
+    if (
+      (event.key === "n" || event.key === "N") &&
+      !event.defaultPrevented &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !isTextEntry(event.target) &&
+      !isConfirmRef.current &&
+      !isUnresolved
+    ) {
+      event.preventDefault();
+      revealNote();
+      return;
+    }
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if (tagFieldOpenRef.current) {
       event.preventDefault();
@@ -853,6 +885,16 @@ export function NotePopover(): React.ReactElement | null {
       keepHighlight();
     }
   };
+
+  /** Show the note (if hidden) and move focus into it, caret at the end —
+   *  Add note and the panel's N share it. The rAF waits for the reveal's
+   *  render (a hidden field cannot take focus). */
+  function revealNote(): void {
+    setNoteExpanded(true);
+    requestAnimationFrame(() =>
+      focusNoteAtEnd(popoverRef.current?.querySelector<HTMLTextAreaElement>("textarea") ?? null),
+    );
+  }
 
   /** Pill removal moves focus to the next pill, else the previous, else the
    *  tag entry point (the open field's input, or + Tag). Focus lands after
@@ -1380,12 +1422,8 @@ export function NotePopover(): React.ReactElement | null {
                     icon={<EditIcon />}
                     align="end"
                     className="annotation-panel-add-note"
-                    onActivate={() => {
-                      setNoteExpanded(true);
-                      requestAnimationFrame(() =>
-                        popoverRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus(),
-                      );
-                    }}
+                    shortcut="N"
+                    onActivate={revealNote}
                   />
                 )}
                 {noteSavePhase === "error" && (

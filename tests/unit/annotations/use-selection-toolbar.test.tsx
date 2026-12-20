@@ -33,6 +33,7 @@ import { defaultHighlightSlots } from "../../../src/content/schema";
 import type { Block } from "../../../src/content/types";
 import type { HighlightSlot } from "../../../src/content/schema";
 import type { BlockStepTarget } from "../../../src/reader/blockStepping";
+import type { ResolvedHighlight } from "../../../src/reader/annotations/useAnnotationState";
 
 // ── jsdom shims ─────────────────────────────────────────────────────────────
 
@@ -568,6 +569,7 @@ describe("useSelectionToolbar — Block stepping's current block (issue #211)", 
         selectInRoot(0, 26);
         return true;
       },
+      moves: () => 0,
     };
   }
   function tapDigit(key: string) {
@@ -1208,6 +1210,222 @@ describe("highlight slots (issue #195)", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(api.deleteHighlight).toHaveBeenCalledTimes(1);
     expect(queryToolbar()).toBeNull();
+  });
+});
+
+// ── Issue #261 — N opens the current highlight's note ───────────────────────
+
+describe("useSelectionToolbar — the current highlight (issue #261)", () => {
+  const BLOCK = { key: "0.0", blockIndex: 0, leaf: 0, spoken: true, start: 0, end: 26 };
+  /** A movable current block: `step()` is a block step. */
+  function steppingTarget() {
+    let moves = 1;
+    const target: BlockStepTarget = {
+      current: () => BLOCK,
+      selectText: () => false,
+      moves: () => moves,
+    };
+    return {
+      target,
+      step: () => {
+        moves += 1;
+      },
+    };
+  }
+  function resolved(id: string, start: number, end: number): ResolvedHighlight {
+    return {
+      record: { id } as ResolvedHighlight["record"],
+      status: "confident",
+      resolvedPosition: { start, end },
+      note: null,
+    };
+  }
+  /** Rendered marks — the on-screen ones get a client rect (jsdom has no
+   * layout); `data-offscreen` marks have none, like a mark scrolled away. */
+  const marks = (
+    <p data-block-index="1">
+      <mark className="highlight" data-highlight-id="hl-new">
+        new
+      </mark>
+      <mark className="highlight" data-highlight-id="hl-block">
+        block
+      </mark>
+      <mark className="highlight" data-highlight-id="hl-old">
+        old
+      </mark>
+      <mark className="highlight" data-highlight-id="hl-away" data-offscreen="">
+        away
+      </mark>
+    </p>
+  );
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const onScreen = this.matches("mark") && !this.hasAttribute("data-offscreen");
+      return (onScreen ? [FAKE_RECT] : []) as unknown as DOMRectList;
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  function setup(opts?: { blockTarget?: BlockStepTarget | null }) {
+    const api = makeApi();
+    api.highlights = [
+      resolved("hl-new", 6, 19),
+      resolved("hl-block", 0, 26),
+      resolved("hl-old", 0, 5),
+      resolved("hl-away", 0, 3),
+    ];
+    let ctl: SelectionToolbarController | undefined;
+    render(
+      <Harness
+        article={makeArticle()}
+        api={api}
+        extraBody={marks}
+        blockTarget={opts?.blockTarget}
+        onController={(c) => {
+          ctl = c;
+        }}
+      />,
+    );
+    return { api, controller: () => ctl! };
+  }
+
+  it("H then N opens the new highlight's note, creating nothing more", async () => {
+    const { api } = setup();
+    selectInRoot(6, 19);
+    fireSelectionChange();
+    flushRaf();
+    await waitFor(() => expect(queryToolbar()).not.toBeNull());
+    pressKey("h");
+    await waitFor(() => expect(queryToolbar()).toBeNull());
+    const n = pressKey("n");
+    expect(n.defaultPrevented).toBe(true);
+    expect(api.setOpenPopoverFor).toHaveBeenCalledExactlyOnceWith("hl-new");
+    expect(api.createCalls).toBe(1);
+  });
+
+  it("with block stepping on, H on a block then N opens the new highlight (no overlap refused)", async () => {
+    const { target } = steppingTarget();
+    const { api } = setup({ blockTarget: target });
+    api.highlights = [resolved("hl-new", 6, 19)]; // the block has no highlight yet
+    pressKey("h");
+    await waitFor(() => expect(api.createAtCalls).toBe(1));
+    api.highlights = [resolved("hl-block", 0, 26)]; // the creation landed
+    pressKey("n");
+    expect(api.setOpenPopoverFor).toHaveBeenCalledExactlyOnceWith("hl-block");
+    expect(api.createAtCalls).toBe(1);
+  });
+
+  it("the highlight on a stepped-to current block is current", () => {
+    const { target, step } = steppingTarget();
+    const { api } = setup({ blockTarget: target });
+    api.highlights = [resolved("hl-block", 0, 26)];
+    step();
+    pressKey("n");
+    expect(api.setOpenPopoverFor).toHaveBeenCalledExactlyOnceWith("hl-block");
+    expect(api.createAtCalls).toBe(0);
+  });
+
+  it("highlight stepping's landing is current; a block step hands over to the block's highlight", () => {
+    const { target, step } = steppingTarget();
+    const { api, controller } = setup({ blockTarget: target });
+    api.highlights = [resolved("hl-old", 0, 5), resolved("hl-block", 6, 19)];
+    act(() => controller().setCurrentHighlight("hl-block"));
+    pressKey("n");
+    expect(api.setOpenPopoverFor).toHaveBeenLastCalledWith("hl-block");
+    act(() => controller().setCurrentHighlight("hl-old")); // a newer step wins
+    step(); // ...until a block step: the block's first highlight
+    pressKey("n");
+    expect(api.setOpenPopoverFor).toHaveBeenLastCalledWith("hl-old");
+    act(() => controller().setCurrentHighlight("hl-block"));
+    pressKey("n");
+    expect(api.setOpenPopoverFor).toHaveBeenLastCalledWith("hl-block");
+  });
+
+  it.each([
+    [
+      "a new selection",
+      () => {
+        selectInRoot(0, 5);
+        fireSelectionChange();
+        flushRaf();
+        window.getSelection()?.removeAllRanges();
+        fireSelectionChange();
+        flushRaf();
+      },
+    ],
+    ["a page turn", (ctl: SelectionToolbarController) => act(() => ctl.endCurrentHighlight())],
+    [
+      "a panel opening",
+      () => {
+        const dialog = document.createElement("dialog");
+        dialog.setAttribute("open", "");
+        const button = document.createElement("button");
+        dialog.append(button);
+        document.body.append(dialog);
+        act(() => button.focus());
+        dialog.remove();
+      },
+    ],
+  ])("%s ends the current highlight: N falls back to today's behavior", async (_name, end) => {
+    const { target } = steppingTarget();
+    const { api, controller } = setup({ blockTarget: target });
+    act(() => controller().setCurrentHighlight("hl-new"));
+    await end(controller());
+    pressKey("n");
+    expect(api.setOpenPopoverFor).not.toHaveBeenCalledWith("hl-new");
+    // The block path runs again (its overlap refusal is the overlay's).
+    await waitFor(() => expect(api.createAtCalls).toBe(1));
+  });
+
+  it("a highlight that left the screen is no current highlight", async () => {
+    const { api, controller } = setup();
+    act(() => controller().setCurrentHighlight("hl-away"));
+    pressKey("n");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(api.setOpenPopoverFor).not.toHaveBeenCalled();
+  });
+
+  it.each([{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }])(
+    "N with a modifier (%o) never opens the current highlight",
+    (modifiers) => {
+      const { api, controller } = setup();
+      act(() => controller().setCurrentHighlight("hl-new"));
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "N", bubbles: true, cancelable: true, ...modifiers }),
+      );
+      expect(api.setOpenPopoverFor).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a live selection wins over the current highlight (N is Highlight + note)", async () => {
+    const { api, controller } = setup();
+    act(() => controller().setCurrentHighlight("hl-old"));
+    selectInRoot(6, 19);
+    pressKey("n");
+    await waitFor(() => expect(api.createCalls).toBe(1));
+    await waitFor(() => expect(api.setOpenPopoverFor).toHaveBeenCalledWith("hl-new"));
+    expect(api.setOpenPopoverFor).not.toHaveBeenCalledWith("hl-old");
+  });
+
+  it("the current highlight resets across an article swap", () => {
+    const api = makeApi();
+    api.highlights = [resolved("hl-new", 6, 19)];
+    let ctl: SelectionToolbarController | undefined;
+    const onController = (c: SelectionToolbarController) => {
+      ctl = c;
+    };
+    const { rerender } = render(
+      <Harness article={makeArticle()} api={api} extraBody={marks} onController={onController} />,
+    );
+    act(() => ctl!.setCurrentHighlight("hl-new"));
+    rerender(
+      <Harness article={makeArticle()} api={api} extraBody={marks} onController={onController} />,
+    );
+    pressKey("n");
+    expect(api.setOpenPopoverFor).not.toHaveBeenCalled();
   });
 });
 
