@@ -398,7 +398,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     await page.goto(`${BASE}/#/all`);
     await page.reload();
     const platoAllRow = page.locator(".library-list > li").filter({ hasText: "Plato Essay" });
-    await platoAllRow.getByRole("button", { name: /^Mark as read:/ }).click();
+    await platoAllRow.getByRole("button", { name: /^Mark finished:/ }).click();
     await expect(platoAllRow.getByText("Finished", { exact: true })).toBeVisible();
 
     // Cold-load #/ (goto + reload — the reading-views openView discipline;

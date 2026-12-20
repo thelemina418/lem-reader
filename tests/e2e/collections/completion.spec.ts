@@ -563,7 +563,7 @@ test("whole-article corrections agree across collections, library rows, filters,
 
   // The library's inverse correction is the same target write, not a
   // deletion of the canonical passage or a competing location override.
-  await row.getByRole("button", { name: "Mark as unread: A Chapterless Essay" }).click();
+  await row.getByRole("button", { name: "Mark unfinished: A Chapterless Essay" }).click();
   await expect(row).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Finished (0)" })).toBeVisible();
   expect(await readLocationOffset(page, ESSAY.id)).toBe(position);
@@ -812,9 +812,9 @@ test("outside collections, chapter status stays out of the library and the ToC (
     row.getByRole("button", { name: "Edit reading details for The Tide Ledger" }),
   ).toBeVisible();
   await expect(row.getByRole("button", { name: /^Reading status for / })).toHaveCount(0);
-  await row.getByRole("button", { name: "Mark as read: The Tide Ledger", exact: true }).click();
+  await row.getByRole("button", { name: "Mark finished: The Tide Ledger", exact: true }).click();
   await expect(
-    row.getByRole("button", { name: "Mark as unread: The Tide Ledger", exact: true }),
+    row.getByRole("button", { name: "Mark unfinished: The Tide Ledger", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect
@@ -826,9 +826,9 @@ test("outside collections, chapter status stays out of the library and the ToC (
       ]),
     );
   expect(await readLocationOffset(page, WORK.id)).toBe(400);
-  await row.getByRole("button", { name: "Mark as unread: The Tide Ledger", exact: true }).click();
+  await row.getByRole("button", { name: "Mark unfinished: The Tide Ledger", exact: true }).click();
   await expect(
-    row.getByRole("button", { name: "Mark as read: The Tide Ledger", exact: true }),
+    row.getByRole("button", { name: "Mark finished: The Tide Ledger", exact: true }),
   ).toBeVisible();
 
   // The ToC carries no finished labels and no completion controls.

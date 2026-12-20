@@ -217,3 +217,99 @@ test.describe("Continue reading — every in-progress reading, rich cards (issue
     expect(g.docOverflow).toBeLessThanOrEqual(0);
   });
 });
+
+// Issue #259 (CONTEXT.md "Continue reading", "Mark unread") — each card's ⋯
+// menu offers Mark finished and Mark unread; either takes the card out of
+// Continue reading, and focus moves on to the neighboring card's ⋯. Mark
+// unread is confirmed in place and returns the reading to unread: no
+// progress on its row, Time read already spent no longer counting.
+test.describe("Continue reading — the card ⋯ menu (issue #259)", () => {
+  const more = (page: Page, title: string) =>
+    section(page).getByRole("button", { name: `More actions for ${title}`, exact: true });
+  const articleRow = (page: Page, title: string) =>
+    page.locator(".library-section-articles .library-row").filter({
+      has: page.getByRole("link", { name: title, exact: true }),
+    });
+
+  test("Mark finished takes the card out and the row reads finished", async ({ page }) => {
+    await seedInProgressLibrary(page);
+    await expect(cards(page)).toHaveCount(6);
+    const title = ARTICLES[1]!.provenance.title;
+    await more(page, title).click();
+    await page.getByRole("button", { name: `Mark finished ${title}` }).click();
+    await expect(cards(page)).toHaveCount(5);
+    await expect(section(page).getByRole("link", { name: title, exact: true })).toHaveCount(0);
+    // Focus moved on to the following card's ⋯, never dropped to the page.
+    await expect(more(page, ARTICLES[2]!.provenance.title)).toBeFocused();
+    await page.getByRole("link", { name: /^Finished/ }).click();
+    await expect(
+      articleRow(page, title).getByRole("button", { name: `Mark unfinished: ${title}` }),
+    ).toBeVisible();
+  });
+
+  test("Mark unread is confirmed in place, takes the card out, and the reading stays unread", async ({
+    page,
+  }) => {
+    await seedInProgressLibrary(page);
+    const target = ARTICLES[0]!;
+    const title = target.provenance.title;
+    // Ten minutes of Time read already spent on it.
+    await seedStoreRows(page, "readingSessions", [
+      {
+        schemaVersion: 1,
+        id: "visit-before-unread",
+        articleId: target.id,
+        startedAt: new Date(Date.now() - 3_600_000).toISOString(),
+        endedAt: new Date(Date.now() - 3_000_000).toISOString(),
+        startOffset: 0,
+        endOffset: 40,
+        activeSeconds: 600,
+      },
+    ]);
+    await page.reload();
+    await expect(cards(page)).toHaveCount(6);
+
+    await more(page, title).click();
+    await page.getByRole("button", { name: `Mark unread ${title}` }).click();
+    const question = page.getByRole("group", { name: /^Mark unread\? Your place goes back/ });
+    await expect(question).toBeVisible();
+    // Keep my place backs out without writing.
+    await question.getByRole("button", { name: "Keep my place" }).click();
+    await expect(question).toBeHidden();
+    await expect(cards(page)).toHaveCount(6);
+
+    await page.getByRole("button", { name: `Mark unread ${title}` }).click();
+    await page
+      .getByRole("group", { name: /^Mark unread\?/ })
+      .getByRole("button", { name: `Mark unread ${title}` })
+      .click();
+    await expect(cards(page)).toHaveCount(5);
+    await expect(more(page, ARTICLES[1]!.provenance.title)).toBeFocused();
+
+    // Unread survives a reload: no progress on the row, and its ⋯ menu no
+    // longer offers Mark unread. Reading stats keep the ten minutes.
+    await page.reload();
+    await expect(cards(page)).toHaveCount(5);
+    const row = articleRow(page, title);
+    await expect(row.locator(".progress-hairline")).toHaveCount(0);
+    await expect(row).toContainText("10 min read here");
+    await row.getByRole("button", { name: `More actions for ${title}` }).click();
+    await expect(page.getByRole("button", { name: `Mark unread ${title}` })).toHaveCount(0);
+  });
+
+  test("a book card's Mark unread resets every chapter: the book opens at its first chapter", async ({
+    page,
+  }) => {
+    await seedInProgressLibrary(page);
+    await more(page, "The Tide Ledger").click();
+    await page.getByRole("button", { name: "Mark unread The Tide Ledger" }).click();
+    const question = page.getByRole("group", { name: /^Mark unread\? Every chapter/ });
+    await question.getByRole("button", { name: "Mark unread The Tide Ledger" }).click();
+    await expect(cards(page)).toHaveCount(5);
+    await expect(section(page).getByRole("link", { name: "The Tide Ledger" })).toHaveCount(0);
+    const bookLink = page
+      .locator(".library-section-books")
+      .getByRole("link", { name: "The Tide Ledger", exact: true });
+    await expect(bookLink).toHaveAttribute("href", `#/article/${CHAPTERS[0]!.id}`);
+  });
+});

@@ -742,7 +742,6 @@ export function ListView({
                               nothing to correct. */}
                           {href !== null && (
                             <ReadingStateButton
-                              labels={{ mark: "Mark finished", unmark: "Mark unfinished" }}
                               title={rowTitle}
                               isRead={finished}
                               onChange={(read) => handleCompletionToggle(entry, rowTitle, read)}

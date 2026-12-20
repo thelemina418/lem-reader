@@ -9,7 +9,7 @@
 // Issue #67 (locked IA, variant A) — the control is now an ICON button (the
 // check-circle glyph) in the row's right-aligned action cluster; the aria-label
 // template `${label}: ${title}` is UNCHANGED (every e2e contract
-// matches `/^Mark as read:/` etc. against the accessible name, never the
+// matches `/^Mark finished:/` etc. (issue #259 — once `/^Mark as read:/`) against the accessible name, never the
 // visible text — the name flips to the TARGET action at click time and
 // stays there through the pending window), and `disabled` carries the
 // pending state.
@@ -28,32 +28,30 @@
 // THE SAME machinery (REUSE, DO NOT FORK — one correction control, every
 // surface); the list rows dropped their quiet-text variant for this glyph
 // so both row families share one look.
+//
+// Issue #259 — the library rows read the same pair: "Mark as read / Mark as
+// unread" said unread where it meant unfinished (the place is kept).
+// "Mark finished" / "Mark unfinished" is now the ONE action pair, so the
+// `labels` prop is gone; returning a reading to unread is the separate
+// Mark unread (CONTEXT.md), offered from the ⋯ menu.
 import { useEffect, useState } from "react";
 import { CheckIcon, SpinnerIcon, UndoIcon } from "../../ui/icons";
 // Issue #98 — the ONE polite status-region primitive.
 import { StatusRegion } from "../../ui/StatusRegion";
 
-/** The action-pair vocabulary (issue #246 — default stays the library row's
- * read/unread pair; the list entry rows pass the finished/unfinished pair). */
-export interface ReadingStateLabels {
-  readonly mark: string;
-  readonly unmark: string;
-}
-
-const LIBRARY_LABELS: ReadingStateLabels = { mark: "Mark as read", unmark: "Mark as unread" };
+/** The ONE action pair (issue #246; issue #259 made it every surface's). */
+const MARK = "Mark finished";
+const UNMARK = "Mark unfinished";
 
 /** Keep storage failures local and keep curation separate from card navigation. */
 export function ReadingStateButton({
   title,
   isRead,
   onChange,
-  labels = LIBRARY_LABELS,
 }: {
   title: string;
   isRead: boolean;
   onChange: (read: boolean) => Promise<void>;
-  /** Issue #246 — the tooltip + spoken action pair (defaults unchanged). */
-  labels?: ReadingStateLabels;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
@@ -69,7 +67,7 @@ export function ReadingStateButton({
       setOptimisticRead(null);
     }
   }, [isRead, optimisticRead]);
-  const label = effectiveRead ? labels.unmark : labels.mark;
+  const label = effectiveRead ? UNMARK : MARK;
   // THE one write path: optimistic flip, honest failure
   // revert, pending release — the Quick 260909-ahy discipline.
   const handleClick = async () => {

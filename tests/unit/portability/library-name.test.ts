@@ -105,7 +105,7 @@ describe("Library name export and import", () => {
   it("exports the name in a v19 bundle and leaves it out for an unnamed library", async () => {
     const unnamed = await exportValidated();
     expect(unnamed.schemaVersion).toBe(BUNDLE_WRITER_VERSION);
-    expect(BUNDLE_WRITER_VERSION).toBe(19);
+    expect(BUNDLE_WRITER_VERSION).toBe(20);
     expect("libraryName" in unnamed).toBe(false);
 
     const { saveLibraryName } = await store();

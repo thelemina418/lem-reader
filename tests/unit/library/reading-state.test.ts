@@ -14,6 +14,9 @@
 //     never read finished — it stays honestly in-progress.
 //   - D14-24: countByState folds BOTH derivations so counts cannot disagree
 //     with membership; each book counts exactly once.
+//   - Issue #259: after Mark unread the reading is unread until real reading
+//     happens again — Time read from visits begun before the stamp no longer
+//     counts (stats keep it); a book with every chapter reset is unread.
 //
 // Issue #8 — bookReadingState/countByState take the ONE precomputed
 // latest-location fold (snapshot.latestLocationByArticleId): tests fold
@@ -24,13 +27,17 @@ import {
   articleReadingState,
   bookReadingState,
   countByState,
+  countsTowardInProgress,
   IN_PROGRESS_MINIMUM_SECONDS,
+  inProgressSecondsByArticle,
 } from "../../../src/ingestion/library/readingState";
+import { deriveReadingStats } from "../../../src/ingestion/library/readingStats";
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 import {
   CompletionRecordSchema,
   BookSchema,
   LocationRecordSchema,
+  ReadingSessionRecordSchema,
 } from "../../../src/content/schema";
 import type { Book, LocationRecord } from "../../../src/content/schema";
 
@@ -440,5 +447,140 @@ describe("crossesInProgressTime (issue #242)", () => {
     expect(crossesInProgressTime(0, min + 20)).toBe(true);
     expect(crossesInProgressTime(min, min + 5)).toBe(false);
     expect(crossesInProgressTime(0, min - 1)).toBe(false);
+  });
+});
+
+// Issue #259 (CONTEXT.md "Mark unread") — the truth rows after a reading is
+// marked unread: its place is back at the opening (offset 0), its
+// completion row is unfinished and stamped markedUnreadAt, and the
+// in-progress Time read fold leaves out visits begun before the stamp. The
+// stats fold keeps every visit.
+describe("after Mark unread (issue #259)", () => {
+  const markedAt = "2026-03-01T00:00:00.000Z";
+  const marked = CompletionRecordSchema.parse({
+    schemaVersion: 1,
+    targetKey: "article:a",
+    target: { kind: "article", articleId: "a" },
+    finished: false,
+    source: "reader",
+    updatedAt: "2026-03-01T00:00:00.001Z",
+    markedUnreadAt: markedAt,
+  });
+  const session = (id: string, articleId: string, startedAt: string, activeSeconds: number) =>
+    ReadingSessionRecordSchema.parse({
+      schemaVersion: 1,
+      id,
+      articleId,
+      startedAt,
+      endedAt: startedAt,
+      startOffset: 0,
+      endOffset: 0,
+      activeSeconds,
+    });
+  const before = session("v1", "a", "2026-02-01T00:00:00.000Z", 600);
+  const known = new Set(["a", "b"]);
+  const stampOf = (id: string) => (id === "a" ? markedAt : undefined);
+
+  it("countsTowardInProgress: visits begun before the stamp do not count; at or after it they do", () => {
+    expect(countsTowardInProgress(before, markedAt)).toBe(false);
+    expect(countsTowardInProgress({ startedAt: markedAt }, markedAt)).toBe(true);
+    expect(countsTowardInProgress(before, undefined)).toBe(true);
+  });
+
+  it("10 min read before the mark, place at the opening → unread (stats keep the 10 min)", () => {
+    const seconds = inProgressSecondsByArticle([before], known, stampOf);
+    expect(seconds.get("a") ?? 0).toBe(0);
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, seconds.get("a") ?? 0)).toBe(
+      "unread",
+    );
+    // The stats fold is untouched by the stamp.
+    expect(deriveReadingStats([before], known).secondsByArticleId.get("a")).toBe(600);
+  });
+
+  it("a finished reading marked unread → unread (the stamped row is unfinished and newest)", () => {
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, 0)).toBe("unread");
+  });
+
+  it("new Time read just under the threshold after the mark → still unread", () => {
+    const after = session("v2", "a", "2026-03-02T00:00:00.000Z", IN_PROGRESS_MINIMUM_SECONDS - 1);
+    const seconds = inProgressSecondsByArticle([before, after], known, stampOf);
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, seconds.get("a")!)).toBe(
+      "unread",
+    );
+  });
+
+  it("30 s of new Time read after the mark → in-progress again", () => {
+    const after = session("v2", "a", "2026-03-02T00:00:00.000Z", IN_PROGRESS_MINIMUM_SECONDS);
+    const seconds = inProgressSecondsByArticle([before, after], known, stampOf);
+    expect(seconds.get("a")).toBe(IN_PROGRESS_MINIMUM_SECONDS);
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, seconds.get("a")!)).toBe(
+      "in-progress",
+    );
+  });
+
+  it("moving past the opening after the mark → in-progress again", () => {
+    expect(articleReadingState(loc("a", 5, "2026-03-02T00:00:00.000Z"), 100, marked, 0)).toBe(
+      "in-progress",
+    );
+  });
+
+  it("another article's visits and orphan visits are unaffected", () => {
+    const other = session("v3", "b", "2026-02-01T00:00:00.000Z", 45);
+    const orphan = session("v4", "gone", "2026-02-01T00:00:00.000Z", 45);
+    const seconds = inProgressSecondsByArticle([before, other, orphan], known, stampOf);
+    expect(seconds.get("b")).toBe(45);
+    expect(seconds.has("gone")).toBe(false);
+  });
+
+  it("a book with every chapter marked unread → unread; new reading in any chapter → in-progress", () => {
+    const book = makeBook(["c1", "c2"]);
+    const chapterRow = (articleId: string) =>
+      CompletionRecordSchema.parse({
+        ...marked,
+        targetKey: `article:${articleId}`,
+        target: { kind: "article", articleId },
+      });
+    const completions = new Map([
+      ["article:c1", chapterRow("c1")],
+      ["article:c2", chapterRow("c2")],
+      [
+        "book:epub-book000111",
+        CompletionRecordSchema.parse({
+          schemaVersion: 1,
+          targetKey: "book:epub-book000111",
+          target: { kind: "book", bookId: "epub-book000111" },
+          finished: false,
+          source: "reader",
+          updatedAt: "2026-03-01T00:00:00.001Z",
+        }),
+      ],
+    ]);
+    const stamps = (id: string) => completions.get(`article:${id}`)?.markedUnreadAt;
+    const sessions = [
+      session("v1", "c1", "2026-02-01T00:00:00.000Z", 900),
+      session("v2", "c2", "2026-02-02T00:00:00.000Z", 900),
+    ];
+    const reset = latestOf([loc("c1", 0, markedAt), loc("c2", 0, "2026-02-28T23:59:59.999Z")]);
+    const lengths = lengthsOf({ c1: 100, c2: 100 });
+    const chapters = new Set(["c1", "c2"]);
+    expect(
+      bookReadingState(
+        book,
+        reset,
+        lengths,
+        completions,
+        inProgressSecondsByArticle(sessions, chapters, stamps),
+      ),
+    ).toBe("unread");
+    const readAgain = [...sessions, session("v3", "c2", "2026-03-03T00:00:00.000Z", 40)];
+    expect(
+      bookReadingState(
+        book,
+        reset,
+        lengths,
+        completions,
+        inProgressSecondsByArticle(readAgain, chapters, stamps),
+      ),
+    ).toBe("in-progress");
   });
 });

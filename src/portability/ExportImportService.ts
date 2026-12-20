@@ -464,8 +464,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (19 — the Library name, #243, after v18 kept
-  //    files, #234); v20+ refuses.
+  //    BUNDLE_WRITER_VERSION (20 — completion rows' Mark unread stamp,
+  //    #259, after v19's Library name, #243); v21+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));

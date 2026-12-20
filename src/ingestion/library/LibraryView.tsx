@@ -119,6 +119,8 @@ import { setDocumentTitle } from "./pageMeta";
 import { LibraryMasthead } from "./LibraryMasthead";
 import { useLibraryName } from "./libraryName";
 import { recordCompletion } from "../../persistence/completionsStore";
+import { markArticleUnread, markBookUnread } from "../../persistence/markUnread";
+import { orderedLiveChapters } from "./bookProgress";
 import { completionTargetKey } from "../../content/completion";
 // Issue #3 — the ONE whole-library read model + its invalidation call.
 import { invalidateLibrarySnapshot } from "./librarySnapshot";
@@ -138,7 +140,12 @@ import {
   deletedBookWork,
   findCollectionsReferencingWork,
 } from "../../persistence/collectionReferenceCleanup";
-import type { Book, Collection, LibrarySectionId } from "../../content/schema";
+import type {
+  Book,
+  Collection,
+  CollectionEntryTarget,
+  LibrarySectionId,
+} from "../../content/schema";
 // Issue #75 (decision #71) — the count-returning tag fold feeding the ONE
 // shared TagPicker's suggestions on this page (and the row-tags popover).
 // Plan 15-03 (D15-11..14) — the session-scoped return-context seam. PURE
@@ -832,7 +839,7 @@ export function LibraryView({
               snapshot.completionByTargetKey.get(
                 completionTargetKey({ kind: "article", articleId: a.id }),
               ),
-              snapshot.timeReadSecondsByArticleId.get(a.id) ?? 0,
+              snapshot.inProgressSecondsByArticleId.get(a.id) ?? 0,
             ),
           ),
         );
@@ -852,7 +859,7 @@ export function LibraryView({
                 locationsByArticle,
                 (id) => totalsById.get(id),
                 snapshot.completionByTargetKey,
-                snapshot.timeReadSecondsByArticleId,
+                snapshot.inProgressSecondsByArticleId,
               ),
             ),
         );
@@ -867,7 +874,7 @@ export function LibraryView({
       id: a.id,
       location: locationsByArticle.get(a.id),
       total: totalsById.get(a.id) ?? 0,
-      secondsRead: snapshot.timeReadSecondsByArticleId.get(a.id) ?? 0,
+      secondsRead: snapshot.inProgressSecondsByArticleId.get(a.id) ?? 0,
     })),
     books,
     locationsByArticle,
@@ -875,7 +882,7 @@ export function LibraryView({
     // viewBooks above (the count fold crashed identically).
     (id) => totalsById.get(id),
     snapshot.completionByTargetKey,
-    snapshot.timeReadSecondsByArticleId,
+    snapshot.inProgressSecondsByArticleId,
   );
   const allCount = standaloneArticles.length + books.length;
   const viewCount = (v: LibraryViewName): number =>
@@ -936,6 +943,53 @@ export function LibraryView({
       ? filterLibrary([entry.article], filter).length > 0
       : filterBooks([entry.book], filter, chapterTitlesByBook).length > 0,
   );
+
+  // Issue #259 — the ⋯ menus' reading-state writes. Mark finished keeps the
+  // place (the row toggle's correction); Mark unread is offered only for a
+  // begun reading (in progress or finished — CONTEXT.md "Mark unread"), so
+  // each *For helper returns the handler only then. Every write follows up
+  // with the ONE invalidation, as the row toggle does.
+  const markFinished = async (target: CollectionEntryTarget) => {
+    await recordCompletion(target, true, "reader");
+    invalidateLibrarySnapshot();
+  };
+  const articleBegun = (article: CanonicalArticle) =>
+    articleReadingState(
+      locationsByArticle.get(article.id),
+      totalsById.get(article.id) ?? 0,
+      snapshot.completionByTargetKey.get(
+        completionTargetKey({ kind: "article", articleId: article.id }),
+      ),
+      snapshot.inProgressSecondsByArticleId.get(article.id) ?? 0,
+    ) !== "unread";
+  const bookBegun = (book: Book) =>
+    bookReadingState(
+      book,
+      locationsByArticle,
+      (id) => totalsById.get(id),
+      snapshot.completionByTargetKey,
+      snapshot.inProgressSecondsByArticleId,
+    ) !== "unread";
+  const markArticleUnreadFor = (article: CanonicalArticle) =>
+    articleBegun(article)
+      ? async () => {
+          await markArticleUnread(article.id);
+          invalidateLibrarySnapshot();
+        }
+      : undefined;
+  const markBookUnreadFor = (book: Book) =>
+    bookBegun(book)
+      ? async () => {
+          // The opening row is written against the first chapter AS READ
+          // (the corrected article when corrections apply).
+          const first = orderedLiveChapters(book, chaptersByBook.get(book.id) ?? [])[0];
+          await markBookUnread(
+            book,
+            first === undefined ? undefined : (snapshot.readingArticleById?.get(first.id) ?? first),
+          );
+          invalidateLibrarySnapshot();
+        }
+      : undefined;
 
   // The batched Articles list: draw `batch.limit` rows, then "Show more".
   // Under a grouped order each group keeps its full count in its heading;
@@ -1155,7 +1209,22 @@ export function LibraryView({
               onToggle={() => toggleSection("continue-reading")}
             >
               {continueEntries.length > 0 ? (
-                <ContinueReadingStrip entries={continueEntries} />
+                <ContinueReadingStrip
+                  entries={continueEntries}
+                  onMarkFinished={(entry) =>
+                    markFinished(
+                      entry.kind === "article"
+                        ? { kind: "article", articleId: entry.article.id }
+                        : { kind: "book", bookId: entry.book.id },
+                    )
+                  }
+                  onMarkUnread={(entry) =>
+                    // A card is always in progress, so the handler exists.
+                    (entry.kind === "article"
+                      ? markArticleUnreadFor(entry.article)
+                      : markBookUnreadFor(entry.book))?.() ?? Promise.resolve()
+                  }
+                />
               ) : (
                 <SectionFilteredMiss onClear={clearFilters} />
               )}
@@ -1226,6 +1295,8 @@ export function LibraryView({
                               setEditOpener(opener);
                               setEditBook(book);
                             }}
+                            // Issue #259 — Mark unread while begun.
+                            markUnreadFor={markBookUnreadFor}
                             onRemove={(book) => {
                               void openBookRemoveConfirm(book);
                             }}
@@ -1259,6 +1330,8 @@ export function LibraryView({
                                   setEditOpener(opener);
                                   setEditBook(book);
                                 }}
+                                // Issue #259 — Mark unread while begun.
+                                onMarkUnread={markBookUnreadFor(book)}
                                 // Issue #246 — Add to list… for the whole book.
                                 onAddToList={() =>
                                   setAddToList({
@@ -1330,6 +1403,9 @@ export function LibraryView({
                                 );
                                 invalidateLibrarySnapshot();
                               }}
+                              // Issue #259 — Mark unread in the row's ⋯ menu
+                              // while the reading is begun.
+                              onMarkUnread={markArticleUnreadFor(article)}
                               // Issue #245 — the disclosure resolves BEFORE the
                               // dialog opens (openArticleRemoveConfirm); the
                               // write still fires only inside the dialog's
