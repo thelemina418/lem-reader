@@ -587,12 +587,13 @@ export function captureSelection(
 }
 
 /**
- * Issue #257 — ONE DOM point → its article-global D-05 offset, through the
- * SAME endpoint resolution captureSelection uses (figures, embed cards,
- * paginated slices, notes — never a fork). Null where the point carries no
- * substrate coordinates (chrome, the hidden measurement body, unsupported
- * content). The Reading mode switch reads the reader's line and selection
- * with it, and inverts it to put them back in the other layout.
+ * Issues #257 / #258 — ONE DOM point → its article-global D-05 offset,
+ * through the SAME endpoint resolution captureSelection uses (eligibility,
+ * figures, embed cards, paginated slices, notes — never a fork). Null where
+ * creation would refuse the point (the hidden measurement body, ineligible
+ * content, chrome with no coordinates). The Reading mode switch reads the
+ * reader's line and selection with it; Highlight adjusting reads a dragged
+ * handle's point and a mark's edges with it.
  */
 export function domPointToGlobalOffset(
   article: CanonicalArticle,

@@ -2,7 +2,9 @@
 // Spec #68 — the ONE rule for showing a stored highlight on the article as
 // read ("annotations never silently re-attach").
 //
-// A highlight's `revision` is the ingest revision it was made on, and the
+// A highlight's `revision` is the ingest revision it was made on (or last
+// adjusted on — issue #258 restamps the record with the text its new
+// passage was chosen on, src/annotations/adjust.ts), and the
 // words of one revision never change: corrections change blocks, never
 // words (ADR 0014), and PDF repair keeps every D-05 coordinate. So a
 // highlight saved at the article's own revision but against another text

@@ -191,6 +191,8 @@ import { CorrectionView, type CorrectionViewHandle } from "../reader/CorrectionV
 import { SelectionToolbarHost } from "../reader/annotations/SelectionToolbarHost";
 // Shared annotation panel for passage and drawer entry.
 import { HighlightControls } from "../reader/annotations/HighlightControls";
+// Issue #258 — Highlight adjusting's handles + bar.
+import { AdjustHandles } from "../reader/annotations/AdjustHandles";
 // ADR 0025 — Highlights and notes: docked in the margin band where there is
 // room (a device setting), the modal sheet otherwise.
 import {
@@ -3998,6 +4000,28 @@ export function ArticleView({
     [article, isPaginated, handoff, jumpProgrammatically, flashHighlight],
   );
 
+  /** Issue #258 — Highlight adjusting: bring an end's offset into view (in
+   *  pages, the page holding it) through the ONE mode-aware jump tail, and
+   *  turn the page while a handle is held against its edge. */
+  const revealAdjustOffset = useCallback(
+    (offset: number) => {
+      if (!article || !articleRef.current) return;
+      jumpProgrammatically(article, offset, {
+        mode: isPaginated ? "paginated" : "scrolling",
+        surface: surfaceRef.current,
+        blocks: queryBlocks(articleRef.current),
+        scrollAlignment: "center",
+      });
+    },
+    [article, isPaginated, jumpProgrammatically],
+  );
+  const turnPageWhileAdjusting = useCallback((direction: "next" | "previous") => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    if (surface.turnAsync) void surface.turnAsync(direction);
+    else surface.turn(direction);
+  }, []);
+
   /**
    * Phase 5 Plan 05-03 (D5-11 navigate-back): an entry → its passage. The
    * sheet closes and focus lands on the highlight; docked, the list stays
@@ -5437,6 +5461,15 @@ export function ArticleView({
               {/* One annotation panel owns controls, note, tags, and confirmation.
               Native modal focus protects writing and reader shortcuts. */}
               <HighlightControls />
+              {/* Issue #258 — the adjusting highlight's handles (only on the
+                  reading surface: Printed pages and the Correction view have
+                  none, so Adjust is absent there). */}
+              <AdjustHandles
+                readingRootRef={articleRef}
+                paginated={isPaginated}
+                revealOffset={revealAdjustOffset}
+                turnPage={turnPageWhileAdjusting}
+              />
               {/* Issue #127 — margin notes: never in the Correction view
                   (this branch), and hidden while the annotations drawer is
                   open. Position:fixed, outside the <article> — the measured
