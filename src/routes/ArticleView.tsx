@@ -39,8 +39,17 @@ import {
   computeTopVisibleOffset,
   notesRegionTop,
   queryBlocks,
+  readingLinePx,
   visibleGraphemeCount,
 } from "../reader/restoreLocation";
+import type { ReadingMode } from "../reader/ModeToggle";
+import {
+  captureCarriedSelection,
+  lineTopAt,
+  readingLineAt,
+  restoreCarriedSelection,
+} from "../reader/readingModeSwitch";
+import type { CarriedSelection, ReadingLine } from "../reader/readingModeSwitch";
 // Issue #98 (decision #96) — the ONE polite status-region primitive: this
 // route's load/error card and its three visually-hidden announcers render
 // through it (no raw aria-live trio outside the primitive). One disclosed
@@ -457,6 +466,16 @@ function formatDate(iso: string): string {
 // offset↔DOM consumer — this route, useScrollSave, the read-aloud follower —
 // shares ONE selector with ONE history note (the PAGE-01 double-count fix).
 
+/** A pending Reading mode switch (D4-10 + issue #257): the passage offset
+ * the other surface opens at, plus the reader's line and selection when the
+ * toggle could read them. */
+interface ModeSwap {
+  readonly from: ReadingMode;
+  readonly offset: number;
+  readonly line?: ReadingLine | null;
+  readonly selection?: CarriedSelection | null;
+}
+
 /**
  * Plan 04-09 (PAGE-01 round-trip fix): check if two article-global grapheme
  * offsets fall within the SAME article block. Used by handleToggleMode to
@@ -516,6 +535,12 @@ const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", 
 
 /** Spec #68 / #71 — a stable empty corrections list (the pass-through). */
 const NO_CORRECTIONS: readonly Correction[] = Object.freeze([]);
+
+/** Issue #257 — how long a Reading mode switch holds scroll saves while the
+ * other surface mounts and lands (the landing then holds them while the
+ * window stays where it put it). A bound, so a switch that never arrives
+ * cannot silence saving. */
+const SWAP_SAVE_HOLD_MS = 2000;
 
 export function ArticleView({
   articleId,
@@ -1221,9 +1246,26 @@ export function ArticleView({
     /** The control focus returns to (default: the Correction toggle). */
     focus?: string;
   } | null>(null);
+  // Issue #257 — the Reading mode switch's own scrolls (the surface change,
+  // then the landing) are not the reader's: while `until` runs, and while
+  // the window still sits exactly where the landing put it, no scroll saves
+  // a position. The reader's place was saved before the switch.
+  const swapSaveHoldRef = useRef<{ until: number; landedScrollY: number | null }>({
+    until: 0,
+    landedScrollY: null,
+  });
+  const holdSwapScrollSave = useCallback(() => {
+    const hold = swapSaveHoldRef.current;
+    if (performance.now() < hold.until) return true;
+    if (hold.landedScrollY === null) return false;
+    if (window.scrollY === hold.landedScrollY) return true;
+    hold.landedScrollY = null; // the reader moved on: saves resume
+    return false;
+  }, []);
   const { scheduleLocationSave, saveLocationNow } = useScrollSave(article, articleRef, {
     readingEndOffset: assignment?.endOffset,
     heldOffset: () => excursionRef.current?.offset ?? null,
+    holdScrollSave: holdSwapScrollSave,
   });
 
   // Phase 3 (PAGE-06 + PAGE-07): mount the staleness-safe measurement
@@ -1303,7 +1345,30 @@ export function ArticleView({
   // D4-10 pending mode-swap: {from, offset} captured synchronously in the
   // toggle handler, consumed by the post-commit apply effect. Cleared on
   // consumption so a stale swap cannot re-apply.
-  const pendingModeSwapRef = useRef<{ from: string; offset: number } | null>(null);
+  // Issue #257 — `line` (the reader's line and its viewport top) and
+  // `selection` (a selection in progress) ride the swap when the toggle
+  // could read them; without them the passage-only landing applies.
+  const pendingModeSwapRef = useRef<ModeSwap | null>(null);
+  // Issue #257 — a swap whose arrival (the line's landing, the selection's
+  // return) waits for the other surface to be ready.
+  const swapArrivalRef = useRef<(ModeSwap & { to: ReadingMode }) | null>(null);
+  // Issue #257 — the line the last switch carried, and where it landed
+  // (window scrollY in scrolling, the committed page anchor in pages). While
+  // the reader has not moved since, switching back carries the SAME line at
+  // its original height, so a round trip returns exactly where it began.
+  const swapLineMemoryRef = useRef<{
+    articleId: string;
+    to: ReadingMode;
+    line: ReadingLine;
+    landedAt: number;
+  } | null>(null);
+  // Issue #257 — the selection the last switch carried and the part of it
+  // the arrival could select (a page shows only its own text). While the
+  // reader leaves that selection alone, the next switch carries the whole.
+  const carriedSelectionRef = useRef<{
+    carried: CarriedSelection;
+    restored: CarriedSelection;
+  } | null>(null);
   // Plan 04-09 (PAGE-01 round-trip fix): the last known PRECISE paginated-mode
   // anchor offset (from PaginatedSurface's onAnchorChange, which carries
   // sub-block grapheme precision via pageStartGlobalOffset). The scrolling-mode
@@ -1859,6 +1924,53 @@ export function ArticleView({
     switchSessionToScrolling();
   }, [switchSessionToScrolling]);
 
+  // Issue #257 — what the Reading mode switch carries out of the surface
+  // being left: the reader's line (the first line at the reading line
+  // under the sticky chrome in scrolling, the page's first line in pages)
+  // with its viewport top, and a selection in progress. While the reader
+  // has not moved since the last switch landed, that switch's line comes
+  // back unchanged (a round trip is exact); while the selection is the part
+  // the last switch could select, the whole carried selection goes on.
+  const captureSwitchCarry = useCallback(
+    (from: ReadingMode): { line: ReadingLine | null; selection: CarriedSelection | null } => {
+      const root = articleRef.current;
+      if (!article || !root) return { line: null, selection: null };
+      let selection = captureCarriedSelection(article, root);
+      const previous = carriedSelectionRef.current;
+      if (
+        selection !== null &&
+        previous !== null &&
+        selection.anchor === previous.restored.anchor &&
+        selection.focus === previous.restored.focus
+      ) {
+        selection = previous.carried;
+      }
+      const memory = swapLineMemoryRef.current;
+      const landedAt = from === "scrolling" ? window.scrollY : currentAnchorOffsetRef.current;
+      if (
+        memory !== null &&
+        memory.articleId === article.id &&
+        memory.to === from &&
+        memory.landedAt === landedAt
+      ) {
+        return { line: memory.line, selection };
+      }
+      let lineY: number;
+      if (from === "paginated") {
+        const page = root.querySelector<HTMLElement>(".page-fragment");
+        if (!page) return { line: null, selection };
+        lineY = page.getBoundingClientRect().top;
+      } else {
+        const firstBlock = queryBlocks(root).find(
+          (el) => el.closest(".article-body-measurement") === null,
+        );
+        lineY = readingLinePx(firstBlock);
+      }
+      return { line: readingLineAt(article, root, lineY), selection };
+    },
+    [article],
+  );
+
   // Phase 4 Plan 04-04 (D4-09 + D4-10): the mode-toggle handler. Captures the
   // anchor SYNCHRONOUSLY before calling update() so the post-swap render can
   // re-anchor to the same passage. Registered on the App-provided ref so the
@@ -1875,14 +1987,30 @@ export function ArticleView({
     // Capture BEFORE the mode swap re-renders (Pitfall 7). currentAnchor
     // OffsetRef is kept fresh by the scroll listener / onAnchorChange above.
     const currentEffective = sessionModeOverride ?? settings.readingMode;
-    const offset = captureModeSwapAnchor(currentEffective === "scrolling");
+    let offset = captureModeSwapAnchor(currentEffective === "scrolling");
+    // Issue #257 — read the reader's line and any selection in progress
+    // from the surface being left, before it unmounts.
+    const { line, selection } = captureSwitchCarry(currentEffective);
+    if (currentEffective === "scrolling") {
+      // Pages open on the page holding the end the reader was last
+      // extending, else the page holding the reader's line.
+      const target = selection?.focus ?? line?.offset;
+      if (target !== undefined) {
+        offset = target;
+        currentAnchorOffsetRef.current = target;
+      }
+    }
     // The swap's own scrolls (the surface change, then the anchor landing)
     // are not reader scrolls: they must neither read as a reading move nor
-    // end a footnote excursion (issue #57 — the excursion survives a toggle).
+    // end a footnote excursion (issue #57 — the excursion survives a toggle)
+    // nor save a position (issue #257).
     markProgrammaticScroll();
+    swapSaveHoldRef.current = { until: performance.now() + SWAP_SAVE_HOLD_MS, landedScrollY: null };
     pendingModeSwapRef.current = {
       from: currentEffective,
       offset,
+      line,
+      selection,
     };
     if (sessionModeOverride !== null) {
       // Reader is in a session-overridden fallback mode and toggling back to
@@ -1912,6 +2040,7 @@ export function ArticleView({
     update,
     handoff,
     captureModeSwapAnchor,
+    captureSwitchCarry,
     markProgrammaticScroll,
   ]);
 
@@ -2569,27 +2698,12 @@ export function ArticleView({
     const swap = pendingModeSwapRef.current;
     if (!swap || prev === effectiveMode) return;
     pendingModeSwapRef.current = null;
-    // Only the paginated→scrolling path needs a post-commit apply here — the
-    // scrolling→paginated path is handled by PaginatedSurface's
-    // initialAnchorOffset prop (read at mount from currentAnchorOffsetRef).
-    if (swap.from === "paginated" && effectiveMode === "scrolling") {
-      if (swap.offset > 0 && article && articleRef.current) {
-        const rafId = requestAnimationFrame(() => {
-          if (!articleRef.current || !article) return;
-          // endLanding = the 260908-oht end-landing (Issue #2): a captured
-          // offset at the article total (the final-page pin) lands at the
-          // absolute document bottom so the first scroll-save re-pins total.
-          jumpProgrammatically(article, swap.offset, {
-            mode: "scrolling",
-            surface: null,
-            blocks: queryBlocks(articleRef.current),
-            endLanding: true,
-          });
-        });
-        return () => cancelAnimationFrame(rafId);
-      }
-    }
-  }, [effectiveMode, article, jumpProgrammatically]);
+    // Issue #257 — the arrival (below) waits until the other surface is
+    // ready. The scrolling→paginated passage itself is handled by
+    // PaginatedSurface's initialAnchorOffset prop (read at mount from
+    // currentAnchorOffsetRef).
+    swapArrivalRef.current = { ...swap, to: effectiveMode };
+  }, [effectiveMode]);
 
   // Issue #10 — the parent no longer measures paginated geometry. The
   // .page-viewport content-box height and the article-top metadata spot's
@@ -2660,6 +2774,72 @@ export function ArticleView({
       setSurfacePrepared(false);
     }
   }, [paginatedActive]);
+
+  // The Reading mode switch's arrival (D4-10 + issue #257), once the other
+  // surface is ready: scrolling once the page state is gone (the selection
+  // toolbar's surface reset has run), pages once the surface has prepared
+  // its pages. rAF-deferred so the blocks are positioned before the query.
+  //   - into scrolling: land the passage through jumpToOffset (Issue #5 —
+  //     the ONE jump tail), then move the reader's line to the height it
+  //     had, as far as the document lets the window scroll. Without a line
+  //     the passage lands at the top (the 260908-oht end landing for an
+  //     offset at the article total).
+  //   - both: select the carried selection again; the selection toolbar
+  //     comes back on it through its own selectionchange path.
+  // Silent and instant either way (A11Y-06: never a smooth scroll).
+  useEffect(() => {
+    const arrival = swapArrivalRef.current;
+    if (!arrival || !article) return;
+    if (arrival.to !== effectiveMode) {
+      swapArrivalRef.current = null; // superseded by a later switch
+      return;
+    }
+    const ready =
+      arrival.to === "scrolling"
+        ? pageState === null
+        : paginatedActive && surfacePrepared && pageState !== null;
+    if (!ready) return;
+    const rafId = requestAnimationFrame(() => {
+      const root = articleRef.current;
+      if (swapArrivalRef.current !== arrival || !root) return;
+      swapArrivalRef.current = null;
+      const line = arrival.line ?? null;
+      if (arrival.to === "scrolling") {
+        if (line !== null || arrival.offset > 0) {
+          jumpProgrammatically(article, line?.offset ?? arrival.offset, {
+            mode: "scrolling",
+            surface: null,
+            blocks: queryBlocks(root),
+            endLanding: line === null,
+          });
+        }
+        if (line !== null) {
+          const top = lineTopAt(article, root, line.offset);
+          if (top !== null && top !== line.y) {
+            window.scrollBy({ top: top - line.y, behavior: "instant" });
+          }
+        }
+        swapSaveHoldRef.current = { until: 0, landedScrollY: window.scrollY };
+      } else {
+        swapSaveHoldRef.current = { until: 0, landedScrollY: null };
+      }
+      swapLineMemoryRef.current =
+        line === null
+          ? null
+          : {
+              articleId: article.id,
+              to: arrival.to,
+              line,
+              landedAt:
+                arrival.to === "scrolling" ? window.scrollY : currentAnchorOffsetRef.current,
+            };
+      const carried = arrival.selection ?? null;
+      const restored = carried === null ? null : restoreCarriedSelection(article, root, carried);
+      carriedSelectionRef.current =
+        carried !== null && restored !== null ? { carried, restored } : null;
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [article, effectiveMode, pageState, paginatedActive, surfacePrepared, jumpProgrammatically]);
   // Issue #205 — the next chapter is prepared ahead from the last pages of
   // this one (read in idle time, its first pages measured offscreen), so the
   // turn past the chapter's end usually shows no loading state.
