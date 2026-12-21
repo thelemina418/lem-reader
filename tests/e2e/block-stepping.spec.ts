@@ -220,13 +220,18 @@ test.describe("Block stepping (issue #211)", () => {
     page,
   }) => {
     test.setTimeout(90_000);
+    // A phone viewport, so a paragraph split across a turn does not hang on
+    // font metrics: at the desktop default the essay can lay out as whole
+    // paragraphs on every page (the Linux guest gives 8 blocks on 3 pages,
+    // none split), leaving nothing for this test to step across. At 360 px
+    // the paragraphs run several times taller across many more turns.
+    await page.setViewportSize({ width: 360, height: 640 });
     await openArticle(page, FIXTURE);
     await page.keyboard.press("b");
     await expect.poll(async () => (await current(page)).count).toBe(1);
 
     // Step on through the reading until a forward turn opens a page with the
-    // rest of the paragraph just left (the long-form essay's paragraphs run
-    // across page turns).
+    // rest of the paragraph just left.
     let before = await current(page);
     let landed = before;
     let found = false;
