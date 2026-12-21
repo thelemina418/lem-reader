@@ -51,6 +51,7 @@ import type { Block, InlineRun, OutlineChapter, UnplacedOutlineEntry } from "../
 import type { PdfOutlineEntry } from "../src/ingestion/types";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
+import { clampHeadingLevel, levelsFromFontTiers, type HeadingLevel } from "./pdfHeadingTiers";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
 
 /** The pdfjs document proxy type without importing pdfjs internals — derived
@@ -579,7 +580,7 @@ export interface OutlineTarget {
   /** XYZ top y in PDF user space (y-UP), or null for Fit/no-y dests —
    * treated as "top of page". */
   destY: number | null;
-  level: 2 | 3 | 4 | 5 | 6;
+  level: HeadingLevel;
   /** Issue #208 — the entry's depth in the outline tree (top level = 0),
    * unclamped: the Contents review's "Chapters from: level 1 / 2 / 3". */
   depth: number;
@@ -643,7 +644,7 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
     if (!dest || dest.length === 0) continue;
     try {
       const pageIndex = await pdf.getPageIndex(dest[0]);
-      const level = Math.max(2, Math.min(6, depth + 2)) as 2 | 3 | 4 | 5 | 6;
+      const level = clampHeadingLevel(depth + 2);
       targets.push({
         title: entry.title,
         pageIndex,
@@ -666,7 +667,7 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
  * fontSize, the page's modal line delta). */
 interface DraftBlock {
   kind: "paragraph" | "heading" | "unsupported";
-  level?: 2 | 3 | 4 | 5 | 6;
+  level?: HeadingLevel;
   /** paragraph/heading body text (inline runs are built at emit time). */
   text?: string;
   /** unsupported diagnostics. */
@@ -1690,6 +1691,22 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       outlineCoerced,
       outlineTitles: outlineTargets.map((target) => target.title),
       mergedInto,
+    });
+
+    // Issue #190 — the level of every heading the outline did not level,
+    // from its font tier (the size rules above set them all at h2). The
+    // outline's headings take part in the tiering, so the levels agree
+    // with the outline's; they keep their own.
+    const headingDrafts = drafts.filter((d) => d.kind === "heading");
+    const tierLevels = levelsFromFontTiers(
+      headingDrafts.map((d) =>
+        outlineCoerced.has(d) && d.level !== undefined
+          ? { fontSize: d.fontSize, pageIndex: d.pageIndex, outlineLevel: d.level }
+          : { fontSize: d.fontSize, pageIndex: d.pageIndex },
+      ),
+    );
+    headingDrafts.forEach((draft, i) => {
+      if (!outlineCoerced.has(draft)) draft.level = tierLevels[i];
     });
 
     const blocks: Block[] = drafts.map((draft): Block => {

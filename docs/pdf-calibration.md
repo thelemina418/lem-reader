@@ -153,6 +153,40 @@ tests/unit/server/pdf-reading-order.spec.ts` stays green (synthetic
 6. **Commit derived evidence only** — manifest, ground truth,
    `pdf-evidence.json`, and any `PDF_THRESHOLDS` change. Never the PDFs.
 
+## Heading levels (issue #190)
+
+Agreement matches kind and prefix, never heading level, so a change to how
+levels are assigned (`server/pdfHeadingTiers.ts`: font tiers → h2, h3, …,
+anchored to the outline where one levels headings) cannot show in
+`pdf-evidence.json`. Its evidence is a before/after report instead:
+
+```sh
+# after: the change under review (from its checkout)
+PDF_HEADING_LEVELS_OUT=/tmp/after.json npm run calibrate:pdf:headings
+# before: the base branch in its own worktree, with this report spec,
+# the corpus and node_modules borrowed from the checkout above
+git worktree add /tmp/keepbook-base origin/main
+cp tests/unit/server/pdf-calibration/heading-levels.spec.ts \
+  /tmp/keepbook-base/tests/unit/server/pdf-calibration/
+rm -rf /tmp/keepbook-base/corpus/pdf
+ln -s "$PWD/corpus/pdf" /tmp/keepbook-base/corpus/pdf
+ln -s "$PWD/node_modules" /tmp/keepbook-base/node_modules
+(cd /tmp/keepbook-base && PDF_HEADING_LEVELS_OUT=/tmp/before.json npm run calibrate:pdf:headings)
+git worktree remove --force /tmp/keepbook-base
+diff /tmp/before.json /tmp/after.json
+```
+
+The report lists the headings of every PDF in `corpus/pdf/` that the
+manifest does not class as scanned — including PDFs outside the manifest,
+since levels need no ground truth — as `h<level> <title>`.
+Paste the diff into the PR. `PDF_HEADING_TIERS` stays outside
+`PDF_THRESHOLDS` because it never changes which blocks are headings.
+
+At the 2026-12-20 replay (issue #190) the books and papers recurred at
+four or fewer heading sizes and the newspaper (`SR2 Digital.pdf`) at
+seven, which set `maxRecurringTiers` at 5: the newspaper's headlines stay
+h2, as before.
+
 ## CI replay contract
 
 - `replay.spec.ts` runs in the normal vitest `server` project (always-on,
