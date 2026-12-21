@@ -246,6 +246,62 @@ describe("pdfToBlocks — heading levels from font tiers (#190)", () => {
     expect(headings.map((h) => h.level)).toEqual([2, 3, 4, 4, 4, 2, 3, 4, 4]);
   });
 
+  it("never skips a level: a tier seen only outside the chapters does not open a gap", async () => {
+    // A size used for front and back matter sits between the chapter and
+    // section sizes. Ranked alone it would set the sections at h4 directly
+    // under h2 chapters; a heading is at most one level below the last.
+    const back = (text: string): Row => ({ text, size: 13, gap: 24 });
+    const headings = await headingsOf([
+      [back("Acknowledgments"), ...prose("thanks")],
+      [
+        chapter("The First Chapter"),
+        ...prose("opening"),
+        section("A Section Within"),
+        ...prose("second"),
+        section("A Sibling Section"),
+        ...prose("third"),
+      ],
+      [
+        chapter("The Second Chapter"),
+        ...prose("fifth"),
+        section("A Later Section"),
+        ...prose("sixth"),
+      ],
+      [back("References"), ...prose("sources")],
+    ]);
+    expect(headings).toEqual([
+      { text: "Acknowledgments", level: 2 },
+      { text: "The First Chapter", level: 2 },
+      { text: "A Section Within", level: 3 },
+      { text: "A Sibling Section", level: 3 },
+      { text: "The Second Chapter", level: 2 },
+      { text: "A Later Section", level: 3 },
+      { text: "References", level: 3 },
+    ]);
+  });
+
+  it("keeps headlines sized to fit at h2: too many recurring sizes are no hierarchy", async () => {
+    // A newspaper sets each headline at whatever size fits its space. Six
+    // sizes that each recur rank nothing; every heading stays h2.
+    const sizes = [36, 30, 25, 21, 17.5, 14.5];
+    const words = ["Harbour", "Orchard", "Lantern", "Meadow", "Quarry", "Signal", "Thicket"];
+    const headline = (k: number, i: number): Row => ({
+      text: `${words[k]} Story Meets ${words[i]}`,
+      size: sizes[i % sizes.length]!,
+      gap: 24,
+    });
+    const headings = await headingsOf(
+      sizes.map((_, k) => [
+        headline(k, k),
+        ...prose(`story${k}a`),
+        headline(k, k + 1),
+        ...prose(`story${k}b`),
+      ]),
+    );
+    expect(headings).toHaveLength(12);
+    expect(new Set(headings.map((h) => h.level))).toEqual(new Set([2]));
+  });
+
   it("keeps body-size section titles at h2 under a lone display name", async () => {
     // A résumé's shape: one large name, then short standalone section
     // titles at body size. The name is no tier, so the sections divide it.

@@ -241,7 +241,7 @@ What ingestion recorded about an article's or a book's source to support later d
 _Avoid_: metadata (that is what the reader sees and can override), cache (it is not re-derivable without the source)
 
 **Font tier**:
-The headings of a PDF set at one type size, ranked against the other sizes to decide heading levels when the outline does not: the largest tier that recurs across pages is level 2, the next level 3, and so on, down to level 4. A size seen on one page only, such as a title page, is not a tier of its own and never pushes the chapters down a level. Where the outline levels some headings, the tiers line up with it. Tiers decide a heading's level, never whether a line is a heading.
+The headings of a PDF set at one type size, ranked against the other sizes to decide heading levels when the outline does not: the largest tier that recurs across pages is level 2, the next level 3, and so on, down to level 4. A size seen on one page only, such as a title page, is not a tier of its own and never pushes the chapters down a level. Where the outline levels some headings, the tiers line up with it. No level is skipped: a heading sits at most one level below the heading it falls under. Headings set at many recurring sizes, as a newspaper sizes headlines to fit, form no hierarchy and all stay level 2. Tiers decide a heading's level, never whether a line is a heading.
 _Avoid_: heading style (a PDF exposes sizes, not styles)
 
 **Reading order**:

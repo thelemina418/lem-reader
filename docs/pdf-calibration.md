@@ -176,9 +176,16 @@ git worktree remove --force /tmp/keepbook-base
 diff /tmp/before.json /tmp/after.json
 ```
 
-The report lists each admitted corpus PDF's headings as `h<level> <title>`.
+The report lists the headings of every PDF in `corpus/pdf/` that the
+manifest does not class as scanned — including PDFs outside the manifest,
+since levels need no ground truth — as `h<level> <title>`.
 Paste the diff into the PR. `PDF_HEADING_TIERS` stays outside
 `PDF_THRESHOLDS` because it never changes which blocks are headings.
+
+At the 2026-12-20 replay (issue #190) the books and papers recurred at
+four or fewer heading sizes and the newspaper (`SR2 Digital.pdf`) at
+seven, which set `maxRecurringTiers` at 5: the newspaper's headlines stay
+h2, as before.
 
 ## CI replay contract
 

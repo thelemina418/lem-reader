@@ -16,6 +16,11 @@ export const PDF_HEADING_TIERS = {
   sameTierRatio: 0.05,
   /** The deepest level a font tier assigns. Tiers beyond share it. */
   deepestLevel: 4,
+  /** More recurring tiers than this are no hierarchy: the headings are set
+   * to fit their space (a newspaper's headlines), not ranked, and all stay
+   * h2. Set at the 2026-12-20 corpus replay: the newspaper recurs at 7
+   * sizes, every book and paper at 4 or fewer. */
+  maxRecurringTiers: 5,
 } as const;
 
 /** A body heading level. h1 is the article's title, rendered from
@@ -55,8 +60,12 @@ function tiersOf(sizes: readonly number[]): Map<number, number> {
 /** Each tier's level, largest tier first. A tier recurs when its headings
  * sit on two or more pages; each recurring tier takes the next level, and
  * any other tier shares the level of the recurring tier above it (h2 when
- * none is). */
-function tierLevels(headings: readonly TierHeading[], tierOf: Map<number, number>): number[] {
+ * none is). Null when more tiers recur than a hierarchy has
+ * (`maxRecurringTiers`). */
+function tierLevels(
+  headings: readonly TierHeading[],
+  tierOf: Map<number, number>,
+): number[] | null {
   const pages: Set<number>[] = [];
   for (const h of headings) {
     const tier = tierOf.get(h.fontSize)!;
@@ -68,7 +77,7 @@ function tierLevels(headings: readonly TierHeading[], tierOf: Map<number, number
     if ((pages[tier]?.size ?? 0) >= 2) recurring += 1;
     levels[tier] = 2 + Math.max(0, recurring - 1);
   }
-  return levels;
+  return recurring > PDF_HEADING_TIERS.maxRecurringTiers ? null : levels;
 }
 
 /** The shift that anchors font-tier levels to the outline: the most common
@@ -93,9 +102,9 @@ function outlineShift(headings: readonly TierHeading[], levels: readonly number[
 }
 
 /**
- * The level of each heading, from its font tier; the result is parallel to
- * `headings`. A heading the outline levelled keeps its outline level — the
- * caller applies only the rest.
+ * The level of each heading, from its font tier; `headings` come in
+ * document order and the result is parallel to them. A heading the outline
+ * levelled keeps its outline level — the caller applies only the rest.
  *
  * Only a tier that recurs across pages is a level of the work's structure.
  * A size seen on one page only — a title page, a lone display line — takes
@@ -108,11 +117,31 @@ function outlineShift(headings: readonly TierHeading[], levels: readonly number[
  * outline level and its tier's level, so an unbookmarked section set
  * smaller than the bookmarked chapters sits below them. An outline that
  * levels sections with chapters is taken at its word.
+ *
+ * No level is skipped: a heading sits at most one level below the nearest
+ * earlier heading of a larger tier, so a size used only outside the
+ * chapters (front or back matter between the chapter and section sizes)
+ * never sets the sections two levels under their chapter. Headings sized to fit their space rather
+ * than ranked (`maxRecurringTiers`) all stay h2.
  */
 export function levelsFromFontTiers(headings: readonly TierHeading[]): HeadingLevel[] {
   const tierOf = tiersOf(headings.map((h) => h.fontSize));
   const levelOfTier = tierLevels(headings, tierOf);
+  if (levelOfTier === null) return headings.map(() => 2);
   const levels = headings.map((h) => levelOfTier[tierOf.get(h.fontSize)!]!);
   const shift = outlineShift(headings, levels);
-  return levels.map((level) => clampHeadingLevel(level + shift, PDF_HEADING_TIERS.deepestLevel));
+  // Nest by relative depth: each heading sits one level below the nearest
+  // earlier heading of a larger tier (h2 when none is), never deeper than
+  // its tier says. Same-tier siblings therefore share a level.
+  const open: { rank: number; level: number }[] = [];
+  return headings.map((h, i) => {
+    const rank = levels[i]! + shift;
+    while (open.length > 0 && open[open.length - 1]!.rank >= rank) open.pop();
+    const parent = open[open.length - 1]?.level ?? 1; // 1: the article's title
+    const level =
+      h.outlineLevel ??
+      clampHeadingLevel(Math.min(rank, parent + 1), PDF_HEADING_TIERS.deepestLevel);
+    open.push({ rank, level });
+    return level;
+  });
 }
