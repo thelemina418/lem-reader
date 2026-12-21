@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-02T03:38:09.171Z",
+  "generatedAt": "2026-12-21T00:47:19.050Z",
   "thresholds": {
     "bandYToleranceRatio": 0.3,
     "scannedItemFloor": 8,
@@ -67,18 +67,18 @@
       "sha256": "884db07795b1626cd712739784f671cb94cd2574f6ffd0e31d8842d72cbcf8c8",
       "expectedClass": "single-column",
       "verdict": "admitted",
-      "agreement": 0.9231,
       "anchorRoundTrip": true,
-      "carriedForwardFrom": "2026-08-17T18:50:21.203Z"
+      "uncertainPages": [],
+      "agreement": 0.9167
     },
     {
       "file": "wage-labour-capital-1-col.pdf",
       "sha256": "5d15f988ec7cef8ba7f53acc0129021d1baf8817103c37256a19bf96f8964347",
       "expectedClass": "single-column",
       "verdict": "admitted",
-      "agreement": 0.9356,
       "anchorRoundTrip": true,
-      "carriedForwardFrom": "2026-08-17T18:50:21.203Z"
+      "uncertainPages": [],
+      "agreement": 0.9353
     },
     {
       "file": "IDOM 50 editorial.pdf",

@@ -57,25 +57,28 @@ enforces, inside `npm run test` via the always-on `replay.spec.ts`:
    `fingerprint.compare.ts` exit-2 precedent), thresholds present, hashes
    agreeing with the manifest.
 
-### The corpus as derived (2026-12-01)
+### The corpus as derived (2026-12-21)
 
 | File                                         | Class         | Result                                                                                         |
 | -------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
 | `Lunar Meditation -word.pdf`                 | single-column | admitted, agreement 0.94, no flagged page                                                      |
-| `thelemina-resume-latex.pdf`                 | single-column | carried forward from 2026-08-17 (see below)                                                    |
-| `wage-labour-capital-1-col.pdf`              | single-column | carried forward from 2026-08-17 (see below)                                                    |
+| `thelemina-resume-latex.pdf`                 | single-column | admitted, agreement 0.92, no flagged page                                                      |
+| `wage-labour-capital-1-col.pdf`              | single-column | admitted, agreement 0.94, no flagged page                                                      |
 | `TRACE_INSTITUTE_WHITE_PAPER-borderline.pdf` | borderline    | admitted, agreement 0.92, no flagged page                                                      |
 | `T.J.CHISUM HX DATA-scanned.pdf`             | scanned       | refused: `pdf-scanned`                                                                         |
 | `IDOM 50 editorial.pdf`                      | multi-column  | admitted, 4 pages, none out of sequence                                                        |
 | `How to build the organisation - RCI.pdf`    | multi-column  | admitted, 30 pages, none out of sequence                                                       |
 | `SR2 Digital.pdf`                            | multi-column  | admitted, 20 pages, none out of sequence; p1 flagged (cover masthead set over its cover lines) |
 
-**Carried forward.** The résumé and the `wage-labour` book were not present
-when the 2026-12-01 record was derived, so their results are copied from
-the 2026-08-17 record and marked `carriedForwardFrom`. Those numbers came
-from the earlier thresholds; the replay prints them as a warning on every
-run. The next `npm run calibrate:pdf` with the full corpus re-derives them —
-the derive never writes `carriedForwardFrom` itself.
+**Résumé re-derived (#251).** The résumé and the `wage-labour` book were
+carried forward from the 2026-08-17 record until this derive. Re-deriving
+the résumé first found its page 1 flagged `no-clean-gutter`. Two entries
+at one employer set four header rows in step (employer beside dates, title
+beside place), with full-width bullets crossing between the pairs.
+`leafChecks` now judges stepping rows in runs that nothing crosses, and a
+run of two rows is a label pattern, not two streams. The multi-column
+files' results did not change. The derive never writes
+`carriedForwardFrom` itself.
 
 **Labelled, held out of the manifest.** `IDOM 55.pdf` (48-page magazine,
 two to three columns, margin captions, pull quotes — one of the three

@@ -464,11 +464,30 @@ function leafChecks(all: Fragment[], ctx: CutContext): void {
     if (inStep.length > widest.rows.length) widest = { at, rows: inStep };
   }
   if (widest.rows.length < T.interleavedRows) return;
+  // Two streams run side by side for several rows with nothing crossing
+  // between them. Rows that step only a pair at a time, with full-width
+  // lines crossing the break between the pairs (a résumé's employer beside
+  // its dates and its title beside its place, entry after entry; #251), are
+  // labels set row by row, not two streams. So the stepping rows are taken
+  // in runs that nothing crosses, and only the longest run is judged.
+  const crossings = all
+    .filter((f) => f.minX < widest.at && f.maxX > widest.at)
+    .map((f) => f.baseline);
+  const steps = [...widest.rows].sort((a, b) => b - a);
+  const runs: number[][] = [];
+  for (const y of steps) {
+    const run = runs[runs.length - 1];
+    const prev = run?.[run.length - 1];
+    if (run && prev !== undefined && !crossings.some((c) => c < prev && c > y)) run.push(y);
+    else runs.push([y]);
+  }
+  const longest = runs.reduce((a, b) => (b.length > a.length ? b : a));
+  if (longest.length < T.interleavedRows) return;
   // A row structure (a table's labels beside their descriptions) breaks in
   // step on purpose and is read row by row — not uncertain. Judged on the
-  // stretch of the leaf the stepping rows span, which nothing crosses.
-  const top = Math.max(...widest.rows) + ctx.bandTolerance;
-  const bottom = Math.min(...widest.rows) - ctx.bandTolerance;
+  // stretch of the leaf the run spans, which nothing crosses.
+  const top = Math.max(...longest) + ctx.bandTolerance;
+  const bottom = Math.min(...longest) - ctx.bandTolerance;
   const stretch = all.filter((f) => f.baseline <= top && f.baseline >= bottom);
   const crossed = stretch.some((f) => f.minX < widest.at && f.maxX > widest.at);
   if (!crossed && isRowStructure(stretch, widest.at, ctx)) return;
