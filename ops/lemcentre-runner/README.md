@@ -203,11 +203,15 @@ runner to report online. The old runner directory is preserved at
 ## Enforced trusted revision and update procedure
 
 The pin (`lemfleet-rev`) currently records lemfleet
-`75c383ebc6c225674cfc0f6c2c48a52cc320f72f`: the merge of lemfleet#8, which
-runs the PR browser suite as Playwright shards (`browser-suite
---shard=i/n`, lem-reader#2 item 4) and stages the read-only fingerprint
-comparison's fresh result for the calibration bundle. The previous pin was
-`476c41f…` (lemfleet#7, the browser-harness fixes from #2 acceptance
+`af611b8238066f0d9b763d3e28e984d15c83c4d7`: the merge of lemfleet#9, which
+packs the PR report root (`reports/e2e-pr.json`) before `test-results`, so
+retry traces filling the diagnostics cap can no longer drop the report
+(confirming run 50709977331, shard 3). Owner-ruled a transport fix, not a
+profile change: one confirming shadow run, no restarted acceptance. The
+previous pin was `75c383e…` (lemfleet#8, which runs the PR browser suite as
+Playwright shards — `browser-suite --shard=i/n`, lem-reader#2 item 4 — and
+stages the read-only fingerprint comparison's fresh result for the
+calibration bundle), before that `476c41f…` (lemfleet#7, the browser-harness fixes from #2 acceptance
 attempt 1: a timed-out step keeps its output and still reports exit 5, and
 `browser-nightly` consumes every phase's spool outputs), before that
 `b06493f…` (lemfleet main after the repository move, the rewritten twin of
