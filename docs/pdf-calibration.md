@@ -70,15 +70,19 @@ enforces, inside `npm run test` via the always-on `replay.spec.ts`:
 | `How to build the organisation - RCI.pdf`    | multi-column  | admitted, 30 pages, none out of sequence                                                       |
 | `SR2 Digital.pdf`                            | multi-column  | admitted, 20 pages, none out of sequence; p1 flagged (cover masthead set over its cover lines) |
 
-**Résumé re-derived (#251).** The résumé and the `wage-labour` book were
-carried forward from the 2026-08-17 record until this derive. Re-deriving
-the résumé first found its page 1 flagged `no-clean-gutter`. Two entries
-at one employer set four header rows in step (employer beside dates, title
-beside place), with full-width bullets crossing between the pairs.
-`leafChecks` now judges stepping rows in runs that nothing crosses, and a
-run of two rows is a label pattern, not two streams. The multi-column
-files' results did not change. The derive never writes
-`carriedForwardFrom` itself.
+**Re-derived from the full corpus (#251).** The résumé and the
+`wage-labour` book were carried forward from the 2026-08-17 record until
+this derive, which re-derived both from the corpus. No entry carries
+`carriedForwardFrom` any more. The résumé's page 1 was first flagged
+`no-clean-gutter`. Two entries at one employer put four header rows in
+step (employer beside dates, title beside place), and full-width bullets
+crossed the break between the pairs. `leafChecks` now takes the stepping
+rows in runs that nothing crosses, and judges the longest. When every run
+is shorter than `interleavedRows`, the page stays confident only if the
+text right of the break is right-aligned labels: shorter than
+`labelMaxChars`, flush right within `labelFlushEm`, and ragged left by at
+least `labelRaggedEm`. A column pair whose gutter is crossed every few
+rows is still flagged. The multi-column files' results did not change.
 
 **Labelled, held out of the manifest.** `IDOM 55.pdf` (48-page magazine,
 two to three columns, margin captions, pull quotes — one of the three

@@ -374,7 +374,8 @@ describe("pdfToBlocks — a résumé's header rows are not side-by-side streams 
     // employer and the title on the left and the dates and place right-
     // aligned on the same baseline, then full-width bullet lines. Two such
     // entries in a row put four rows in step at one x, with the bullets
-    // crossing that x between the pairs.
+    // crossing that x between the pairs. The dates and places end flush at
+    // x = 576 (their x is 576 minus their 10pt Helvetica width).
     const bullet = (y: number, text: string): TextLine => ({
       x: 46,
       y,
@@ -388,13 +389,13 @@ describe("pdfToBlocks — a résumé's header rows are not side-by-side streams 
     ];
     const lines: TextLine[] = [
       { x: 36, y: 760, font: "F2", size: 14, text: "Experience" },
-      ...header(740, "Example Outfitters Co", "May 2024 - Present", 480),
-      ...header(728, "Senior Digital Engineer", "Springfield, ST", 492),
+      ...header(740, "Example Outfitters Co", "May 2024 - Present", 488.74),
+      ...header(728, "Senior Digital Engineer", "Springfield, ST", 510.42),
       bullet(716, "Led delivery across a headless storefront, coordinating the release"),
       bullet(704, "Designed and migrated the customer profile pages behind a staged rollout"),
       bullet(692, "Mentored teammates, unblocked delivery, and served as the first reviewer"),
-      ...header(680, "Example Outfitters Co", "Mar 2020 - May 2024", 472),
-      ...header(668, "Web Developer Two", "Springfield, ST", 492),
+      ...header(680, "Example Outfitters Co", "Mar 2020 - May 2024", 480.96),
+      ...header(668, "Web Developer Two", "Springfield, ST", 510.42),
       bullet(656, "Contributed to the migration from a legacy storefront to the new stack"),
       bullet(644, "Built reusable component toolkits that let editors publish without help"),
       bullet(632, "Improved storefront quality, raising accessibility scores across pages"),

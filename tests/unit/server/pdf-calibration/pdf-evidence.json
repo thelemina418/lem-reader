@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-21T00:47:19.050Z",
+  "generatedAt": "2026-12-21T00:55:14.820Z",
   "thresholds": {
     "bandYToleranceRatio": 0.3,
     "scannedItemFloor": 8,
@@ -35,6 +35,9 @@
     "readingOrder.spreadAspectRatio": 1.2,
     "readingOrder.textFragmentChars": 12,
     "readingOrder.interleavedRows": 3,
+    "readingOrder.labelMaxChars": 24,
+    "readingOrder.labelFlushEm": 0.25,
+    "readingOrder.labelRaggedEm": 1,
     "readingOrder.overlapShare": 0.3
   },
   "results": [
