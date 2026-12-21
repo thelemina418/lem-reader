@@ -273,6 +273,23 @@ describe("orderPage — uncertain pages are flagged, never refused", () => {
     expect(result.reasons).toContain("no-clean-gutter");
   });
 
+  it("two streams whose gutter is crossed every few rows are still uncertain (#251)", () => {
+    // Crossed after every second row, the side-by-side runs are only two
+    // rows long — as short as a résumé's header pairs — but the right side
+    // is a column of running text, not right-aligned labels.
+    const items = [0, 1, 2, 3].flatMap((block) => {
+      const top = 740 - block * 36;
+      return [
+        ...column(`L${block}-`, 60, top, 2),
+        ...column(`R${block}-`, 240, top, 2),
+        item("A line that bridges the gutter between the columns", 60, top - 24),
+      ];
+    });
+    const result = orderPage(items, A4);
+    expect(result.uncertain).toBe(true);
+    expect(result.reasons).toContain("no-clean-gutter");
+  });
+
   it("equation scripts and short marks beside their lines never make a page uncertain", () => {
     const items = [
       ...column("P", 60, 740, 4),

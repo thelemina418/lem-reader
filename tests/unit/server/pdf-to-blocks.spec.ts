@@ -367,6 +367,50 @@ describe("pdfToBlocks — paragraph assembly and hyphenation", () => {
   });
 });
 
+// ── Issue #251 — a single-column résumé must read as before (ADR 0016) ───────
+describe("pdfToBlocks — a résumé's header rows are not side-by-side streams (issue #251)", () => {
+  it("two entries at one employer, each with right-aligned dates and place, are read row by row and not flagged", async () => {
+    // A LaTeX résumé shape: each entry opens with two rows that set the
+    // employer and the title on the left and the dates and place right-
+    // aligned on the same baseline, then full-width bullet lines. Two such
+    // entries in a row put four rows in step at one x, with the bullets
+    // crossing that x between the pairs. The dates and places end flush at
+    // x = 576 (their x is 576 minus their 10pt Helvetica width).
+    const bullet = (y: number, text: string): TextLine => ({
+      x: 46,
+      y,
+      font: "F1",
+      size: 10,
+      text: text.padEnd(100, " and more of the same line"),
+    });
+    const header = (y: number, left: string, right: string, rightX: number): TextLine[] => [
+      { x: 36, y, font: "F2", size: 10, text: left },
+      { x: rightX, y, font: "F1", size: 10, text: right },
+    ];
+    const lines: TextLine[] = [
+      { x: 36, y: 760, font: "F2", size: 14, text: "Experience" },
+      ...header(740, "Example Outfitters Co", "May 2024 - Present", 488.74),
+      ...header(728, "Senior Digital Engineer", "Springfield, ST", 510.42),
+      bullet(716, "Led delivery across a headless storefront, coordinating the release"),
+      bullet(704, "Designed and migrated the customer profile pages behind a staged rollout"),
+      bullet(692, "Mentored teammates, unblocked delivery, and served as the first reviewer"),
+      ...header(680, "Example Outfitters Co", "Mar 2020 - May 2024", 480.96),
+      ...header(668, "Web Developer Two", "Springfield, ST", 510.42),
+      bullet(656, "Contributed to the migration from a legacy storefront to the new stack"),
+      bullet(644, "Built reusable component toolkits that let editors publish without help"),
+      bullet(632, "Improved storefront quality, raising accessibility scores across pages"),
+    ];
+    const result = await pdfToBlocks(tinyPdf(lines));
+    expect(result.readingOrderUncertainPages).toEqual([]);
+    // Read row by row: each employer meets its dates before the title.
+    const text = result.blocks.map(textOf).join("\n");
+    expect(text.indexOf("May 2024 - Present")).toBeLessThan(
+      text.indexOf("Senior Digital Engineer"),
+    );
+    expect(text.indexOf("Mar 2020 - May 2024")).toBeLessThan(text.indexOf("Web Developer Two"));
+  });
+});
+
 // ── Task 2 — x-gap space insertion (tiny probe PDFs, real pdf.js widths) ──────
 describe("pdfToBlocks — intra-line x-gap space rule (itemGapRatio × fontSize)", () => {
   it("a wide x-gap inserts a space; a tight x-gap does not", async () => {
