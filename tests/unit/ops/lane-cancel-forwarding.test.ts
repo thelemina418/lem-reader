@@ -9,8 +9,8 @@ import { describe, expect, test } from "vitest";
 // factory-validation lanes exit with it.
 const lanes = [
   { workflow: "browser-guest-diagnostics.yml", launcher: "browser-diagnostics", output: true },
-  { workflow: "e2e-linux-shadow.yml", launcher: "browser-suite", output: true },
-  { workflow: "nightly-linux-shadow.yml", launcher: "browser-nightly", output: true },
+  { workflow: "ci.yml", launcher: "browser-suite", output: true },
+  { workflow: "nightly-linux.yml", launcher: "browser-nightly", output: true },
   { workflow: "browser-guest-smoke.yml", launcher: "browser-smoke", output: false },
   { workflow: "factory-validation.yml", launcher: "factory-validate", output: false },
 ] as const;

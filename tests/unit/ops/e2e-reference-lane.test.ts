@@ -1,26 +1,23 @@
-// tests/unit/ops/e2e-linux-shadow-lane.test.ts
-// Issue #281 — the e2e-linux-shadow workflow's lane contract, asserted
-// against the real workflow text: a DISTINCT, temporary, NON-AUTHORITATIVE
-// shadow producer for the PR browser suite inside the Lemcentre browser
-// guest. The Mac's e2e-reference stays authoritative; nothing here may
-// become a required check, attach to main's SHA, or duplicate the
-// e2e-reference check name. Until lemfleet#21 provisions the guest + the
-// browser-suite launcher, the lane must stay honestly red (receipt check
-// exit 33; launcher-absence exit 34) — never silently green.
+// tests/unit/ops/e2e-reference-lane.test.ts
+// The required `e2e-reference` check, asserted against the real ci.yml text
+// (#3 cutover; the lane contract comes from the #281 shadow lane). The PR
+// browser suite runs in shards inside the pinned Lemcentre browser guest,
+// and one aggregate job carries the required check name. It may never be
+// green without every shard, a verified bundle and a complete merged report.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
-const workflowPath = join(repoRoot, ".github", "workflows", "e2e-linux-shadow.yml");
+const workflowPath = join(repoRoot, ".github", "workflows", "ci.yml");
 const text = readFileSync(workflowPath, "utf8");
 const doc = parseYaml(text);
 
 // The suite runs as Playwright shards (#2 item 4): every shard job keeps
-// the single-run lane contract; the e2e-linux-shadow job merges them.
-const job = doc.jobs["e2e-linux-shadow-shard"];
-const aggregate = doc.jobs["e2e-linux-shadow"];
+// the single-run lane contract; the e2e-reference job merges them.
+const job = doc.jobs["e2e-reference-shard"];
+const aggregate = doc.jobs["e2e-reference"];
 
 function stepNames(): string[] {
   return job.steps.map(
@@ -28,35 +25,39 @@ function stepNames(): string[] {
   );
 }
 
-describe("e2e-linux-shadow lane contract", () => {
-  it("produces a check name distinct from the authoritative e2e-reference", () => {
-    expect(doc.name).toBe("e2e-linux-shadow");
-    expect(aggregate.name ?? "e2e-linux-shadow").toBe("e2e-linux-shadow");
-    expect(String(job.name)).not.toBe("e2e-linux-shadow");
+describe("e2e-reference lane contract", () => {
+  it("is the only producer of the required check name, on PRs and main pushes", () => {
+    expect(aggregate.name ?? "e2e-reference").toBe("e2e-reference");
     expect(String(job.name)).not.toBe("e2e-reference");
-    expect(doc.name).not.toBe("e2e-reference");
+    const triggers = doc.on ?? doc.true;
+    expect(Object.keys(triggers)).toEqual(["push", "pull_request", "workflow_dispatch"]);
+    expect(triggers.push.branches).toEqual(["main"]);
+    // No filters: a path- or branch-filtered PR would wait on the check forever.
+    expect(triggers.pull_request ?? null).toBeNull();
   });
 
-  it("is workflow_dispatch-only today; the pull_request trigger is a documented, commented owner gate", () => {
-    // YAML 1.1 parses the bare `on:` key as boolean true; normalize.
-    const triggerKeys = Object.keys(doc).filter((key) => key === "on" || key === "true");
-    const triggers = triggerKeys.length === 1 ? doc[triggerKeys[0] as "on"] : {};
-    expect(Object.keys(triggers ?? {})).toEqual(["workflow_dispatch"]);
-    // The activation block must exist as COMMENTS with an unmissable marker.
-    expect(text).toMatch(/#\s*pull_request:/);
-    expect(text).toMatch(/OWNER[- ]ACTIVATION/i);
-    expect(text).toMatch(/shadow-validation/i);
-    // And no active pull_request key anywhere in the parsed document.
-    expect(JSON.stringify(doc)).not.toMatch(/"pull_request"\s*:/);
-  });
-
-  it("never attaches to main: job-level skip guard + lemcentre runner", () => {
-    expect(String(job.if).replace(/\s+/g, " ")).toBe("github.ref_name != 'main'");
+  it("runs only on lemcentre and can never be skipped", () => {
     expect(job["runs-on"]).toEqual(["self-hosted", "lemcentre"]);
-    expect(job["timeout-minutes"]).toBeGreaterThan(0);
-    expect(job.concurrency?.["cancel-in-progress"]).toBe(false);
-    expect(String(aggregate.if).replace(/\s+/g, " ")).toBe("always() && github.ref_name != 'main'");
     expect(aggregate["runs-on"]).toEqual(["self-hosted", "lemcentre"]);
+    expect(job["timeout-minutes"]).toBeGreaterThan(0);
+    // GitHub counts a SKIPPED required check as passing, so the aggregate must
+    // run (and fail) when a shard is red or cancelled.
+    expect(job.if).toBeUndefined();
+    expect(aggregate.if).toBe("always()");
+    // #20: a job-level group cancels the PR gate already waiting in it.
+    expect(job.concurrency).toBeUndefined();
+    expect(aggregate.concurrency).toBeUndefined();
+  });
+
+  it("lets a re-run shard replace its report but keeps every attempt's merged report", () => {
+    const uploads = [...job.steps, ...aggregate.steps]
+      .filter((step: { uses?: string }) => step.uses?.startsWith("actions/upload-artifact"))
+      .map((step: { with: { name: string } }) => step.with.name);
+    expect(uploads).toEqual([
+      "e2e-reference-diagnostics-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}",
+      "e2e-reference-report-shard-${{ matrix.shard }}",
+      "e2e-reference-report-attempt-${{ github.run_attempt }}",
+    ]);
   });
 
   it("runs the suite as every shard i/n of one total, one at a time", () => {
@@ -68,19 +69,16 @@ describe("e2e-linux-shadow lane contract", () => {
     // the total is the matrix size itself, never a second literal
     const launch = job.steps.find((step: { id?: string }) => step.id === "launch");
     expect(launch.env.SHARD).toBe("${{ matrix.shard }}/${{ strategy.job-total }}");
-    // a per-shard concurrency group: one shared group would let a queued
-    // shard replace its pending sibling
-    expect(String(job.concurrency?.group)).toContain("${{ matrix.shard }}");
   });
 
   it("merges the shard reports and is green only when every shard is green and they add up", () => {
-    expect(aggregate.needs).toBe("e2e-linux-shadow-shard");
+    expect(aggregate.needs).toBe("e2e-reference-shard");
     const merge = aggregate.steps.find((step: { id?: string }) => step.id === "merge");
     expect(String(merge.run)).toContain("merge-shard-reports.mjs");
     const upload = aggregate.steps.find(
       (step: { uses?: string; with?: { name?: string } }) =>
         step.uses?.startsWith("actions/upload-artifact") &&
-        step.with?.name === "e2e-linux-shadow-report",
+        step.with?.name === "e2e-reference-report-attempt-${{ github.run_attempt }}",
     );
     expect(upload?.with?.path).toBe(".guest-reports/e2e-pr.json");
     expect(upload?.with?.["retention-days"]).toBe(7);
@@ -88,12 +86,12 @@ describe("e2e-linux-shadow lane contract", () => {
       /conclude/i.test(String(step.name)),
     );
     expect(conclude?.if).toBe("always()");
-    expect(conclude?.env?.SHARDS_RESULT).toBe("${{ needs.e2e-linux-shadow-shard.result }}");
+    expect(conclude?.env?.SHARDS_RESULT).toBe("${{ needs.e2e-reference-shard.result }}");
     expect(String(conclude?.run)).toMatch(/SHARDS_RESULT" != "success"/);
     expect(String(conclude?.run)).toMatch(/MERGED" != "true"/);
   });
 
-  it("keeps the two prior lanes' trust shape: receipt-vs-pin BEFORE any launcher step", () => {
+  it("keeps the guest lanes' trust shape: receipt-vs-pin BEFORE any launcher step", () => {
     const names = stepNames();
     const receiptIdx = names.findIndex((n) => /environment receipt/i.test(String(n)));
     const launcherGateIdx = names.findIndex((n) =>
@@ -108,7 +106,7 @@ describe("e2e-linux-shadow lane contract", () => {
     expect(String(receiptStep.run)).toContain("/usr/local/libexec/factory-ci/lemfleet-rev");
   });
 
-  it("requires the launcher explicitly (exit 34 until lemfleet#21 provisions it)", () => {
+  it("requires the launcher explicitly (exit 34 when it is missing)", () => {
     const gate = job.steps.find((step: { run?: string }) =>
       /browser-suite/.test(String(step.run ?? "")),
     );
@@ -196,7 +194,7 @@ describe("e2e-linux-shadow lane contract", () => {
     expect(String(render?.run)).not.toMatch(/recorded honestly/);
   });
 
-  it("uses the pinned checkout action, at the dispatch SHA", () => {
+  it("uses the pinned checkout action, at the tested SHA", () => {
     const checkout = job.steps.find((step: { uses?: string }) =>
       step.uses?.includes("actions/checkout"),
     );

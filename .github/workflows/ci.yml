@@ -36,70 +36,330 @@ jobs:
       - run: npm run test:unit -- --run
       - run: npm run build
 
-  e2e-reference:
-    runs-on: [self-hosted, macOS, reference]
-    timeout-minutes: 90
-    # The reference box runs the PR gate AND nightly/manual exhaustive runs,
-    # and they must never overlap (2026-10-13: runs 38480319853 +
-    # 38480324742 started the same second, load > 40, 3.4x first-attempt
-    # inflation on both). Serialization comes from the box itself: exactly
-    # ONE runner (`lem-reference`) carries the `reference` label, and GitHub
-    # holds every job routed to a busy self-hosted runner in its queue
-    # (up to 24h) without canceling any of them.
-    #
-    # There is deliberately NO job-level concurrency group. The former shared
-    # `reference-mac-functional` group (cancel-in-progress: false) kept at
-    # most ONE pending job: each newly queued reference job canceled the one
-    # already waiting ("Canceling since a higher priority waiting request …
-    # exists"), so with two PRs open the older PR's gate — or a nightly — was
-    # silently dropped (5 of the last 25 runs, 2026-11-22..25). The
-    # workflow-level group above still cancels a superseded run of the SAME
-    # ref, which is wanted.
-    #
-    # Second line of defense: the heavy-test lease step below. If a second
-    # `reference` runner is ever registered on this box, overlapping suites
-    # still cannot run — the later job waits up to 15 minutes for the lease
-    # and then FAILS loudly with the holder's identity. Registering a second
-    # runner here therefore needs its own serialization design first.
-    env:
-      # Reserve a port separate from local development on Vite's default.
-      # Keep CI's checked-out server isolated; never reuse that dev server.
-      LEM_E2E_BASE: http://localhost:15173
+  # The PR browser suite on Lemcentre (#3 cutover; accepted in #2). It runs
+  # inside the disposable, offline, pinned browser guest: this workflow only
+  # calls read-only checkers and the root-owned `browser-suite` launcher, so
+  # repository code never runs on the host. Lane contract:
+  # docs/specs/lemcentre-linux-shadow.md.
+  #
+  # SHARDED (#2 item 4): the whole three-engine suite outlives the guest's
+  # 3300 s step limit, so it runs as Playwright shards i/n, one at a time.
+  # The e2e-reference job below merges them and carries the required check.
+  #
+  # There is deliberately NO job-level concurrency group (the #20 lesson): a
+  # group keeps only one PENDING job and cancels the one already waiting, so
+  # with two PRs open the older PR's gate was silently dropped. Exactly one
+  # runner carries the `lemcentre` label, and GitHub queues jobs for a busy
+  # self-hosted runner without canceling them. The workflow-level group above
+  # still cancels a superseded run of the SAME ref.
+  e2e-reference-shard:
+    name: e2e-reference shard ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: [self-hosted, lemcentre]
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        shard: [1, 2, 3]
+    # Outer catch-all only: the wrapper's own whole-wait deadline bounds
+    # the inner path (lease admission wait 600 s + offline npm ci + guest
+    # boot + one shard of the three-engine suite on the 6-vCPU/12-GiB
+    # profile) and surfaces its own visible timeout (exit 5). 150 min
+    # keeps a wedged lane from holding the runner forever without cutting
+    # a healthy run short.
+    timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          node-version: 22
-      # Record machine load for the run (duration interpretation requires it;
-      # summarize-e2e.mjs cannot know it from the report alone).
-      - run: uptime
-      - run: node scripts/heavy-lease.mjs status
-      - run: npm ci
-      - run: npx playwright install
-      # Hold the heavy-test lease (issue #255) while the suite runs: CI shares
-      # the reference Mac with local agent sessions — the lease file lives in
-      # the user cache dir, shared across checkouts and visible to local
-      # `heavy-lease.mjs status|run`. The single reference runner already
-      # serializes CI's own reference runs; this layer coordinates them with
-      # everything else. Contention QUEUES up to 15 minutes (a local targeted
-      # run finishing) and only then fails with the holder's identity; a
-      # holder can still be deliberately overridden.
-      - run: >-
-          node scripts/heavy-lease.mjs run --wait-seconds 900
-          --owner "ci/e2e-reference/${{ github.run_id }}-${{ github.run_attempt }}"
-          -- caffeinate -i npm run test:e2e:pr -- --reporter=line,json
+          ref: ${{ github.sha }}
+      - name: Validate the browser-guest environment receipt against the recorded pin
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -B ops/lemcentre-runner/browser-guest/verify-environment-receipt.py \
+            --pin ops/lemcentre-runner/browser-guest/environment-pin.json \
+            --lemfleet-rev /usr/local/libexec/factory-ci/lemfleet-rev \
+            --receipt /usr/local/libexec/factory-ci/browser-guest-env.json
+      - name: Require the browser-suite launcher to be provisioned (exit 34 otherwise)
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/local/libexec/factory-ci/browser-suite ]; then
+            echo "e2e-reference: the trusted launcher" >&2
+            echo "  /usr/local/libexec/factory-ci/browser-suite" >&2
+            echo "does not exist. The guest browser-suite + diagnostics transport is not" >&2
+            echo "provisioned (see ops/lemcentre-runner/README.md). Staying red (exit 34)." >&2
+            exit 34
+          fi
+      - name: Run one shard of the PR browser suite inside the confined guest
+        id: launch
         env:
-          PLAYWRIGHT_JSON_OUTPUT_FILE: .test-reports/functional.json
-      - name: Upload Playwright results
+          # On a PR this is the merge with main, as the Mac gate tested it.
+          HEAD_SHA: ${{ github.sha }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          set -uo pipefail
+          # Exit codes (the frozen launcher contract):
+          #   0 green · 2 suite red (propagated) · 3 preparation failure
+          #   4 boundary refusal · 5 timeout · 6 lease admission refused
+          #   (infrastructure-visible: the shared host heavy-test lease was
+          #   not grantable within the bounded admission wait — owner
+          #   prefix factory-shadow/<short-sha>).
+          # Actions signals only this shell on cancellation, and bash defers
+          # traps while a foreground command runs. Run the launcher in the
+          # background and forward INT/TERM so it marks its spool job
+          # cancelled and the driver plane tears the guest down (lem-reader
+          # #2: a foreground launcher was killed later as an orphan, and the
+          # guest ran on for 23 minutes after the cancel).
+          launcher_pid=
+          cancel() {
+            trap '' INT TERM
+            if [ -n "$launcher_pid" ]; then
+              kill -TERM "$launcher_pid" 2>/dev/null || true
+              wait "$launcher_pid" || true
+            fi
+            exit 130
+          }
+          trap cancel INT TERM
+          /usr/local/libexec/factory-ci/browser-suite "--shard=$SHARD" "$HEAD_SHA" "$GITHUB_WORKSPACE" &
+          launcher_pid=$!
+          code=0
+          wait "$launcher_pid" || code=$?
+          trap - INT TERM
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          echo "e2e-reference: launcher exit $code"
+      - name: Verify the exported diagnostics bundle
+        id: bundle
         if: always()
+        run: |
+          set -euo pipefail
+          if [ ! -d "$GITHUB_WORKSPACE/.guest-diagnostics" ]; then
+            echo "e2e-reference: no staged bundle (.guest-diagnostics absent);"
+            echo "the lane is already red from an earlier step — nothing to upload."
+            exit 0
+          fi
+          /usr/bin/python3 -B ops/lemcentre-runner/browser-guest/verify-diagnostics-bundle.py \
+            --bundle-dir "$GITHUB_WORKSPACE/.guest-diagnostics"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
+      - name: Export the suite report from the verified bundle
+        id: report
+        if: always() && steps.bundle.outputs.verified == 'true'
+        run: |
+          set -uo pipefail
+          # The PR-suite JSON report travels as the fixed bundle member
+          # reports/e2e-pr.json. Per-engine results are a ticket
+          # requirement (#281), not optional: a refusal here (member absent
+          # under the transport's cap-dropping) makes the lane FAIL as an
+          # infrastructure error — the conclude step enforces it.
+          code=0
+          /usr/bin/python3 -B ops/lemcentre-runner/browser-guest/extract-bundle-member.py \
+            --bundle-dir "$GITHUB_WORKSPACE/.guest-diagnostics" \
+            --member reports/e2e-pr.json \
+            --out "$GITHUB_WORKSPACE/.guest-reports/e2e-pr.json" || code=$?
+          if [ "$code" -eq 0 ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "e2e-reference: the suite report member reports/e2e-pr.json was not" >&2
+            echo "exported from the bundle (cap-dropped or absent) — per-engine results" >&2
+            echo "are a ticket requirement; the lane fails as an infrastructure error" >&2
+            echo "(the conclude step enforces it; the uploaded bundle still carries the" >&2
+            echo "transport's cap-drop record)." >&2
+          fi
+      - name: Upload the verified diagnostics bundle (7-day retention)
+        if: always() && steps.bundle.outputs.verified == 'true'
         uses: actions/upload-artifact@v4
         with:
-          # One artifact per attempt: a re-run must not replace the
-          # previous attempt's report (#113 — acceptance counts attempts).
-          name: playwright-artifacts-reference-attempt-${{ github.run_attempt }}
+          name: e2e-reference-diagnostics-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           include-hidden-files: true
-          path: |
-            test-results/
-            .test-reports/
+          path: .guest-diagnostics/
           retention-days: 7
-          if-no-files-found: ignore
+          if-no-files-found: error
+      - name: Upload the shard report (merged by the e2e-reference job)
+        if: always() && steps.report.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          # No attempt suffix: a re-run shard must REPLACE its earlier report,
+          # or the merge would see that shard twice and refuse.
+          name: e2e-reference-report-shard-${{ matrix.shard }}
+          include-hidden-files: true
+          path: .guest-reports/e2e-pr.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Record candidate SHA and environment identity in the summary
+        if: always()
+        run: |
+          /usr/bin/python3 -B - "$GITHUB_STEP_SUMMARY" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'PY'
+          import json
+          import sys
+
+          summary, sha, ref, run_id, attempt = sys.argv[1:6]
+          lines = [
+              "## e2e-reference shard",
+              "",
+              f"- Candidate revision: `{sha}` on `{ref}` (run {run_id}, attempt {attempt})",
+              "",
+              "### Environment identity (receipt already verified against the enforced pin)",
+              "",
+              "```",
+          ]
+          try:
+              receipt = json.load(open("/usr/local/libexec/factory-ci/browser-guest-env.json"))
+              enforced = open("/usr/local/libexec/factory-ci/lemfleet-rev").read().strip()
+              guest = receipt.get("guest", {})
+              lines += [
+                  f"guest form/OS: {guest.get('form')} {guest.get('os')}",
+                  f"resources: {guest.get('vcpu')} vCPU / {guest.get('ramGiB')} GiB; nic: {guest.get('nic')}",
+                  f"node: {receipt.get('node')}  playwright: {receipt.get('playwright')}",
+                  f"browsers: {receipt.get('browsers')}",
+                  "measurement workers: 3 (pinned)",
+                  f"base image: {receipt.get('baseImage', receipt.get('image', '?'))}",
+                  f"provisioning lemfleet revision: {receipt.get('lemfleetRev', receipt.get('provisioningRev', '?'))}",
+                  f"enforced lemfleet-rev: {enforced}",
+              ]
+          except Exception as error:
+              lines.append(
+                  f"could not record the receipt: {error}"
+                  " (the pre-step verdict above is the trust statement)"
+              )
+          lines += ["```", ""]
+          with open(summary, "a") as out:
+              out.write("\n".join(lines) + "\n")
+          PY
+      - name: Render per-engine results in the summary from the exported JSON report
+        if: always()
+        env:
+          REPORT_PRESENT: ${{ steps.report.outputs.present }}
+        run: |
+          set -euo pipefail
+          if [ "$REPORT_PRESENT" != "true" ]; then
+            {
+              echo "### Per-engine results"
+              echo
+              echo "The suite JSON report was not exported from the diagnostics bundle — per-engine results are unreachable for this run. Per-engine results are a ticket requirement, so this is an infrastructure failure and the lane is RED (the conclude step enforces it)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # summarize-e2e.mjs stays the ONE e2e report reader (issue #254).
+          # Prefer the pinned trusted Node runtime; the runner PATH's node
+          # is only a rendering fallback — all suite execution happened in
+          # the guest under the pinned Node 22.23.4.
+          NODE_BIN=node
+          if [ -x /opt/factory/node/bin/node ]; then NODE_BIN=/opt/factory/node/bin/node; fi
+          {
+            echo "### Per-engine results (from the exported PR-suite JSON report)"
+            echo
+            echo '```'
+            "$NODE_BIN" scripts/summarize-e2e.mjs .guest-reports/e2e-pr.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Conclude honestly (green only for a complete shard)
+        if: always()
+        env:
+          LAUNCH_EXIT: ${{ steps.launch.outputs.exit }}
+          VERIFIED: ${{ steps.bundle.outputs.verified }}
+          REPORT_PRESENT: ${{ steps.report.outputs.present }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LAUNCH_EXIT" ]; then
+            echo "e2e-reference: the suite was never launched (a pre-step refused); staying red." >&2
+            exit 34
+          fi
+          if [ "$LAUNCH_EXIT" != "0" ]; then
+            case "$LAUNCH_EXIT" in
+              2) echo "e2e-reference: the PR browser suite failed inside the guest (suite red).";;
+              3) echo "e2e-reference: launcher reported a preparation failure (exit 3).";;
+              4) echo "e2e-reference: launcher refused on a boundary/pin divergence (exit 4) — never run on an unverified environment.";;
+              5) echo "e2e-reference: launcher whole-wait deadline exceeded (exit 5) — visible timeout, never silent.";;
+              6) echo "e2e-reference: shared host heavy-test lease admission refused (exit 6) — an INFRASTRUCTURE failure (bounded admission wait expired behind another holder), not a product regression.";;
+              *) echo "e2e-reference: launcher exit $LAUNCH_EXIT (unclassified — treating as red).";;
+            esac
+            exit "$LAUNCH_EXIT"
+          fi
+          if [ "$VERIFIED" != "true" ]; then
+            echo "e2e-reference: launcher exited 0 but no verified diagnostics bundle was staged/uploaded — a green verdict without its evidence bundle is a launcher contract violation." >&2
+            exit 1
+          fi
+          if [ "$REPORT_PRESENT" != "true" ]; then
+            echo "e2e-reference: launcher exited 0 but the per-engine JSON report" >&2
+            echo "(reports/e2e-pr.json) was missing, unreadable, or cap-dropped — per-engine" >&2
+            echo "results are a ticket requirement, not optional. This is an infrastructure" >&2
+            echo "failure of this run (never a silent green); re-run the lane and investigate" >&2
+            echo "the uploaded bundle's cap-drop record if it repeats." >&2
+            exit 1
+          fi
+          echo "e2e-reference: shard complete — green inside the pinned guest; diagnostics verified; per-engine results recorded in the summary."
+
+  e2e-reference:
+    # THE REQUIRED CHECK (classic protection and the "main guardrails"
+    # ruleset both name it). `always()` is load-bearing: without it a red or
+    # cancelled shard would SKIP this job, and GitHub counts a skipped
+    # required check as passing.
+    # Green only when EVERY shard concluded green and the shard reports
+    # merge into one complete run: shards 1..n each present exactly once,
+    # no test in two shards (merge-shard-reports.mjs refuses otherwise).
+    needs: e2e-reference-shard
+    if: always()
+    runs-on: [self-hosted, lemcentre]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+      - name: Download the shard reports
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-reference-report-shard-*
+          path: .guest-shards
+      - name: Merge the shard reports into the PR-suite report
+        id: merge
+        if: always()
+        run: |
+          set -uo pipefail
+          NODE_BIN=node
+          if [ -x /opt/factory/node/bin/node ]; then NODE_BIN=/opt/factory/node/bin/node; fi
+          mkdir -p .guest-reports
+          mapfile -t reports < <(find .guest-shards -name e2e-pr.json -type f 2>/dev/null | sort)
+          code=0
+          "$NODE_BIN" ops/lemcentre-runner/merge-shard-reports.mjs \
+            --out .guest-reports/e2e-pr.json "${reports[@]}" || code=$?
+          if [ "$code" -eq 0 ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload the suite report
+        if: always() && steps.merge.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          # One per attempt: acceptance-style reads count attempts (#113).
+          name: e2e-reference-report-attempt-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: .guest-reports/e2e-pr.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Render per-engine results for the whole suite in the summary
+        if: always() && steps.merge.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          NODE_BIN=node
+          if [ -x /opt/factory/node/bin/node ]; then NODE_BIN=/opt/factory/node/bin/node; fi
+          {
+            echo "## e2e-reference (all shards merged)"
+            echo
+            echo '```'
+            "$NODE_BIN" scripts/summarize-e2e.mjs .guest-reports/e2e-pr.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Conclude honestly (green only when every shard is green and the shards add up)
+        if: always()
+        env:
+          SHARDS_RESULT: ${{ needs.e2e-reference-shard.result }}
+          MERGED: ${{ steps.merge.outputs.present }}
+        run: |
+          set -euo pipefail
+          if [ "$SHARDS_RESULT" != "success" ]; then
+            echo "e2e-reference: at least one shard did not conclude green ($SHARDS_RESULT) — see the shard jobs for the launcher exit." >&2
+            exit 1
+          fi
+          if [ "$MERGED" != "true" ]; then
+            echo "e2e-reference: every shard was green but their reports did not merge into one complete run" >&2
+            echo "(a shard report missing, repeated, or overlapping) — an infrastructure failure, never a silent green." >&2
+            exit 1
+          fi
+          echo "e2e-reference: every shard green inside the pinned guest; merged report covers the whole PR suite."
