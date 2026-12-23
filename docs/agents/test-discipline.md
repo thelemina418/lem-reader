@@ -1,24 +1,25 @@
 # Test discipline: shared machine
 
-For changes to runner authority, host/guest lease coordination or measurement acceptance, read the [approved Lemcentre migration plan](../specs/lemcentre-ci-migration.md). Cutover is pending: the Mac-specific operating rules below still apply to the current reference runner, not to a future Linux baseline.
+For changes to runner authority, host/guest lease coordination or measurement acceptance, read [ADR 0029](../adr/0029-linux-is-the-only-reference-platform.md) and the [Lemcentre migration spec](../specs/lemcentre-ci-migration.md).
 
 > On the Omarchy/Arch development box: the repo-local Node 22 pin, the runtime
 > preflight, the doctor, and the container three-engine lane (WebKit on Linux)
-> are documented in [docs/setup.md](../setup.md) (#253). The reference-Mac
-> CI gates and measurement budgets below are unchanged by that setup.
+> are documented in [docs/setup.md](../setup.md) (#253).
 
-The reference machine is not dedicated. The same Mac that runs these test suites also runs:
+The reference machine is not dedicated. Lemcentre, which runs these test suites, also runs:
 
-- this repo's self-hosted CI runner (`lem-reference`), executing the PR Playwright suite on every PR and push to `main`, and exhaustive three-engine coverage nightly on the `nightly` ref — dispatched by `nightly.yml` so its conclusions never attach to `main`'s SHA (see `CONTRIBUTING.md`, "CI runners");
+- this repo's self-hosted CI runner (`lemcentre`), executing the PR Playwright suite in a browser guest on every PR and push to `main`, and exhaustive three-engine coverage nightly on the `nightly` ref — dispatched by `nightly.yml` so its conclusions never attach to `main`'s SHA (see `CONTRIBUTING.md`, "CI runners");
 - often two to four concurrent T3 Code sessions in this or other repos, plus the user's browser and editor.
 
-Treat machine load as an input to every test decision.
+Treat machine load as an input to every test decision. The guest uses half of the machine's 12 logical CPUs, so heavy local work slows the gate, and the gate slows you.
+
+**On Lemcentre, agents run targeted specs only, without the heavy-test lease.** Full suites, container three-engine runs, and calibration or performance runs go to CI, or to Lemarchy on demand. Lemarchy never produces a required check.
 
 ## Check load before long test commands
 
-Run `uptime` first. A load average above ~6 on the 10-core reference box means contended (the `playwright.config.ts` worker-cap note records this same threshold as "ordinary multi-user load"). Under contention:
+Run `uptime` first. A load average above ~6 means contended (the `playwright.config.ts` worker-cap note records this same threshold as "ordinary multi-user load"). Under contention:
 
-- Expect 2–3x inflation on e2e runs and up to 10x on unit tests. Observed 2026-10-09: unit suite 25 s quiet vs 290–313 s contended; full e2e budget ≈10 min vs 15–25 min contended.
+- Expect 2–3x inflation on e2e runs and up to 10x on unit tests. Observed 2026-10-09 on the former 10-core Mac: unit suite 25 s quiet vs 290–313 s contended; full e2e budget ≈10 min vs 15–25 min contended.
 - Do not read a slow run as a code regression, and do not re-run it hoping for a different number — check `uptime` again instead.
 - Prefer `--project=chromium` and single-area specs while contended; the three-engine suite triples the load you add to an already loaded box.
 
@@ -27,8 +28,8 @@ Run `uptime` first. A load average above ~6 on the 10-core reference box means c
 - Single area: `npx playwright test tests/e2e/<area> --project=chromium`
 - Single spec: `npx playwright test tests/e2e/<area>/<spec>.spec.ts --project=chromium`
 - Unit: `npm run test:unit -- --run tests/unit/<area>` (whole suite baseline ≈25 s; minutes-long means contention — see above)
-- Use affected specs locally; include all three engines for layout, focus, selection, zoom, and reflow changes. CI supplies full functional-suite evidence. Run a local full suite only to investigate a suite-wide failure or when CI evidence is unavailable and comprehensive verification is needed.
-- Calibration and performance sampling use separate commands (`npm run calibrate`, `npm run perf`). Run them for measurement/pagination/font changes; nightly reference CI runs both with the existing thresholds.
+- Use affected specs locally; for layout, focus, selection, zoom, and reflow changes cover all three engines, leaving WebKit to CI when you are on Lemcentre. CI supplies full functional-suite evidence. Run a local full suite only to investigate a suite-wide failure or when CI evidence is unavailable and comprehensive verification is needed.
+- Calibration and performance sampling use separate commands (`npm run calibrate`, `npm run perf`). Run them for measurement/pagination/font changes; nightly CI runs both (`nightly-linux`). The performance budget only reports on Linux until a Linux budget is approved.
 - Large-library performance (spec #100): seed the deterministic heavy library and measure in Chromium. `npm run perf:library-nav` (report-only, not in CI) measures reader → library navigation; `npm run perf:review-panel` (report-only) measures opening the Annotations destination and a search keystroke on it; `npm run perf:page-turn` (report-only) measures page-turn latency in the annotated book-length article, paginated and scrolling; `npm run perf:selection-start` (report-only, #177) measures starting a pointer selection with the previous selection toolbar still up vs closed; `npm run perf:toc-panel` (report-only, #182) measures Contents panel open, entry jump and panel scroll on a synthetic 1,000-entry work (`LEM_PERF_BASE` measures a production build served by `vite preview`). `npm run perf:chapter-open-turns` (report-only, #204) opens a book chapter and times the first three page turns with no settle wait, and counts spurious repaginations and whole-library article reads. Seed, trace attribution, and how to add a measurement: [heavy-library-seed.md](heavy-library-seed.md).
 
 Cap test-command timeouts at 15 minutes. A run that outlives the documented budget signals contention, machine sleep, or a hang; investigate (`uptime`, `ps`) rather than wait out a larger timeout.
@@ -43,7 +44,7 @@ Same threshold: **load ≈6** (`uptime`), the worker cap's "loaded" point — th
 
 ## CI owns full-suite evidence when a PR is open
 
-The `e2e-reference` CI job runs the PR functional suite on this same box for every PR. With a PR open, check `gh run list` before launching a local full suite: if CI is mid-run, a local full run doubles the contention for both and duplicates evidence. Keep local runs targeted and let the gate gather the full-suite result.
+The `e2e-reference` CI jobs run the PR functional suite on this same box for every PR. With a PR open, check `gh run list` before launching a local full suite: if CI is mid-run, a local full run doubles the contention for both and duplicates evidence. Keep local runs targeted and let the gate gather the full-suite result.
 
 ## Firefox launch on macOS 27
 
@@ -65,21 +66,21 @@ A test that asserts a wall-clock budget on the page's main thread (a longtask or
 
 `npm run test:e2e:coverage` verifies discovery against the exhaustive configuration: every Chromium case must remain, and secondary-engine omissions must match reviewed files exactly. CI runs this check before browser execution. `npm run test:e2e` remains the exhaustive three-engine functional command for nightly/manual/release verification. CI uploads `.test-reports/functional.json` on success and failure so subsequent work can rank cases by duration. Compare timings on the same hardware and record machine load. `scripts/summarize-e2e.mjs` reports first-attempt and retry worker time separately — read flake retries as contention evidence, not suite cost. It also rolls outcomes up PER ENGINE (issue #254): unexpected/flaky/interrupted counts and actionable failure details per project, plus launch-failure classification, so one engine's passes cannot conceal another engine's failures.
 
-The reference jobs (`e2e-reference`, `exhaustive-reference`) share a job-level
-concurrency group and run serially; never dispatch a manual run while a PR
-gate is mid-flight expecting parallel capacity, and treat timings from any
-historical overlapping run as void.
+The PR gate's shards, `factory-validation` and `nightly-linux` all wait for
+the one `lemcentre` runner, so they run one at a time. A manual dispatch joins
+that queue and delays the next PR gate.
 
-## Heavy-test lease (reference Mac)
+## Heavy-test lease
 
-CI's reference jobs and local agent sessions share the reference Mac, and
-nothing serialized the local ones against each other or against CI. The
-heavy-test lease (issue #255) is that explicit coordination layer:
+CI's guests and local heavy commands share one machine. The heavy-test lease
+(issue #255) keeps them from overlapping: on Lemcentre the CI launcher takes
+it before it starts a guest. Targeted specs don't need it. For the rare heavy
+command the owner asks for on a shared machine:
 
 - `npm run lease:status` (or `node scripts/heavy-lease.mjs status`) prints
   lease ownership **and this host's identity + load average** — read it
-  before interpreting any timing, so Linux development-box load is never
-  mistaken for reference-Mac load (and vice versa).
+  before interpreting any timing, so one machine's load is never mistaken
+  for another's.
 - Wrap heavy commands: `node scripts/heavy-lease.mjs run --owner
 "<you>@<host>:<purpose>" -- npx playwright test tests/e2e/pagination
 --project=chromium`. The wrapper acquires, runs, and releases on exit and
@@ -110,9 +111,8 @@ heavy-test lease (issue #255) is that explicit coordination layer:
 - Contention and override never kill or preempt another session. An interrupted
   `run` cleans up only its own process group. Targeted lightweight work (unit
   tests, lint, single specs that are not heavy) stays possible beside a holder.
-  CI holds the lease during its heavy steps (see
-  `.github/workflows/ci.yml` + `evidence.yml`), which preserves — not
-  replaces — the existing job-level serialization and worker caps.
+  CI's launchers hold the lease while a guest runs
+  ([lemcentre-host-lease.md](../specs/lemcentre-host-lease.md)).
 
 The initial opt-outs remove 72 secondary-engine executions (2,424 exhaustive cases → 2,352 PR cases); the round-2 duration-evidence audit adds `library/browse-open.spec.ts` (82 executions total → 2,342 PR cases) and retained every other expensive spec as correctly conservative (see testing-coverage.md, "Classification round 2"). This conservative pass is not expected to achieve the under-ten-minute goal by itself; use duration evidence to prioritize further classification and readiness improvements. The pagination family's shared settle sleeps are replaced by the observable readiness helpers in `tests/e2e/pagination/_harness.ts` (see testing-coverage.md, "Observable readiness") — new pagination specs should use them instead of fixed settle waits.
 
