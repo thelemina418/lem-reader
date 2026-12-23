@@ -37,6 +37,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -342,6 +343,15 @@ export interface HighlightOverlayProviderProps {
    * always the latest API). See header comment "PARENT ACCESS".
    */
   apiRef?: MutableRefObject<HighlightOverlayValue | null>;
+  /**
+   * Reports how many highlights the provider holds, and how many of them
+   * could not be confidently relocated, whenever the set changes. What the
+   * PARENT renders from highlights must come through here, not through
+   * apiRef: highlights load asynchronously and re-render only the provider,
+   * so a parent reading the ref during its own render can miss them. Pass a
+   * stable function.
+   */
+  onHighlightCounts?: (total: number, unresolved: number) => void;
 }
 
 /**
@@ -376,6 +386,7 @@ export function HighlightOverlayProvider({
   highlightSlots,
   highlightBases,
   apiRef,
+  onHighlightCounts,
 }: HighlightOverlayProviderProps) {
   const state = useAnnotationState(article, {
     onStatusAnnounce,
@@ -705,6 +716,14 @@ export function HighlightOverlayProvider({
   if (apiRef) {
     apiRef.current = value;
   }
+
+  const { highlights } = state;
+  useEffect(() => {
+    onHighlightCounts?.(
+      highlights.length,
+      highlights.filter((h) => h.status !== "confident").length,
+    );
+  }, [highlights, onHighlightCounts]);
 
   return (
     <HighlightOverlayContext.Provider value={value}>{children}</HighlightOverlayContext.Provider>
