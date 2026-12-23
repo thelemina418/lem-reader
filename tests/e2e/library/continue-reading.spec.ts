@@ -86,12 +86,12 @@ const BOOK: Book = BookSchema.parse({
 /** Seed five articles and a book, all in progress (a position past the
  * opening), each read a minute apart so the order is fixed: cr-1 most
  * recent, the book last. */
-async function seedInProgressLibrary(page: Page): Promise<void> {
+async function seedInProgressLibrary(page: Page, now = new Date()): Promise<void> {
   await page.goto(`${BASE}/`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 10_000 });
   await seedStoreRows(page, "articles", [...ARTICLES, ...CHAPTERS]);
   await seedStoreRows(page, "books", [BOOK]);
-  const base = Date.now();
+  const base = now.getTime();
   const at = (minutesAgo: number) => new Date(base - minutesAgo * 60_000).toISOString();
   await seedStoreRows(page, "location", [
     ...ARTICLES.map((a, i) => ({
@@ -120,7 +120,12 @@ test.describe("Continue reading — every in-progress reading, rich cards (issue
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await seedInProgressLibrary(page);
+    // At noon, so that a minute ago is still "Today" when the suite runs just
+    // after midnight.
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    await page.clock.setFixedTime(noon);
+    await seedInProgressLibrary(page, noon);
     await expect(cards(page)).toHaveCount(6);
     await expect(
       section(page).getByRole("heading", { level: 2, name: /^Continue reading 6$/ }),

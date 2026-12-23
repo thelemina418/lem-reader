@@ -1051,15 +1051,16 @@ export function ArticleView({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [tocOpen]);
 
-  // Phase 5 Plan 05-03: the resolved-highlight count for the reader bar's
-  // Highlights and notes badge. Read from the apiRef bridge on each render
-  // and settled into state after commit (the provider renders after this
-  // route), so the badge follows highlight CRUD.
-  const highlightCount = highlightApiRef.current?.highlights.length ?? 0;
+  // The highlight counts behind the reader bar's Highlights and notes badge
+  // and the open-announce below. The provider reports them (onHighlightCounts)
+  // because highlights resolve asynchronously, after this route may have
+  // rendered for the last time.
   const [annotationCount, setAnnotationCount] = useState(0);
-  useEffect(() => {
-    setAnnotationCount(highlightCount);
-  }, [highlightCount]);
+  const [unresolvedHighlightsCount, setUnresolvedHighlightsCount] = useState(0);
+  const handleHighlightCounts = useCallback((total: number, unresolved: number) => {
+    setAnnotationCount(total);
+    setUnresolvedHighlightsCount(unresolved);
+  }, []);
 
   // Phase 5 Plan 05-04 (D5-04 / ANNO-07 — one-time open-announce): after the
   // eager batch-resolve completes on article open, count highlights that
@@ -1068,19 +1069,14 @@ export function ArticleView({
   // `.status` announce: "{N} highlight(s) couldn't be relocated." The guard
   // ref prevents re-announcing on every provider re-render (CRUD, debounced
   // note save, etc.) — the announce fires ONCE per article-open and is reset
-  // on article swap (the load effect below clears highlightApiRef.current).
+  // on article swap (by the load effect below).
   // The reader is NOT interrupted (the drawer does not auto-open); the
   // announce directs them to it (UI-SPEC §Interaction 30 / §Copywriting).
   const unresolvedAnnouncedRef = useRef(false);
-  const unresolvedHighlightsCount =
-    highlightApiRef.current?.highlights.filter((h) => h.status !== "confident").length ?? 0;
   useEffect(() => {
     if (unresolvedAnnouncedRef.current) return;
-    // Wait until the apiRef is populated AND has at least one unresolved
-    // highlight. The apiRef is null during loading + immediately after an
-    // article swap (the load effect clears it); the eager batch-resolve
-    // then populates it with the resolved set.
-    if (!highlightApiRef.current) return;
+    // Zero while loading and after an article swap (the load effect resets
+    // it); the eager batch-resolve then reports the resolved set.
     if (unresolvedHighlightsCount < 1) return;
     unresolvedAnnouncedRef.current = true;
     const formatter = new Intl.NumberFormat(navigator.language);
@@ -3009,6 +3005,7 @@ export function ArticleView({
     // on the [article] transition (Issue #9).
     setAnnotationAnnouncement(null);
     highlightApiRef.current = null;
+    handleHighlightCounts(0, 0);
     // Phase 5 Plan 05-04: reset the one-time unresolved-announce guard so
     // the new article's eager batch-resolve can fire its own "{N} couldn't
     // be relocated." announce if it has unresolved highlights.
@@ -3072,7 +3069,7 @@ export function ArticleView({
       cancelled = true;
     };
     // takePreparedChapter is stable (one cache per reader).
-  }, [articleId, articleReload, handoff, takePreparedChapter]);
+  }, [articleId, articleReload, handleHighlightCounts, handoff, takePreparedChapter]);
 
   // Plan 14-03 Task 2 (D14-02/D14-06/D14-07 — Pitfall 8) — the
   // per-destination title effect, keyed on ALL THREE truth inputs so
@@ -4926,6 +4923,7 @@ export function ArticleView({
         <HighlightOverlayProvider
           article={article}
           apiRef={highlightApiRef}
+          onHighlightCounts={handleHighlightCounts}
           onStatusAnnounce={setAnnotationAnnouncement}
           onStorageError={() => {
             /* STATE-05: annotation storage failure degrades gracefully —

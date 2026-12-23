@@ -431,6 +431,38 @@ test("the reader header's annotation count stays highlight-only while the review
   await expect(trigger).toHaveAttribute("aria-label", "Highlights and notes, 2");
 });
 
+test("the reader header's count arrives when highlights load after the page has settled", async ({
+  page,
+}) => {
+  await wipeDatabase(page);
+  await seedAndOpenReview(page, CORPUS_ROWS);
+
+  // Hold every read of the highlights store back until the reader is at rest,
+  // so nothing but the highlights themselves can bring the count in.
+  await page.evaluate(() => {
+    const success = Object.getOwnPropertyDescriptor(IDBRequest.prototype, "onsuccess")!;
+    Object.defineProperty(IDBRequest.prototype, "onsuccess", {
+      ...success,
+      set(this: IDBRequest, handler: ((event: Event) => void) | null) {
+        const { source } = this;
+        const store = source instanceof IDBIndex ? source.objectStore : source;
+        const held = store instanceof IDBObjectStore && store.name === "highlights";
+        success.set!.call(
+          this,
+          handler && held
+            ? (event: Event) => setTimeout(() => handler.call(this, event), 2_000)
+            : handler,
+        );
+      },
+    });
+  });
+
+  await page.goto(`${BASE}/#/article/${A_ID}`);
+  const trigger = page.getByRole("button", { name: /^Highlights and notes/ });
+  await expect(trigger).toHaveAttribute("aria-label", "Highlights and notes");
+  await expect(trigger).toHaveAttribute("aria-label", "Highlights and notes, 2");
+});
+
 // ── 8. Narrow screen + reflow proxy ────────────────────────────────────────
 
 test("narrow screen: the inline editor and its tag field wrap without overflow", async ({
