@@ -1,31 +1,13 @@
-# Hosted macOS shadow of the PR browser gate (issue #285).
-#
-# A DISTINCT, NON-AUTHORITATIVE producer. It runs the same PR suite as
-# ci.yml's e2e-reference (`npm run test:e2e:pr`, unchanged config, retries
-# and timeouts) on GitHub-hosted macOS, one job per engine. Same entry point,
-# only a project selector. The Mac (lem-reference) STAYS AUTHORITATIVE:
-#
-# - The check names are `e2e-hosted (<engine>)`, never `e2e-reference`, so
-#   neither protection layer (classic branch protection or ruleset
-#   27907308) can mistake them for the gate. They are not required checks;
-#   a red shadow job does not block a merge.
-# - pull_request only. Checks land on PR heads, never on main's SHA
-#   (issue #226: main's check-run surface stays exactly the gates).
-# - ci.yml, the Mac runner, factory-validation, nightly and evidence.yml
-#   are untouched.
-#
-# Purpose: same-revision comparison against e2e-reference on every PR until
-# the owner accepts or rejects routing the gate here. The acceptance
-# criteria and the cutover shape are in the PR that added this file.
-# Retire it by deleting this file.
-name: e2e-hosted-shadow
+# Hosted macOS evidence: the PR suite (`npm run test:e2e:pr`) on GitHub-hosted
+# macOS, one job per engine. Since the #3 cutover the gate runs on Linux, so
+# this is the only macOS/WebKit-on-Mac evidence. It is never a required check
+# and never runs per PR: evidence.yml calls it on the `nightly` ref, and it
+# can be dispatched on demand against any branch except main (#226).
+name: e2e-hosted-macos
 
 on:
-  pull_request:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,8 +15,9 @@ permissions:
 jobs:
   e2e-hosted:
     name: e2e-hosted (${{ matrix.project }})
+    if: github.ref_name != 'main'
     runs-on: macos-15
-    # Same per-job limit as e2e-reference. Trial 3 (run 44931256174) took
+    # Trial 3 (run 44931256174) took
     # 45 / 57 / 49 min for chromium / firefox / webkit.
     timeout-minutes: 90
     strategy:

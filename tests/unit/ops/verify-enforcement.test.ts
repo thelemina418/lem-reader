@@ -103,11 +103,14 @@ describe("mapWorkflows", () => {
     expect(producers.filter((p) => p.check === "e2e-reference")).toHaveLength(1);
   });
 
-  it("maps the real repository workflows: e2e-reference is the Mac producer today", () => {
+  it("maps the real repository workflows: e2e-reference is produced on lemcentre", () => {
     const producers = mapWorkflows(readWorkflowDir(REPO_WORKFLOWS));
     const e2e = producers.find((p) => p.check === "e2e-reference");
     expect(e2e?.workflow).toBe("ci.yml");
-    expect(e2e?.runsOn).toEqual(["self-hosted", "macOS", "reference"]);
+    expect(e2e?.runsOn).toEqual(["self-hosted", "lemcentre"]);
+    // Exactly one producer: a leftover Mac job would make routing ambiguous.
+    expect(producers.filter((p) => p.check === "e2e-reference")).toHaveLength(1);
+    expect(producers.some((p) => p.runsOn.includes("reference"))).toBe(false);
     const factory = producers.find((p) => p.check === "factory-validation");
     expect(factory?.workflow).toBe("factory-validation.yml");
     expect(factory?.runsOn).toEqual(["self-hosted", "lemcentre"]);
@@ -118,43 +121,38 @@ describe("mapWorkflows", () => {
 });
 
 describe("analyzeEnforcement (canonical state)", () => {
-  it("passes today's canonical state with the Mac producing e2e-reference", () => {
+  it("passes today's canonical state with lemcentre producing e2e-reference", () => {
     const report = analyzeEnforcement({
       ...canonicalInputs(),
       producers: mapWorkflows(readWorkflowDir(REPO_WORKFLOWS)),
-      expectLinux: false,
     });
     expect(report.findings.filter((f) => f.severity === "fail")).toEqual([]);
     expect(report.passed).toBe(true);
     expect(report.mapping["e2e-reference"]?.producer).toMatchObject({
       workflow: "ci.yml",
-      runsOn: ["self-hosted", "macOS", "reference"],
+      runsOn: ["self-hosted", "lemcentre"],
     });
   });
 
-  it("passes the post-cutover state only with expectLinux when e2e-reference runs on lemcentre", () => {
+  it("fails by default when a Mac runner produces e2e-reference again", () => {
     const linuxInputs = canonicalInputs();
-    const linuxProducers = mapWorkflows(readWorkflowDir(REPO_WORKFLOWS)).map((p) =>
-      p.check === "e2e-reference" ? { ...p, runsOn: ["self-hosted", "lemcentre"] } : p,
+    const macProducers = mapWorkflows(readWorkflowDir(REPO_WORKFLOWS)).map((p) =>
+      p.check === "e2e-reference" ? { ...p, runsOn: ["self-hosted", "macOS", "reference"] } : p,
     );
-    // Without the flag the Linux producer is flagged (cutover not yet asserted).
-    const preCutover = analyzeEnforcement({
-      ...linuxInputs,
-      producers: linuxProducers,
-      expectLinux: false,
-    });
-    expect(preCutover.passed).toBe(false);
+    const postCutover = analyzeEnforcement({ ...linuxInputs, producers: macProducers });
+    expect(postCutover.passed).toBe(false);
     expect(
-      preCutover.findings.some(
+      postCutover.findings.some(
         (f) => f.code === "producer-runs-on-mismatch" && f.check === "e2e-reference",
       ),
     ).toBe(true);
-    const postCutover = analyzeEnforcement({
+    // Pre-cutover revisions can still be read explicitly.
+    const preCutover = analyzeEnforcement({
       ...linuxInputs,
-      producers: linuxProducers,
-      expectLinux: true,
+      producers: macProducers,
+      expectLinux: false,
     });
-    expect(postCutover.passed).toBe(true);
+    expect(preCutover.passed).toBe(true);
   });
 });
 
