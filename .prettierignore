@@ -9,6 +9,7 @@
 # Generated / build output (mirrors eslint.config.js ignores)
 api/
 dist/
+.perf-build/
 .vercel/
 playwright-report/
 test-results/

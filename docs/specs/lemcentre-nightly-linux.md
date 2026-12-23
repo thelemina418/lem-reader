@@ -169,7 +169,8 @@ measurement workers** (`playwright.measurements.config.ts`'s `workers:
    in `verdicts/phases.json`.
 2. **calibrate**: `npm run calibrate` (the calibration harness +
    `fingerprint.compare.ts`).
-3. **perf**: `npm run perf` (the perf harness + `budget.compare.ts`).
+3. **perf**: `npm run perf` (the perf harness against a production bundle,
+   `playwright.perf.config.ts`, + `budget.compare.ts`).
 
 The comparisons run **guest-side against the committed baselines**
 (`tests/e2e/perf/budget.json`, `calibration/fingerprint.json`). The

@@ -34,7 +34,15 @@ export default [
     // is VENDORED agent tooling (third-party skill scripts, including a
     // minified UMD bundle) — never product source; linting it would fail on
     // upstream formatting and reformatting would break upstream diffs.
-    ignores: ["dist", "node_modules", "playwright-report", "api", ".vercel", ".github/skills"],
+    ignores: [
+      "dist",
+      ".perf-build",
+      "node_modules",
+      "playwright-report",
+      "api",
+      ".vercel",
+      ".github/skills",
+    ],
   },
   js.configs.recommended,
   {
