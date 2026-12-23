@@ -1,8 +1,8 @@
 # Reference CI migration to Lemcentre
 
-Status: approved design; implementation and cutover pending.
+Status: **cut over on 2026-12-22** (#3). `e2e-reference` is produced by the Lemcentre browser guest, `exhaustive-reference` is retired, and nothing routes to the Mac. Removing the Mac's runner registration is the owner's remaining step. The decision is [ADR 0029](../adr/0029-linux-is-the-only-reference-platform.md); the evidence is the [acceptance record](../verification/2026-11-18-284-acceptance-evidence.md) and the routing record at the end of this file.
 
-This document records the user-confirmed migration decisions. It authorizes the design, not a claim that infrastructure has changed or validation has passed. Existing Mac reference instructions remain operational until cutover.
+The rest of this document is the approved plan as it was written before the cutover. Statements that the Mac is authoritative, or that evidence is pending, describe that time.
 
 ## Goal and scope
 
@@ -72,3 +72,10 @@ After cutover, Lemcentre outages block merges until repaired. There is no automa
 Implementation spans this repository and the external factory infrastructure. Specify exact image construction, isolation mechanism, lease ownership/access, admission timeout, artifact bounds and rollback commands before their respective validation steps. These details must satisfy the approved requirements above; changes to the requirements return to the user.
 
 Acceptance evidence is **not yet collected**. Attach a verification record with candidate SHA, image/harness identity, VM profile, engine versions, unchanged budget identity, host-load evidence, run links, lifecycle/security proof, protection/routing checks and explicit acceptance/cutover approval. Do not mark migration complete from documentation alone. The harness and record format exist (issue #284): collect read-only with `ops/lemcentre-runner/acceptance-collect.mjs --sha <candidate-sha>` (never dispatches, never fabricates; exits non-zero while anything is missing), follow `ops/lemcentre-runner/acceptance-checklist.md` to run and judge the sequence, and present per the contract [lemcentre-acceptance.md](lemcentre-acceptance.md) — the committed record at `docs/verification/2026-11-18-284-acceptance-evidence.md` is the tool's own unfilled template render until then.
+
+## Routing record (#3, steps 6 and 7)
+
+- Routing landed in #272. That PR's own gate ran on Lemcentre: [run 51153255345](https://github.com/thelemina418/lem-reader/actions/runs/51153255345), three shards green, 2 h 12 min.
+- `verify-enforcement.mjs` passed from `main` after the merge: both protection layers unchanged, `e2e-reference` produced by `ci.yml` on `[self-hosted, lemcentre]`.
+- The new nightly ran on the branch before the merge: [run 51185604688](https://github.com/thelemina418/lem-reader/actions/runs/51185604688). Hosted Linux and macOS were green. `nightly-linux` completed with two WebKit failures, a product bug and a test bug, both addressed in #273.
+- The outage procedure is [lemcentre-runner-rollback.md](lemcentre-runner-rollback.md), rewritten around hosted macOS and not yet rehearsed.

@@ -1,5 +1,12 @@
 # Lemcentre nightly-equivalent Linux lane: the nightly shadow producer
 
+> **Authoritative since 2026-12-22 (#3 cutover).** The lane is now
+> `.github/workflows/nightly-linux.yml`, called by `evidence.yml` on the
+> `nightly` ref, and the Mac's `exhaustive-reference` is retired. The launcher
+> contract, exit codes, contention policy and evidence members below still
+> apply. Statements that the Mac is authoritative, that the lane is
+> dispatch-only or that the launcher is not deployed describe the shadow phase.
+
 Status: lem-reader integration implemented (issue #282); **the trusted
 `browser-nightly` launcher is not deployed** — its source landed with the
 lemfleet companion ticket (browser guest provisioning,

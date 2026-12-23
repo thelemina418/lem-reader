@@ -3,11 +3,10 @@
 How a fresh session (human or agent) runs this repo's tests on a shared
 development machine: a repo-local Node 22 pin, a fast runtime preflight, a
 one-shot environment doctor, and — for three-engine functional coverage on
-Linux — a version-matched Playwright container lane. The reference Mac's CI
-gates and measurement budgets are unchanged by any of this; this document
+Linux — a version-matched Playwright container lane. This document
 covers LOCAL execution only.
 
-For CI guest provisioning or reference-platform changes, follow the [approved Lemcentre migration plan](specs/lemcentre-ci-migration.md). That migration is pending; this local container lane is not itself the new authoritative CI environment.
+The authoritative CI environment is the browser guest on Lemcentre ([ADR 0029](adr/0029-linux-is-the-only-reference-platform.md)), not this container lane. On Lemcentre itself, agents run targeted specs only and leave container three-engine runs to CI or Lemarchy ([test discipline](agents/test-discipline.md)).
 
 ## Fresh session, 30 seconds
 
@@ -153,8 +152,8 @@ effective groups; newly added membership requires a new login session.
 
 ### Known Linux-WebKit engine divergences (record honestly, never exclude)
 
-The container's Linux WebKit is NOT behavior-identical to the macOS
-reference WebKit the functional specs were probed on. Known divergence
+Linux WebKit is NOT behavior-identical to the macOS WebKit the functional
+specs were first probed on. Known divergence
 (2026-11-04, issue #254 verification): `pagination/page-turn-focus-handoff`
 assumes WebKit "does NOT focus an activated button" (the macOS/Safari
 signature its handoff heals); Linux WebKit KEEPS focus on the button, so
@@ -194,7 +193,7 @@ installed test runner.
 
 ## Boundaries
 
-Linux WebKit evidence does not replace macOS Safari evidence; the reference
-Mac's CI gates (`e2e-reference`, nightly exhaustive, calibration/perf) remain
-authoritative. No dependency-version upgrades, global runtime changes, or
+Linux WebKit evidence does not replace macOS Safari evidence, which comes from
+the nightly `e2e-hosted-macos` job. CI's `e2e-reference` gate, in the
+Lemcentre browser guest, is authoritative over any local run. No dependency-version upgrades, global runtime changes, or
 system-library transplants are part of this setup.
