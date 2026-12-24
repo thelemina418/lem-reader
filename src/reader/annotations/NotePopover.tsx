@@ -40,6 +40,8 @@ import { hasNoteContent } from "../../annotations/noteText";
 // Issue #222 — the ONE color control: one wrapping row of slot pills (the named
 // color picker is gone — the slots are THE color vocabulary).
 import { HighlightSlotEntry } from "./HighlightSlotEntry";
+// CONTEXT.md "Slot tap" — the ONE digit→slot vocabulary (0 names slot 10).
+import { slotIndexFromDigit } from "./useSelectionToolbar";
 // Issue #198 — Edit slots… / New slot… (the ONE Settings-launch seam).
 import { useSlotEditing } from "./useSlotEditing";
 import { TagEntry } from "../TagEntry";
@@ -157,6 +159,14 @@ function focusNoteAtEnd(textarea: HTMLTextAreaElement | null): void {
 }
 
 /** Issue #261 — a field the panel's N must type into rather than act on. */
+/** The panel's letter keys and the footer button each one presses. */
+const PANEL_KEY_BUTTONS: Record<string, string> = {
+  a: "button.annotation-panel-adjust",
+  c: "button.annotation-panel-copy",
+  d: "button.annotation-panel-delete",
+  delete: "button.annotation-panel-delete",
+};
+
 function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || target.closest("input, textarea, select") !== null;
@@ -889,22 +899,32 @@ export function NotePopover(): React.ReactElement | null {
    *  panel dismissal: close the open tag field and return to + Tag; else
    *  cancel an inline delete confirmation (Keep's path). */
   const handleDialogKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
-    // Issue #261 — plain N outside a text field goes to the note: shown if
-    // hidden (Add note's path), focused, caret at the end; no "n" is typed.
-    // In a text field (note, tag input, slot name) N types as usual.
-    if (
-      (event.key === "n" || event.key === "N") &&
+    // CONTEXT.md "Annotation panel" — each action has a plain key, live only
+    // outside a text field (note, tag input, slot name types as usual) and
+    // never during the delete confirmation (only an explicit Delete answers
+    // it, so a repeated D or Delete cannot confirm).
+    const plainKey =
       !event.defaultPrevented &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
       !event.shiftKey &&
       !isTextEntry(event.target) &&
-      !isConfirmRef.current &&
-      !isUnresolved
-    ) {
+      !isConfirmRef.current;
+    // Issue #261 — N goes to the note: shown if hidden (Add note's path),
+    // focused, caret at the end; no "n" is typed.
+    if (plainKey && (event.key === "n" || event.key === "N") && !isUnresolved) {
       event.preventDefault();
       revealNote();
+      return;
+    }
+    // A slot's digit (a slot tap) and A / C / D / Delete press the very
+    // button they name, so each key does exactly what its button does and
+    // only while that button is offered (absent or disabled: nothing).
+    const target = plainKey && !event.repeat ? panelKeyTarget(event.key) : null;
+    if (target) {
+      event.preventDefault();
+      target.click();
       return;
     }
     if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -918,6 +938,18 @@ export function NotePopover(): React.ReactElement | null {
       keepHighlight();
     }
   };
+
+  /** The enabled button a panel key presses, or null (no such button). */
+  function panelKeyTarget(key: string): HTMLButtonElement | null {
+    const root = popoverRef.current;
+    if (!root) return null;
+    const slotIndex = slotIndexFromDigit(key);
+    const button =
+      slotIndex !== null
+        ? (root.querySelectorAll<HTMLButtonElement>(".highlight-slot-choice")[slotIndex] ?? null)
+        : root.querySelector<HTMLButtonElement>(PANEL_KEY_BUTTONS[key.toLowerCase()] ?? ":not(*)");
+    return button && !button.disabled ? button : null;
+  }
 
   /** Show the note (if hidden) and move focus into it, caret at the end —
    *  Add note and the panel's N share it. The rAF waits for the reveal's
@@ -1359,6 +1391,8 @@ export function NotePopover(): React.ReactElement | null {
                   text="Copy"
                   icon={<CopyIcon />}
                   compact
+                  className="annotation-panel-copy"
+                  shortcut="C"
                   disabled={working}
                   onActivate={() => void handleCopy()}
                 />
@@ -1373,6 +1407,7 @@ export function NotePopover(): React.ReactElement | null {
                     icon={<AdjustIcon />}
                     compact
                     className="annotation-panel-adjust"
+                    shortcut="A"
                     disabled={working}
                     onActivate={() => {
                       const highlightId = resolved.record.id;
@@ -1385,6 +1420,8 @@ export function NotePopover(): React.ReactElement | null {
                   text="Delete"
                   icon={<TrashIcon />}
                   className="annotation-panel-delete"
+                  shortcut="D"
+                  keyshortcuts="D Delete"
                   buttonRef={deleteButtonRef}
                   disabled={working}
                   onActivate={() => {
