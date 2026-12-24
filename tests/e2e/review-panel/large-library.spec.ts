@@ -43,15 +43,20 @@ async function openAnnotations(page: Page): Promise<number> {
   // The list draws in "Show more" batches; this file proves the whole long
   // list, so draw every batch first. The button is absent while rows are
   // still being checked (ReviewView `pending`), so its absence never means
-  // "all drawn" (issue #280): the row count decides, and each click waits
-  // for the button.
+  // "all drawn" (issue #280): the row count decides, and each press waits
+  // for the button. Pressed by key, not pointer: a pointer jumps to the end
+  // of a long list, where WebKit is still giving the skipped cards their
+  // real height, and the button can move between mouse down and mouse up.
   const more = page.locator(".review-show-more button");
   let drawn = BATCH;
   await expect(rows(page)).toHaveCount(drawn, { timeout: 60_000 });
   while (drawn < expected) {
-    await more.click();
+    await more.press("Enter");
+    const firstNew = rows(page).nth(drawn);
     drawn = Math.min(drawn + BATCH, expected);
     await expect(rows(page)).toHaveCount(drawn, { timeout: 60_000 });
+    // The list hands focus to the first new row; the next press takes it back.
+    await expect(firstNew.locator("a, button").first()).toBeFocused();
   }
   await expect(more).toHaveCount(0);
   // A long list: offscreen cards skip rendering — the path this file proves.
