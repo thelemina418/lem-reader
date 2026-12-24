@@ -2926,7 +2926,21 @@ export function ArticleView({
     [articleId, libraryStatus, snapshot, status],
   );
   const loadingCard = useLoadingCard(loadingBusy, articleId, loadingContext);
-  const loadingCardView = loadingCard ? <LoadingCard text={loadingCard.label.text} /> : null;
+  // Issue #280 — ONE element for the whole open. The loading screen and the
+  // reading surface are separate trees, so a card drawn inside each was torn
+  // down at the handover and drawn again: it faded in from nothing a second
+  // time, at another height. Both returns below render this same keyed
+  // element beside their <main>, so React keeps it (and its animations)
+  // across the handover; .reader-loading-overlay keeps it in one place.
+  const loadingCardView =
+    loadingCard !== null &&
+    status !== "error" &&
+    correctionEntry === null &&
+    printedEntry === null ? (
+      <div key="loading-card" className="reader-loading-overlay">
+        <LoadingCard text={loadingCard.label.text} />
+      </div>
+    ) : null;
 
   // Phase 4 Plan 04-05 (PAGE-04 + PAGE-09 — DiagnosticBus subscription) +
   // issue #240: subscribe to the SAME DiagnosticBus instance threaded from
@@ -4415,45 +4429,49 @@ export function ArticleView({
 
   if (status !== "ready" || !article) {
     return (
-      <main id="main">
-        {/* The article route's load region — the ONE StatusRegion primitive
+      <>
+        <main key="opening" id="main">
+          {/* The article route's load region — the ONE StatusRegion primitive
             (issue #98); the copy stays byte-stable ("Opening article…" /
             the couldn't-open error pair, pinned by component + e2e specs).
             Issue #96 deliberately leaves the ARTICLE route's copy
             unchanged — the library view's rename does not extend here. */}
-        {/* Issue #205 — while loading, the region is the open's one polite
+          {/* Issue #205 — while loading, the region is the open's one polite
             announcement (visually hidden; the card below is the visible,
             delayed, minimum-duration loading state). */}
-        <StatusRegion className={status === "loading" ? "visually-hidden" : undefined}>
-          {status === "loading" ? (
-            loadingCard?.where === "route" ? (
-              loadingCard.label.announcement
-            ) : null
-          ) : (
-            <>
-              {/* Plan 14-03 Task 3 (D14-06): gains ONLY tabIndex={-1} + the
+          <StatusRegion className={status === "loading" ? "visually-hidden" : undefined}>
+            {status === "loading" ? (
+              loadingCard?.where === "route" ? (
+                loadingCard.label.announcement
+              ) : null
+            ) : (
+              <>
+                {/* Plan 14-03 Task 3 (D14-06): gains ONLY tabIndex={-1} + the
                   focus ref — text and level byte-stable (period kept). */}
-              <h1 ref={errorH1Ref} tabIndex={-1}>
-                {starterRemoved ? "Getting Started is unavailable." : "Couldn't open this article."}
-              </h1>
-              <p>
-                {starterRemoved
-                  ? "You removed Getting Started from your library. Restore it to read it again."
-                  : "The article could not be loaded. Select it again from the list, or try a different article."}
-              </p>
-            </>
+                <h1 ref={errorH1Ref} tabIndex={-1}>
+                  {starterRemoved
+                    ? "Getting Started is unavailable."
+                    : "Couldn't open this article."}
+                </h1>
+                <p>
+                  {starterRemoved
+                    ? "You removed Getting Started from your library. Restore it to read it again."
+                    : "The article could not be loaded. Select it again from the list, or try a different article."}
+                </p>
+              </>
+            )}
+          </StatusRegion>
+          {readAloudContinuationPending && readAloudBar}
+          {starterRemoved && (
+            <RestoreStarterButton
+              onRestored={() => {
+                starterRestoreFocusRef.current = true;
+              }}
+            />
           )}
-        </StatusRegion>
-        {status === "loading" && loadingCardView}
-        {readAloudContinuationPending && readAloudBar}
-        {starterRemoved && (
-          <RestoreStarterButton
-            onRestored={() => {
-              starterRestoreFocusRef.current = true;
-            }}
-          />
-        )}
-      </main>
+        </main>
+        {loadingCardView}
+      </>
     );
   }
 
@@ -4805,9 +4823,7 @@ export function ArticleView({
         {loadingCard !== null &&
           !isPaginated &&
           correctionEntry === null &&
-          printedEntry === null && (
-            <div className="reader-cover reader-cover-fixed">{loadingCardView}</div>
-          )}
+          printedEntry === null && <div className="reader-cover reader-cover-fixed" />}
         {/* Plan 09-05 (D9-06, PORT-03): a SECOND visually-hidden polite
             region for the per-article highlights-export result ("Exported N
             highlights for this article." / "Export didn't complete."). Kept
@@ -5165,7 +5181,7 @@ export function ArticleView({
                             }
                           />
                           {(!surfacePrepared || loadingCard !== null) && (
-                            <div className="reader-cover">{loadingCardView}</div>
+                            <div className="reader-cover" />
                           )}
                           {chapterPrefetch.preparation}
                         </div>
@@ -5341,15 +5357,16 @@ export function ArticleView({
                 Plan 13-09 (G4): a calm placeholder inside the REAL page
                 viewport — the frame rides the pinned .paginated-surface
                 geometry already applied to the <article>. Issue #205: the
-                placeholder is the page's own paper (.reader-cover), carrying
-                the delayed loading card; the open is announced once by the
-                route's loading region. Placeholder cannot wedge: a
+                placeholder is the page's own paper (.reader-cover), under
+                the delayed loading card (loadingCardView); the open is
+                announced once by the route's loading region. Placeholder
+                cannot wedge: a
                 measurement failure/oversize emits dom-fallback → the session
                 override flips to scrolling → this branch unmounts and the
                 banner discloses the mode change.
               */}
                         <div className="page-viewport">
-                          <div className="reader-cover">{loadingCardView}</div>
+                          <div className="reader-cover" />
                         </div>
                       </>
                     ) : (
@@ -5662,6 +5679,7 @@ export function ArticleView({
         {/* #98 — the Correction view is not a reading mode: no read-aloud. */}
         {correctionEntry === null && printedEntry === null && readAloudBar}
       </main>
+      {loadingCardView}
     </>
   );
 }

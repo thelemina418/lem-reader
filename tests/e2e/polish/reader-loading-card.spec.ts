@@ -78,6 +78,10 @@ function announced(page: Page): Promise<string[]> {
 async function openThenHold(page: Page, fromId: string, toId: string): Promise<void> {
   await page.goto(`${BASE}/#/article/${fromId}`);
   await waitForPaginationSettled(page);
+  // A slow first open shows a card of its own, and keeps it up for its
+  // minimum time after the pages settle. Let it go first, or the assertions
+  // can find that card just before it is removed (issue #280).
+  await expect(page.locator(".reader-loading-card")).toHaveCount(0);
   await holdArticleLoad(page, toId);
   await recordAnnouncements(page);
   await page.evaluate((id) => {
@@ -142,6 +146,45 @@ test("the leaves turn in the theme's ink", async ({ page }) => {
   );
   expect(style.color).toBe(ink);
   await releaseArticleLoad(page);
+});
+
+// Issue #280 — the loading screen and the page are separate trees. The card
+// used to be drawn in each, so the handover replaced it: it faded in from
+// nothing again, at another height.
+test("the card is one element, in one place, from the loading screen to the page", async ({
+  page,
+}) => {
+  const [, second, third] = CHAPTER_BOOK_CHAPTERS;
+  await openThenHold(page, third!.id, second!.id);
+  await expect(page.locator(".reader-loading-card")).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as { __cards: Set<Element>; __spots: Set<string> };
+    w.__cards = new Set();
+    w.__spots = new Set();
+    const record = () => {
+      const card = document.querySelector(".reader-loading-card");
+      if (!card) return;
+      w.__cards.add(card);
+      const { left, top } = card.getBoundingClientRect();
+      const screen = document.querySelector(".reader-cover") ? "page" : "loading screen";
+      w.__spots.add(`${screen}: ${Math.round(left)},${Math.round(top)}`);
+    };
+    record();
+    new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
+  });
+  await releaseArticleLoad(page);
+  await waitForPaginationSettled(page);
+  await expect(page.locator(".reader-loading-card")).toHaveCount(0);
+
+  const seen = await page.evaluate(() => {
+    const w = window as unknown as { __cards: Set<Element>; __spots: Set<string> };
+    return { cards: w.__cards.size, spots: [...w.__spots] };
+  });
+  // Seen on both screens, so the handover really was observed…
+  expect(seen.spots.map((spot) => spot.split(":")[0])).toEqual(["loading screen", "page"]);
+  // …as the same element, which never moved.
+  expect(seen.cards).toBe(1);
+  expect(new Set(seen.spots.map((spot) => spot.split(": ")[1])).size).toBe(1);
 });
 
 test("under reduced motion the pages stay still and only a gentle fade remains", async ({
