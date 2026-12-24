@@ -242,6 +242,13 @@ export class ReadAloudEngine {
     return this.voiceURI;
   }
 
+  /** Issue #279 — where a Retry resumes: the start of the first unheard
+   * chunk. The engine owns this answer because the page's own position can
+   * move under a failed session. Null when nothing is left to hear. */
+  getResumeOffset(): number | null {
+    return this.chunks[this.nextChunkIndex]?.startGrapheme ?? null;
+  }
+
   /**
    * Play from a canonical grapheme offset (the reader's current location).
    * Paused → resume; playing → no-op; stopped OR FAILED → a fresh session

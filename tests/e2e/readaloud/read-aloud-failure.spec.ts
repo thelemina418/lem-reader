@@ -21,9 +21,16 @@
 // stub + openArticle (goto BASE + library h1 wait + raw IndexedDB
 // clear-rows + the fake speech install).
 import { test, expect, type Page } from "@playwright/test";
-import { openArticle, playAndAwaitProbe, pressReadAloudEntry } from "./_harness";
+import {
+  openArticle,
+  playAndAwaitProbe,
+  pressReadAloudEntry,
+  READALOUD_ARTICLE,
+  readLocationOffset,
+} from "./_harness";
 import type { SpeechMode } from "./_speech";
-import { START_FAILURE_MESSAGE } from "../../../src/readaloud/engine";
+import { markPaginationEpoch, waitForRepagination } from "../pagination/_harness";
+import { PLAYBACK_FAILURE_MESSAGE, START_FAILURE_MESSAGE } from "../../../src/readaloud/engine";
 
 type SpokenRecord = { text: string; volume: number; done: boolean; cancelled: boolean };
 
@@ -151,6 +158,44 @@ test.describe("Issue #167 — the recoverable read-aloud failure", () => {
     const resumed = after.slice(before.length);
     expect(resumed.length).toBeGreaterThanOrEqual(1);
     expect(resumed[0]).toBe(before[1]); // chunk 2: the first failed-then-unheard chunk
+  });
+
+  // Issue #279 — the order that restarted the article: the failure bar resizes
+  // the page, the reflow lands, and only then is Retry pressed. The resize here
+  // makes that reflow certain instead of leaving it to load.
+  test("a reflow after the failure moves neither the saved place nor where Retry resumes", async ({
+    page,
+  }) => {
+    await openArticle(page, "dies-after-first");
+    const bar = page.locator(".readaloud-bar");
+    await pressReadAloudEntry(page);
+    await expect
+      .poll(async () => audibleTexts(await spokenRecords(page)).length, { timeout: 10_000 })
+      .toBe(1);
+    await page.evaluate(() => {
+      (window as unknown as { __speechFire: (event: string) => void }).__speechFire("end");
+    });
+    await expect(bar.locator(".readaloud-failure")).toHaveText(PLAYBACK_FAILURE_MESSAGE, {
+      timeout: 30_000,
+    });
+    const before = audibleTexts(await spokenRecords(page));
+    expect(before).toHaveLength(2);
+
+    await markPaginationEpoch(page);
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: viewport.width - 120, height: viewport.height - 120 });
+    await waitForRepagination(page);
+
+    // The pending save is flushed as if the reader left the page now. The
+    // heard chunk opens the article, so its length is the listened offset.
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await setMode(page, "word");
+    await bar.getByRole("button", { name: "Retry" }).click();
+    await expect
+      .poll(async () => audibleTexts(await spokenRecords(page)).length)
+      .toBeGreaterThan(before.length);
+    expect(audibleTexts(await spokenRecords(page))[before.length]).toBe(before[1]);
+    expect(await readLocationOffset(page, READALOUD_ARTICLE.id)).toBe(before[0]!.length);
   });
 });
 

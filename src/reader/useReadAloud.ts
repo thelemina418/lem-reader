@@ -9,8 +9,9 @@
 // Issue #167 — a DETECTED failure keeps the transport usable: the failure
 // copy surfaces as `failure` (the bar's visible line) while the engine sits
 // on "failed"; play() from there IS Retry — a fresh engine, settings read
-// fresh, and the start offset read live from the host (the preserved
-// listened position — a failure never rewinds or skips).
+// fresh, and the start offset taken from the failed engine: the first
+// unheard chunk (issue #279), never the page's position, which a reflow or
+// a scroll can move while the failure is on screen.
 //
 // Discipline mirrors the sibling hooks (useScrollSave/useReadingSession):
 // latest-handler refs so callbacks stay stable, no focus movement anywhere
@@ -231,6 +232,8 @@ export function useReadAloud(
   const articleRef = useRef(article);
   articleRef.current = article;
   const engineRef = useRef<ReadAloudEngine | null>(null);
+  /** The article text the current engine's offsets belong to. */
+  const engineArticleRef = useRef<CanonicalArticle | null>(null);
   /** Issue #239 — the authorized whole-book continuation, set when the
    * finish handler says "continue": the finished session's resolved voice
    * + probed follow level, consumed exactly once by continueFromHandoff()
@@ -268,7 +271,8 @@ export function useReadAloud(
    * Play press and the whole-book handoff arrival. Builds the fresh engine
    * (voice/rate read fresh from settings; a stored voice that no longer
    * resolves degrades to the platform default with the honest line) and
-   * starts at the host's live anchor. A still-authorized continuation is
+   * starts at the host's live anchor — or, for a Retry, at the failed
+   * engine's first unheard chunk. A still-authorized continuation is
    * consumed here: its level seeds the new session (carried to the engine,
    * which skips the probe only when the SAME voice resolves); without one
    * the session probes from scratch. False when there is no article.
@@ -285,6 +289,13 @@ export function useReadAloud(
     }
     const carried = continuationRef.current;
     cancelContinuation();
+    // Issue #279 — read BEFORE teardown. A text replaced since the failure
+    // (a correction) has other offsets: the host's anchor stands in.
+    const failedEngine = engineRef.current;
+    const resumeOffset =
+      failedEngine?.getState() === "failed" && engineArticleRef.current === currentArticle
+        ? failedEngine.getResumeOffset()
+        : null;
     teardown();
     // A fresh session shows the floor until its probe resolves; a whole-
     // book handoff's carried level corrects it SYNCHRONOUSLY — the engine
@@ -297,7 +308,7 @@ export function useReadAloud(
     // first frame — the probe window included — and the first progress
     // event refines it to the speaking chunk.
     setFollowLevel(FOLLOW_LEVEL_FLOOR);
-    const startOffset = handlersRef.current.getStartOffset();
+    const startOffset = resumeOffset ?? handlersRef.current.getStartOffset();
     setProgressOffset(startOffset);
     // Issue #58 — continuous reading stops at the end of the main text; a
     // session started inside a note reads that note only (the notes are
@@ -357,10 +368,11 @@ export function useReadAloud(
       },
     });
     engineRef.current = nextEngine;
-    // The ONLY starts are Play and an authorized handoff arrival, and both
-    // begin at the reader's current position — read live through the host's
-    // getter (the arriving chapter's reset anchor IS its start).
-    nextEngine.play(handlersRef.current.getStartOffset());
+    engineArticleRef.current = currentArticle;
+    // Play and an authorized handoff arrival begin at the reader's current
+    // position (the arriving chapter's reset anchor IS its start); a Retry
+    // begins at the first unheard chunk.
+    nextEngine.play(startOffset);
     setState("playing");
     return true;
   }, [teardown, cancelContinuation]);
@@ -373,8 +385,7 @@ export function useReadAloud(
     // A detected failure is RETRY (issue #167): fall through to the fresh-
     // session path below — a new engine, the voice/rate read fresh from
     // settings (a voice picked from the failure state's picker applies), and
-    // the start offset read live from the host (the preserved listened
-    // position — the anchor never rewound during the failed session).
+    // the start offset taken from the failed engine (issue #279).
     // Resume the paused session first — a second Play never restarts speech.
     const existing = engineRef.current;
     if (existing && existing.getState() === "paused") {
