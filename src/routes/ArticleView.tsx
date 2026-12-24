@@ -1438,7 +1438,12 @@ export function ArticleView({
         cause === "layout" &&
         article !== null &&
         currentAnchorOffsetRef.current === endPinOffset(article);
-      if (!preserveCompletion) {
+      // Issue #279 — the failure bar resizes the page, and that reflow would
+      // replace the listened position with the page's start, in the anchor
+      // and in the saved location. The bar says "Your place is saved".
+      const preserveFailedPlace = cause === "layout" && readAloudStateRef.current === "failed";
+      const preservePosition = preserveCompletion || preserveFailedPlace;
+      if (!preservePosition) {
         currentAnchorOffsetRef.current = offset;
         lastPreciseAnchorRef.current = offset;
       }
@@ -1491,7 +1496,7 @@ export function ArticleView({
       // turns save normally again. Issue #167 — a FAILED session has ended
       // (the bar keeps showing Retry), so manual navigation saves again
       // exactly as when stopped.
-      if (!preserveCompletion && !transportIsActive(readAloudStateRef.current)) {
+      if (!preservePosition && !transportIsActive(readAloudStateRef.current)) {
         recordProgress(offset);
       }
       // Plan 12-06 (D12-05): mirror the committed page state (the handle reads
