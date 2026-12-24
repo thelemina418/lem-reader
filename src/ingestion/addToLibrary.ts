@@ -18,12 +18,13 @@
 //     assets ride ONE save call (LibrarySource.save's atomic upsert /
 //     booksStore.saveBook's one transaction) — a saved item is always
 //     complete.
-//   - The outcome union (saved-article / saved-book / refused) is the
-//     whole policy surface: the service NEVER throws for policy reasons.
-//     An IngestionError passes its typed reason through; any other throw
-//     (file read, JSON parse, ZodError, unexpected client bug) surfaces
-//     as the server-error catch-all, exactly like the dialog's old
-//     catch blocks.
+//   - The outcome union (saved-article / saved-book / refused / failed) is
+//     the whole policy surface: the service NEVER throws for policy reasons.
+//     An IngestionError passes its typed reason through; the browser's
+//     storage failing is `failed` (issue #250 — an Error, not a Refusal);
+//     any other throw (file read, JSON parse, ZodError, unexpected client
+//     bug) surfaces as the server-error catch-all. outcomeOfThrow is the one
+//     home of that rule.
 //
 // Threat register:
 //   - T-16-04 (dedupe-refuse regression) → the single saveArticle/
@@ -56,6 +57,7 @@ import { dexieLibrarySource } from "./LibrarySource";
 import { hasBook, saveBook } from "../persistence/booksStore";
 import type { BookAsset } from "../persistence/booksStore";
 import type { KeptFileRecordRow } from "../persistence/db";
+import { isLocalStorageFailure } from "../persistence/errors";
 import { keptFileRow, pdfFingerprint, sourceFingerprintOf } from "../persistence/keptFilesStore";
 import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
@@ -153,6 +155,9 @@ export type SavedBookResult = {
   firstChapterArticleId?: string;
 };
 
+/** AddToLibraryFailure — a failed add: an Error, never a refusal reason. */
+export type AddToLibraryFailure = { outcome: "failed"; cause: "storage" };
+
 /**
  * AddToLibraryOutcome — the navigation-ready result of one submission.
  * - `saved-article` → the caller shows the saved-result screen (issue #112):
@@ -173,10 +178,14 @@ export type SavedBookResult = {
  *   inline adder (Discover's + affordance) offer "Open" on the existing
  *   row; it never re-saves, never overwrites, and is absent for refusals
  *   where no id is known.
+ * - `failed` → the operation failed, though the content was fine (issue
+ *   #250). `cause: "storage"`: the browser's storage refused, and nothing was
+ *   added. The caller renders STORAGE_SAVE_FAILED_COPY.
  */
 export type AddToLibraryOutcome =
   | SavedArticleResult
   | SavedBookResult
+  | AddToLibraryFailure
   | {
       outcome: "refused";
       reason: IngestionFailureReason;
@@ -241,6 +250,15 @@ function withTags<T extends { tags?: string[] }>(record: T, tags: readonly strin
   return cleaned.length > 0 ? { ...record, tags: cleaned } : record;
 }
 
+/** outcomeOfThrow — what a throw anywhere in the add flow means to the reader. */
+function outcomeOfThrow(
+  e: unknown,
+): AddToLibraryFailure | { outcome: "refused"; reason: IngestionFailureReason } {
+  if (e instanceof IngestionError) return { outcome: "refused", reason: e.reason };
+  if (isLocalStorageFailure(e)) return { outcome: "failed", cause: "storage" };
+  return { outcome: "refused", reason: "server-error" };
+}
+
 /**
  * addToLibrary — the ONE ingest-and-persist policy. One call per dialog
  * submission arm; never throws for policy reasons (see AddToLibraryOutcome).
@@ -273,10 +291,7 @@ export async function addToLibrary(
     }
     return await saveArticle(await ingestArticleInput(input), tags);
   } catch (e) {
-    return {
-      outcome: "refused",
-      reason: e instanceof IngestionError ? e.reason : "server-error",
-    };
+    return outcomeOfThrow(e);
   }
 }
 
@@ -483,7 +498,7 @@ export interface PreparedFile {
 
 export type PrepareOutcome =
   | { outcome: "prepared"; prepared: PreparedFile }
-  | Extract<AddToLibraryOutcome, { outcome: "refused" }>;
+  | Extract<AddToLibraryOutcome, { outcome: "refused" | "failed" }>;
 
 /**
  * prepareFile — read a PDF (as an article or a book) or an EPUB for
@@ -536,10 +551,7 @@ export async function prepareFile(file: File, asBook: boolean): Promise<PrepareO
       },
     };
   } catch (e) {
-    return {
-      outcome: "refused",
-      reason: e instanceof IngestionError ? e.reason : "server-error",
-    };
+    return outcomeOfThrow(e);
   }
 }
 

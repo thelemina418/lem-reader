@@ -812,6 +812,28 @@ describe("AddDialog (16-02 Task 2)", () => {
   });
 });
 
+// ── The browser's storage refuses the save (issue #250) ─────────────────────
+describe("AddDialog — a failed library save", () => {
+  it("shows the storage Error in the status region, stays open and keeps the input", async () => {
+    const user = userEvent.setup();
+    ingestUrlMock.mockResolvedValue({ article: sampleArticle(), assets: [] } as never);
+    hasMock.mockResolvedValue(false);
+    saveMock.mockRejectedValue(new DOMException("refused", "QuotaExceededError"));
+    const { onSaved, onQuietSave } = renderDialog();
+
+    const urlInput = screen.getByRole("textbox", { name: "Add by URL" });
+    await user.type(urlInput, "https://example.com/article");
+    await user.click(screen.getByRole("button", { name: /^add$/i }));
+
+    const line = await screen.findByText(/couldn't save this in this browser's storage/);
+    expect(line.closest("[role='status']")).not.toBeNull();
+    expect(screen.queryByText(/something went wrong/i)).toBeNull();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onQuietSave).not.toHaveBeenCalled();
+    expect((urlInput as HTMLInputElement).value).toBe("https://example.com/article");
+  });
+});
+
 // ── The remembered "Open after adding" checkbox (issue #163) ─────────────────
 // The preference governs the success landing for EVERY source arm. The
 // checkbox is a native control with a wrapped label (accessible name +

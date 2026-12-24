@@ -144,6 +144,14 @@ describe("AddDialog — import into a collection (issue #15)", () => {
     expect(events).toEqual([]);
   });
 
+  it("a failed library save shows the storage Error in the dialog and adds nothing", async () => {
+    importMock.mockResolvedValue({ outcome: "failed", cause: "storage" });
+    renderInCollectionMode();
+    await submitUrl();
+    await screen.findByText(/couldn't save this in this browser's storage/);
+    expect(events).toEqual([]);
+  });
+
   it("a library refusal keeps the calm refusal copy in the dialog and adds nothing", async () => {
     importMock.mockResolvedValue({ outcome: "refused", reason: "server-error" });
     renderInCollectionMode();

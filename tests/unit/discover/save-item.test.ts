@@ -109,6 +109,14 @@ describe("saveFeedItem — the + press policy", () => {
     }
   });
 
+  it("a failed library save passes through as a failure, not a refusal", async () => {
+    addToLibraryMock.mockResolvedValue({ outcome: "failed", cause: "storage" });
+    expect(await saveFeedItem("https://example.com/x")).toEqual({
+      outcome: "failed",
+      cause: "storage",
+    });
+  });
+
   it("the impossible saved-book arm throws the invariant (unreachable for a url ingest)", async () => {
     addToLibraryMock.mockResolvedValue({
       outcome: "saved-book",

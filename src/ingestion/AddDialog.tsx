@@ -96,7 +96,12 @@ import { EPUB_MAX_BYTES, MAX_PASTED_TRANSCRIPT_CHARS, PDF_MAX_BYTES } from "./ty
 // dialog consumes the same export the retired control did (no fork — the
 // byte-pinned DOC-06 catalog is load-bearing surface). Issue #163 — the
 // D12-11 skip sentence (skippedChaptersCopy) rides the same copy home.
-import { mapReasonToCopy, pdfTooLargeCopy, skippedChaptersCopy } from "./ingestCopy";
+import {
+  STORAGE_SAVE_FAILED_COPY,
+  mapReasonToCopy,
+  pdfTooLargeCopy,
+  skippedChaptersCopy,
+} from "./ingestCopy";
 // Issue #4 — the ingest-and-persist policy service; ONE call per
 // submission arm.
 import { addToLibrary, prepareFile } from "./addToLibrary";
@@ -626,6 +631,13 @@ export function AddDialog({
     if (outcome.outcome === "refused") {
       setStatus("error");
       setMessage(mapReasonToCopy(outcome.reason));
+      return;
+    }
+    // Issue #250 — an Error, not a refusal: the browser's storage failed.
+    // The dialog stays as it does after a refusal.
+    if (outcome.outcome === "failed") {
+      setStatus("error");
+      setMessage(STORAGE_SAVE_FAILED_COPY);
       return;
     }
     // Issue #15 — the collection-destination outcomes. Already in this

@@ -27,7 +27,7 @@
 // survive navigation and export/import; unresolved links still use the
 // guarded pipeline rather than guessing redirects in the view.
 import { dexieLibrarySource } from "../ingestion/LibrarySource";
-import { addToLibrary } from "../ingestion/addToLibrary";
+import { addToLibrary, type AddToLibraryFailure } from "../ingestion/addToLibrary";
 import type { CanonicalArticle } from "../content/schema";
 import type { IngestionFailureReason } from "../ingestion/types";
 
@@ -44,6 +44,7 @@ export type SaveItemOutcome = (
       articleId?: string;
     }
   | { outcome: "refused"; reason: IngestionFailureReason }
+  | AddToLibraryFailure
 ) & { sourceAliasError?: true };
 
 /**
@@ -53,6 +54,7 @@ export type SaveItemOutcome = (
  */
 export async function saveFeedItem(link: string): Promise<SaveItemOutcome> {
   const outcome = await addToLibrary({ kind: "url", url: link });
+  if (outcome.outcome === "failed") return outcome;
   const articleId =
     outcome.outcome === "saved-article"
       ? outcome.articleId
