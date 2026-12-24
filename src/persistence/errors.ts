@@ -15,6 +15,9 @@
 // plain strings). A3: behavior (catch + classify + fall back) is robust to
 // exact name drift; this classifier never throws — unknown names route to the
 // conservative "unavailable" branch so the reader is never blocked.
+//
+// isIndexedDbFailure answers a different question for the add flow (issue
+// #250): whether an unknown throw came from storage at all.
 
 import Dexie from "dexie";
 
@@ -53,10 +56,12 @@ export function isQuota(e: unknown): boolean {
 
 /**
  * DOMException names that come from IndexedDB when Dexie hands the browser's
- * own exception through. NotFoundError, NotReadableError, AbortError and
- * TimeoutError are left out on purpose: a picked file that can't be read and
- * an aborted request throw those too. When IndexedDB raises them, Dexie
- * rethrows them as its own errors, which isLocalStorageFailure recognizes.
+ * own exception through. NotFoundError, AbortError and TimeoutError are left
+ * out on purpose: a picked file that is gone and an aborted request throw
+ * those too, and when IndexedDB raises them Dexie rethrows them as its own
+ * errors, which isIndexedDbFailure recognizes. NotReadableError is left out
+ * for the same reason, but Dexie does not wrap it, so the rare one IndexedDB
+ * raises is not recognized as a storage failure.
  */
 const INDEXEDDB_EXCEPTION_NAMES = new Set([
   "UnknownError",
@@ -79,7 +84,7 @@ const DexieError = (Dexie as unknown as { DexieError: new () => Error }).DexieEr
  * failed. Unlike classifyStorageError, which assumes a storage error, this
  * decides whether an unknown throw is one (issue #250).
  */
-export function isLocalStorageFailure(e: unknown): boolean {
+export function isIndexedDbFailure(e: unknown): boolean {
   if (e instanceof DexieError) return true;
   return e instanceof DOMException && INDEXEDDB_EXCEPTION_NAMES.has(e.name);
 }

@@ -735,8 +735,9 @@ export function AddDialog({
   /**
    * submit — the ONE service dispatch every arm calls: the plain library
    * add, or (issue #15) the import-into-collection composition when the
-   * dialog was opened from a collection. Both return a refusal of the same
-   * shape, so refusal copy and the transcript fallback are unchanged.
+   * dialog was opened from a collection. Both return a refusal, and a
+   * failed save, of the same shape, so the copy and the transcript fallback
+   * are unchanged.
    */
   async function submit(
     input: AddToLibraryInput,
@@ -951,7 +952,8 @@ export function AddDialog({
   /**
    * saveReview — Issue #208: save the reviewed file, with the reader's
    * edits ("Add") or the defaults ("Add now"). An edit that can't be kept
-   * reliably is said before anything saves; a refusal keeps the review open.
+   * reliably is said before anything saves; a refusal or a failed
+   * save keeps the review open.
    */
   async function saveReview(edits: ReviewEdits) {
     if (review === null || status === "submitting") return;

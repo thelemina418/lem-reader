@@ -20,7 +20,8 @@
 //      not the link spelling (a redirect alias lands on the same id).
 //   3. The outcome union is the whole policy surface: never throws for
 //      policy reasons (addToLibrary folds every policy failure into
-//      `refused`); the view renders copy from it only.
+//      `refused`, and a storage failure into `failed`);
+//      the view renders copy from it only.
 //
 // Saved-state derivation uses the canonical source URL and previously
 // resolved input URLs. These aliases are local provenance metadata and

@@ -57,7 +57,7 @@ import { dexieLibrarySource } from "./LibrarySource";
 import { hasBook, saveBook } from "../persistence/booksStore";
 import type { BookAsset } from "../persistence/booksStore";
 import type { KeptFileRecordRow } from "../persistence/db";
-import { isLocalStorageFailure } from "../persistence/errors";
+import { isIndexedDbFailure } from "../persistence/errors";
 import { keptFileRow, pdfFingerprint, sourceFingerprintOf } from "../persistence/keptFilesStore";
 import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
@@ -255,7 +255,7 @@ function outcomeOfThrow(
   e: unknown,
 ): AddToLibraryFailure | { outcome: "refused"; reason: IngestionFailureReason } {
   if (e instanceof IngestionError) return { outcome: "refused", reason: e.reason };
-  if (isLocalStorageFailure(e)) return { outcome: "failed", cause: "storage" };
+  if (isIndexedDbFailure(e)) return { outcome: "failed", cause: "storage" };
   return { outcome: "refused", reason: "server-error" };
 }
 
