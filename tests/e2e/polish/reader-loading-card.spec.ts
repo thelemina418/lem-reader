@@ -89,6 +89,42 @@ async function openThenHold(page: Page, fromId: string, toId: string): Promise<v
   }, toId);
 }
 
+interface CardRecord {
+  cards: Set<Element>;
+  screens: Set<string>;
+  tops: Set<number>;
+}
+
+/** Record every loading card element drawn from now on, the screens it was
+ * seen on, and its height on the page. */
+async function recordCards(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: CardRecord = { cards: new Set(), screens: new Set(), tops: new Set() };
+    (window as unknown as { __cards: CardRecord }).__cards = seen;
+    const record = () => {
+      const card = document.querySelector(".reader-loading-card");
+      if (!card) return;
+      seen.cards.add(card);
+      seen.screens.add(document.querySelector(".reader-cover") ? "page" : "loading screen");
+      seen.tops.add(Math.round(card.getBoundingClientRect().top));
+    };
+    record();
+    new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+/** Once the open is done: one card element throughout, which never moved. */
+async function expectOneCard(page: Page, screens: string[]): Promise<void> {
+  await waitForPaginationSettled(page);
+  await expect(page.locator(".reader-loading-card")).toHaveCount(0);
+  const seen = await page.evaluate(() => {
+    const { cards, screens, tops } = (window as unknown as { __cards: CardRecord }).__cards;
+    return { cards: cards.size, screens: [...screens], tops: tops.size };
+  });
+  // Every screen was seen, so the handover really was observed.
+  expect(seen).toEqual({ cards: 1, screens, tops: 1 });
+}
+
 test.beforeEach(async ({ page }) => {
   await prepareFreshPage(page);
   await seedChapterBook(page);
@@ -149,7 +185,7 @@ test("the leaves turn in the theme's ink", async ({ page }) => {
 });
 
 // Issue #280 — the loading screen and the page are separate trees. The card
-// used to be drawn in each, so the handover replaced it: it faded in from
+// used to be drawn in each, so every handover replaced it: it faded in from
 // nothing again, at another height.
 test("the card is one element, in one place, from the loading screen to the page", async ({
   page,
@@ -157,34 +193,29 @@ test("the card is one element, in one place, from the loading screen to the page
   const [, second, third] = CHAPTER_BOOK_CHAPTERS;
   await openThenHold(page, third!.id, second!.id);
   await expect(page.locator(".reader-loading-card")).toBeVisible();
-  await page.evaluate(() => {
-    const w = window as unknown as { __cards: Set<Element>; __spots: Set<string> };
-    w.__cards = new Set();
-    w.__spots = new Set();
-    const record = () => {
-      const card = document.querySelector(".reader-loading-card");
-      if (!card) return;
-      w.__cards.add(card);
-      const { left, top } = card.getBoundingClientRect();
-      const screen = document.querySelector(".reader-cover") ? "page" : "loading screen";
-      w.__spots.add(`${screen}: ${Math.round(left)},${Math.round(top)}`);
-    };
-    record();
-    new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
-  });
+  await recordCards(page);
   await releaseArticleLoad(page);
-  await waitForPaginationSettled(page);
-  await expect(page.locator(".reader-loading-card")).toHaveCount(0);
+  await expectOneCard(page, ["loading screen", "page"]);
+});
 
-  const seen = await page.evaluate(() => {
-    const w = window as unknown as { __cards: Set<Element>; __spots: Set<string> };
-    return { cards: w.__cards.size, spots: [...w.__spots] };
-  });
-  // Seen on both screens, so the handover really was observed…
-  expect(seen.spots.map((spot) => spot.split(":")[0])).toEqual(["loading screen", "page"]);
-  // …as the same element, which never moved.
-  expect(seen.cards).toBe(1);
-  expect(new Set(seen.spots.map((spot) => spot.split(": ")[1])).size).toBe(1);
+test("the card stays the same element when another open starts under it", async ({ page }) => {
+  const [first, second, third] = CHAPTER_BOOK_CHAPTERS;
+  await openThenHold(page, first!.id, third!.id);
+  await expect(page.locator(".reader-loading-card")).toBeVisible();
+  await recordCards(page);
+  // The moment the page takes over with the card still up, open another chapter.
+  await page.evaluate((id) => {
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector(".reader-cover")) return;
+      observer.disconnect();
+      window.location.hash = `#/article/${id}`;
+    }).observe(document.body, { childList: true, subtree: true });
+  }, second!.id);
+  await releaseArticleLoad(page);
+  await expect(
+    page.getByRole("heading", { level: 1, name: second!.provenance.title }),
+  ).toBeVisible();
+  await expectOneCard(page, ["loading screen", "page"]);
 });
 
 test("under reduced motion the pages stay still and only a gentle fade remains", async ({
