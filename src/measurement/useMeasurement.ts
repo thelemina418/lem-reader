@@ -162,8 +162,10 @@ export function useMeasurement(
       // pagination and discard the overflow guard's live corrections.
       seededRef.current = null;
       setTrustedView((current) => (sameMeasurement(current, result) ? current : result));
-      // DEV-only debug hook for the PAGE-07 e2e (stale-drop.spec.ts).
-      if (import.meta.env.DEV) {
+      // Debug hook for the PAGE-07 e2e (stale-drop.spec.ts) and the perf
+      // harness, which measures a `--mode perf` build. Compiled out of the
+      // production build.
+      if (import.meta.env.DEV || import.meta.env.MODE === "perf") {
         (window as unknown as Record<string, unknown>).__lemLastTrustedConstraints =
           result.constraints;
       }
