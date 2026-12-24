@@ -9525,7 +9525,9 @@ dialog.annotation-panel[open] {
 }
 .annotation-panel-slot-label {
   position: absolute;
-  z-index: 1;
+  /* Above the tags line it floats over: the tag chips' text and × sit at
+     z-index 1 later in the panel, and painted through an equal layer. */
+  z-index: 2;
   /* A floating name is a passive, aria-hidden readout: it must never take
      the click meant for the control it overlaps (a slot under a footer
      label at 400% zoom). */
