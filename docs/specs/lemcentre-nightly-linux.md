@@ -250,6 +250,22 @@ the detail):
     half the threads; the lease already excludes other CONTROLLED heavy
     work, so a sample over 6 means uncoordinated interactive load the
     lease cannot see.
+- **CPU used outside the lane** is the second test (owner decision in the
+  PR that added it, 2026-12-25). `sample-outside-cpu.mjs` runs on the host
+  for the whole lane and records, every 10 seconds, host busy CPU minus
+  the driver plane's and the runner's own cgroups. A phase is contended
+  when that averages more than **2 cores over any 2 minutes** between its
+  lease and the next one.
+  - Why: loadavg is read once, before a phase starts, and cannot separate
+    the guest from other work. On 2026-12-24 (run 51612143128) the
+    performance phase started at 5.74, under the threshold, while agent
+    containers used about 2 cores throughout. Firefox cold opens measured
+    26–55% slower than in the previous run, and the lane called it valid.
+  - The samples upload as `identity/outside-cpu.jsonl` beside the extracted
+    members. Samples that stop early or start after a phase fail the
+    adjudication step rather than reading as a quiet host.
+  - Runs before this change have no such samples, so their
+    `measurementInvalid: false` says nothing about load during a phase.
 - **Functional phases record but never invalidate**: pass/fail verdicts
   are facts about the code, not timings.
 - `record-contention.mjs` is read-only and fail-closed: a malformed
