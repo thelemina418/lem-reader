@@ -16,4 +16,4 @@ Linux WebKit is not Safari. Evidence about WebKit on a Mac now comes from one pl
 - The gate takes about two hours, because its three shards run one after another on one machine. That was accepted for the cutover; making it faster is #1.
 - A regression that only appears in WebKit on a Mac can merge, and shows up the next morning. Someone has to read the nightly result. Before merging a change to focus, selection, zoom or layout, run `e2e-hosted-macos` on its branch.
 - `exhaustive-reference`, the Mac's nightly job, is retired. `nightly-linux` replaces it for exhaustive coverage, calibration and performance.
-- Nothing enforces the performance budget for now. Its numbers were measured on the Mac, and the comparison only reports on Linux. A Linux budget needs its own measurements and the owner's approval.
+- The performance budget has limits measured on Lemcentre, and the nightly goes red when a typical time exceeds one. It does not block a merge. Changing a limit needs the owner's approval.
