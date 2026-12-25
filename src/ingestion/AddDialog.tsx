@@ -96,7 +96,12 @@ import { EPUB_MAX_BYTES, MAX_PASTED_TRANSCRIPT_CHARS, PDF_MAX_BYTES } from "./ty
 // dialog consumes the same export the retired control did (no fork — the
 // byte-pinned DOC-06 catalog is load-bearing surface). Issue #163 — the
 // D12-11 skip sentence (skippedChaptersCopy) rides the same copy home.
-import { mapReasonToCopy, pdfTooLargeCopy, skippedChaptersCopy } from "./ingestCopy";
+import {
+  STORAGE_SAVE_FAILED_COPY,
+  mapReasonToCopy,
+  pdfTooLargeCopy,
+  skippedChaptersCopy,
+} from "./ingestCopy";
 // Issue #4 — the ingest-and-persist policy service; ONE call per
 // submission arm.
 import { addToLibrary, prepareFile } from "./addToLibrary";
@@ -628,6 +633,13 @@ export function AddDialog({
       setMessage(mapReasonToCopy(outcome.reason));
       return;
     }
+    // Issue #250 — an Error, not a refusal: the browser's storage failed.
+    // The dialog stays as it does after a refusal.
+    if (outcome.outcome === "failed") {
+      setStatus("error");
+      setMessage(STORAGE_SAVE_FAILED_COPY);
+      return;
+    }
     // Issue #15 — the collection-destination outcomes. Already in this
     // collection is a calm in-place no (nothing added, the input kept for
     // a different import); a landed import closes onto the collection page,
@@ -723,8 +735,9 @@ export function AddDialog({
   /**
    * submit — the ONE service dispatch every arm calls: the plain library
    * add, or (issue #15) the import-into-collection composition when the
-   * dialog was opened from a collection. Both return a refusal of the same
-   * shape, so refusal copy and the transcript fallback are unchanged.
+   * dialog was opened from a collection. Both return a refusal, and a
+   * failed save, of the same shape, so the copy and the transcript fallback
+   * are unchanged.
    */
   async function submit(
     input: AddToLibraryInput,
@@ -939,7 +952,8 @@ export function AddDialog({
   /**
    * saveReview — Issue #208: save the reviewed file, with the reader's
    * edits ("Add") or the defaults ("Add now"). An edit that can't be kept
-   * reliably is said before anything saves; a refusal keeps the review open.
+   * reliably is said before anything saves; a refusal or a failed
+   * save keeps the review open.
    */
   async function saveReview(edits: ReviewEdits) {
     if (review === null || status === "submitting") return;

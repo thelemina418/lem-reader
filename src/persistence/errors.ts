@@ -15,6 +15,11 @@
 // plain strings). A3: behavior (catch + classify + fall back) is robust to
 // exact name drift; this classifier never throws — unknown names route to the
 // conservative "unavailable" branch so the reader is never blocked.
+//
+// isIndexedDbFailure answers a different question for the add flow (issue
+// #250): whether an unknown throw came from storage at all.
+
+import Dexie from "dexie";
 
 /** Dexie error names that mean "the DB itself cannot be opened/upgraded." */
 const UNUPGRADEABLE_NAMES = new Set(["UpgradeError", "VersionError", "UnknownError"]);
@@ -47,6 +52,41 @@ export function isUnupgradeable(e: unknown): boolean {
 /** True if the error indicates storage is full, blocked, or denied. */
 export function isQuota(e: unknown): boolean {
   return nameOf(e) === "QuotaExceeded" || nameOf(e) === "QuotaExceededError";
+}
+
+/**
+ * DOMException names that come from IndexedDB when Dexie hands the browser's
+ * own exception through. NotFoundError, AbortError and TimeoutError are left
+ * out on purpose: a picked file that is gone and an aborted request throw
+ * those too, and when IndexedDB raises them Dexie rethrows them as its own
+ * errors, which isIndexedDbFailure recognizes. NotReadableError is left out
+ * for the same reason, but Dexie does not wrap it, so the rare one IndexedDB
+ * raises is not recognized as a storage failure.
+ */
+const INDEXEDDB_EXCEPTION_NAMES = new Set([
+  "UnknownError",
+  "QuotaExceededError",
+  "InvalidStateError",
+  "ConstraintError",
+  "DataError",
+  "DataCloneError",
+  "TransactionInactiveError",
+  "ReadOnlyError",
+  "VersionError",
+  "SecurityError",
+]);
+
+/** Dexie's error base class: a static of Dexie that its typings leave out. */
+const DexieError = (Dexie as unknown as { DexieError: new () => Error }).DexieError;
+
+/**
+ * True if the browser's local storage (IndexedDB, or Dexie over it) is what
+ * failed. Unlike classifyStorageError, which assumes a storage error, this
+ * decides whether an unknown throw is one (issue #250).
+ */
+export function isIndexedDbFailure(e: unknown): boolean {
+  if (e instanceof DexieError) return true;
+  return e instanceof DOMException && INDEXEDDB_EXCEPTION_NAMES.has(e.name);
 }
 
 /**

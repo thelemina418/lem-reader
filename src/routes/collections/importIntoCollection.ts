@@ -20,7 +20,11 @@
 // refusal adds nothing and passes its typed reason through unchanged, so
 // the dialog's calm refusal copy (and the YouTube transcript fallback)
 // behave exactly as on the library import.
-import { addToLibrary, type AddToLibraryInput } from "../../ingestion/addToLibrary";
+import {
+  addToLibrary,
+  type AddToLibraryFailure,
+  type AddToLibraryInput,
+} from "../../ingestion/addToLibrary";
 import { skippedChaptersCopy } from "../../ingestion/ingestCopy";
 import type { IngestionFailureReason } from "../../ingestion/types";
 import { addCollectionEntry } from "../../persistence/collectionsStore";
@@ -34,6 +38,8 @@ import type { Collection, CollectionEntryTarget } from "../../content/schema";
 export type CollectionImportOutcome =
   /** The library refused — nothing was saved, nothing was added. */
   | { outcome: "refused"; reason: IngestionFailureReason }
+  /** The library save failed — nothing was saved, nothing was added. */
+  | AddToLibraryFailure
   /** The reading (new or existing) is now the collection's last entry.
    * `notes` are the visible-limit disclosures of a NEW save (empty for a
    * confident save and for an existing reading). */
@@ -75,6 +81,7 @@ export async function importIntoCollection(
   tags: readonly string[] = [],
 ): Promise<CollectionImportOutcome> {
   const libraryOutcome = await addToLibrary(input, tags);
+  if (libraryOutcome.outcome === "failed") return libraryOutcome;
 
   let target: CollectionEntryTarget;
   let saved: boolean;

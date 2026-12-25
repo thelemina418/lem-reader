@@ -495,6 +495,18 @@ describe("DiscoverView — inline add (issue #124)", () => {
     expect(screen.getByRole("button", { name: "Save A dated item" })).toBeVisible();
   });
 
+  it("a failed save announces the storage Error and the + remains", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listSubscriptions).mockResolvedValue({ ok: true, subscriptions: [SUB_A] });
+    vi.mocked(saveFeedItem).mockResolvedValueOnce({ outcome: "failed", cause: "storage" });
+    render(<DiscoverView hasAppHistory={false} />);
+    await screen.findByText("Latest articles");
+
+    await user.click(screen.getByRole("button", { name: "Save A dated item" }));
+    expect(await screen.findByText(/couldn't save this in this browser's storage/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save A dated item" })).toBeEnabled();
+  });
+
   it("a refusal announces the page-voice copy and the + stays retryable", async () => {
     const user = userEvent.setup();
     vi.mocked(listSubscriptions).mockResolvedValue({ ok: true, subscriptions: [SUB_A] });
