@@ -82,7 +82,11 @@ import type { SaveItemOutcome } from "../../discover/saveItem";
 // The feed-aware copy voice (calm DOC-06, one catalog, per-surface wording)
 // and the page-voice catalog for the + save's refusals (the saved thing is
 // an ARTICLE page, not a feed).
-import { mapFeedReasonToCopy, mapReasonToCopy } from "../../ingestion/ingestCopy";
+import {
+  STORAGE_SAVE_FAILED_COPY,
+  mapFeedReasonToCopy,
+  mapReasonToCopy,
+} from "../../ingestion/ingestCopy";
 import type { IngestionFailureReason } from "../../ingestion/types";
 // The ONE library read model — the pre-existing "In library" state and the
 // write-followup invalidation (the AddDialog onSaved discipline).
@@ -147,6 +151,9 @@ function applySaveOutcome(outcome: SaveItemOutcome, announce: (message: string) 
       break;
     case "refused":
       announce(mapReasonToCopy(outcome.reason));
+      break;
+    case "failed":
+      announce(STORAGE_SAVE_FAILED_COPY);
       break;
   }
 }
@@ -394,7 +401,9 @@ export function DiscoverView({ hasAppHistory }: { hasAppHistory: boolean }) {
           "The article is in your library, but couldn't remember this feed link. You may need to save this preview again on a future visit.",
         );
       }
-      if (outcome.outcome === "refused") saveFocusRef.current = null;
+      if (outcome.outcome === "refused" || outcome.outcome === "failed") {
+        saveFocusRef.current = null;
+      }
       if (outcome.outcome === "saved") {
         setResolvedIds((prev) => ({ ...prev, [link]: { articleId: outcome.articleId, snapshot } }));
         // The ONE write-followup call (the AddDialog onSaved discipline):

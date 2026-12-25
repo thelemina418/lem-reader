@@ -158,9 +158,9 @@ export async function hasBook(id: string): Promise<boolean> {
  * overloads, which stop at five — so the array form is the standardized
  * shape here (the applyImport 12-07 precedent).
  *
- * A throw (e.g. QuotaExceeded) propagates to the caller (the add dialog),
- * which surfaces the calm catch-all copy; the transaction guarantees NO
- * partial write ever landed.
+ * A throw (e.g. QuotaExceeded) propagates to the caller (addToLibrary),
+ * which reports a storage failure as `failed` (issue #250); the transaction
+ * guarantees NO partial write ever landed.
  */
 export async function saveBook(
   book: BookInput,

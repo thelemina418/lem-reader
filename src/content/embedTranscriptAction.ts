@@ -7,7 +7,7 @@
 // The outcome union is the whole policy surface the reader renders copy
 // from; it never throws. Nothing here touches the current article.
 import { addToLibrary } from "../ingestion/addToLibrary";
-import { mapReasonToCopy } from "../ingestion/ingestCopy";
+import { STORAGE_SAVE_FAILED_COPY, mapReasonToCopy } from "../ingestion/ingestCopy";
 import type { IngestionFailureReason } from "../ingestion/types";
 import { extractYouTubeVideoId } from "../ingestion/youtube";
 import type { EmbedCard } from "./embedCard";
@@ -80,6 +80,9 @@ export async function addCardTranscript(card: EmbedCard): Promise<CardTranscript
           : { outcome: "already-in-library" };
       }
       return { outcome: "failed", message: mapCardTranscriptReasonToCopy(outcome.reason) };
+    }
+    if (outcome.outcome === "failed") {
+      return { outcome: "failed", message: STORAGE_SAVE_FAILED_COPY };
     }
     // The url arm never yields a book.
     return { outcome: "failed", message: CARD_TRANSCRIPT_REQUEST_FAILED };

@@ -20,7 +20,8 @@ import { withShortcutLetter } from "./ShortcutLetter";
  * header row that has no room for captions (the floating name still
  * applies). `shortcut` (issue #261) names the control's single-letter key:
  * it rides `aria-keyshortcuts`, and its letter is underlined in the caption
- * and the floating name.
+ * and the floating name. `keyshortcuts` overrides the announced keys when
+ * the control answers to more than its letter (Delete: "D Delete").
  */
 export function ActionButton({
   label,
@@ -34,6 +35,7 @@ export function ActionButton({
   className,
   buttonRef,
   shortcut,
+  keyshortcuts = shortcut,
 }: {
   label: string;
   text?: string;
@@ -46,6 +48,7 @@ export function ActionButton({
   className?: string;
   buttonRef?: Ref<HTMLButtonElement>;
   shortcut?: string;
+  keyshortcuts?: string;
 }) {
   const { activeLabel, inspectionProps } = useActionInspection({ keyboardFocusOnly: true });
   const classes = `btn btn-quiet action-button${compact ? " action-button-compact" : ""}${
@@ -82,7 +85,7 @@ export function ActionButton({
           type="button"
           className={classes}
           aria-label={label}
-          aria-keyshortcuts={shortcut}
+          aria-keyshortcuts={keyshortcuts}
           disabled={disabled}
           {...handlers}
           onClick={onClick}

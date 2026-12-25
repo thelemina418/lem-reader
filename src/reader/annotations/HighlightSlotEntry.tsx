@@ -115,6 +115,9 @@ export function HighlightSlotEntry({
             className="highlight-slot-choice"
             aria-label={applyLabel(slot, i)}
             aria-describedby={compact ? labelId : undefined}
+            // The annotation panel's slot tap: the digit naming this slot
+            // (0 for slot 10) applies it. Review dialogs take no digits.
+            aria-keyshortcuts={compact ? String((i + 1) % 10) : undefined}
             {...(compact
               ? inspectionProps(applyLabel(slot, i), () => void commit(slot))
               : { onClick: () => void commit(slot) })}

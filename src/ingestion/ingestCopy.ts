@@ -86,6 +86,15 @@ export function mapReasonToCopy(reason: IngestionFailureReason): string {
 }
 
 /**
+ * STORAGE_SAVE_FAILED_COPY — issue #250: the browser's storage refused a
+ * library save. Error copy, not a refusal: it names the app's own failure,
+ * says nothing was added, and gives a next step other than trying again.
+ * Every surface that adds to the library shows this one sentence pair.
+ */
+export const STORAGE_SAVE_FAILED_COPY =
+  "Keepbook couldn't save this in this browser's storage, so nothing was added. Freeing up space or using another browser may help.";
+
+/**
  * mapFeedReasonToCopy — the Discover surface's feed-aware copy mapping
  * (issue #121). Delegates EVERY cataloged reason to mapReasonToCopy except
  * the four whose shipped phrases assume an article page ("page", "article"):

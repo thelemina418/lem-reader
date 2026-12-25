@@ -128,7 +128,7 @@ export class DexieLibrarySource implements ArticleRepository {
    * asset-put failure (e.g. QuotaExceeded) rolls back the article put too.
    * `article` and `assets` are validated by construction (the only producer
    * is IngestionClient's re-validation chain). Throws propagate to the
-   * caller (the add dialog), which surfaces them as "Something went wrong."
+   * caller (addToLibrary), which reports a storage failure as `failed`.
    *
    * Upsert replacement (D20-07): the article's OLD asset rows are
    * range-deleted inside the SAME transaction before the new puts — a

@@ -3,7 +3,7 @@
 // suite in two passes, merged into one JSON report (see
 // scripts/lib/e2e-passes.mjs). The package script names the --config.
 //
-// Why: the giant-article longtask check (250ms budget) passed alone at
+// Why: the giant-article longtask check (then a 250ms budget) passed alone at
 // 180-215ms and failed at 261-484ms when heavy specs ran beside it in other
 // workers (lem-reader #2, attempt 4). Wall-clock budget checks carry the
 // @timing tag and run after the parallel pass, one at a time.

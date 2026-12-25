@@ -9,7 +9,7 @@ The cleaned form of the URL a URL article was saved from: lowercase host, no def
 _Avoid_: canonical URL (the page's own declared link), source URL
 
 **Annotation panel**:
-The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it — until the reader turns the page: a page turn never opens a panel, and the reader's place follows the new page rather than staying on a highlight left behind. Deleting a highlight that carries a note is confirmed in place within the panel, with the note still in view; a highlight without a note deletes at once. Opened from Highlights and notes while it sits in the margin, the panel opens within that entry, with the passage kept in view in the reading.
+The controls for one highlight and its optional note and highlight tags, treated as one editing session. Closing saves the note and returns the reader to where they opened it — until the reader turns the page: a page turn never opens a panel, and the reader's place follows the new page rather than staying on a highlight left behind. Deleting a highlight that carries a note is confirmed in place within the panel, with the note still in view; a highlight without a note deletes at once. Opened from Highlights and notes while it sits in the margin, the panel opens within that entry, with the passage kept in view in the reading. Each of the panel's actions has a plain key — a slot's digit (a slot tap), A to adjust, C to copy, D or Delete to delete, N for the note — that does exactly what its button does, and only while that button is offered: never while typing in a field, and never during a delete confirmation, which only an explicit choice of Delete answers.
 _Avoid_: separate highlighter and note windows, annotation editor
 
 **Highlight adjusting**:
@@ -193,7 +193,7 @@ Holding a slot's digit (1–9, with 0 for slot 10) while sweeping a pointer sele
 _Avoid_: number shortcut, hotkey highlight (when meaning the pointer gesture)
 
 **Slot tap**:
-Pressing and releasing a slot's digit with no pointer gesture in between while the selection toolbar shows a valid selection: the highlight is created with that slot immediately, riding the same creation path as the pills. A modified release is not a tap; an Escape-cancelled hold never tap-creates.
+Pressing and releasing a slot's digit to pick that slot, wherever a slot can be picked by its pill. With the selection toolbar showing a valid selection and no pointer gesture between press and release, the highlight is created with that slot immediately, riding the same creation path as the pills; in the annotation panel, the slot is applied to the open highlight exactly as its pill applies it, and the panel stays open. A modified release is not a tap; an Escape-cancelled hold never tap-creates.
 _Avoid_: number shortcut, hotkey highlight
 
 **Undo grace**:
