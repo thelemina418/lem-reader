@@ -507,16 +507,16 @@ describe("driver-process lane-aware stale sweep (issue #282)", () => {
 
   test("a nightly claim older than STALE_SECONDS but younger than NIGHTLY_STALE_SECONDS survives", () => {
     const fakes = makeFakes();
-    const id = claim(fakes, "browser-nightly", 5000); // > 4500, < 11700
+    const id = claim(fakes, "browser-nightly", 5000); // > 4500, < 15600
     run(makeDriver(fakes));
-    // not swept: the phase may be legitimately running (vm guard 11400 s)
+    // not swept: the phase may be legitimately running (vm guard 15300 s)
     expect(existsSync(join(fakes.spool, `${id}.running`))).toBe(true);
     expect(existsSync(join(fakes.spool, `${id}.result`))).toBe(false);
   });
 
   test("a nightly claim older than NIGHTLY_STALE_SECONDS is swept to exit 3", () => {
     const fakes = makeFakes();
-    const id = claim(fakes, "browser-nightly", 11760);
+    const id = claim(fakes, "browser-nightly", 15660);
     run(makeDriver(fakes));
     expect(existsSync(join(fakes.spool, `${id}.running`))).toBe(false);
     expect(JSON.parse(readFileSync(join(fakes.spool, `${id}.result`), "utf8")).exit).toBe(3);
@@ -555,7 +555,7 @@ describe("driver-process lane-aware stale sweep (issue #282)", () => {
     const id = `c${Math.floor(Math.random() * 1e6).toString(16)}`;
     const running = join(fakes.spool, `${id}.running`);
     writeFileSync(running, "\x00\x01garbage\n");
-    const aged = Date.now() / 1000 - 11760;
+    const aged = Date.now() / 1000 - 15660;
     utimesSync(running, aged, aged);
     const runResult = run(makeDriver(fakes));
     expect(runResult.status).toBe(0);
@@ -631,7 +631,7 @@ describe("wrapper lane threading (factory-validate / factory-validate-inner)", (
       record.lanes.nightlyStaleSeconds + record.sweepTimerSeconds + record.sweepAccuracySeconds,
     ).toBeLessThanOrEqual(record.lanes.nightlyPhaseWaitSeconds - record.lanes.nightlyPollSeconds);
     // and above the longest legit nightly phase (the vm guard, lemfleet ADR-0017)
-    expect(record.lanes.nightlyStaleSeconds).toBeGreaterThan(11400);
+    expect(record.lanes.nightlyStaleSeconds).toBeGreaterThan(15300);
     // verify-recovery re-checks the lane pairing from installed artifacts
     const verify = readFileSync(
       join(repoRoot, "ops", "lemcentre-runner", "verify-recovery.sh"),

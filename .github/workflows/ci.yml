@@ -43,7 +43,7 @@ jobs:
   # docs/specs/lemcentre-linux-shadow.md.
   #
   # SHARDED (#2 item 4): the whole three-engine suite outlives the guest's
-  # 3300 s step limit, so it runs as Playwright shards i/n, one at a time.
+  # 4500 s step limit, so it runs as Playwright shards i/n, one at a time.
   # The e2e-reference job below merges them and carries the required check.
   #
   # There is deliberately NO job-level concurrency group (the #20 lesson): a
