@@ -17,9 +17,10 @@ jobs:
     name: e2e-hosted (${{ matrix.project }})
     if: github.ref_name != 'main'
     runs-on: macos-15
-    # Trial 3 (run 44931256174) took
-    # 45 / 57 / 49 min for chromium / firefox / webkit.
-    timeout-minutes: 90
+    # Firefox is the slowest engine: 81 and 85 min in the nightlies of
+    # 2026-12-22 and 2026-12-23, then cut off at the old 90 min limit on
+    # 2026-12-24 (run 51612143128) after its tests had passed.
+    timeout-minutes: 120
     strategy:
       # One red engine must not hide the others' outcomes.
       fail-fast: false
