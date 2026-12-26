@@ -2760,6 +2760,20 @@ dialog.reprocess-book.is-reviewing {
   inset: calc(var(--top-chrome-h) + var(--ribbon-height)) 0 0 0;
   z-index: var(--z-chrome);
 }
+/* Issue #280 — the reader's loading card sits here for the whole open: over
+   the loading screen, then over the covers above, without moving. The box is
+   the paged surface's page (main's paginated insets). It spends the reader
+   bar's --reader-bar-size, not --top-chrome-h: the loading screen has no bar
+   yet, so that share would change at the handover and move the card. */
+.reader-loading-overlay {
+  position: fixed;
+  inset: calc(var(--header-h) + var(--reader-bar-size) + var(--ribbon-top) + var(--space-lg))
+    var(--space-md) calc(var(--space-2xl) + var(--ribbon-bottom));
+  z-index: var(--z-chrome);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
 
 /* ── Issue #205 — the loading card ──────────────────────────────────────────
    A small open book in the theme's ink: three page edges lift off the right

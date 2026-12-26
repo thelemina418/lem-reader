@@ -89,6 +89,11 @@ test.describe("Import into collection (issue #15)", () => {
     await createAndOpenCollection(page);
     await importPaste(page);
     await expect(page.locator("ol.collection-entries > li")).toHaveCount(1);
+    // The import ends by moving focus to the new entry. Opening the ⋯ menu
+    // before that lands loses the menu: focus leaving it closes it (#281).
+    await expect(
+      page.locator("ol.collection-entries > li").getByRole("link", { name: PASTE_TITLE }),
+    ).toBeFocused();
 
     await importPaste(page);
     const dialog = page.getByRole("dialog", { name: `Import into ${COLLECTION}` });
