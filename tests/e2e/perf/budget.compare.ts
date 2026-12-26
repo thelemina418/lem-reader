@@ -3,8 +3,12 @@
 // EXACTLY: loadTempResults() → refuse-empty (exit 2) → aggregate → write the
 // committed artifact → diff vs committed → process.exit(1) on regression →
 // exit 0. The exit-code shape is identical to fingerprint.compare.ts; the
-// diff swaps "Pretext-eligibility regression" for "measured p95 exceeds the
-// locked wall-clock budget beyond the headroom tolerance".
+// diff swaps "Pretext-eligibility regression" for "the measured median exceeds
+// the locked wall-clock budget beyond the headroom tolerance".
+//
+// The gate compares medians, not p95: with 3-10 samples a cell's p95 is its
+// slowest sample, and one slow sample is ordinary (WebKit's first text size
+// change, #277). The slowest is still printed beside the median.
 //
 // Invocation:
 //   node tests/e2e/perf/budget.compare.ts
@@ -14,7 +18,7 @@
 // Exit codes:
 //   0 — no regression (OR no locked budget to diff against: placeholder /
 //       first-run path mirrors fingerprint.compare.ts L238-243).
-//   1 — REGRESSION — a measured p95 exceeded the locked budget beyond the
+//   1 — REGRESSION — a measured median exceeded the locked budget beyond the
 //       headroom tolerance. THE CI GATE (D6-04, threat T-06-04).
 //   2 — refuse to overwrite a real budget with empty temp data (the harness
 //       did not run / wrote no samples). Mirrors fingerprint.compare.ts
@@ -23,25 +27,23 @@
 // Read-only by default (lem-reader#2 item 4): the comparison never rewrites
 // the committed tests/e2e/perf/budget.json — on the Lemcentre nightly lane a
 // rewrite on a PASSED gate read as a baseline regeneration (exit 8). The
-// measured p95s are printed above the verdict; the lane assembles its own
+// measured medians are printed above the verdict; the lane assembles its own
 // perf/measured.json from .perf-tmp/. Refreshing the informational
-// p95WallClockMs/sampleCount fields takes --write-baseline
+// medianWallClockMs/sampleCount fields takes --write-baseline
 // (npm run perf:rebaseline).
 //
-// Platform scope (owner decision, lem-reader#2 item 4, 2026-11-25): the
-// locked budgets were measured on the macOS reference machine, so only a
-// darwin run gates on them. On any other platform the comparison is
-// REPORT-ONLY: every over-budget cell is printed, and the exit is 0, until
-// that platform has budgets of its own (a budget change needs owner
-// approval).
+// Platform scope: the locked budgets were measured in Lemcentre's Linux test
+// VM (ADR 0029), so only a Linux run gates on them. Elsewhere the comparison
+// is REPORT-ONLY: every over-budget cell is printed, and the exit is 0. A
+// budget change needs owner approval.
 //
 // Usage in CI:
-//   - On a PR: `npm run perf` (= `playwright test perf.harness && node
-//     tests/e2e/perf/budget.compare.ts`) — fails the build if a measured
-//     p95 exceeds the locked budget.
+//   - Nightly (nightly-linux): `npm run perf` — turns the lane red (exit 8,
+//     or 7 when the machine was busy) if a measured median exceeds the
+//     locked budget. PRs do not run it.
 //   - To intentionally update the baseline after an approved budget change:
 //     edit tests/e2e/perf/budget.json, commit, re-run npm run perf
-//     (npm run perf:rebaseline also refreshes the informational p95 fields).
+//     (npm run perf:rebaseline also refreshes the informational median fields).
 //
 // Locked-budget vs placeholder discipline (D6-01 measure-first):
 //   - The placeholder budget.json (Task 1) has empty engines + a rationale
@@ -59,7 +61,7 @@ const BUDGET_PATH = resolve(REPO_ROOT, "tests", "e2e", "perf", "budget.json");
 const TMP_DIR = resolve(REPO_ROOT, ".perf-tmp");
 const WRITE_BASELINE = process.argv.includes("--write-baseline");
 /** Platforms whose runs gate on the locked budgets (see the header). */
-const GATED_PLATFORMS: ReadonlySet<string> = new Set(["darwin"]);
+const GATED_PLATFORMS: ReadonlySet<string> = new Set(["linux"]);
 const GATED = GATED_PLATFORMS.has(process.platform);
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -74,11 +76,11 @@ interface PerfSample {
 
 /** Per-cell locked budget + latest measurement metadata. */
 interface BudgetCell {
-  /** LOCKED wall-clock threshold (ms) — the gate compares p95 against this
+  /** LOCKED wall-clock threshold (ms) — the gate compares the median against this
    * times (1 + headroomPct/100). Undefined on the placeholder budget. */
   wallClockMs?: number;
-  /** Latest measured p95 (refreshed each run; informational). */
-  p95WallClockMs?: number;
+  /** Latest measured median (refreshed each run; informational). */
+  medianWallClockMs?: number;
   /** Latest sample count (refreshed each run; informational). */
   sampleCount?: number;
 }
@@ -99,16 +101,18 @@ interface CellAggregate {
   profile: string;
   engine: string;
   phase: Phase;
-  p95: number;
+  median: number;
+  max: number;
   samples: number[];
 }
 
-/** Nearest-rank p95 — mirrors fingerprint.compare.ts L105-107 exactly. */
-function p95(samples: readonly number[]): number {
-  if (samples.length === 0) return 0;
+function median(samples: readonly number[]): number {
   const sorted = [...samples].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.floor(0.95 * sorted.length));
-  return sorted[idx] ?? 0;
+  const mid = sorted.length / 2;
+  // An even count averages the middle two; an odd count takes the middle one.
+  const low = sorted[Math.ceil(mid) - 1] ?? 0;
+  const high = sorted[Math.floor(mid)] ?? 0;
+  return Math.round((low + high) / 2);
 }
 
 function aggregate(samples: readonly PerfSample[]): Map<string, CellAggregate> {
@@ -120,14 +124,16 @@ function aggregate(samples: readonly PerfSample[]): Map<string, CellAggregate> {
       profile: s.profile,
       engine: s.engine,
       phase: s.phase,
-      p95: 0,
+      median: 0,
+      max: 0,
       samples: [],
     };
     cell.samples.push(s.wallClockMs);
     byCell.set(key, cell);
   }
   for (const cell of byCell.values()) {
-    cell.p95 = p95(cell.samples);
+    cell.median = median(cell.samples);
+    cell.max = Math.max(...cell.samples);
   }
   return byCell;
 }
@@ -167,7 +173,7 @@ function buildEnginesShape(byCell: Map<string, CellAggregate>): NonNullable<Budg
     const p = (e[cell.profile] ??= {});
     const f = (p[cell.fixture] ??= {});
     f[cell.phase] = {
-      p95WallClockMs: cell.p95,
+      medianWallClockMs: cell.median,
       sampleCount: cell.samples.length,
     };
   }
@@ -188,7 +194,7 @@ function mergeLockedThresholds(
           const existing = f[phase as Phase];
           f[phase as Phase] = {
             wallClockMs: cell.wallClockMs,
-            p95WallClockMs: existing?.p95WallClockMs,
+            medianWallClockMs: existing?.medianWallClockMs,
             sampleCount: existing?.sampleCount,
           };
         }
@@ -198,19 +204,19 @@ function mergeLockedThresholds(
   return fresh;
 }
 
-function printP95Table(byCell: Map<string, CellAggregate>): void {
+function printTable(byCell: Map<string, CellAggregate>): void {
   const rows = [...byCell.values()].sort((a, b) => {
     if (a.engine !== b.engine) return a.engine.localeCompare(b.engine);
     if (a.profile !== b.profile) return a.profile.localeCompare(b.profile);
     if (a.fixture !== b.fixture) return a.fixture.localeCompare(b.fixture);
     return a.phase.localeCompare(b.phase);
   });
-  console.log("[perf] measured p95 wall-clock (ms):");
-  console.log("  engine    | profile          | fixture          | phase |    p95 | n");
-  console.log("  ----------|------------------|------------------|-------|--------|---");
+  console.log("[perf] measured wall-clock (ms):");
+  console.log("  engine    | profile          | fixture          | phase | median |    max | n");
+  console.log("  ----------|------------------|------------------|-------|--------|--------|---");
   for (const r of rows) {
     console.log(
-      `  ${r.engine.padEnd(9)} | ${r.profile.padEnd(17)} | ${r.fixture.padEnd(17)} | ${r.phase.padEnd(5)} | ${String(r.p95).padStart(6)} | ${r.samples.length}`,
+      `  ${r.engine.padEnd(9)} | ${r.profile.padEnd(17)} | ${r.fixture.padEnd(17)} | ${r.phase.padEnd(5)} | ${String(r.median).padStart(6)} | ${String(Math.round(r.max)).padStart(6)} | ${r.samples.length}`,
     );
   }
 }
@@ -261,13 +267,13 @@ function findRegressions(
           const fresh = byCell.get(`${engine}|${profile}|${fixture}|${phase}`);
           if (!fresh) continue; // cell not measured this run — skip (not a regression)
           const allowed = cell.wallClockMs * (1 + headroomPct / 100);
-          if (fresh.p95 > allowed) {
+          if (fresh.median > allowed) {
             out.push({
               engine,
               profile,
               fixture,
               phase,
-              measured: fresh.p95,
+              measured: fresh.median,
               budget: cell.wallClockMs,
               allowed: Math.round(allowed),
             });
@@ -293,7 +299,7 @@ function main(): void {
   }
 
   const byCell = aggregate(freshSamples);
-  printP95Table(byCell);
+  printTable(byCell);
 
   const enginesPresent = new Set([...byCell.values()].map((c) => c.engine));
   const freshEnginesShape = buildEnginesShape(byCell);
@@ -314,7 +320,7 @@ function main(): void {
       toleranceBound: { headroomPct: committed?.toleranceBound?.headroomPct ?? null },
       rationale:
         committed?.rationale ??
-        "Placeholder budget — thresholds not yet measured. Run npm run perf, propose p95 + headroom, get user approval (D6-01), then lock thresholds in Task 3.",
+        "Placeholder budget — thresholds not yet measured. Run npm run perf, propose limits, get user approval (D6-01), then lock thresholds in Task 3.",
       engines: freshEnginesShape,
     };
     if (WRITE_BASELINE) {
@@ -328,7 +334,7 @@ function main(): void {
     process.exit(0);
   }
 
-  // Locked-budget path — the D6-04 CI gate. Diff fresh p95 vs committed
+  // Locked-budget path — the D6-04 CI gate. Diff fresh medians vs committed
   // LOCKED thresholds (scaled by 1 + headroomPct/100). isLockedBudget
   // guarantees committed is non-null + has at least one numeric cell.
   if (!committed) {
@@ -341,7 +347,7 @@ function main(): void {
 
   if (regressions.length > 0 && !GATED) {
     console.log(
-      `[perf] D6-04 REPORT-ONLY on ${process.platform} — ${regressions.length} cell(s) over the macOS-measured budget (headroomPct=${headroomPct}%); not gating:`,
+      `[perf] D6-04 REPORT-ONLY on ${process.platform} — ${regressions.length} cell(s) over the Linux-measured budget (headroomPct=${headroomPct}%); not gating:`,
     );
     for (const r of regressions) {
       console.log(
@@ -353,7 +359,7 @@ function main(): void {
 
   if (regressions.length > 0) {
     console.error(
-      `[perf] D6-04 REGRESSION — measured p95 exceeded budget (headroomPct=${headroomPct}%):`,
+      `[perf] D6-04 REGRESSION — measured median exceeded budget (headroomPct=${headroomPct}%):`,
     );
     for (const r of regressions) {
       console.error(
@@ -368,7 +374,7 @@ function main(): void {
   }
 
   // No regression — refresh the artifact (preserve locked thresholds +
-  // rationale; update measured p95 + sampleCount + generatedAt so the file
+  // rationale; update measured median + sampleCount + generatedAt so the file
   // stays honest about the latest run). Mirrors fingerprint.compare.ts
   // L224-230 regenerating the committed artifact after a passing gate.
   const committedEngines = committed.engines ?? {};
@@ -387,8 +393,8 @@ function main(): void {
   }
   console.log(
     GATED
-      ? "[perf] D6-04 gate PASSED — all measured p95 within budget"
-      : `[perf] D6-04 REPORT-ONLY on ${process.platform} — all measured p95 within the macOS-measured budget`,
+      ? "[perf] D6-04 gate PASSED — all measured medians within budget"
+      : `[perf] D6-04 REPORT-ONLY on ${process.platform} — all measured medians within the Linux-measured budget`,
   );
   process.exit(0);
 }
