@@ -153,14 +153,15 @@ envelope/behavior is byte-identical:
   validates and REFUSES browser lanes: routing is the driver plane's
   job, inner is the unit lane.
 - Stale-claim sweep is lane-aware: `browser-nightly` claims sweep at
-  `NIGHTLY_STALE_SECONDS=11700` (nightly phases legitimately run for
+  `NIGHTLY_STALE_SECONDS=15600` (nightly phases legitimately run for
   hours; the pairing against the installed browser-nightly launcher's
   per-phase wait is recorded in `recovery-constants.json` `lanes` and
   re-checked by `verify-recovery.sh` once the launcher is installed);
-  every other lane keeps the 4500 s bound. Known accepted risk, recorded
-  in `recovery-constants.json`: `browser-suite`'s vm guard (5400 s)
-  exceeds its sweep bound — real suite runs finish far below it, and a
-  pathological long run surfaces as a swept exit 3, red and re-runnable.
+  every other lane keeps the 4500 s bound. `browser-suite`'s vm guard
+  (6600 s) exceeds that bound, which is safe because the job and the sweep
+  are the same oneshot service: a sweep can't start while a job runs, so
+  only dead claims are swept. Don't run `driver-process` by hand beside a
+  live job (`recovery-constants.json` records this).
 - Tests: `tests/unit/ops/driver-lane-routing.test.ts` EXECUTES a
   path-transformed copy of `driver-process` against fakes (routing
   arguments, envelope refusal, verdict propagation, sidecar drop, lane-
@@ -204,12 +205,16 @@ runner to report online. The old runner directory is preserved at
 ## Enforced trusted revision and update procedure
 
 The pin (`lemfleet-rev`) currently records lemfleet
-`af611b8238066f0d9b763d3e28e984d15c83c4d7`: the merge of lemfleet#9, which
-packs the PR report root (`reports/e2e-pr.json`) before `test-results`, so
+`44ead8978b6fde65f7feac8a726377be11811d04`: the merge of lemfleet#12, which
+gives each PR shard and each nightly browser run 75 minutes (they had 55 and
+53, and healthy runs were being stopped) and moves the guest, launcher and
+lease limits around them to match. The previous pin was `af611b8…`
+(lemfleet#9), which packs
+the PR report root (`reports/e2e-pr.json`) before `test-results`, so
 retry traces filling the diagnostics cap can no longer drop the report
 (confirming run 50709977331, shard 3). Owner-ruled a transport fix, not a
-profile change: one confirming shadow run, no restarted acceptance. The
-previous pin was `75c383e…` (lemfleet#8, which runs the PR browser suite as
+profile change: one confirming shadow run, no restarted acceptance. Before
+that came `75c383e…` (lemfleet#8, which runs the PR browser suite as
 Playwright shards — `browser-suite --shard=i/n`, lem-reader#2 item 4 — and
 stages the read-only fingerprint comparison's fresh result for the
 calibration bundle), before that `476c41f…` (lemfleet#7, the browser-harness fixes from #2 acceptance

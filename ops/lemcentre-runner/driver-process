@@ -58,21 +58,21 @@ LEASE_FILE="/run/lem-heavy-lease/heavy-test.lease.json"
 # diagnostics-disposal and unattended-recovery ADRs after lemfleet
 # renumbered its collided ADR-0013 set.)
 # The NIGHTLY lane gets its own bound: its phases legitimately run for
-# hours (the functional boot's vm guard is 11400 s, far over 4500 s —
+# hours (the functional boot's vm guard is 15300 s, far over 4500 s —
 # sweeping a LIVE nightly phase at 4500 s would false-red the lane).
 # Pairing against the nightly wrapper's own per-phase wait (the installed
-# browser-nightly launcher's PHASE_WAIT_SECONDS=12750 s / POLL_SECONDS=10,
+# browser-nightly launcher's PHASE_WAIT_SECONDS=16650 s / POLL_SECONDS=10,
 # lemfleet#26/ADR-0017):
 #   NIGHTLY_STALE_SECONDS + timer + accuracy <= PHASE_WAIT - POLL
-#   11700 + 900 + 60 = 12660 <= 12740
-# while staying above the longest legit phase (vm 11400 s + seed prep).
+#   15600 + 900 + 60 = 16560 <= 16640
+# while staying above the longest legit phase (vm 15300 s + seed prep).
 # Every other lane (unit, browser-smoke, browser-suite, absent) keeps
 # STALE_SECONDS unchanged. A claim whose envelope cannot be READ is
 # corrupt: it logs loudly and also sweeps at NIGHTLY_STALE_SECONDS (see
 # the sweep loop below — never a unit-lane guess that could kill
 # possibly-live nightly work).
 STALE_SECONDS=4500
-NIGHTLY_STALE_SECONDS=11700
+NIGHTLY_STALE_SECONDS=15600
 MAX_JOBS_PER_RUN=6
 
 mkdir -p "$JOBS"
@@ -123,7 +123,7 @@ done
 # claim at 4500 s would kill possibly-live nightly work and false-red the
 # lane). A corrupt claim is logged loudly and sweeps at the LONGEST
 # (nightly) bound, so possibly-live work is never killed on a guess; a
-# stale unit claim lingering to 11700 s is visible (the loud note) and
+# stale unit claim lingering to 15600 s is visible (the loud note) and
 # non-fatal — it still fails closed, only later.
 lane_of() {
   /usr/bin/python3 -B -c 'import json,sys
