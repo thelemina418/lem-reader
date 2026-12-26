@@ -16,7 +16,13 @@
 // record or threshold is exit 1 with findings, never a quiet verdict.
 //
 //   node ops/lemcentre-runner/record-contention.mjs \
-//        --records <file-or-dir> [<file-or-dir>...] [--threshold PATH] [--out PATH]
+//        --records <file-or-dir> [<file-or-dir>...] [--outside-cpu FILE] \
+//        [--threshold PATH] [--out PATH]
+//
+// --outside-cpu adds sample-outside-cpu.mjs's record: the CPU used by work
+// other than the lane, sampled for the whole run. The loadavg records are one
+// reading per phase, taken before it starts, so they miss work that arrives
+// or continues while a phase measures.
 //
 // stdout is ALWAYS the verdict JSON (that is the interface); human notes
 // go to stderr. Exit codes: 0 verdict produced (contended or not) ·
@@ -25,7 +31,8 @@
 // Policy shape (the threshold file is the authority; defaults are the
 // reviewed owner decision recorded in the file itself):
 //   - a phase whose worst recorded loadavg 1m exceeds thresholds.loadavg1mMax
-//     is `contended`;
+//     is `contended`, and so is one whose outside CPU averages more than
+//     thresholds.outsideCpuCoresMax over any outsideCpuWindowSeconds;
 //   - a contended phase listed in `invalidates` (default: exactly the
 //     measurement phases, calibration + performance) sets
 //     measurementInvalid — the lane reclassifies measurement failures as
@@ -121,8 +128,99 @@ export function readThreshold(path) {
   return config;
 }
 
+/** Read + validate a sample-outside-cpu.mjs file (fail-closed when cut short). */
+export function readOutsideCpu(path) {
+  let lines;
+  try {
+    lines = readFileSync(path, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  } catch (error) {
+    throw new Error(`cannot read outside-CPU samples ${path}: ${error.message}`);
+  }
+  const end = Date.parse(lines.pop()?.end);
+  if (Number.isNaN(end)) {
+    throw new Error(`outside-CPU samples ${path} have no end line: the sampler died mid-run`);
+  }
+  const samples = lines.map((line) => ({
+    from: Date.parse(line.from),
+    to: Date.parse(line.to),
+    outsideCores: line.outsideCores,
+  }));
+  if (
+    samples.length === 0 ||
+    samples.some(
+      ({ from, to, outsideCores }) =>
+        !(to > from) || typeof outsideCores !== "number" || !Number.isFinite(outsideCores),
+    )
+  ) {
+    throw new Error(`outside-CPU samples ${path}: every line needs {from, to, outsideCores}`);
+  }
+  return samples;
+}
+
+/**
+ * The highest outside CPU, in cores, averaged over any `windowSeconds` between
+ * two times (over the whole span when it is shorter than the window).
+ */
+export function peakOutsideCores(samples, from, to, windowSeconds) {
+  const inside = samples.filter((sample) => sample.to > from && sample.from < to);
+  let peak = -Infinity;
+  let first = 0;
+  let coreMs = 0;
+  let ms = 0;
+  for (const [index, sample] of inside.entries()) {
+    coreMs += sample.outsideCores * (sample.to - sample.from);
+    ms += sample.to - sample.from;
+    // Drop samples from the front while a full window remains without them.
+    while (ms - (inside[first].to - inside[first].from) >= windowSeconds * 1000) {
+      coreMs -= inside[first].outsideCores * (inside[first].to - inside[first].from);
+      ms -= inside[first].to - inside[first].from;
+      first += 1;
+    }
+    if (ms >= windowSeconds * 1000 || index === inside.length - 1) {
+      peak = Math.max(peak, coreMs / ms);
+    }
+  }
+  return peak;
+}
+
+/** Peak outside CPU per phase; a phase runs from its lease to the next one's. */
+function outsideCpuByPhase(inputs, samples, windowSeconds) {
+  const starts = inputs
+    .flatMap(({ record }) => record.phases)
+    .map(({ phase, at }) => ({ phase, at: Date.parse(at) }))
+    .sort((a, b) => a.at - b.at);
+  const peaks = new Map();
+  for (const [index, { phase, at }] of starts.entries()) {
+    const until = starts[index + 1]?.at ?? samples.at(-1).to;
+    // Lease times are whole seconds, so allow the sampler one to start.
+    if (!(at + 1000 >= samples[0].from) || !(until > at)) {
+      throw new Error(`outside-CPU samples do not cover phase ${phase}`);
+    }
+    const peak = peakOutsideCores(samples, at, until, windowSeconds);
+    peaks.set(phase, Math.max(peak, peaks.get(phase) ?? 0));
+  }
+  return peaks;
+}
+
 /** The pure policy: merge records per phase, apply the threshold. */
-export function adjudicateContention(inputs, threshold, thresholdSource = "(in-memory)") {
+export function adjudicateContention(
+  inputs,
+  threshold,
+  thresholdSource = "(in-memory)",
+  outsideCpu = null,
+) {
+  const { loadavg1mMax, outsideCpuCoresMax, outsideCpuWindowSeconds } = threshold.thresholds;
+  if (outsideCpu && !(outsideCpuCoresMax > 0 && outsideCpuWindowSeconds > 0)) {
+    throw new Error(
+      `threshold ${thresholdSource} must carry outsideCpuCoresMax and outsideCpuWindowSeconds > 0`,
+    );
+  }
+  const outside = outsideCpu
+    ? outsideCpuByPhase(inputs, outsideCpu, outsideCpuWindowSeconds)
+    : new Map();
   const merged = new Map();
   for (const { source, record } of inputs) {
     for (const phase of record.phases) {
@@ -142,11 +240,15 @@ export function adjudicateContention(inputs, threshold, thresholdSource = "(in-m
   }
   const phases = [...merged.entries()]
     .map(([phase, entry]) => {
-      const contended = entry.loadavg1m > threshold.thresholds.loadavg1mMax;
+      const outsideCores = outside.get(phase);
+      const contended = entry.loadavg1m > loadavg1mMax || outsideCores > outsideCpuCoresMax;
       return {
         phase,
         measurement: entry.measurement,
         loadavg1m: entry.loadavg1m,
+        ...(outsideCores !== undefined && {
+          outsideCpuCoresPeak: Number(outsideCores.toFixed(2)),
+        }),
         contended,
         invalidates: contended && entry.measurement,
         samples: entry.samples,
@@ -158,7 +260,8 @@ export function adjudicateContention(inputs, threshold, thresholdSource = "(in-m
     schemaVersion: 1,
     threshold: {
       source: thresholdSource,
-      loadavg1mMax: threshold.thresholds.loadavg1mMax,
+      loadavg1mMax,
+      ...(outsideCpu && { outsideCpuCoresMax, outsideCpuWindowSeconds }),
       invalidates: [...threshold.invalidates],
     },
     measurementInvalid: phases.some((phase) => phase.invalidates),
@@ -169,10 +272,11 @@ export function adjudicateContention(inputs, threshold, thresholdSource = "(in-m
 // ---------------------------------------------------------------- CLI ------
 
 function usage(exitCode) {
-  console.log(`usage: record-contention.mjs --records <file-or-dir> [<file-or-dir>...] [--threshold PATH] [--out PATH]
+  console.log(`usage: record-contention.mjs --records <file-or-dir> [<file-or-dir>...] [--outside-cpu FILE] [--threshold PATH] [--out PATH]
 
 Adjudicates contention for the nightly-linux-shadow lane from host-load
-records (evidence-bundle identity/host-load.json members). stdout is the
+records (evidence-bundle identity/host-load.json members) and, when given,
+sample-outside-cpu.mjs's samples. stdout is the
 verdict JSON. Exit codes: 0 verdict produced · 1 input/threshold error ·
 2 usage.`);
   process.exit(exitCode);
@@ -182,9 +286,11 @@ export function main(argv = process.argv.slice(2)) {
   const inputs = [];
   let thresholdPath = null;
   let outPath = null;
+  let outsideCpuPath = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--records") inputs.push(argv[(i += 1)]);
+    else if (arg === "--outside-cpu") outsideCpuPath = argv[(i += 1)] ?? "";
     else if (arg === "--threshold") thresholdPath = argv[(i += 1)];
     else if (arg === "--out") outPath = argv[(i += 1)];
     else if (arg === "--help" || arg === "-h") usage(0);
@@ -200,12 +306,17 @@ export function main(argv = process.argv.slice(2)) {
       readRecords(inputs),
       readThreshold(resolvedThreshold),
       isAbsolute(resolvedThreshold) ? resolvedThreshold : resolve(resolvedThreshold),
+      outsideCpuPath === null ? null : readOutsideCpu(outsideCpuPath),
     );
     for (const phase of verdict.phases) {
       if (phase.contended) {
         console.error(
           `contention: phase ${phase.phase} peaked at loadavg1m ${phase.loadavg1m} ` +
             `(threshold ${verdict.threshold.loadavg1mMax})` +
+            (phase.outsideCpuCoresPeak === undefined
+              ? ""
+              : ` and ${phase.outsideCpuCoresPeak} cores of outside CPU ` +
+                `(threshold ${verdict.threshold.outsideCpuCoresMax})`) +
             (phase.invalidates ? " — measurement-invalidating" : " — recorded, not invalidating"),
         );
       }

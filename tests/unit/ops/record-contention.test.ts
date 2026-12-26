@@ -27,11 +27,13 @@ import { describe, expect, test } from "vitest";
 import type {
   ContentionVerdict,
   HostLoadRecord,
+  OutsideCpuSample,
   ThresholdConfig,
 } from "../../../ops/lemcentre-runner/record-contention.mjs";
 import {
   adjudicateContention,
   defaultThresholdPath,
+  peakOutsideCores,
   readRecords,
 } from "../../../ops/lemcentre-runner/record-contention.mjs";
 
@@ -63,6 +65,8 @@ describe("the committed default threshold (an owner decision, guarded)", () => {
     ) as ThresholdConfig;
     expect(config.schemaVersion).toBe(1);
     expect(config.thresholds.loadavg1mMax).toBe(6);
+    expect(config.thresholds.outsideCpuCoresMax).toBe(2);
+    expect(config.thresholds.outsideCpuWindowSeconds).toBe(120);
     expect(config.host?.cpus).toBe(12);
     expect(config.invalidates).toEqual(["calibration", "performance"]);
     // The change-control note must travel with the numbers so nobody
@@ -151,6 +155,85 @@ describe("adjudicateContention (pure policy)", () => {
     const verdict = adjudicateContention([sourced("contended-functional.json")], widened);
     expect(verdict.phases.find((p) => p.phase === "functional")?.invalidates).toBe(true);
     expect(verdict.measurementInvalid).toBe(true);
+  });
+});
+
+describe("CPU used outside the lane", () => {
+  const threshold = JSON.parse(
+    readFileSync(join(repoRoot, "ops/lemcentre-runner/contention-threshold.json"), "utf8"),
+  ) as ThresholdConfig;
+  // quiet.json: functional 08:05, calibration 09:40, performance 09:55.
+  const start = Date.parse("2026-11-20T08:04:58Z");
+  const end = Date.parse("2026-11-20T10:02:00Z");
+
+  /** 10 s samples across the run: `busy` cores between two times, else 0.5. */
+  function samples(busyFrom: string, busyTo: string, busy: number): OutsideCpuSample[] {
+    const out: OutsideCpuSample[] = [];
+    for (let from = start; from < end; from += 10_000) {
+      const inBusy =
+        from >= Date.parse(`2026-11-20T${busyFrom}Z`) && from < Date.parse(`2026-11-20T${busyTo}Z`);
+      out.push({ from, to: from + 10_000, outsideCores: inBusy ? busy : 0.5 });
+    }
+    return out;
+  }
+  function judge(outside: OutsideCpuSample[]) {
+    return adjudicateContention([sourced("quiet.json")], threshold, "t", outside);
+  }
+
+  test("work that arrives after a phase starts invalidates that phase only", () => {
+    const verdict = judge(samples("09:57:00", "10:00:00", 3));
+    const contended = verdict.phases.filter((phase) => phase.contended).map((p) => p.phase);
+    expect(contended).toEqual(["performance"]);
+    expect(verdict.measurementInvalid).toBe(true);
+    expect(verdict.phases.find((p) => p.phase === "performance")?.outsideCpuCoresPeak).toBe(3);
+  });
+
+  test("a short burst does not invalidate", () => {
+    expect(judge(samples("09:57:00", "09:57:20", 6)).measurementInvalid).toBe(false);
+  });
+
+  test("a busy functional phase is recorded, never invalidating", () => {
+    const verdict = judge(samples("08:30:00", "09:30:00", 5));
+    expect(verdict.phases.find((p) => p.phase === "functional")?.contended).toBe(true);
+    expect(verdict.measurementInvalid).toBe(false);
+  });
+
+  test("refuses samples that start after a phase did", () => {
+    const late = samples("09:57:00", "09:57:10", 1).filter(
+      (sample) => sample.from > Date.parse("2026-11-20T08:10:00Z"),
+    );
+    expect(() => judge(late)).toThrow(/do not cover phase functional/);
+  });
+
+  test("a span shorter than the window uses its whole average", () => {
+    const short = [
+      { from: 0, to: 10_000, outsideCores: 1 },
+      { from: 10_000, to: 20_000, outsideCores: 5 },
+    ];
+    expect(peakOutsideCores(short, 0, 20_000, 120)).toBe(3);
+  });
+
+  test("the CLI refuses samples without an end line: the sampler died", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lem-outside-cpu-"));
+    const path = join(dir, "outside-cpu.jsonl");
+    const lines = samples("09:57:00", "10:00:00", 3).map((sample) =>
+      JSON.stringify({
+        from: new Date(sample.from).toISOString(),
+        to: new Date(sample.to).toISOString(),
+        outsideCores: sample.outsideCores,
+      }),
+    );
+    const args = ["--records", join(records, "quiet.json"), "--outside-cpu", path];
+
+    writeFileSync(path, `${lines.join("\n")}\n`);
+    const cut = run(args);
+    expect(cut.status).toBe(1);
+    expect(cut.stderr).toMatch(/no end line/);
+
+    writeFileSync(path, `${lines.join("\n")}\n{"end":"2026-11-20T10:02:00.000Z"}\n`);
+    const whole = run(args);
+    expect(whole.status, whole.stderr).toBe(0);
+    expect((JSON.parse(whole.stdout) as ContentionVerdict).measurementInvalid).toBe(true);
   });
 });
 

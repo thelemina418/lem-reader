@@ -60,6 +60,15 @@ jobs:
             echo "This lane stays visibly red (exit 34) until then — never silently green." >&2
             exit 34
           fi
+      # Runs until the adjudication step stops it; on a cancelled job the
+      # runner reaps it with the other orphans.
+      - name: Start sampling CPU used outside the lane
+        run: |
+          set -euo pipefail
+          nohup node ops/lemcentre-runner/sample-outside-cpu.mjs \
+            --out "$RUNNER_TEMP/outside-cpu.jsonl" \
+            > "$RUNNER_TEMP/outside-cpu.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/outside-cpu.pid"
       - name: Run the nightly-equivalent phases inside the confined guest
         id: launch
         env:
@@ -164,8 +173,17 @@ jobs:
           # committed, owner-gated threshold (contention-threshold.json).
           # Exit 0 always carries a verdict (contended or not); exit 1 is a
           # malformed record — a launcher contract violation, red.
+          # The sampler writes its end line on TERM; without one the tool
+          # refuses the samples, so a dead sampler is red, never quiet.
+          kill -TERM "$(cat "$RUNNER_TEMP/outside-cpu.pid")" || cat "$RUNNER_TEMP/outside-cpu.log" >&2
+          for _ in $(seq 20); do
+            tail -n 1 "$RUNNER_TEMP/outside-cpu.jsonl" | grep -q '"end"' && break
+            sleep 0.5
+          done
+          cp "$RUNNER_TEMP/outside-cpu.jsonl" .guest-reports/identity/outside-cpu.jsonl
           node ops/lemcentre-runner/record-contention.mjs \
             --records .guest-reports/identity/host-load.json \
+            --outside-cpu .guest-reports/identity/outside-cpu.jsonl \
             --out .guest-reports/verdicts/contention.json
           # Write the annotation as a SEPARATE member: the guest's own
           # verdicts/phases.json (extracted from the verified bundle) stays
@@ -270,6 +288,13 @@ jobs:
                               "",
                               f"contention threshold: loadavg 1m > {v.get('threshold', {}).get('loadavg1mMax')}"
                               " (ops/lemcentre-runner/contention-threshold.json; owner-gated)",
+                              "outside CPU threshold: over"
+                              f" {v.get('threshold', {}).get('outsideCpuCoresMax')} cores averaged across"
+                              f" {v.get('threshold', {}).get('outsideCpuWindowSeconds')} s",
+                              *(
+                                  f"{p.get('phase')}: outside CPU peak {p.get('outsideCpuCoresPeak')} cores"
+                                  for p in v.get("phases", [])
+                              ),
                               f"measurementInvalid: {v.get('measurementInvalid')}",
                           ]
                   except Exception as error:
