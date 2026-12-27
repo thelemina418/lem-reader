@@ -1,5 +1,7 @@
 # Linux is the only reference platform
 
+_Partly superseded by [ADR 0031](0031-reference-host-moves-off-lemcentre.md): the reference moves from Lemcentre to a dedicated machine. Linux stays the only reference platform._
+
 The required browser check, `e2e-reference`, ran on a self-hosted Mac: a laptop that travels, is used for other work, and had to be online for anything to merge. We decided that **Linux is the only reference platform**. The check now runs on Lemcentre, inside a disposable, offline browser guest with pinned browsers, fonts and Node, and the Mac leaves CI for good. The plan behind the move, and how it was accepted, is [the Lemcentre migration spec](../specs/lemcentre-ci-migration.md).
 
 Linux WebKit is not Safari. Evidence about WebKit on a Mac now comes from one place: the `e2e-hosted-macos` job, which runs the PR suite on GitHub-hosted macOS every night, and on demand for any branch. It never blocks a merge.
