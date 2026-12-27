@@ -515,8 +515,12 @@ test("jumping to a later chapter fabricates nothing; the correction names exactl
   expect(await readCompletions(page)).toEqual([]);
   // The landing position saves while still mounted (unmount cancels
   // pending debounces) — the jump's page anchor, never the work's end-pin.
+  // Opening the work can save its own position (0) first, so wait for the
+  // jump's save rather than for any save.
+  await expect
+    .poll(() => readLocationOffset(page, WORK.id), { timeout: 15_000 })
+    .toBeGreaterThan(0);
   const jumpLanded = await expectSavedLocation(page, WORK.id);
-  expect(jumpLanded).toBeGreaterThan(0);
   expect(jumpLanded).toBeLessThan(WORK_TOTAL);
 
   // The collection still shows honest zero progress.
