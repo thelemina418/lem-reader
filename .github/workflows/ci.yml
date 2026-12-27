@@ -36,6 +36,43 @@ jobs:
       - run: npm run test:unit -- --run
       - run: npm run build
 
+  # Docs-only fast pass. A cheap hosted job decides whether every changed
+  # path is documentation (scripts/lib/docs-only.mjs allowlist). The required
+  # Lemcentre check below still RUNS on its own runner and reports success
+  # without booting the guest, so it is never skipped and never dropped (ADR
+  # 0029). PRs and pushes to main use the same rule; manual dispatch always runs the full gate. If this job fails, the full gate runs.
+  classify:
+    name: classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+      - name: Classify the change as docs-only or not
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          range=
+          case "$EVENT" in
+            pull_request) range="$BASE...$HEAD" ;;
+            push) [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && range="$BEFORE..$AFTER" ;;
+          esac
+          result=false
+          if [ -n "$range" ]; then
+            result=$(git diff --name-only "$range" | node scripts/docs-only.mjs)
+          fi
+          echo "docs_only=$result" >> "$GITHUB_OUTPUT"
+          echo "docs-only: $result (event $EVENT, range ${range:-none})"
+
   # The PR browser suite on Lemcentre (#3 cutover; accepted in #2). It runs
   # inside the disposable, offline, pinned browser guest: this workflow only
   # calls read-only checkers and the root-owned `browser-suite` launcher, so
@@ -54,6 +91,10 @@ jobs:
   # still cancels a superseded run of the SAME ref.
   e2e-reference-shard:
     name: e2e-reference shard ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: classify
+    # Skipped only for a docs-only change; the e2e-reference job then passes
+    # on that verdict alone. A failed classify still runs every shard.
+    if: ${{ !cancelled() && needs.classify.outputs.docs_only != 'true' }}
     runs-on: [self-hosted, lemcentre]
     strategy:
       fail-fast: false
@@ -294,23 +335,25 @@ jobs:
     # Green only when EVERY shard concluded green and the shard reports
     # merge into one complete run: shards 1..n each present exactly once,
     # no test in two shards (merge-shard-reports.mjs refuses otherwise).
-    needs: e2e-reference-shard
+    needs: [classify, e2e-reference-shard]
     if: always()
     runs-on: [self-hosted, lemcentre]
     timeout-minutes: 15
+    env:
+      DOCS_ONLY: ${{ needs.classify.outputs.docs_only }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           ref: ${{ github.sha }}
       - name: Download the shard reports
-        if: always()
+        if: always() && env.DOCS_ONLY != 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: e2e-reference-report-shard-*
           path: .guest-shards
       - name: Merge the shard reports into the PR-suite report
         id: merge
-        if: always()
+        if: always() && env.DOCS_ONLY != 'true'
         run: |
           set -uo pipefail
           NODE_BIN=node
@@ -353,6 +396,15 @@ jobs:
           MERGED: ${{ steps.merge.outputs.present }}
         run: |
           set -euo pipefail
+          if [ "$DOCS_ONLY" = "true" ] && [ "$SHARDS_RESULT" = "skipped" ]; then
+            {
+              echo "## e2e-reference: docs-only fast pass"
+              echo
+              echo "Every changed path is documentation (scripts/lib/docs-only.mjs), so the browser suite did not run. No product code, tests, workflows or ops changed."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "e2e-reference: docs-only change; passing without booting the guest."
+            exit 0
+          fi
           if [ "$SHARDS_RESULT" != "success" ]; then
             echo "e2e-reference: at least one shard did not conclude green ($SHARDS_RESULT) — see the shard jobs for the launcher exit." >&2
             exit 1

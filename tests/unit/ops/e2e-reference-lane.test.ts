@@ -41,8 +41,9 @@ describe("e2e-reference lane contract", () => {
     expect(aggregate["runs-on"]).toEqual(["self-hosted", "lemcentre"]);
     expect(job["timeout-minutes"]).toBeGreaterThan(0);
     // GitHub counts a SKIPPED required check as passing, so the aggregate must
-    // run (and fail) when a shard is red or cancelled.
-    expect(job.if).toBeUndefined();
+    // run (and fail) when a shard is red or cancelled. Shards skip only on a
+    // docs-only verdict; a failed classify still runs them.
+    expect(job.if).toBe("${{ !cancelled() && needs.classify.outputs.docs_only != 'true' }}");
     expect(aggregate.if).toBe("always()");
     // #20: a job-level group cancels the PR gate already waiting in it.
     expect(job.concurrency).toBeUndefined();
@@ -72,7 +73,7 @@ describe("e2e-reference lane contract", () => {
   });
 
   it("merges the shard reports and is green only when every shard is green and they add up", () => {
-    expect(aggregate.needs).toBe("e2e-reference-shard");
+    expect(aggregate.needs).toEqual(["classify", "e2e-reference-shard"]);
     const merge = aggregate.steps.find((step: { id?: string }) => step.id === "merge");
     expect(String(merge.run)).toContain("merge-shard-reports.mjs");
     const upload = aggregate.steps.find(
@@ -200,5 +201,21 @@ describe("e2e-reference lane contract", () => {
     );
     expect(checkout?.with?.ref).toBe("${{ github.sha }}");
     expect(checkout?.uses).toMatch(/@[0-9a-f]{40}/);
+  });
+
+  it("passes a docs-only change without the guest, and only on that verdict", () => {
+    const classify = doc.jobs.classify;
+    expect(classify["runs-on"]).toBe("ubuntu-latest");
+    expect(String(classify.name)).not.toBe("e2e-reference");
+    expect(String(classify.steps.at(-1).run)).toContain("scripts/docs-only.mjs");
+    expect(aggregate.env.DOCS_ONLY).toBe("${{ needs.classify.outputs.docs_only }}");
+    const conclude = aggregate.steps.find((step: { name?: string }) =>
+      /conclude/i.test(String(step.name)),
+    );
+    // The fast pass needs BOTH the docs-only verdict and skipped shards; a
+    // red or cancelled shard is never excused by it.
+    expect(String(conclude?.run)).toMatch(
+      /DOCS_ONLY" = "true" \] && \[ "\$SHARDS_RESULT" = "skipped"/,
+    );
   });
 });
