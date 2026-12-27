@@ -33,7 +33,49 @@ permissions:
   contents: read
 
 jobs:
+  # Docs-only fast pass. A cheap hosted job decides whether every changed
+  # path is documentation (scripts/lib/docs-only.mjs allowlist). The required
+  # Lemcentre check below still RUNS on its own runner and reports success
+  # without booting the guest, so it is never skipped and never dropped (ADR
+  # 0029). Pull requests only, like this workflow. If this job fails, the full gate runs.
+  classify:
+    name: classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+      - name: Classify the change as docs-only or not
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          range=
+          case "$EVENT" in
+            pull_request) range="$BASE...$HEAD" ;;
+            push) [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && range="$BEFORE..$AFTER" ;;
+          esac
+          result=false
+          if [ -n "$range" ]; then
+            result=$(git diff --name-only "$range" | node scripts/docs-only.mjs)
+          fi
+          echo "docs_only=$result" >> "$GITHUB_OUTPUT"
+          echo "docs-only: $result (event $EVENT, range ${range:-none})"
+
   factory-validation:
+    needs: classify
+    # Runs even when classify fails (then it validates in full), so the
+    # required check is never skipped: GitHub counts a skipped required check
+    # as passing.
+    if: ${{ !cancelled() }}
     runs-on: [self-hosted, lemcentre]
     timeout-minutes: 95
     # There is deliberately NO job-level concurrency group (the #20 lesson,
@@ -51,8 +93,18 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - name: Docs-only fast pass
+        if: needs.classify.outputs.docs_only == 'true'
+        run: |
+          {
+            echo "## factory-validation: docs-only fast pass"
+            echo
+            echo "Every changed path is documentation (scripts/lib/docs-only.mjs), so the factory guest did not run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "factory-validation: docs-only change; passing without booting the guest."
       - name: Validate head in the confined factory guest
         id: launch
+        if: needs.classify.outputs.docs_only != 'true'
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
