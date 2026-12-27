@@ -63,6 +63,7 @@ import { StatusRegion } from "../ui/StatusRegion";
 import { loadingLabel, type LoadingLabel } from "../reader/loading/loadingLabel";
 import { useLoadingCard } from "../ui/loading/useLoadingCard";
 import { LoadingCard } from "../ui/loading/LoadingCard";
+import { createNavigationScrollGate } from "../reader/navigationScrollGate";
 // Issue #5 — the ONE mode-aware passage-jump tail (deep-link, restore,
 // back-nav, TOC — its Top entry included (#181) — and the D4-10 mode-swap
 // re-anchor all call it).
@@ -826,14 +827,14 @@ export function ArticleView({
   // Issue #246 — programmatic-scroll suppression for the SCROLLING capture:
   // jumpToOffset's instant scrollIntoView/scrollTo fires one scroll event
   // whose prev→next leap is a JUMP, not reading. Every programmatic scroll
-  // marks this timestamp; suppressed scrolls extend it until 250ms of
-  // quiet. A fresh wheel, touch, pointer or step-key input releases the
-  // gate immediately, so a long native navigation glide cannot fabricate
-  // completion and a reader can interrupt it with real reading.
-  const programmaticScrollUntilRef = useRef(0);
-  const markProgrammaticScroll = useCallback(() => {
-    programmaticScrollUntilRef.current = performance.now() + 250;
-  }, []);
+  // arms this gate; suppressed scrolls extend it until 250ms of drawn
+  // quiet (issue #296 — a stalled page is not a quiet one). A fresh wheel,
+  // touch, pointer or step-key input releases the gate immediately, so a
+  // long native navigation glide cannot fabricate completion and a reader
+  // can interrupt it with real reading.
+  const [navigationScrollGate] = useState(createNavigationScrollGate);
+  const markProgrammaticScroll = navigationScrollGate.arm;
+  useEffect(() => () => navigationScrollGate.release(), [navigationScrollGate]);
   /** Issue #246 — the ONE programmatic-jump seam: EVERY reader jump routes
    * through here so the scrolling capture's suppression is armed by
    * construction — a future jump caller cannot forget the gate (a bare
@@ -2531,7 +2532,7 @@ export function ArticleView({
         registered = true;
         return; // the registration sync — never a move
       }
-      if (performance.now() < programmaticScrollUntilRef.current) {
+      if (navigationScrollGate.isArmed()) {
         // A native Home/End glide can outlive the initial suppression
         // interval. Keep the entire navigation stream non-reading until
         // it is quiet, or a fresh reading input explicitly interrupts it.
@@ -2582,11 +2583,11 @@ export function ArticleView({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "End" || event.key === "Home") markProgrammaticScroll();
       else if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", " "].includes(event.key)) {
-        programmaticScrollUntilRef.current = 0;
+        navigationScrollGate.release();
       }
     };
     const onReadingInput = () => {
-      programmaticScrollUntilRef.current = 0;
+      navigationScrollGate.release();
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("wheel", onReadingInput, { passive: true });
