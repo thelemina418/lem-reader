@@ -396,4 +396,38 @@ describe("jumpToOffset — settle/focus guard", () => {
     vi.advanceTimersByTime(121);
     expect(fn).toHaveBeenCalledTimes(2);
   });
+
+  // Issue #281 — a note's return link followed right after a jump landed.
+  describe("focus the reader moved after the landing", () => {
+    let mark: HTMLButtonElement;
+    let elsewhere: HTMLButtonElement;
+    beforeEach(() => {
+      mark = document.body.appendChild(document.createElement("button"));
+      elsewhere = document.body.appendChild(document.createElement("button"));
+    });
+    afterEach(() => {
+      mark.remove();
+      elsewhere.remove();
+    });
+
+    for (const input of ["pointerdown", "keydown", "click"]) {
+      it(`is not taken back by the second call (${input})`, () => {
+        settleFocus(() => mark.focus());
+        vi.advanceTimersByTime(16);
+        expect(document.activeElement).toBe(mark);
+        elsewhere.dispatchEvent(new Event(input, { bubbles: true }));
+        elsewhere.focus();
+        vi.advanceTimersByTime(FOCUS_SETTLE_MS);
+        expect(document.activeElement).toBe(elsewhere);
+      });
+    }
+
+    it("is repaired when it moved without the reader (late dialog restore)", () => {
+      settleFocus(() => mark.focus());
+      vi.advanceTimersByTime(16);
+      elsewhere.focus();
+      vi.advanceTimersByTime(FOCUS_SETTLE_MS);
+      expect(document.activeElement).toBe(mark);
+    });
+  });
 });

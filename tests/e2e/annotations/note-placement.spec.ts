@@ -141,6 +141,12 @@ async function createHighlight(page: Page): Promise<void> {
   await noteTextarea(page).fill("Placement probe note.");
   await page.locator("#highlight-popover .highlight-popover-done").click();
   await expect(page.locator("dialog#highlight-popover")).not.toBeVisible();
+  // The dialog's close event arrives after it is hidden, and returns focus to
+  // the passage, scrolling it into view. A test that scrolls away first is
+  // pulled back (issue #281), so closing is over once focus has landed.
+  await expect(
+    page.locator("mark.highlight:not(.article-body-measurement mark)").first(),
+  ).toBeFocused();
 }
 
 test.describe("Issue #176 — note editor placement beside the passage", () => {

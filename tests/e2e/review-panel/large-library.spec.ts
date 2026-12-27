@@ -31,18 +31,34 @@ const OPTIONS = {
   locations: 0,
 };
 
+/** Rows per "Show more" batch (ReviewView's LIST_BATCH). */
+const BATCH = 50;
+
 async function openAnnotations(page: Page): Promise<number> {
   test.setTimeout(240_000);
   const lib = await seedHeavyLibrary(page, OPTIONS);
   await page.goto(`${BASE}/#/notebook`);
   await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   const expected = lib.highlights.length + lib.articleNotes.length;
-  // The list draws in "Show more" batches of 50; this file proves the
-  // whole long list, so draw every batch first.
-  await expect(page.locator("li.review-item")).toHaveCount(50, { timeout: 60_000 });
+  // The list draws in "Show more" batches; this file proves the whole long
+  // list, so draw every batch first. The button is absent while rows are
+  // still being checked (ReviewView `pending`), so its absence never means
+  // "all drawn" (issue #280): the row count decides, and each press waits
+  // for the button. Pressed by key, not pointer: a pointer jumps to the end
+  // of a long list, where WebKit is still giving the skipped cards their
+  // real height, and the button can move between mouse down and mouse up.
   const more = page.locator(".review-show-more button");
-  while ((await more.count()) > 0) await more.click();
-  await expect(page.locator("li.review-item")).toHaveCount(expected, { timeout: 60_000 });
+  let drawn = BATCH;
+  await expect(rows(page)).toHaveCount(drawn, { timeout: 60_000 });
+  while (drawn < expected) {
+    await more.press("Enter");
+    const firstNew = rows(page).nth(drawn);
+    drawn = Math.min(drawn + BATCH, expected);
+    await expect(rows(page)).toHaveCount(drawn, { timeout: 60_000 });
+    // The list hands focus to the first new row; the next press takes it back.
+    await expect(firstNew.locator("a, button").first()).toBeFocused();
+  }
+  await expect(more).toHaveCount(0);
   // A long list: offscreen cards skip rendering — the path this file proves.
   await expect(page.locator(".review-list")).toHaveClass(/\breview-list-long\b/);
   return expected;

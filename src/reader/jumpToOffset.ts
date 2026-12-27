@@ -30,6 +30,8 @@
 //     settle can race a single rAF (the mark is in the DOM + focusable, but
 //     the rAF fires before the scroll completes and focus doesn't land);
 //     the timeout re-focuses after firefox's scroll settle cross-engine.
+//     A reader who presses a key or the pointer and moves focus in that gap
+//     has left the landing: the remaining call stands down (issue #281).
 //     The guard runs whenever onSettled is provided — including the
 //     paginated no-op path (handleNavigateBack's focus-the-mark parity) and
 //     after an end landing.
@@ -48,10 +50,35 @@ export const FOCUS_SETTLE_MS = 120;
  * settleFocus — the D4-07 double-call discipline, standalone: BOTH calls on
  * the same closure. Exported so the rAF + 120ms pattern still has exactly
  * one home for any tail that is a pure focus sink.
+ *
+ * Issue #281 — neither call may take focus back from the reader. A note's
+ * return link followed within the 120ms lost focus to the highlight the jump
+ * had landed on. A call stands down when the reader has pressed a key or the
+ * pointer, or activated something (assistive technology can click with
+ * neither), since the jump AND focus is no longer where the guard last saw it.
+ * Both halves matter: focus moved without the reader (WebKit's late restore
+ * after a dialog closes) is exactly what the second call repairs.
  */
 export function settleFocus(onSettled: () => void): void {
-  requestAnimationFrame(onSettled);
-  window.setTimeout(onSettled, FOCUS_SETTLE_MS);
+  let readerActed = false;
+  let lastFocus = document.activeElement;
+  let callsLeft = 2;
+  const onReaderInput = () => {
+    readerActed = true;
+  };
+  const readerInputs = ["pointerdown", "keydown", "click"];
+  for (const type of readerInputs) window.addEventListener(type, onReaderInput, true);
+  const settle = () => {
+    callsLeft -= 1;
+    if (callsLeft === 0) {
+      for (const type of readerInputs) window.removeEventListener(type, onReaderInput, true);
+    }
+    if (readerActed && document.activeElement !== lastFocus) return;
+    onSettled();
+    lastFocus = document.activeElement;
+  };
+  requestAnimationFrame(settle);
+  window.setTimeout(settle, FOCUS_SETTLE_MS);
 }
 
 /** Everything a jump needs from its call site. */

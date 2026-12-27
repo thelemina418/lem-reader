@@ -347,6 +347,11 @@ test("drawer entry restores its action and deletion focuses the neighboring item
   await create(page);
   await noteTextarea(page).fill("First note");
   await highlightControls(page).getByRole("button", { name: "Done" }).click();
+  // Done saves, then closes, then returns focus to the passage. Until then
+  // the panel is modal and N belongs to it (issue #281): a script can select
+  // text behind the panel, a reader cannot.
+  await expect(highlightControls(page)).not.toBeVisible();
+  await expect(page.locator("mark.highlight").first()).toBeFocused();
   const block = await findFirstBlockWithText(page, 48);
   await selectRangeInBlock(page, block, 24, 42);
   await page.keyboard.press("n");

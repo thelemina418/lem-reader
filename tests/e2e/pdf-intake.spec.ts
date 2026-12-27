@@ -202,13 +202,19 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.goto(`${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
-    await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF, { skipReview: false });
-
     // The submitting state announces "Reading file…" while the binary read +
     // base64 + POST + server-side parse run (markdown-upload L168-171 shape).
-    await expect(
-      page.locator("dialog.add-dialog .status").filter({ hasText: "Reading file…" }),
-    ).toBeVisible();
+    // Issue #281 — this small PDF can finish before the check first looks, so
+    // the request is held open until the announcement has been seen.
+    let release!: () => void;
+    const seen = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/ingest", async (route) => {
+      await seen;
+      await route.continue();
+    });
+    await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF, { skipReview: false });
+    await expect(ingestStatus(page, "Reading file…")).toBeVisible();
+    release();
     // Issue #208 — this PDF has no outline, so Contents review opens; "Add
     // now" saves the article exactly as read.
     await skipContentsReview(page);
@@ -259,6 +265,45 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     });
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(pdfLibraryRows(page)).toHaveCount(1);
+  });
+
+  test("the outline sentence arriving mid-press does not cost the reader the click (issue #281)", async ({
+    page,
+  }) => {
+    // Hold the dialog's own outline read (the first file read) so it finishes
+    // while the pointer is down on Add file.
+    await page.addInitScript(() => {
+      const read = File.prototype.arrayBuffer;
+      let held = false;
+      File.prototype.arrayBuffer = function (this: File) {
+        if (held) return read.call(this);
+        held = true;
+        return new Promise<ArrayBuffer>((resolve) => {
+          (window as unknown as { __finishOutlineRead: () => void }).__finishOutlineRead = () =>
+            resolve(read.call(this));
+        });
+      };
+    });
+    await page.goto(`${BASE}/#/`);
+    await openAddDialog(page);
+    await pickSource(page, "file");
+    await page.locator("input#ingest-file").setInputFiles({
+      name: "calm-report.pdf",
+      mimeType: "application/pdf",
+      buffer: SINGLE_COLUMN_PDF,
+    });
+    const add = page.getByRole("button", { name: /add file/i });
+    await add.hover();
+    const pressedAt = await add.boundingBox();
+    await page.mouse.down();
+    // The outline read and its parse both finish under the press.
+    await page.evaluate(async () => {
+      (window as unknown as { __finishOutlineRead: () => void }).__finishOutlineRead();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+    expect(await add.boundingBox(), "Add file stays under the pointer").toEqual(pressedAt);
+    await page.mouse.up();
+    await expect(page.getByRole("heading", { name: "Review contents" })).toBeVisible();
   });
 
   test("outline admission (11-07): sparse outline PDF → h2 section headings from bookmarks + one PDF row", async ({

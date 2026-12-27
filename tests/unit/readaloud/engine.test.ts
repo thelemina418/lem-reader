@@ -1422,6 +1422,35 @@ describe("failed state — recoverable, honest, inert to transport (issue #167)"
     expect(h.adapter.last!.request.volume).toBe(1);
   });
 
+  it("getResumeOffset is the first unheard chunk, wherever the error lands (issue #279)", () => {
+    // "end" of chunk 0, then chunk 1 refuses before it starts.
+    const refused = makeEngine();
+    playWordCapable(refused);
+    refused.adapter.last!.events.onend?.();
+    refused.adapter.last!.events.onerror?.("synthesis-failed");
+    expect(refused.engine.getState()).toBe("failed");
+    expect(refused.engine.getResumeOffset()).toBe(9);
+
+    // Chunk 1 dies mid-sentence: its unheard rest is not skipped.
+    const midway = makeEngine();
+    playWordCapable(midway);
+    midway.adapter.last!.events.onend?.();
+    midway.adapter.last!.events.onstart?.();
+    midway.adapter.last!.events.onboundary?.({ name: "word", charIndex: 6 });
+    midway.adapter.last!.events.onerror?.("synthesis-failed");
+    expect(midway.engine.getResumeOffset()).toBe(9);
+
+    // The error overtakes chunk 0's "end": chunk 0 was never finished, and
+    // the late "end" of the dead session changes nothing.
+    const overtaken = makeEngine();
+    playWordCapable(overtaken);
+    const first = overtaken.adapter.last!;
+    first.events.onstart?.();
+    first.events.onerror?.("synthesis-failed");
+    first.events.onend?.();
+    expect(overtaken.engine.getResumeOffset()).toBe(0);
+  });
+
   it("skips, seeks, seekToEnd and retune are inert while failed", () => {
     const h = makeEngine();
     failAtStartup(h);

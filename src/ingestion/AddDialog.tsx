@@ -91,6 +91,7 @@
 // what this dialog renders its copy from. This file keeps ONLY form
 // chrome, size validation, and the calm refusal copy mapping.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { EPUB_MAX_BYTES, MAX_PASTED_TRANSCRIPT_CHARS, PDF_MAX_BYTES } from "./types";
 // Plan 16-02 Task 1 — the refusal-copy map lives in ./ingestCopy; this
 // dialog consumes the same export the retired control did (no fork — the
@@ -438,6 +439,40 @@ export function AddDialog({
     setReview(null);
   }, []);
 
+  // Issue #281 — the outline sentence arrives on its own time and moves the
+  // buttons below it. Landing between a press and its release, it slid Add
+  // file out from under the pointer and the browser dropped the click. While
+  // the pointer is down the change waits for the release (and its click).
+  // It commits synchronously: a scheduled commit would leave a gap in which
+  // a new press could start and still be moved.
+  const pointerDownRef = useRef(false);
+  const afterReleaseRef = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    const onDown = () => {
+      pointerDownRef.current = true;
+    };
+    const onRelease = () => {
+      pointerDownRef.current = false;
+      // The click is dispatched after pointerup: run in a later task.
+      window.setTimeout(() => {
+        if (pointerDownRef.current) return; // pressed again: the next release
+        for (const change of afterReleaseRef.current.splice(0)) flushSync(change);
+      }, 0);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerup", onRelease, true);
+    window.addEventListener("pointercancel", onRelease, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onRelease, true);
+      window.removeEventListener("pointercancel", onRelease, true);
+    };
+  }, []);
+  function afterPress(change: () => void) {
+    if (pointerDownRef.current) afterReleaseRef.current.push(change);
+    else flushSync(change);
+  }
+
   /**
    * Issue #208 — a newly picked file. A PDF's outline is read here, in the
    * browser, to suggest Book when it lists several chapters (a suggestion:
@@ -465,9 +500,12 @@ export function AddDialog({
       .arrayBuffer()
       .then((buffer) => peekPdfOutline(new Uint8Array(buffer)))
       .then((entries) => {
-        if (token !== peekTokenRef.current || entries === null) return;
-        setOutlineHint(outlineHintFor(entries));
-        if (suggestsBook(entries) && !addAsChosenRef.current) setAddAs("book");
+        if (entries === null) return;
+        afterPress(() => {
+          if (token !== peekTokenRef.current) return;
+          setOutlineHint(outlineHintFor(entries));
+          if (suggestsBook(entries) && !addAsChosenRef.current) setAddAs("book");
+        });
       })
       .catch(() => undefined);
   }
