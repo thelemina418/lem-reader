@@ -76,6 +76,7 @@ const OVERWRITE: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "overwrite",
 };
 
@@ -167,7 +168,7 @@ describe("Mark unread export/import (issue #259)", () => {
       schemaVersion: number;
       completions: CompletionRecord[];
     };
-    expect(json.schemaVersion).toBe(20);
+    expect(json.schemaVersion).toBe(21);
     expect(json.completions[0]?.markedUnreadAt).toBe("2026-10-06T00:00:00.000Z");
 
     await db.articles.clear();

@@ -3,9 +3,10 @@
 // Highlights and notes without opening each chapter. Read-only, through the
 // per-article loaders' own validation. The records are as stored: a chapter's
 // passages are only located against its text when it is opened.
-import type { ArticleNote, HighlightRecord, NoteRecord } from "../content/schema";
+import type { ArticleNote, BookmarkRecord, HighlightRecord, NoteRecord } from "../content/schema";
 import { NoteRecordSchema } from "../content/schema";
 import { loadArticleNotes } from "./articleNotesStore";
+import { loadBookmarks } from "./bookmarksStore";
 import { db } from "./db";
 import { loadHighlights } from "./highlightsStore";
 
@@ -13,6 +14,8 @@ export interface StoredChapterAnnotations {
   /** In reading order. */
   highlights: { record: HighlightRecord; note: NoteRecord | null }[];
   articleNotes: ArticleNote[];
+  /** In reading order. */
+  bookmarks: BookmarkRecord[];
 }
 
 /** Every chapter's annotations by article id. Rejects when any of them can't
@@ -22,9 +25,13 @@ export async function loadChapterAnnotations(
 ): Promise<Map<string, StoredChapterAnnotations>> {
   const chapters = await Promise.all(
     articleIds.map(async (id) => {
-      const [loaded, notes] = await Promise.all([loadHighlights(id), loadArticleNotes(id)]);
+      const [loaded, notes, bookmarks] = await Promise.all([
+        loadHighlights(id),
+        loadArticleNotes(id),
+        loadBookmarks(id),
+      ]);
       if (!loaded.ok) throw new Error(`Highlights unavailable: ${loaded.reason}`);
-      return { id, highlights: loaded.highlights, articleNotes: notes.notes };
+      return { id, highlights: loaded.highlights, articleNotes: notes.notes, bookmarks };
     }),
   );
   const highlightIds = chapters.flatMap((c) => c.highlights.map((h) => h.id));
@@ -43,6 +50,7 @@ export async function loadChapterAnnotations(
           .sort((a, b) => a.position.start - b.position.start || a.id.localeCompare(b.id))
           .map((record) => ({ record, note: noteByHighlight.get(record.id) ?? null })),
         articleNotes: c.articleNotes,
+        bookmarks: c.bookmarks.sort((a, b) => a.position.start - b.position.start),
       },
     ]),
   );

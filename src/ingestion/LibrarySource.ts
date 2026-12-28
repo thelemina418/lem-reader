@@ -263,6 +263,7 @@ export class DexieLibrarySource implements ArticleRepository {
         db.notes,
         db.noteDrafts,
         db.articleNotes,
+        db.bookmarks,
         db.articleNoteDrafts,
         db.location,
         db.assets,
@@ -299,6 +300,7 @@ export class DexieLibrarySource implements ArticleRepository {
         ).map((k) => (Array.isArray(k) ? k[0] : k));
 
         await db.articleNotes.where("articleId").equals(id).delete();
+        await db.bookmarks.where("articleId").equals(id).delete();
         await db.articleNoteDrafts.where("articleId").equals(id).delete();
         await db.articles.delete(id);
         await db.pdfRepairs.delete(id);

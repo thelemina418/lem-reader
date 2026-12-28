@@ -48,6 +48,7 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
       highlights: 6,
       notes: 2,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 3,
       collections: 1,
     },
@@ -57,6 +58,7 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
       highlights: 6,
       notes: 1,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 3,
       collections: 1,
     },
@@ -80,7 +82,8 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
     unresolvedCollections: 0, // issue #248 — no refused collections in this base preview
     conflictingCollections: 0, // issue #248/#249 — no kept-local conflicts in this base preview
     collectionConflicts: [], // issue #249 — no per-collection choice rows in this base preview
-    detachedArticleNotes: 0, // issue #211 — no detached-note skips in this base preview
+    detachedArticleNotes: 0,
+    detachedBookmarks: 0, // issue #211 — no detached-note skips in this base preview
     unverifiedLocations: 0, // issue #144 — no unidentified positions in this base preview
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68 — none in this base preview
   };
@@ -94,6 +97,7 @@ const DEFAULTS: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 };
 
@@ -404,6 +408,7 @@ function sampleMetadataPreview(): ImportPreviewData {
       highlights: 0,
       notes: 0,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 0,
       collections: 0,
     },
@@ -413,6 +418,7 @@ function sampleMetadataPreview(): ImportPreviewData {
       highlights: 0,
       notes: 0,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 0,
       collections: 0,
     },
@@ -431,7 +437,8 @@ function sampleMetadataPreview(): ImportPreviewData {
     unresolvedCollections: 0, // issue #248
     conflictingCollections: 0, // issue #248
     collectionConflicts: [], // issue #249
-    detachedArticleNotes: 0, // issue #211 — no detached-note skips in this preview
+    detachedArticleNotes: 0,
+    detachedBookmarks: 0, // issue #211 — no detached-note skips in this preview
     unverifiedLocations: 0, // issue #144
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68
   };

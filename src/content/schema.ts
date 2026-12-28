@@ -1782,6 +1782,26 @@ export const HighlightRecordSchema = z.object({
 });
 export type HighlightRecord = z.infer<typeof HighlightRecordSchema>;
 
+/** Bookmark (CONTEXT.md) — a place the reader marked, with an optional note.
+ * It marks a block, by that block's opening words: the same text anchor a
+ * highlight has, so it is found again after corrections, reprocessing and an
+ * import exactly as a highlight is, or listed as one that couldn't be placed. */
+export const BookmarkRecordSchema = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().min(1),
+  articleId: z.string().regex(/^[a-z0-9-]+$/),
+  revision: z.number().int().min(1),
+  fingerprint: TextFingerprintSchema,
+  textId: TextIdSchema,
+  position: TextPositionSelectorSchema,
+  quote: TextQuoteSelectorSchema,
+  /** Plain text, never HTML; empty when there is no note. */
+  note: z.string(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type BookmarkRecord = z.infer<typeof BookmarkRecordSchema>;
+
 // ── Corrections (spec #68, ADR 0014 — a layer over the preserved original) ──
 // One record per article, in its own table (never on the article row). The
 // list is ORDERED: each correction applies to the result of the ones before

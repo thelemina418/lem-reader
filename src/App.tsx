@@ -104,6 +104,7 @@ type View =
       name: "article";
       id: string;
       jumpHighlightId?: string;
+      jumpBookmarkId?: string;
       chapterScope?: string;
       collectionId?: string;
       entryId?: string;
@@ -153,6 +154,11 @@ function parseHash(): View {
   const m = /^#\/article\/([a-z0-9-]+)(?:\/h\/([^/]+))?$/.exec(window.location.hash);
   if (m) {
     return { name: "article", id: m[1] as string, jumpHighlightId: m[2] };
+  }
+  // A bookmark in another chapter: the same jump, to a marked place.
+  const b = /^#\/article\/([a-z0-9-]+)\/b\/([^/]+)$/.exec(window.location.hash);
+  if (b) {
+    return { name: "article", id: b[1] as string, jumpBookmarkId: b[2] };
   }
   // Issue #244 — the /c/<scope> chapter-assignment form matches SECOND
   // (the /h/ deep-link keeps priority; the two suffixes never combine).
@@ -736,6 +742,7 @@ function AppInner() {
           <ArticleView
             articleId={view.id}
             jumpHighlightId={view.jumpHighlightId}
+            jumpBookmarkId={view.jumpBookmarkId}
             chapterScope={view.chapterScope}
             collectionId={view.collectionId}
             collectionEntryId={view.entryId}

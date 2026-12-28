@@ -113,11 +113,13 @@ import type { PageTurnResult } from "../reader/PaginatedSurface";
 // Issue #211 — Block stepping (CONTEXT.md "Block stepping").
 import { useBlockStepping } from "../reader/useBlockStepping";
 import { blockStepScroll } from "../reader/blockStepScroll";
+import { renderedStops, stopAtOffset, stopModel } from "../reader/blockStepping";
 import type { BlockStepTarget } from "../reader/blockStepping";
 // Issue #238 — the cancellation-safe whole-book chapter handoff (intent,
 // deferred route assignment, supersession, once-per-generation arrival).
 import { useBookHandoff, type ReadAloudStopScope } from "../reader/useBookHandoff";
 import {
+  navigateToBookmark,
   navigateToChapter,
   navigateToHighlight,
   type CollectionRouteContext,
@@ -215,6 +217,9 @@ import { useDockBand } from "../reader/annotations/useDockBand";
 import { stepHighlight } from "../reader/annotations/highlightsAndNotesModel";
 import { visibleHighlightRect } from "../reader/annotations/notePlacement";
 import { MarginNotes } from "../reader/annotations/MarginNotes";
+import { BookmarkEditor } from "../reader/annotations/BookmarkEditor";
+import { BookmarkMarks, bookmarkMarkFor } from "../reader/annotations/BookmarkMarks";
+import { useBookmarks } from "../reader/annotations/useBookmarks";
 // Issue #175 — the proportional drawer delete (issue #174 rules at the
 // drawer's Delete button) reads note presence + resolves the post-delete
 // focus target through the ONE shared helpers.
@@ -348,6 +353,8 @@ export interface ArticleViewProps {
    * run and behavior is byte-identical to pre-10-03.
    */
   jumpHighlightId?: string;
+  /** The same for a bookmark (the /b/<bookmarkId> route). */
+  jumpBookmarkId?: string;
   /**
    * Issue #244 — the /c/<scope> chapter-assignment param captured by
    * parseHash: the literal "chapter" (a whole-article EPUB book chapter)
@@ -547,6 +554,14 @@ function AssignmentEndNav({
 }
 
 /** Issue #57 — keys that scroll the page (reading on from the notes). */
+/** What a bookmark's editor opens beside: the entry it was opened from, else
+ *  the mark by the text. */
+function bookmarkAnchorRect(bookmarkId: string): DOMRect | null {
+  const entry = document.activeElement?.closest<HTMLElement>(".hn-entry");
+  const el = entry?.dataset.bookmarkId === bookmarkId ? entry : bookmarkMarkFor(bookmarkId);
+  return el?.getBoundingClientRect() ?? null;
+}
+
 const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "Home", "End"]);
 
 /** Spec #68 / #71 — a stable empty corrections list (the pass-through). */
@@ -565,6 +580,7 @@ const SWAP_LANDING_SLACK_PX = 2;
 export function ArticleView({
   articleId,
   jumpHighlightId,
+  jumpBookmarkId,
   chapterScope,
   collectionId,
   collectionEntryId,
@@ -914,6 +930,14 @@ export function ArticleView({
   // copy: "Highlight saved." / "Highlight deleted." Rendered as a visually-
   // hidden role=status region so it announces to AT without visual clutter.
   const [annotationAnnouncement, setAnnotationAnnouncement] = useState<string | null>(null);
+  const bookmarksApi = useBookmarks(article);
+  const bookmarksRef = useRef(bookmarksApi);
+  bookmarksRef.current = bookmarksApi;
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [locatedBookmarkId, setLocatedBookmarkId] = useState<string | null>(null);
+  const locatedTimerRef = useRef<number | undefined>(undefined);
+  const addingBookmarkRef = useRef(false);
+  const arriveAtBookmarkRef = useRef<(bookmarkId: string, focusBlock: boolean) => void>(() => {});
 
   // Plan 09-05 (D9-06, PORT-03): per-article highlights export state. The
   // busy flag disables the header button while a download is in flight; the
@@ -3194,14 +3218,15 @@ export function ArticleView({
   // cap (T-10-03c — a never-settling pagination/annotation load cannot
   // spin forever; calm no-op).
   useEffect(() => {
-    if (!jumpHighlightId) return; // normal open — no jump, restore runs
+    const jumpId = jumpHighlightId ?? jumpBookmarkId;
+    if (jumpId === undefined) return; // normal open — no jump, restore runs
     handoff.cancelPending();
     // Claim pending BEFORE the early returns so the restore effect
     // (declared below) can never start racing the jump while the article
     // is still loading.
     jumpPendingRef.current = true;
     if (!article) return; // settle (a) not reached yet
-    const jumpKey = `${article.id}::${jumpHighlightId}`;
+    const jumpKey = `${article.id}::${jumpId}`;
     if (jumpConsumedRef.current === jumpKey) {
       // Already consumed within this mount — release the restore
       // suppression; later real navigation restores normally.
@@ -3233,18 +3258,21 @@ export function ArticleView({
       // useAnnotationState). [] = not loaded yet (keep waiting); non-empty
       // means the load completed, so an absent entry is terminal (Pitfall
       // 4 — deleted in another tab / hand-typed garbage → calm no-op).
-      const api = highlightApiRef.current;
-      const highlights = api?.highlights ?? [];
-      const resolved = highlights.find((h) => h.record.id === jumpHighlightId);
-      const position = resolved?.resolvedPosition ?? null;
-      if (resolved && !position) {
-        // Loaded and unresolved — terminal calm no-op (Pitfall 4; the
-        // drawer precedent disables jumps for uncertain anchors).
-        finish();
-        return;
-      }
-      if (highlights.length > 0 && !resolved) {
-        // Loaded and the id is not among the rows — terminal calm no-op.
+      const target = (): { loaded: boolean; start: number | null } => {
+        if (jumpHighlightId === undefined) {
+          const { bookmarks, loadedFor } = bookmarksRef.current;
+          const marked = bookmarks.find((b) => b.record.id === jumpBookmarkId);
+          return { loaded: loadedFor === article.id, start: marked?.stop?.start ?? null };
+        }
+        const highlights = highlightApiRef.current?.highlights ?? [];
+        const resolved = highlights.find((h) => h.record.id === jumpHighlightId);
+        return { loaded: highlights.length > 0, start: resolved?.resolvedPosition?.start ?? null };
+      };
+      const { loaded, start } = target();
+      if (loaded && start === null) {
+        // Loaded, and either not among the rows or not found in the text —
+        // terminal calm no-op (Pitfall 4; the drawer precedent disables
+        // jumps for uncertain anchors).
         finish();
         return;
       }
@@ -3258,8 +3286,8 @@ export function ArticleView({
         requestAnimationFrame(attempt);
         return;
       }
-      if (!resolved || !position || !articleRef.current) {
-        // Highlight rows still loading (empty array), or the article DOM
+      if (start === null || !articleRef.current) {
+        // The rows still loading, or the article DOM
         // not yet committed — keep waiting under the same cap.
         if (performance.now() - startedAt >= RETRY_CAP_MS) {
           finish();
@@ -3273,12 +3301,16 @@ export function ArticleView({
       // branch, target resolution, and the D4-07 settle guard); highlight
       // jumps land the mark mid-viewport and focus it after settle. ──
       const articleEl = articleRef.current;
-      jumpProgrammatically(article, position.start, {
+      jumpProgrammatically(article, start, {
         mode: isPaginated ? "paginated" : "scrolling",
         surface: surfaceRef.current,
         blocks: articleEl ? queryBlocks(articleEl) : [],
         scrollAlignment: "center",
         onSettled: () => {
+          if (jumpHighlightId === undefined) {
+            arriveAtBookmarkRef.current(jumpId, true);
+            return;
+          }
           document.getElementById(`hl-${jumpHighlightId}`)?.focus();
           setCurrentHighlightId(jumpHighlightId);
         },
@@ -3292,7 +3324,7 @@ export function ArticleView({
     return () => {
       cancelled = true;
     };
-  }, [article, jumpHighlightId, isPaginated, handoff, jumpProgrammatically]);
+  }, [article, jumpHighlightId, jumpBookmarkId, isPaginated, handoff, jumpProgrammatically]);
 
   // ── Issue #238: the book-handoff ARRIVAL effect ──
   // Declared BEFORE the location-restore effect (same-commit ordering —
@@ -4098,6 +4130,90 @@ export function ArticleView({
     [article, isPaginated, handoff, jumpProgrammatically, flashHighlight],
   );
 
+  // ── Bookmarks (CONTEXT.md) ──
+  const arriveAtBookmark = (bookmarkId: string, focusBlock: boolean) => {
+    window.clearTimeout(locatedTimerRef.current);
+    setLocatedBookmarkId(bookmarkId);
+    locatedTimerRef.current = window.setTimeout(() => setLocatedBookmarkId(null), 1600);
+    const stop = bookmarksRef.current.bookmarks.find((b) => b.record.id === bookmarkId)?.stop;
+    if (!focusBlock || !stop || !article || !articleRef.current) return;
+    const block = renderedStops(articleRef.current, stopModel(article)).find(
+      (r) => r.stop.key === stop.key,
+    )?.el;
+    if (!block) return;
+    if (!block.hasAttribute("tabindex")) block.tabIndex = -1;
+    block.focus({ preventScroll: true });
+  };
+  arriveAtBookmarkRef.current = arriveAtBookmark;
+
+  /** Take the reader to a bookmark: from the sheet focus lands on its block;
+   *  docked, the list keeps it (as for a highlight). */
+  const goToBookmark = (bookmarkId: string) => {
+    const stop = bookmarksApi.bookmarks.find((b) => b.record.id === bookmarkId)?.stop;
+    if (!stop || !article) return;
+    const fromSheet = drawerOpen;
+    if (fromSheet) onCloseDrawer();
+    if (printedEntry !== null) {
+      printedViewRef.current?.goToOffset(stop.start);
+      return;
+    }
+    if (!articleRef.current) return;
+    handoff.cancelPending();
+    excursionRef.current = null; // issue #57 — a jump ends the excursion
+    jumpProgrammatically(article, stop.start, {
+      mode: isPaginated ? "paginated" : "scrolling",
+      surface: surfaceRef.current,
+      blocks: queryBlocks(articleRef.current),
+      scrollAlignment: "center",
+      onSettled: () => arriveAtBookmarkRef.current(bookmarkId, fromSheet),
+    });
+  };
+
+  /** Bookmark the reader's place, or open the bookmark already there. */
+  const bookmarkHere = async () => {
+    if (!article || addingBookmarkRef.current) return;
+    const stop =
+      printedEntry !== null
+        ? stopAtOffset(stopModel(article), printedViewRef.current?.captureOffset() ?? 0)
+        : blockStepping.stopInView();
+    if (!stop) {
+      setAnnotationAnnouncement("There is no text here to bookmark.");
+      return;
+    }
+    const existing = bookmarksApi.bookmarks.find((b) => b.stop?.key === stop.key);
+    if (existing) {
+      setEditingBookmarkId(existing.record.id);
+      return;
+    }
+    addingBookmarkRef.current = true;
+    const added = await bookmarksApi.add(stop);
+    addingBookmarkRef.current = false;
+    setAnnotationAnnouncement(
+      added ? "Bookmark added. Press S again to add a note." : "Couldn't add the bookmark.",
+    );
+  };
+  const removeBookmark = async (bookmarkId: string): Promise<boolean> => {
+    const removed = await bookmarksApi.remove(bookmarkId);
+    setAnnotationAnnouncement(removed ? "Bookmark removed." : "Couldn't remove the bookmark.");
+    return removed;
+  };
+  const bookmarkHereRef = useRef(bookmarkHere);
+  useLayoutEffect(() => {
+    bookmarkHereRef.current = bookmarkHere;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s" || shortcutIsTaken(event)) return;
+      if (correctionActiveRef.current || highlightApiRef.current?.adjusting) return;
+      event.preventDefault();
+      void bookmarkHereRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const editingBookmark = bookmarksApi.bookmarks.find((b) => b.record.id === editingBookmarkId);
+
   /** Issue #258 — Highlight adjusting: bring an end's offset into view (in
    *  pages, the page holding it) through the ONE mode-aware jump tail, and
    *  turn the page while a handle is held against its edge. */
@@ -4468,6 +4584,12 @@ export function ArticleView({
               handoff.cancelPending();
               flushChapterDeparture("jump");
               navigateToHighlight(chapterId, highlightId, hasAppHistory);
+            },
+            onOpenBookmark: (chapterId: string, bookmarkId: string) => {
+              if (drawerOpen) onCloseDrawer();
+              handoff.cancelPending();
+              flushChapterDeparture("jump");
+              navigateToBookmark(chapterId, bookmarkId, hasAppHistory);
             },
           }
         : undefined,
@@ -5636,6 +5758,13 @@ export function ArticleView({
                 revealOffset={revealAdjustOffset}
                 turnPage={turnPageWhileAdjusting}
               />
+              <BookmarkMarks
+                article={article}
+                articleEl={articleEl}
+                bookmarks={bookmarksApi.bookmarks}
+                locatedId={locatedBookmarkId}
+                onOpen={setEditingBookmarkId}
+              />
               {/* Issue #127 — margin notes: never in the Correction view
                   (this branch), and hidden while the annotations drawer is
                   open. Position:fixed, outside the <article> — the measured
@@ -5752,9 +5881,30 @@ export function ArticleView({
                 void deleteHighlightNearPassage(api.deleteHighlight, id);
               }}
               onStep={(direction) => stepRef.current(direction, true)}
+              bookmarks={bookmarksApi.bookmarks}
+              onBookmarkHere={() => void bookmarkHere()}
+              onGoToBookmark={goToBookmark}
+              onEditBookmark={setEditingBookmarkId}
+              onDeleteBookmark={(id) => {
+                // One with a note is removed in its editor, where the note is
+                // in front of the reader; an empty one goes at once.
+                const target = bookmarksApi.bookmarks.find((b) => b.record.id === id);
+                if (target && target.record.note.trim() !== "") setEditingBookmarkId(id);
+                else void removeBookmark(id);
+              }}
               onExportHighlights={handleExportHighlights}
               exportingHighlights={exportingHighlights}
               notebookHref={`#/notebook?article=${article.id}`}
+            />
+          )}
+          {editingBookmark !== undefined && (
+            <BookmarkEditor
+              key={editingBookmark.record.id}
+              bookmark={editingBookmark.record}
+              anchor={() => bookmarkAnchorRect(editingBookmark.record.id)}
+              onSave={(note) => bookmarksApi.setNote(editingBookmark.record.id, note)}
+              onRemove={() => removeBookmark(editingBookmark.record.id)}
+              onClose={() => setEditingBookmarkId(null)}
             />
           )}
         </HighlightOverlayProvider>

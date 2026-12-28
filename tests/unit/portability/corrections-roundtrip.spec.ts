@@ -86,6 +86,7 @@ const ALL_SKIP: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 };
 
@@ -198,7 +199,7 @@ describe("exporting corrections", () => {
       corrections?: unknown[];
     };
     expect(bundle.schemaVersion).toBe(BUNDLE_WRITER_VERSION);
-    expect(BUNDLE_WRITER_VERSION).toBe(20);
+    expect(BUNDLE_WRITER_VERSION).toBe(21);
     expect(bundle.corrections).toEqual([]);
   });
 });

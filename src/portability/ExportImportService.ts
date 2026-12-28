@@ -51,6 +51,7 @@ import { listBooks } from "../persistence/booksStore";
 import { loadAllHighlights } from "../persistence/highlightsStore";
 import { loadAllNotes } from "../persistence/notesStore";
 import { loadAllArticleNotes } from "../persistence/articleNotesStore";
+import { loadAllBookmarks } from "../persistence/bookmarksStore";
 import { loadAllLocations } from "../persistence/locationStore";
 import { loadAllReadingSessions } from "../persistence/readingSessionsStore";
 import { loadAllSubscriptions } from "../persistence/subscriptionsStore";
@@ -138,6 +139,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     correctionRecords,
     keptFileRows,
     libraryName,
+    bookmarks,
   ] = await Promise.all([
     dexieLibrarySource.list(), // Dexie articles ONLY — fixtures never ride
     loadAllHighlights(),
@@ -190,6 +192,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     // Issue #243 — the Library name rides the v19 bundle (null = unnamed;
     // the field is then left out — the default is never exported).
     loadLibraryName(),
+    loadAllBookmarks(),
   ]);
   const preferences = settingsResult.ok ? settingsResult.settings : DEFAULT_SETTINGS;
   // Writers ALWAYS emit the books field on v2 (empty array on a book-free
@@ -268,6 +271,7 @@ export async function buildBundle(): Promise<ExportBuild> {
   for (const h of highlights) referenced.add(h.articleId);
   for (const l of locations) referenced.add(l.articleId);
   for (const an of articleNotes) referenced.add(an.articleId);
+  for (const b of bookmarks) referenced.add(b.articleId);
   for (const n of notes) {
     const owner = highlightById.get(n.highlightId);
     if (owner !== undefined) referenced.add(owner.articleId);
@@ -334,6 +338,8 @@ export async function buildBundle(): Promise<ExportBuild> {
     keptFiles,
     starterRemoved,
     ...(libraryName !== null ? { libraryName } : {}),
+    // ALWAYS present on v21+ writes (empty array when there are none).
+    bookmarks,
   });
 
   const manifest = await computeManifest(bundle);
@@ -464,8 +470,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (20 — completion rows' Mark unread stamp,
-  //    #259, after v19's Library name, #243); v21+ refuses.
+  //    BUNDLE_WRITER_VERSION (21 — bookmarks and skipped sections, after
+  //    v20's Mark unread stamp, #259); v22+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -661,6 +667,11 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   // mismatches — tampering stays detected).
   if (claimedBlocks.libraryName === undefined && parsed.data.schemaVersion < 19) {
     claimedBlocks.libraryName = emptyHash;
+  }
+  // v1..v20 claimed manifests predate the bookmarks block — the same
+  // absent-key shim (a v21 bundle with bookmarks still mismatches).
+  if (claimedBlocks.bookmarks === undefined && parsed.data.schemaVersion < 21) {
+    claimedBlocks.bookmarks = emptyHash;
   }
   // D21-03 (POLISH-09) + issues #120/#163/#195 manifest legacy-shape
   // tolerance: when the pre-parse normalization mapped a legacy value/shape
@@ -1100,6 +1111,9 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     for (const note of plan.articleNotesToWrite) {
       await db.articleNotes.put(note);
     }
+    for (const bookmark of plan.bookmarksToWrite) {
+      await db.bookmarks.put(bookmark);
+    }
     for (const location of plan.locationsToWrite) {
       // LocationRecordRow shape — Dexie derives [articleId+revision].
       const row: LocationRecordRow = {
@@ -1188,6 +1202,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
         db.highlights,
         db.notes,
         db.articleNotes,
+        db.bookmarks,
         db.location,
         db.readingSessions,
         db.settings,
@@ -1211,6 +1226,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
         db.highlights,
         db.notes,
         db.articleNotes,
+        db.bookmarks,
         db.location,
         db.readingSessions,
         db.books,

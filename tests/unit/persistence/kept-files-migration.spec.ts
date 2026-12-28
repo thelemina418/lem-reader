@@ -66,7 +66,7 @@ describe("Dexie v15 → v16 additive upgrade (issue #234, Pitfall 9)", () => {
 
     const { db: upgraded } = await import("../../../src/persistence/db");
     await upgraded.open();
-    expect(upgraded.verno).toBe(16);
+    expect(upgraded.verno).toBeGreaterThanOrEqual(16);
     expect((await upgraded.location.get(["legacy-v14-article", 1]))?.graphemeOffset).toBe(7);
     expect((await upgraded.pdfRepairs.get("legacy-v14-article"))?.value).toEqual({ kept: 1 });
     expect(await upgraded.corrections.count()).toBe(1);

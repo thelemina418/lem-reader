@@ -61,7 +61,7 @@ export function dockBand(
   return { left: vpRight - edge - width, width, slide: Math.max(0, width - margin) };
 }
 
-export type EntryType = "all" | "highlights" | "with-notes" | "article-notes";
+export type EntryType = "all" | "highlights" | "with-notes" | "article-notes" | "bookmarks";
 
 export interface EntryFilters {
   /** Free-text search over quotes, notes and annotation tags. */
@@ -93,10 +93,10 @@ export function filtersActive(filters: EntryFilters): boolean {
   );
 }
 
-/** One searchable entry: a highlight (quote + note + tags) or an article
- *  note (text + tags). */
+/** One searchable entry: a highlight (quote + note + tags), an article note
+ *  (text + tags) or a bookmark (its place's words + note). */
 export interface SearchableEntry {
-  kind: "highlight" | "article-note";
+  kind: "highlight" | "article-note" | "bookmark";
   quote: string;
   note: string;
   tags: readonly string[];
@@ -117,6 +117,7 @@ export function entryMatches(entry: SearchableEntry, filters: EntryFilters): boo
   if (filters.type === "with-notes" && (entry.kind !== "highlight" || !hasNoteContent(entry.note)))
     return false;
   if (filters.type === "article-notes" && entry.kind !== "article-note") return false;
+  if (filters.type === "bookmarks" && entry.kind !== "bookmark") return false;
   if (filters.tag !== null && !entry.tags.some((t) => sameTag(t, filters.tag!))) return false;
   if (filters.slotId !== null && !entry.slotIds?.includes(filters.slotId)) return false;
   if (filters.unplacedOnly && !entry.unplaced) return false;

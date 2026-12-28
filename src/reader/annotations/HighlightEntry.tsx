@@ -240,7 +240,7 @@ export const HighlightEntry = memo(function HighlightEntry({
   );
 });
 
-function HereDivider() {
+export function HereDivider() {
   return (
     <div className="hn-here" role="separator" aria-label="You are here">
       <span className="hn-here-label" aria-hidden="true">

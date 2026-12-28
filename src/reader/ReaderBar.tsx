@@ -45,7 +45,6 @@ import { ModeToggle } from "./ModeToggle";
 import { CorrectionViewToggle } from "./CorrectionViewToggle";
 import { readerBarLook } from "./readerBarLook";
 import {
-  BookmarkIcon,
   ContentsIcon,
   PrintedPagesIcon,
   EditIcon,
@@ -54,6 +53,7 @@ import {
   ListAddIcon,
   MoreIcon,
   ReadAloudIcon,
+  HighlighterIcon,
 } from "../ui/icons";
 
 export type ReadAloudEntry = "hidden" | "idle" | "active";
@@ -237,7 +237,7 @@ export function ReaderBar({
             aria-haspopup={annotationsDock ? undefined : "dialog"}
             aria-expanded={drawerOpen}
           >
-            <BookmarkIcon />
+            <HighlighterIcon />
             {annotationCount > 0 && (
               <span className="annotations-trigger-badge" aria-hidden="true">
                 {formattedCount}

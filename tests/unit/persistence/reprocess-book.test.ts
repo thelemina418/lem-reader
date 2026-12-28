@@ -632,6 +632,44 @@ describe("reprocessing a PDF book (issue #208)", () => {
       expect(position?.graphemeOffset).toBe(normalizeText(riverNow).indexOf("past the salt"));
     });
 
+    it("moves a merged chapter's bookmarks with their words, and says which go", async () => {
+      const { db } = await import("../../../src/persistence/db");
+      const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");
+      const book = await addPdfBook();
+      const [, river, sea] = book.chapterArticleIds as [string, string, string, string];
+      const seaArticle = await chapterArticle(sea);
+      const mark = (id: string, words: string) => {
+        const { revision, position, quote } = highlight(id, seaArticle, words);
+        return {
+          schemaVersion: 1 as const,
+          id,
+          articleId: sea,
+          revision,
+          position,
+          quote,
+          note: "Back here",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        };
+      };
+      const lost = mark("b-lost", "past the salt marsh");
+      await db.bookmarks.bulkPut([
+        mark("b-sea", "The sea is where"),
+        { ...lost, quote: { prefix: "", exact: "words nowhere in it", suffix: "" } },
+      ]);
+
+      const preview = await changeChapters(book.id, { remove: [6] });
+      const label = preview.consequences.find((c) => c.kind === "chapter-removed")!.label;
+      expect(label).toMatch(/1 bookmark moves to “The River”/);
+      expect(label).toMatch(/other 1 bookmark/);
+
+      await applyBookReprocess(preview, { acceptConsequences: true });
+      const riverNow = await chapterArticle(river);
+      const rows = await db.bookmarks.toArray();
+      expect(rows.map((b) => [b.id, b.articleId, b.note])).toEqual([["b-sea", river, "Back here"]]);
+      expect(rows[0]!.position.start).toBe(normalizeText(riverNow).indexOf("The sea is where"));
+    });
+
     it("keeps the newest position when two merged chapters' positions land in one chapter", async () => {
       const { db } = await import("../../../src/persistence/db");
       const { applyBookReprocess } = await import("../../../src/persistence/reprocessStore");

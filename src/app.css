@@ -3522,6 +3522,82 @@ mark.highlight[data-margin-paired] {
   }
 }
 
+/* ── Bookmarks (CONTEXT.md) ───────────────────────────────────────────────── */
+/* The mark beside a bookmarked block, clear of the block marker. Filled when
+   it has a note. */
+.bookmark-mark {
+  position: fixed;
+  z-index: var(--z-content);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+.bookmark-mark[hidden] {
+  display: none;
+}
+.bookmark-mark[data-tight] svg {
+  width: 13px;
+  height: 13px;
+}
+.bookmark-mark[data-noted] path {
+  fill: currentColor;
+}
+.bookmark-mark:hover {
+  color: var(--ink);
+}
+.bookmark-mark[data-located] {
+  outline: 2px solid var(--brass);
+}
+dialog.bookmark-editor {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 16px));
+  padding: 0;
+}
+.bookmark-editor-body {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+}
+.bookmark-editor-place {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.bookmark-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 5.5em;
+  padding: var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  resize: vertical;
+}
+.bookmark-editor-status:empty {
+  display: none;
+}
+.bookmark-editor-actions {
+  display: flex;
+  justify-content: space-between;
+}
+
 /* ── Issue #42: the synthetic spoken-word marker ──────────────────────────── */
 /* The read-aloud marker rides the SAME slicer output as mark.highlight but
    renders aria-hidden + non-focusable (per-word updates never enter the
@@ -4687,6 +4763,32 @@ dialog.annotations-drawer[open] {
   font-size: 14px;
   line-height: 1.45;
   color: var(--ink-soft);
+}
+.hn-bookmark-glyph svg,
+.hn-type svg,
+.bookmark-mark svg {
+  width: 18px;
+  height: 18px;
+}
+.hn-bookmark-glyph {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-block-start: 1px;
+  color: var(--accent);
+}
+.hn-place {
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .hn-meta {
   font-family: var(--font-ui);

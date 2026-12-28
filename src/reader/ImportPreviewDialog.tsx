@@ -80,6 +80,7 @@ const DEFAULT_OVERRIDES: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 };
 
@@ -105,6 +106,7 @@ const KIND_LABELS: Record<ConflictKind, { one: string; other: string }> = {
   "highlight-id": { one: "highlight", other: "highlights" },
   "note-id": { one: "note", other: "notes" },
   "article-note-id": { one: "article note", other: "article notes" }, // issue #211
+  "bookmark-id": { one: "bookmark", other: "bookmarks" },
   location: { one: "reading position", other: "reading positions" },
 };
 
@@ -113,7 +115,12 @@ const KIND_LABELS: Record<ConflictKind, { one: string; other: string }> = {
  * option is not offered there (per Plan 09-03 semantics). Issue #211 adds
  * article notes to the id kinds — a minted row id holds both, the article
  * association riding unchanged. */
-const KEEP_BOTH_KINDS: readonly ConflictKind[] = ["highlight-id", "note-id", "article-note-id"];
+const KEEP_BOTH_KINDS: readonly ConflictKind[] = [
+  "highlight-id",
+  "note-id",
+  "article-note-id",
+  "bookmark-id",
+];
 
 /** Plain-word select labels for each PerKindOverride choice. */
 const OVERRIDE_LABELS: Record<PerKindOverride, string> = {
@@ -143,6 +150,8 @@ function summarySentence(preview: ImportPreviewData): string {
     `${part(preview.incoming.highlights, preview.added.highlights, "highlight", "highlights")}, ` +
     `${part(preview.incoming.notes, preview.added.notes, "note", "notes")}, ` +
     `${part(preview.incoming.articleNotes, preview.added.articleNotes, "article note", "article notes")}, ` +
+    // Older backups have none; the sentence stays as short as it can.
+    `${preview.incoming.bookmarks > 0 ? `${part(preview.incoming.bookmarks, preview.added.bookmarks, "bookmark", "bookmarks")}, ` : ""}` +
     `${part(preview.incoming.locations, preview.added.locations, "reading position", "reading positions")}, and ` +
     `${part(preview.incoming.collections, preview.added.collections, "list", "lists")}.`
   );
@@ -457,6 +466,7 @@ export function ImportPreviewDialog({
               preview.fixtureBackedHighlights > 0 ||
               preview.danglingAssetArticles > 0 ||
               preview.detachedArticleNotes > 0 ||
+              preview.detachedBookmarks > 0 ||
               preview.unverifiedLocations > 0 ||
               preview.unresolvedCollections > 0 ||
               preview.conflictingCollections > 0 ||
@@ -484,6 +494,13 @@ export function ImportPreviewDialog({
                     {preview.detachedArticleNotes === 1
                       ? "1 article note will be skipped because its article isn't available."
                       : `${preview.detachedArticleNotes} article notes will be skipped because their articles aren't available.`}
+                  </li>
+                )}
+                {preview.detachedBookmarks > 0 && (
+                  <li>
+                    {preview.detachedBookmarks === 1
+                      ? "1 bookmark will be skipped because its article isn't available."
+                      : `${preview.detachedBookmarks} bookmarks will be skipped because their articles aren't available.`}
                   </li>
                 )}
                 {preview.unverifiedLocations > 0 && (
