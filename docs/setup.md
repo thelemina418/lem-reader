@@ -101,14 +101,28 @@ matched to the project's own pins — the installed `@playwright/test` selects
 the official image tag (registry-verified before pulling), `.mise.toml`
 selects Node 22 **inside** the image (re-verified on every run). No /tmp
 compatibility libraries, no `LD_LIBRARY_PATH` changes, no privileged
-containers, no replacement of Omarchy system libraries.
+containers, no replacement of Omarchy system libraries. The same container
+also runs targeted vitest specs, without the app server or browsers.
 
 ```bash
 npm run test:e2e:container -- <spec or dir> --project=webkit
 node scripts/container-test.mjs -- tests/e2e/pagination --project=chromium
+npm run test:unit:container -- <specs and flags>   # targeted vitest specs
 node scripts/container-test.mjs --shell        # debug inside the lane
 ```
 
+- `--runner=playwright|vitest` chooses the test runner. Playwright is the
+  default; the runner is never guessed from the spec paths, and an unknown or
+  missing value stops the wrapper before Docker is used.
+  `npm run test:unit:container` is the short form of `--runner=vitest`.
+- Vitest runs once, never in watch mode, in the same image and with the same
+  dependencies, file ownership, logs, and exit codes as Playwright. Name the
+  specs you want: with none, it runs the whole unit suite.
+- Anything after a literal `--` goes to the test runner, even if it looks like
+  a lane flag. npm uses up the first `--` itself, so through `npm run` write it
+  twice: `npm run test:unit:container -- -- <args>`.
+- Under rootless Docker the container runs as root, which ignores file modes.
+  A unit test that needs a permission error must skip that check as root.
 - Dependencies are a docker volume **named per cache key** (lockfile + Node
   pin + Playwright version + image), initialized once with `npm ci` inside
   the container — the host's `node_modules` is never reused. `--rebuild-deps`

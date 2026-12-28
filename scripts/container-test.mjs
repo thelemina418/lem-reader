@@ -5,7 +5,9 @@
 // tests on this Omarchy/Arch machine: a version-matched official Playwright
 // Ubuntu container runs the app server and ALL browsers together — no /tmp
 // compatibility libraries, no global LD_LIBRARY_PATH changes, no privileged
-// containers, no replacement of Omarchy system libraries.
+// containers, no replacement of Omarchy system libraries. With
+// --runner=vitest the same container runs targeted unit specs instead, with
+// no app server or browsers (issue #295).
 //
 // Responsibilities:
 //   - runs the project's OWN pins via the ONE resolveLanePlan seam (shared
@@ -29,13 +31,15 @@
 //     host ports, and the occupied-port/identity rules still apply inside.
 //
 // Usage:
-//   node scripts/container-test.mjs [--rebuild-deps] [--prune-deps] [--shell] [--] <playwright test args…>
+//   node scripts/container-test.mjs [--rebuild-deps] [--prune-deps] [--shell] [--runner=playwright|vitest] [--] <test runner args…>
 //   npm run test:e2e:container -- tests/e2e/pagination --project=webkit
+//   npm run test:unit:container -- tests/unit/container-lane.test.ts
 import { createHash } from "node:crypto";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import {
+  LANE_RUNNERS,
   containerUserArgs,
   parseWrapperArgs,
   pruneCandidates,
@@ -81,15 +85,22 @@ function spawnDockerWithTee(args, logPath, { interactiveStdin = false } = {}) {
   });
   const done = new Promise((resolveClose) => {
     child.on("close", (code) => {
-      logStream.end();
-      resolveClose(code);
+      // Callers may exit the process next, so wait for the log to be flushed.
+      logStream.end(() => resolveClose(code));
     });
   });
   return { child, done };
 }
 
 // ── Arg + pin resolution (ONE lane plan, shared with the doctor) ────────────
-const { rebuildDeps, pruneDeps, shell, passthrough } = parseWrapperArgs(process.argv.slice(2));
+let wrapperArgs;
+try {
+  wrapperArgs = parseWrapperArgs(process.argv.slice(2));
+} catch (err) {
+  fail(err instanceof Error ? err.message : String(err));
+}
+const { rebuildDeps, pruneDeps, shell, runner, passthrough } = wrapperArgs;
+const { command: runnerCommand, artifactDirs } = LANE_RUNNERS[runner];
 
 let plan;
 try {
@@ -280,21 +291,18 @@ const dockerArgs = [
   "-v",
   `${volumeName}:/work/node_modules`,
   imageName,
-  ...(shell ? ["bash"] : ["npx", "playwright", "test", ...passthrough]),
+  ...(shell ? ["bash"] : [...runnerCommand, ...passthrough]),
 ];
 
 log(
-  `${shell ? "opening a shell" : "running"} in the container lane (repo → /work, deps → volume ${volumeName})`,
+  `${shell ? "opening a shell" : `running ${runner}`} in the container lane (repo → /work, deps → volume ${volumeName})`,
 );
 log(`full output will be teed to ${runLog}`);
 
 const { child, done } = spawnDockerWithTee(dockerArgs, runLog, { interactiveStdin: shell });
 const code = await done;
-if (code === 0) {
-  log(
-    `done — exit 0. Artifacts (host-readable): test-results/, playwright-report/; log: ${runLog}`,
-  );
-} else {
-  log(`exited with code ${code}. Log: ${runLog}; artifacts: test-results/, playwright-report/`);
-}
+const artifacts = artifactDirs.length
+  ? `; artifacts (host-readable): ${artifactDirs.join(", ")}`
+  : "";
+log(`${code === 0 ? "done — exit 0" : `exited with code ${code}`}. Log: ${runLog}${artifacts}`);
 process.exit(code ?? 1);
