@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { longProseArticle } from "../../fixtures/longProse";
+import type { PageFragment } from "../../../src/pagination/types";
 import { articleGraphemeIndex, deriveQuoteSelector } from "../../../src/content/normalizeText";
 import { windowGlobalEnd, windowGlobalStart } from "../../../src/pagination/blockWindow";
 import {
@@ -52,6 +53,74 @@ async function open(page: Page, viewport = { width: 360, height: 700 }) {
     page.getByRole("heading", { level: 1, name: article.provenance.title }),
   ).toBeVisible();
   await waitForPaginationSettled(page);
+}
+
+/** Record, at the next key press itself, the page on screen and the turn count.
+ * A read before the press can go stale: one resize lays out twice (the new
+ * height at once, the new width once re-measured). */
+async function recordPageAtKeyPress(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __lemPagination: { pages: PageFragment[]; currentPageIdx: number; turnSeq: number };
+      __atKeyPress?: { fragment: PageFragment; turnSeq: number; lastPage: boolean };
+    };
+    window.addEventListener(
+      "keydown",
+      () => {
+        const { pages, currentPageIdx, turnSeq } = w.__lemPagination;
+        w.__atKeyPress = {
+          fragment: pages[currentPageIdx]!,
+          turnSeq,
+          lastPage: currentPageIdx === pages.length - 1,
+        };
+      },
+      { capture: true, once: true },
+    );
+  });
+}
+
+/** A Next turn combined with a reflow completed, and once layout is quiet the
+ * page shows the first text the reader hadn't seen at the key press. The page
+ * HEAD need not move: a page that grew can start where it did and now show
+ * that text too (PAGE-05, issue #298). */
+async function expectTurnReached(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const w = window as unknown as {
+        __lemPagination?: { publicationSeq?: number; status?: string; overflowSettled?: boolean };
+        __quiet?: { seq: number | undefined; since: number };
+      };
+      const dev = w.__lemPagination;
+      const now = performance.now();
+      if (!w.__quiet || w.__quiet.seq !== dev?.publicationSeq)
+        w.__quiet = { seq: dev?.publicationSeq, since: now };
+      return dev?.status === "ok" && dev.overflowSettled === true && now - w.__quiet.since > 1000;
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+  const { pressed, now } = await page.evaluate(() => {
+    const w = window as unknown as {
+      __lemPagination: {
+        pages: PageFragment[];
+        currentPageIdx: number;
+        turnSeq: number;
+        turnDirection: string | null;
+      };
+      __atKeyPress: { fragment: PageFragment; turnSeq: number };
+    };
+    const { pages, currentPageIdx, turnSeq, turnDirection } = w.__lemPagination;
+    return {
+      pressed: w.__atKeyPress,
+      now: { fragment: pages[currentPageIdx]!, turnSeq, turnDirection },
+    };
+  });
+  expect(now.turnSeq).toBeGreaterThan(pressed.turnSeq);
+  expect(now.turnDirection).toBe("next");
+  const unseen = publishedSpan(article, [pressed.fragment]).end;
+  const shown = publishedSpan(article, [now.fragment]);
+  expect(shown.start, "the turn skipped text").toBeLessThanOrEqual(unseen);
+  expect(shown.end, "the turn was lost").toBeGreaterThan(unseen);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -599,12 +668,59 @@ test("a no-op turn cannot borrow a reflow publication as its acknowledgment", as
   await page.evaluate(() =>
     (window as unknown as { __restoreTurnKeys: () => void }).__restoreTurnKeys(),
   );
-  const beforeTurn = await scope(page);
+  await recordPageAtKeyPress(page);
+  await page.keyboard.press("ArrowRight");
+  await page.setViewportSize({ width: 430, height: 810 });
+  await expectTurnReached(page);
+});
+
+test("a turn into the next window survives a resize that lands while it loads (#298)", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("button", { name: "Table of contents" }).click();
+  await page.getByRole("link", { name: "Stage 320", exact: true }).click();
+  await expect(page.locator('.page-fragment [data-block-index="320"]')).toBeVisible();
+  await waitForPaginationSettled(page);
+  await recordPageAtKeyPress(page);
+  // Hold measurement: each new height still lays the loaded window out again,
+  // while the new widths and the next window wait for the release.
+  await page.evaluate(() => {
+    const ready = document.fonts.ready;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    Object.defineProperty(document.fonts, "ready", {
+      configurable: true,
+      get: () => gate.then(() => ready),
+    });
+    (window as unknown as { __releaseMeasurement: () => void }).__releaseMeasurement = () => {
+      Reflect.deleteProperty(document.fonts, "ready");
+      release();
+    };
+  });
+  await markPaginationEpoch(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await waitForRepagination(page);
   await markPaginationEpoch(page);
   await page.keyboard.press("ArrowRight");
   await page.setViewportSize({ width: 430, height: 810 });
   await waitForRepagination(page);
-  await waitForTurnAcknowledged(page, beforeTurn, "next");
+  const pressed = await page.evaluate(
+    () => (window as unknown as { __atKeyPress: { lastPage: boolean } }).__atKeyPress,
+  );
+  expect(pressed.lastPage, "Next must have to load the next window").toBe(true);
+  await page.evaluate(() =>
+    (window as unknown as { __releaseMeasurement: () => void }).__releaseMeasurement(),
+  );
+  await expectTurnReached(page);
+  // The page may have grown to include that text without its head moving.
+  // Shrinking it again must follow the text, not fall back to the old head.
+  await markPaginationEpoch(page);
+  await page.setViewportSize({ width: 340, height: 560 });
+  await waitForRepagination(page);
+  await expectTurnReached(page);
 });
 
 test("font, viewport, and mode changes preserve a distant passage", async ({ page }) => {
