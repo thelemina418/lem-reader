@@ -474,12 +474,25 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
         (tail.endGrapheme === rowLength ? 1 : 0);
       if (coveredEnd < Math.min(jump.offset + 1, index.totalGraphemes)) return;
       const pageIndex = fragmentContainingOffset(pages, jump.offset, article);
-      if (state.page !== pageIndex + 1) {
-        child.current?.turnToPage(pageIndex, jump.offset);
-        return; // wait for this page's live overflow check
-      }
+      // Even when the page already shows the passage, pin the child's anchor to
+      // it: a later re-layout must keep the passage, not this page's head
+      // (issue #298 — a resize during a window crossing lost the turn).
+      child.current?.turnToPage(pageIndex, jump.offset);
+      if (state.page !== pageIndex + 1) return; // wait for this page's live overflow check
       pending.current = null;
       jump.resolve({ ...getState()!, moved: true });
+    }
+
+    function currentPageShows(offset: number): boolean {
+      const pages = child.current?.getPages();
+      const page = child.current?.getState()?.page;
+      const current = page === undefined ? undefined : pages?.[page - 1];
+      return (
+        !!pages &&
+        !!current &&
+        offset >= pageStartGlobalOffset(article, current) &&
+        fragmentContainingOffset(pages, offset, article) === page! - 1
+      );
     }
 
     function reportAnchor(offset: number, cause: AnchorChangeCause): void {
@@ -496,7 +509,10 @@ export const WindowedPaginatedSurface = forwardRef<PaginatedSurfaceHandle, Props
         cursorGlobalOffset(article, { ...last, startGrapheme: last.endGrapheme }) <= anchor.current
       )
         return;
-      anchor.current = offset;
+      // Issue #298 — a re-layout that still shows the passage keeps it as the
+      // anchor. Adopting each interim page's head would drift backwards, and
+      // the next re-layout could then leave the passage behind.
+      if (cause !== "layout" || !currentPageShows(anchor.current)) anchor.current = offset;
       propsRef.current.onAnchorChange?.(offset, cause);
     }
 
