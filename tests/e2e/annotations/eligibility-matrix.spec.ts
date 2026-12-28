@@ -65,6 +65,7 @@ import {
 } from "./_fixtures";
 import { seedRows } from "../portability/_portability";
 import { bundledFixtures } from "../../../src/fixtures";
+import { gotoThenReload } from "../_navigation";
 
 // The corpus members the cells address (FIXTURES order-independent — cells
 // name their fixture explicitly; ids verified against fixtures-matrix.ts).
@@ -686,8 +687,7 @@ test.describe("ANNO-12 eligibility matrix — D19-11 review row shape", () => {
     // versionchange, so seeding straight after a same-document goto can
     // land on a store-less v1 db as a silent no-op (the review rows then
     // classify orphan and this cell sees orphan rows).
-    await page.goto(`${BASE}/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/`);
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     await seedRows(page, {
       articles: [

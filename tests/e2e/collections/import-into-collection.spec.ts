@@ -14,6 +14,7 @@
 //     choice, after a collection import used the same dialog.
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { openAddDialog, pickSource } from "../library/add-dialog";
 import { LIBRARY_HEADING } from "../_library";
@@ -28,8 +29,7 @@ const PASTE_HTML = `<article><h1>${PASTE_TITLE}</h1>
 </article>`;
 
 async function boot(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 

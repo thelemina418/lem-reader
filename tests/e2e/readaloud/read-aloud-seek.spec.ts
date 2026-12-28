@@ -30,6 +30,7 @@ import { graphemeLength } from "../../../src/content/normalizeText";
 import { installFakeSpeech, type SpeechMode } from "./_speech";
 import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harness";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const ESSAY = bundledFixtures.find((f) => f.id === "essay-long-form")!;
 const CHUNKS: SpeechChunk[] = chunkArticleForSpeech(ESSAY);
@@ -286,8 +287,7 @@ for (const MODE of MODES) {
 
       // The seek IS the saved resume position: leave and reopen restores it.
       await page.goto(`${BASE}/`);
-      await page.goto(`${BASE}/#/article/${ESSAY.id}`);
-      await page.reload();
+      await gotoThenReload(page, `${BASE}/#/article/${ESSAY.id}`);
       await expect(page.getByText("Returned to where you left off.")).toBeVisible({
         timeout: 15_000,
       });

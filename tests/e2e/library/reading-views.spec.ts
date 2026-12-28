@@ -68,6 +68,7 @@ import {
   seedRows,
 } from "../portability/_portability";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 import { LIBRARY_HEADING } from "../_library";
 
@@ -506,8 +507,7 @@ async function seedCorpus(page: Page): Promise<void> {
  * `.library-list > li` it is present even on empty views.
  */
 async function openView(page: Page, hash: string): Promise<void> {
-  await page.goto(`${BASE}/${hash}`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/${hash}`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });

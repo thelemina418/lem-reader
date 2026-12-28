@@ -19,6 +19,7 @@ import {
 } from "./portability/_portability";
 import { wipeDatabase } from "./annotations/_fixtures";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
 import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
@@ -137,8 +138,7 @@ test.describe("Review panel keyboard reachability (RECV-01.i)", () => {
     const TITLE = "The Salvage Diver's Handbook";
     await wipeDatabase(page);
     // Re-mount so Dexie re-declares its schema before seeding (10-03 fix).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
@@ -279,8 +279,7 @@ test.describe("Destination keyboard arm (ACPT-08 — D21-14)", () => {
     await wipeDatabase(page);
     // Re-mount so Dexie re-declares its schema before seeding (10-03 fix),
     // then wait for the composite list's readiness sentinel.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({

@@ -23,6 +23,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { coverImageBook } from "../../unit/server/epub-fixtures";
 import {
   READING,
@@ -259,8 +260,7 @@ test.describe("the shelf (issue #207)", () => {
     page,
   }) => {
     await seedShelf(page);
-    await page.goto(`${BASE}/#/book/${UNREAD.id}`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/book/${UNREAD.id}`);
     await expect(page.getByRole("heading", { level: 1, name: "Harbour Charts" })).toBeVisible({
       timeout: 10_000,
     });
@@ -277,8 +277,7 @@ test.describe("the shelf (issue #207)", () => {
   test("the book page for a book that is not in the library is a calm not-found page", async ({
     page,
   }) => {
-    await page.goto(`${BASE}/#/book/epub-nosuchbook1`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/book/epub-nosuchbook1`);
     await expect(page.getByRole("heading", { level: 1, name: "Book not found" })).toBeVisible({
       timeout: 10_000,
     });

@@ -29,6 +29,7 @@ import { test, expect } from "@playwright/test";
 // forms live behind the header Add button's modal).
 import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { openReadingDetails, saveReadingDetails } from "../readingDetails";
 import { LIBRARY_HEADING } from "../_library";
 
@@ -395,8 +396,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // Mark Plato read AFTER the tag round-trip (from All, where the row
     // stays in view once finished).
     await saveReadingDetails(page);
-    await page.goto(`${BASE}/#/all`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/all`);
     const platoAllRow = page.locator(".library-list > li").filter({ hasText: "Plato Essay" });
     await platoAllRow.getByRole("button", { name: /^Mark finished:/ }).click();
     await expect(platoAllRow.getByText("Finished", { exact: true })).toBeVisible();
@@ -404,8 +404,7 @@ test.describe("LIB-09 — filtered-to-zero no-matches feedback (D16-13)", () => 
     // Cold-load #/ (goto + reload — the reading-views openView discipline;
     // the LibraryView load effect runs once per mount). Readiness =
     // parenthetical All count (counts render only at status ready).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });

@@ -10,6 +10,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
 import { prepareFreshPage, seedRows, readRow } from "../portability/_portability";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 
 const para = (text: string) => ({ kind: "paragraph", content: [{ text, marks: [] }] });
 const INTRO = "Calm readers keep their place through long arguments, page after page.";
@@ -85,8 +86,7 @@ test("the reprocess preview names the embed cards an article gains", async ({ pa
       body: JSON.stringify({ ok: true, article: fresh, confidence: { state: "confident" } }),
     }),
   );
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   const openPreview = async () => {
     await page
       .getByRole("button", {

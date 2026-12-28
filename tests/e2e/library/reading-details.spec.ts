@@ -15,6 +15,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { makeArticle, prepareFreshPage, seedRows } from "../portability/_portability";
 import { openAddDialog, pickSource, setOpenAfterAdding, awaitQuietClosed } from "./add-dialog";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import {
   readingDetailsDialog,
   readingDetailsTagInput,
@@ -86,8 +87,7 @@ async function openLibrary(page: Page): Promise<void> {
  *  once per mount and a hash-assignment onto the already-mounted view does
  *  not remount it (the 08-05 lesson) — goto + reload re-runs the load. */
 async function reloadLibrary(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });

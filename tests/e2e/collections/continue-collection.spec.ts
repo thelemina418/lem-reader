@@ -40,6 +40,7 @@ import type { CanonicalArticle, CollectionEntryTarget } from "../../../src/conte
 import { graphemeClusters, normalizeText } from "../../../src/content/normalizeText";
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { readPagination, waitForPaginationSettled } from "../pagination/_harness";
@@ -273,8 +274,7 @@ test.describe("continue collection (issue #247)", () => {
     // Remount AFTER the wipe so the app recreates the Dexie schema (raw
     // seeding into a wiped browser context would build a schema-less
     // database — the chapter-assignments precedent).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedCorpus(page);
     planId = await seedCollection(page, "Winter plan", "plan-winter", [
@@ -405,8 +405,7 @@ test.describe("continue collection (issue #247)", () => {
     await openCollection(page, planId, "Winter plan");
     await page.locator('a.collection-entry-link[href*="winter-essay-b"]').click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);
-    await page.goto(`${BASE}/#/lists/${planId}`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/lists/${planId}`);
     await expect(listHeading(page, "Winter plan")).toBeVisible();
     await page.getByRole("button", { name: "Continue this list" }).click();
     await expect(page).toHaveURL(`${BASE}/#/article/${ESSAY_B.id}/col/${planId}/${ENTRY(1)}`);

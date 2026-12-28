@@ -35,6 +35,7 @@ import { libraryFixtures } from "../../../src/fixtures";
 import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { LIBRARY_HEADING } from "../_library";
 
 // ── Node-side corpus builders (shipped schemas only — never hand-built rows) ──
@@ -153,8 +154,7 @@ async function deleteArticleRows(page: Page, ids: string[]): Promise<void> {
  * `.library-list > li` it is present even on empty views.
  */
 async function openView(page: Page, hash: string): Promise<void> {
-  await page.goto(`${BASE}/${hash}`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/${hash}`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });

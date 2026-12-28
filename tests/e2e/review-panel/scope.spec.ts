@@ -30,6 +30,7 @@ import {
   type SeedRows,
 } from "../portability/_portability";
 import { LIBRARY_HEADING, openRowMenu } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const A_ID = "scope-alpha-corpus";
 const B_ID = "scope-zeta-corpus";
@@ -71,8 +72,7 @@ test.beforeEach(async ({ page }) => {
 /** Reload-boot the app (the schema-declaring reload), seed the corpus, and
  * leave the browser on the library. */
 async function seedCorpus(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);

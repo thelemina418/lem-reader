@@ -38,6 +38,7 @@ import {
   seedRows,
 } from "../portability/_portability";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const PARAGRAPH =
   "The lighthouse keeper kept a double ledger: one column for the ships that passed, one for the birds, and the trustees never quite worked out which column the weather belonged to.";
@@ -129,8 +130,7 @@ const ROOMS = [
  * real store (the 10-03 fix: the app must re-declare the schema after the
  * wipe before raw rows can be written). */
 async function seedLedger(page: Page, literal: string): Promise<string> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   const id = `rc-${literal}`;
   const article = makeArticle({

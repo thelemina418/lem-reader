@@ -10,6 +10,7 @@ import { expect, type Page } from "@playwright/test";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { ArticleSchema } from "../../../src/content/schema";
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
 import { LIBRARY_HEADING } from "../_library";
@@ -26,8 +27,7 @@ export interface FixtureArticle {
 /** Wipe, remount (so the app recreates the Dexie schema) and seed `articles`. */
 export async function freshLibrary(page: Page, articles: readonly object[]): Promise<void> {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   if (articles.length > 0) await seedStoreRows(page, "articles", [...articles]);
 }

@@ -27,6 +27,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { LIBRARY_HEADING } from "../_library";
 
 // Overridable for session-local dev-server runs (the _fixtures.ts
@@ -188,8 +189,7 @@ async function openLibrary(page: Page) {
   // whatever rows are now in Dexie (location seeds, ingested articles).
   // All (#/all) — these rows include finished ones, which the Unfinished
   // landing at #/ leaves out.
-  await page.goto(`${BASE}/#/all`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/all`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
