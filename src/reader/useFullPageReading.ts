@@ -29,7 +29,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { isFormField } from "./PageTurnControls";
+import { keyIsTaken } from "./readerKeys";
 
 /** The root attribute the CSS keys on (header hidden, --header-h: 0px). */
 export const FULL_PAGE_ATTRIBUTE = "data-full-page";
@@ -207,7 +207,7 @@ export function useFullPageReading({ enabled, onBeforeChange }: Options): FullPa
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isFormField(event.target)) return;
+      if (keyIsTaken(event)) return;
       if (event.key === "f" || event.key === "F") {
         // A held key toggles once, never flickers in and out.
         if (!event.repeat) toggleRef.current();

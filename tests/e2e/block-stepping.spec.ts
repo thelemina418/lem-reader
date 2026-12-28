@@ -92,6 +92,28 @@ async function readSetting(page: Page): Promise<boolean | undefined> {
   });
 }
 
+/** The stored color of the reading's first highlight. */
+async function firstHighlightColor(page: Page): Promise<string | undefined> {
+  return page.evaluate(
+    () =>
+      new Promise<string | undefined>((resolve, reject) => {
+        const req = indexedDB.open("lem-reader");
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const all = req.result
+            .transaction("highlights", "readonly")
+            .objectStore("highlights")
+            .getAll();
+          all.onsuccess = () => {
+            resolve((all.result as Array<{ color?: string }>)[0]?.color);
+            req.result.close();
+          };
+          all.onerror = () => reject(all.error);
+        };
+      }),
+  );
+}
+
 /** The stored text of the reading's first highlight. */
 async function firstHighlightExact(page: Page): Promise<string> {
   return page.evaluate(
@@ -466,6 +488,53 @@ test.describe("Block stepping (issue #211)", () => {
     // A second Enter commits the default slot, as for any selection.
     await page.keyboard.press("Enter");
     await expect.poll(() => countHighlightsInDexie(page, FIXTURE)).toBe(1);
+  });
+
+  test("on a highlighted block, Enter opens its panel and a digit changes its slot", async ({
+    page,
+  }) => {
+    await openArticle(page, FIXTURE);
+    await page.keyboard.press("b");
+    await expect.poll(async () => (await current(page)).count).toBe(1);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("1");
+    await expect.poll(() => countHighlightsInDexie(page, FIXTURE)).toBe(1);
+
+    await page.keyboard.press("2");
+    await expect.poll(() => firstHighlightColor(page)).toBe("yellow");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#highlight-popover")).toBeVisible();
+    await expect(page.locator(".selection-toolbar")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#highlight-popover")).toBeHidden();
+    // Neither key deleted it or made a second one.
+    expect(await countHighlightsInDexie(page, FIXTURE)).toBe(1);
+  });
+
+  test("a page-turn key selects the new page's first block, both ways", async ({ page }) => {
+    await openArticle(page, FIXTURE);
+    await page.keyboard.press("b");
+    await expect.poll(async () => (await current(page)).count).toBe(1);
+    const firstOnPage = () =>
+      page.evaluate(() => {
+        const first = document.querySelector(".page-fragment [data-block-index]");
+        const el = document.querySelector("[data-block-current]");
+        return el !== null && first !== null && (first === el || first.contains(el));
+      });
+    for (const [key, index] of [
+      ["ArrowRight", 1],
+      ["ArrowLeft", 0],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect.poll(() => currentPageIdx(page)).toBe(index);
+      await expect.poll(firstOnPage).toBe(true);
+      await expect
+        .poll(async () => {
+          const c = await current(page);
+          return c.count === 1 && c.focused;
+        })
+        .toBe(true);
+    }
   });
 
   test("a plain click moves the current block", async ({ page }) => {

@@ -26,7 +26,7 @@
 //
 // Pure data + pure functions — no DOM, no React, no persistence. jsdom-safe.
 import { MAX_HIGHLIGHT_SLOTS, MIN_HIGHLIGHT_SLOTS } from "../content/schema";
-import type { HighlightSlot } from "../content/schema";
+import type { HighlightColor, HighlightSlot } from "../content/schema";
 import { normalizeTags } from "../ingestion/library/tagText";
 import { highlightStateLabel } from "./highlightColors";
 
@@ -187,6 +187,34 @@ export function mergeSlotTags(existing: readonly string[], incoming: readonly st
   return normalizeTags([...existing, ...incoming]);
 }
 
+/** Applying a slot's tag result. When the highlight still clearly carries one
+ * other slot (exactly one slot has its color AND all of that slot's tags are on
+ * it), that slot's tags leave with it; every other tag stays. When several
+ * slots or none could be the old one, nothing is removed: a slot is copied onto
+ * a highlight, never linked, so guessing could drop a tag the reader chose. */
+export function swapSlotTags(
+  highlight: { tags: readonly string[]; color: HighlightColor; customColor?: string },
+  slot: HighlightSlot,
+  slots: readonly HighlightSlot[],
+): string[] {
+  const has = new Set(highlight.tags.map((t) => t.toLowerCase()));
+  const carried = slots.filter((s) => {
+    const tags = normalizeTags(s.tags);
+    const custom = activeCustomColor(s);
+    const sameColor =
+      custom !== undefined || highlight.customColor !== undefined
+        ? custom === highlight.customColor
+        : s.color === highlight.color;
+    return sameColor && tags.length > 0 && tags.every((t) => has.has(t.toLowerCase()));
+  });
+  const old = carried.length === 1 && carried[0]!.id !== slot.id ? carried[0]! : null;
+  const leaving = new Set(normalizeTags(old?.tags ?? []).map((t) => t.toLowerCase()));
+  return mergeSlotTags(
+    highlight.tags.filter((t) => !leaving.has(t.toLowerCase())),
+    slot.tags,
+  );
+}
+
 /**
  * Issue #222 — the ONE write order + compensating rollback both slot-
  * application surfaces share (the reader's applyHighlightSlot + the review
@@ -202,9 +230,9 @@ export function mergeSlotTags(existing: readonly string[], incoming: readonly st
 export async function applySlotWrites(args: {
   /** The highlight's tags BEFORE the application (the restore's target). */
   existingTags: readonly string[];
-  slot: HighlightSlot;
-  /** The tag write — receives the merged union (existing first, slot's
-   * tags appended, both through the ONE normalization). */
+  /** The tags to write (swapSlotTags). */
+  nextTags: string[];
+  /** The tag write. */
   writeTags: (tags: string[]) => Promise<unknown>;
   /** The color write — the caller resolves the payload (the slot's named
    * color + its ACTIVE hex through activeCustomColor). */
@@ -214,8 +242,7 @@ export async function applySlotWrites(args: {
    * restore may run. */
   mayRestoreTags?: () => boolean;
 }): Promise<void> {
-  const merged = mergeSlotTags(args.existingTags, args.slot.tags);
-  await args.writeTags(merged);
+  await args.writeTags(args.nextTags);
   try {
     await args.writeColor();
   } catch (e) {

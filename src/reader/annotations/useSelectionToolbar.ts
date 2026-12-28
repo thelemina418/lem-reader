@@ -52,15 +52,19 @@ import type { CanonicalArticle } from "../../content/types";
 import type { HighlightSlot } from "../../content/schema";
 import { MAX_HIGHLIGHT_SLOTS, defaultHighlightSlots } from "../../content/schema";
 // Issue #195 — the ONE slot→creation-preset vocabulary (normalizeTags-backed).
-import { slotPreset } from "../../annotations/highlightSlots";
+import { slotLabel, slotPreset } from "../../annotations/highlightSlots";
 import type { HighlightSlotPreset } from "../../annotations/highlightSlots";
 // Issue #220 — the ONE slot→selection-tint derivation (same as the mark).
 import { slotSelectionTint } from "../../settings/highlightTint";
 import type { HighlightTintBases } from "../../settings/highlightTint";
-import { isFormField } from "../PageTurnControls";
+import { keyIsTaken } from "../readerKeys";
 import type { BlockStepTarget } from "../blockStepping";
 // Issue #261 — the Current highlight's pure half.
-import { highlightOnBlock, resolveCurrentHighlight } from "./currentHighlight";
+import {
+  highlightCoveringBlock,
+  highlightOnBlock,
+  resolveCurrentHighlight,
+} from "./currentHighlight";
 import type { CurrentHighlightMark } from "./currentHighlight";
 import { visibleHighlightRect } from "./notePlacement";
 import type {
@@ -153,6 +157,15 @@ function isLiveHighlight(api: HighlightOverlayValue, id: string): boolean {
   return visibleHighlightRect(id) !== null;
 }
 
+/** Every highlight's extent in the reading (null when it isn't placed). */
+function placedHighlights(api: HighlightOverlayValue) {
+  return api.highlights.map((h) => ({
+    id: h.record.id,
+    start: h.resolvedPosition?.start ?? null,
+    end: h.resolvedPosition?.end ?? null,
+  }));
+}
+
 /** The shipped-slot fallback for callers without settings (the unit harness;
  * any caller that omits the args keeps the pre-#195 behavior byte-for-byte). */
 const FALLBACK_SLOTS = defaultHighlightSlots();
@@ -219,6 +232,8 @@ export interface UseSelectionToolbarArgs {
    * behavior is untouched. Absent → no block path (the unit harness).
    */
   blockTargetRef?: RefObject<BlockStepTarget | null>;
+  /** The reading's polite status line (a slot tap on a highlighted block). */
+  announce?: (message: string) => void;
 }
 
 /**
@@ -283,7 +298,10 @@ export function useSelectionToolbar({
   highlightSlots,
   defaultHighlightSlotIndex = 0,
   blockTargetRef,
+  announce,
 }: UseSelectionToolbarArgs): SelectionToolbarController {
+  const announceRef = useRef(announce);
+  announceRef.current = announce;
   // The live selection rect + enriched capture result for the current
   // selection (ok / overlap / empty / empty-span / ineligible /
   // boundary-ineligible / measurement-body — Phase 19 vocabulary).
@@ -691,20 +709,44 @@ export function useSelectionToolbar({
       blockHighlightId: () => {
         const stop = blockTargetRef?.current?.current() ?? null;
         if (!stop) return null;
-        return highlightOnBlock(
-          api.highlights.map((h) => ({
-            id: h.record.id,
-            start: h.resolvedPosition?.start ?? null,
-            end: h.resolvedPosition?.end ?? null,
-          })),
-          stop,
-        );
+        return highlightOnBlock(placedHighlights(api), stop);
       },
     });
     if (id === null) return false;
     api.setOpenPopoverFor(id);
     return true;
   }, [highlightApiRef, blockTargetRef, blockMoves]);
+  /** Enter on a block that carries a highlight opens that highlight's
+   * annotation panel (the first in reading order, as N chooses). Returns false
+   * when the current block carries none: Enter then selects the block. */
+  const openBlockHighlight = useCallback((): boolean => {
+    const api = highlightApiRef.current;
+    const stop = blockTargetRef?.current?.current() ?? null;
+    if (!api || !stop) return false;
+    const id = highlightOnBlock(placedHighlights(api), stop);
+    const rect = id === null ? null : visibleHighlightRect(id);
+    if (id === null || rect === null) return false;
+    api.setControlsFor({ id, rect, focus: true });
+    return true;
+  }, [highlightApiRef, blockTargetRef]);
+  /** A slot tap on a block that is highlighted whole re-slots that highlight.
+   * Returns false for any other block, a partly highlighted one included: a
+   * digit never recolors a phrase inside the block. */
+  const applySlotToBlock = useCallback(
+    (slot: HighlightSlot, index: number): boolean => {
+      const api = highlightApiRef.current;
+      const stop = blockTargetRef?.current?.current() ?? null;
+      if (!api || !stop) return false;
+      const id = highlightCoveringBlock(placedHighlights(api), stop);
+      if (id === null) return false;
+      void api.applyHighlightSlot(id, slot).then(
+        () => announceRef.current?.(`${slotLabel(slot, index)} applied.`),
+        () => announceRef.current?.("Couldn't apply slot. Try again."),
+      );
+      return true;
+    },
+    [highlightApiRef, blockTargetRef],
+  );
   /** Issue #211 — "nothing selected": no live selection and no toolbar
    * (focus moving into the toolbar collapses the live selection in
    * Gecko/WebKit; the mounted toolbar still owns the keys then). */
@@ -715,6 +757,10 @@ export function useSelectionToolbar({
   }, [isToolbarRectActive]);
   const runBlockCreationRef = useRef(runBlockCreation);
   runBlockCreationRef.current = runBlockCreation;
+  const openBlockHighlightRef = useRef(openBlockHighlight);
+  openBlockHighlightRef.current = openBlockHighlight;
+  const applySlotToBlockRef = useRef(applySlotToBlock);
+  applySlotToBlockRef.current = applySlotToBlock;
   const openCurrentHighlightNoteRef = useRef(openCurrentHighlightNote);
   openCurrentHighlightNoteRef.current = openCurrentHighlightNote;
   const nothingSelectedRef = useRef(nothingSelected);
@@ -779,7 +825,7 @@ export function useSelectionToolbar({
   useEffect(() => {
     if (!article || !articleEl) return;
     const onKey = (event: KeyboardEvent) => {
-      if (isFormField(event.target)) return;
+      if (keyIsTaken(event)) return;
       const key = event.key;
       // Keyboard selection shaping must invalidate pending pointer feedback.
       if (
@@ -823,6 +869,16 @@ export function useSelectionToolbar({
         // open dialog, never reaches here: modal dialogs trap focus, so the
         // isFormField bail above already handed them the key (dismiss +
         // save), and the focusin effect retired the grace at open.
+        // A refusal on screen is the topmost layer and offers nothing to
+        // save: Escape takes only it away. Undoing here would delete the
+        // very highlight the refusal is about.
+        if (isToolbarRectActive() && !isCaptureOk()) {
+          event.preventDefault();
+          dismissFromFocusExit();
+          window.getSelection()?.removeAllRanges();
+          document.body.focus();
+          return;
+        }
         // Rung 2 — the undo grace: delete the just-created, UNEDITED
         // highlight (one shot).
         // Each rung that acts claims the key (preventDefault), so the
@@ -912,7 +968,7 @@ export function useSelectionToolbar({
           inReadingContext &&
           !event.repeat &&
           nothingSelectedRef.current() &&
-          blockTargetRef?.current?.selectText() === true
+          (openBlockHighlightRef.current() || blockTargetRef?.current?.selectText() === true)
         ) {
           // Issue #211 — Enter with nothing selected selects the current
           // block's text; the keyboard selection mounts the toolbar at once
@@ -1079,7 +1135,10 @@ export function useSelectionToolbar({
         } else if (!modifiedRelease && !holdCancelledRef.current && nothingSelectedRef.current()) {
           // Issue #211 — a tap with NOTHING selected is a slot tap on Block
           // stepping's current block (a no-op when stepping is off).
-          runBlockCreationRef.current(false, slotPreset(slotAtRef.current(armedTap)));
+          const slot = slotAtRef.current(armedTap);
+          if (!applySlotToBlockRef.current(slot, armedTap)) {
+            runBlockCreationRef.current(false, slotPreset(slot));
+          }
         }
       }
     };

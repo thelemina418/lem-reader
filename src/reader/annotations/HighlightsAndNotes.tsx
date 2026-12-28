@@ -132,8 +132,11 @@ export interface HighlightsAndNotesProps {
   onLocate: (highlightId: string) => void;
   /** Open the annotation panel on a highlight. */
   onOpen: (highlightId: string) => void;
-  /** Delete an unplaced highlight (the annotation panel can't open on one:
-   *  it has no passage), with the proportional rule. */
+  /** Copy a highlight's passage as plain text (C on a focused entry). */
+  onCopy: (highlightId: string) => void;
+  /** Delete a highlight with the proportional rule: the button on one that
+   *  couldn't be placed (the annotation panel can't open on it), and D or
+   *  Delete on any focused entry. */
   onDelete: (highlightId: string) => void;
   /** Highlight stepping from inside the panel ([ and ]). */
   onStep: (direction: "next" | "previous") => void;
@@ -428,6 +431,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     onClose,
     onLocate,
     onOpen,
+    onCopy,
     onDelete,
     onStep,
     onExportHighlights,
@@ -668,6 +672,22 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
       event.preventDefault();
       onStep(event.key === "]" ? "next" : "previous");
       return;
+    }
+    // The panel owns its keys: C copies and D (or Delete) deletes the entry
+    // focus is in, by the same rule as the annotation panel's Delete.
+    const id = target.closest<HTMLElement>(".hn-entry")?.dataset.highlightId;
+    const key = event.key.toLowerCase();
+    if (id !== undefined && !event.shiftKey && !event.repeat) {
+      if (key === "c") {
+        event.preventDefault();
+        onCopy(id);
+        return;
+      }
+      if (key === "d" || key === "delete") {
+        event.preventDefault();
+        onDelete(id);
+        return;
+      }
     }
     if (
       event.key === "ArrowDown" ||

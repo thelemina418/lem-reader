@@ -799,6 +799,15 @@ dialog h2 {
 dialog::backdrop {
   background: rgba(16, 24, 20, 0.55);
 }
+/* A dialog that covers the page holds it still: neither the wheel beside it
+   nor scrolling past its own end moves the reading behind. The annotation
+   panel is left out (it sits beside the passage and dims nothing), and paged
+   reading never scrolls. The stable gutter keeps the page from widening when
+   a classic scrollbar goes. */
+html:has(dialog:modal:not(.highlight-popover)):not(:has(main.paginated-main)) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
 
 /* Plan 21-04 (POLISH-11 audit finding F-1, D21-10): UA-default placeholder
    rendering (engine ink at ~54% opacity) measured 3.66:1 sepia / 3.74:1
@@ -2762,6 +2771,16 @@ dialog.reprocess-book.is-reviewing {
   position: fixed;
   inset: calc(var(--top-chrome-h) + var(--ribbon-height)) 0 0 0;
   z-index: var(--z-chrome);
+}
+/* The reading mode switch's held text (src/reader/modeSwitchHold.ts): over the
+   page's cover, under the reader bar, clipped to the reading area. */
+.mode-switch-hold {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-content);
+  clip-path: inset(calc(var(--top-chrome-h) + var(--ribbon-top)) 0 0 0);
+  background: var(--surface);
+  pointer-events: none;
 }
 /* Issue #280 — the reader's loading card sits here for the whole open: over
    the loading screen, then over the covers above, without moving. The box is
@@ -7306,16 +7325,13 @@ main:has(.readaloud-bar)
  * so the line-height must clear the taller reader. */
 .article-body > header h1 {
   margin-block: 0;
-  font-size: 26px;
-  line-height: 36px;
+  font-size: 20px;
+  line-height: 1.4;
+  font-weight: 600;
+  text-wrap: balance;
   /* Issue #167 — an unbroken title word breaks inside the measure (the
      inherited overflow-wrap: break-word) instead of spilling past it. */
   min-width: 0;
-}
-@media (min-width: 640px) {
-  .article-body > header h1 {
-    font-size: 32px;
-  }
 }
 
 /* Plan 13-10 (G5 — the recorded user-direction change): the article-top
@@ -7712,6 +7728,15 @@ main:has(.readaloud-bar)
   /* Paginated mode's inset (main#main.paginated-main at 640px+). */
   :root:has(main.paginated-main) .reader-bar[data-look="page"] {
     padding-inline: max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs)));
+  }
+  /* The way back never moves with the reading mode: the wider paginated
+     inset keeps the column on the text, and this gives the difference back. */
+  :root:not([data-full-page]):has(main.paginated-main)
+    .reader-bar[data-look="page"]
+    .reader-bar-way-back {
+    margin-inline-start: calc(
+      var(--space-md) - max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs)))
+    );
   }
   /* Full-page reading keeps the ✕'s seat at the end; the start mirrors it
      so the column stays centered on the text. */

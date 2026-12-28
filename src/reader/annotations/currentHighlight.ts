@@ -73,3 +73,17 @@ export function highlightOnBlock(
   }
   return best?.id ?? null;
 }
+
+/** The highlight that covers ALL of `block`, or null (highlights never
+ * overlap, so there is at most one). */
+export function highlightCoveringBlock(
+  highlights: readonly PlacedHighlight[],
+  block: { start: number; end: number },
+): string | null {
+  if (block.end <= block.start) return null;
+  return (
+    highlights.find(
+      (h) => h.start !== null && h.end !== null && h.start <= block.start && h.end >= block.end,
+    )?.id ?? null
+  );
+}

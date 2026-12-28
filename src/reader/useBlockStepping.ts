@@ -42,7 +42,7 @@ import type { MutableRefObject } from "react";
 import type { CanonicalArticle } from "../content/types";
 import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 import type { PageTurnResult } from "./PaginatedSurface";
-import { isFormField } from "./PageTurnControls";
+import { keyIsTaken } from "./readerKeys";
 import { readingLinePx } from "./restoreLocation";
 import { blockStepScrollDelta } from "./blockStepScroll";
 import type { BlockStepScroll } from "../content/schema";
@@ -96,6 +96,10 @@ export interface UseBlockStepping {
    * first block in view when it is off screen), or null when stepping is
    * off — the caller falls back to the reading position. */
   playStartOffset: () => number | null;
+  /** After a page-turn key: the new page's first block becomes the current
+   * block, whichever way the page turned. False when stepping is off or the
+   * page has no block to land on. */
+  landOnPageTop: () => boolean;
 }
 
 /** Elements a step key must not be taken from (they own arrows). */
@@ -366,7 +370,7 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
   useEffect(() => {
     if (!article || !articleEl) return;
     const onKey = (event: KeyboardEvent) => {
-      if (isFormField(event.target)) return;
+      if (keyIsTaken(event)) return;
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       const key = event.key;
       if (key === "b" || key === "B") {
@@ -559,7 +563,18 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     return r ? r.stop.start : null;
   }, [locateCurrent, onScreen, pickUp, isPaginated, land]);
 
-  return { targetRef, playStartOffset };
+  // While read-aloud is on, the marker belongs to the block being spoken: a
+  // page turned to look ahead must not move speech.
+  const landOnPageTop = useCallback((): boolean => {
+    const o = optionsRef.current;
+    if (!o.enabled || o.readAloudActive || !o.articleEl) return false;
+    const first = steppable(o.articleEl)[0];
+    if (!first) return false;
+    land(first, { focus: true, scroll: false, moveSpeech: false });
+    return true;
+  }, [steppable, land]);
+
+  return { targetRef, playStartOffset, landOnPageTop };
 }
 
 /** Select an element's visible text, first text node to last (endpoints in

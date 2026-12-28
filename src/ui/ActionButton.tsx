@@ -21,7 +21,10 @@ import { withShortcutLetter } from "./ShortcutLetter";
  * applies). `shortcut` (issue #261) names the control's single-letter key:
  * it rides `aria-keyshortcuts`, and its letter is underlined in the caption
  * and the floating name. `keyshortcuts` overrides the announced keys when
- * the control answers to more than its letter (Delete: "D Delete").
+ * the control answers to more than its letter (Delete: "D Delete"). `tip`
+ * shows words of its own in the floating name's place while set (Copy's
+ * "Copied"): feedback that takes no room in the row. It is decorative; the
+ * host announces the outcome.
  */
 export function ActionButton({
   label,
@@ -36,6 +39,7 @@ export function ActionButton({
   buttonRef,
   shortcut,
   keyshortcuts = shortcut,
+  tip,
 }: {
   label: string;
   text?: string;
@@ -49,6 +53,7 @@ export function ActionButton({
   buttonRef?: Ref<HTMLButtonElement>;
   shortcut?: string;
   keyshortcuts?: string;
+  tip?: string;
 }) {
   const { activeLabel, inspectionProps } = useActionInspection({ keyboardFocusOnly: true });
   const classes = `btn btn-quiet action-button${compact ? " action-button-compact" : ""}${
@@ -93,8 +98,8 @@ export function ActionButton({
           {body}
         </button>
       )}
-      <span className="action-button-tip" aria-hidden="true" hidden={!activeLabel}>
-        {shortcut && activeLabel ? withShortcutLetter(activeLabel, shortcut) : activeLabel}
+      <span className="action-button-tip" aria-hidden="true" hidden={!tip && !activeLabel}>
+        {tip ?? (shortcut && activeLabel ? withShortcutLetter(activeLabel, shortcut) : activeLabel)}
       </span>
     </span>
   );
