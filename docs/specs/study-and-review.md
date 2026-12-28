@@ -1,6 +1,6 @@
 # Study and review: agreed design
 
-Status: agreed with the owner on 2026-12-27. Batches 1 to 3 are implemented; 4 is not started. Terms follow [CONTEXT.md](../../CONTEXT.md), which changes with the batch that ships each behavior.
+Status: agreed with the owner on 2026-12-27. All four batches are implemented. Terms follow [CONTEXT.md](../../CONTEXT.md), which changes with the batch that ships each behavior.
 
 The owner reads heavily from the keyboard in Block stepping and wants to use Keepbook for research: review highlights in full, study a quote in its context, and carry quotes into a writing tool.
 
@@ -37,4 +37,4 @@ The owner reads heavily from the keyboard in Block stepping and wants to use Kee
 - **Corners.** Square everywhere, slot circles excepted.
 - **Settings.** Eight groups, one shown at a time (Text, Theme, Pages, Keyboard, Highlights, Read-aloud, Library, Your data), with search. It opens at the side without dimming the page and reopens on the last group. On phones the groups are a scrolling row.
 - **Reading details.** Compact rows edited in place, with Save and Cancel. Reset shows only on changed values. Reprocessing and printed pages fold under "Source and repair".
-- **Page height.** The top inset goes from 24px to 8px and the footer from 48px to 32px.
+- **Page height.** The top inset goes from 24px to 8px and the footer from 48px to 32px. Phones and touch screens keep the 48px footer, where the page-turn buttons and other 44px targets sit.

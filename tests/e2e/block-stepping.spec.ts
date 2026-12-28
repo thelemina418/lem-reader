@@ -37,7 +37,7 @@ import {
   countHighlightsInDexie,
 } from "./annotations/_fixtures";
 import { openArticle as openWithFakeSpeech, playAndAwaitProbe } from "./readaloud/_harness";
-import { expandSettingsGroup, openSettingsPanel } from "./settings";
+import { showSettingsGroup, openSettingsPanel } from "./settings";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 
@@ -390,7 +390,7 @@ test.describe("Block stepping (issue #211)", () => {
     await switchMode(page);
     await waitForReadingSurface(page);
     const panel = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Reading");
+    await showSettingsGroup(page, "Keyboard");
     const group = panel.getByRole("group", { name: "Block stepping in scrolling" });
     await expect(group.getByRole("radio", { name: /screenful/ })).toBeChecked();
     await group.getByRole("radio", { name: /middle/ }).check();

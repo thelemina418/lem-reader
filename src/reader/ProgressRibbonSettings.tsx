@@ -1,6 +1,6 @@
 // src/reader/ProgressRibbonSettings.tsx
 // Issue #168 — the progress ribbon's controls in the settings panel's
-// Appearance group (GLOSSARY "Progress ribbon"): Show / Hide, thickness
+// Pages group (GLOSSARY "Progress ribbon"): Show / Hide, thickness
 // (issue #196: a 2–32px slider with its value and a live sample at that
 // height), placement (Top / Bottom), and color (Theme default, a highlight
 // color, or Custom). Device settings — a theme change never touches them.

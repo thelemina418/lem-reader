@@ -50,8 +50,8 @@ import {
   REVIEW_CONTENTS_OPTIONS,
   reviewContentsChoice,
 } from "../ingestion/contents/reviewContentsChoice";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { ChangeEvent, CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { useSettings } from "../settings/SettingsContext";
 import { formatRate, MEASURE_STEPS, RATE_STEPS, SIZE_STEPS } from "../settings/tokens";
 import type { ReaderSettings } from "../content/schema";
@@ -136,14 +136,24 @@ import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotB
 // Issue #198 — the ONE Settings-launch seam owns the focus-target vocabulary
 // (issue #46's "export-bundle" plus the highlight-slot targets).
 import { settingsFocusSelector, type SettingsFocusTarget } from "./settingsLaunch";
+import {
+  groupForFocus,
+  groupForKey,
+  lastSettingsGroup,
+  matchesTerms,
+  rememberSettingsGroup,
+  searchTerms,
+  SETTINGS_GROUPS,
+  type SettingsGroupId,
+} from "./settingsGroups";
 
 interface SettingsPanelProps {
   open: boolean;
   onClose: () => void;
   /** Issue #46 — where focus lands on open: the first control by default;
-   * "export-bundle" expands "Your data" and focuses "Export library bundle"
+   * "export-bundle" shows "Your data" and focuses "Export library bundle"
    * (the Legacy-domain notice's action — it never starts the export).
-   * Issue #198 — "highlight-slots" expands Highlights and focuses the slot
+   * Issue #198 — "highlight-slots" shows Highlights and focuses the slot
    * editor's heading; { slotName } also expands that slot's editor and
    * focuses its name field. */
   initialFocus?: SettingsFocusTarget;
@@ -233,6 +243,36 @@ function hasWebCrypto(): boolean {
   return subtle !== undefined;
 }
 
+/** One group of settings, shown on its own or, while searching, with its name
+ * above whatever in it matches. Every group stays mounted, so a half-finished
+ * edit survives a look at another group. */
+function SettingsGroup({
+  id,
+  shown,
+  searching,
+  children,
+}: {
+  id: SettingsGroupId;
+  shown: boolean;
+  searching: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="settings-group"
+      role="tabpanel"
+      id={`settings-group-${id}`}
+      aria-labelledby={`settings-tab-${id}`}
+      hidden={!shown}
+    >
+      <h3 className="settings-group-title" hidden={!searching}>
+        {SETTINGS_GROUPS.find((group) => group.id === id)?.title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
 export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // The trigger that opened the dialog — captured on open so the close handler
@@ -242,6 +282,77 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
 
   const { settings, resolvedAppearance, update, reset, flushPendingSave, reloadFromStorage } =
     useSettings();
+
+  // ── The groups and the search ───────────────────────────────────────────
+  const [group, setGroup] = useState<SettingsGroupId>(lastSettingsGroup);
+  const [query, setQuery] = useState("");
+  const [nothingFound, setNothingFound] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const searching = searchTerms(query).length > 0;
+  const groupShown = (id: SettingsGroupId) => searching || group === id;
+
+  function showGroup(id: SettingsGroupId) {
+    setQuery("");
+    setGroup(id);
+    rememberSettingsGroup(id);
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }
+  function onTabKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
+    const next = groupForKey(e.key, group);
+    if (next === null) return;
+    e.preventDefault();
+    showGroup(next);
+    document.getElementById(`settings-tab-${next}`)?.focus();
+  }
+  // Escape clears the search first, then closes; Enter goes to the first
+  // setting found.
+  function onSearchKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape" && query !== "") {
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery("");
+    } else if (e.key === "Enter" && searching) {
+      e.preventDefault();
+      Array.from(
+        bodyRef.current?.querySelectorAll<HTMLElement>(
+          ".settings-group :is(button, input, select, textarea)",
+        ) ?? [],
+      )
+        .find((el) => el.tabIndex >= 0 && el.closest("[data-search-miss]") === null)
+        ?.focus();
+    }
+  }
+  // The search reads what each setting says, so new settings are found without
+  // a second list of words to keep. Changing a setting can add or remove others,
+  // so the search looks again then too.
+  const searchedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (!searching && !searchedRef.current) return;
+    searchedRef.current = searching;
+    const terms = searchTerms(query);
+    let found = false;
+    for (const panel of bodyRef.current?.querySelectorAll(":scope > .settings-group") ?? []) {
+      const [title, ...items] = panel.children;
+      const wholeGroup = matchesTerms(title?.textContent ?? "", terms);
+      let groupFound = false;
+      for (const item of items) {
+        const hit = wholeGroup || matchesTerms(item.textContent ?? "", terms);
+        item.toggleAttribute("data-search-miss", !hit);
+        groupFound ||= hit;
+      }
+      panel.toggleAttribute("data-search-miss", !groupFound);
+      found ||= groupFound;
+    }
+    setNothingFound(!found);
+  }, [searching, query, settings]);
+  // On a phone the groups are a scrolling row: keep the chosen one in sight.
+  useEffect(() => {
+    if (!open) return;
+    tabsRef.current
+      ?.querySelector<HTMLElement>('[tabindex="0"]')
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [open, group]);
 
   // Sync the `open` prop with the underlying <dialog> state. showModal()/close
   // are idempotent guards — only flip when state actually differs.
@@ -259,16 +370,20 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
       // Explicitly focus the first focusable control so the focus trap and the
       // initial reading position are predictable everywhere.
       // Issue #46 — a named target (the Legacy-domain notice's "Export
-      // library bundle") wins: its collapsed "Your data" group is expanded
-      // so it can take focus. A disabled target (busy, insecure context)
+      // library bundle") wins: its group is shown so it can take focus. A disabled target (busy, insecure context)
       // falls back to the default.
       const found = initialFocus
         ? dlg.querySelector<HTMLElement>(settingsFocusSelector(initialFocus))
         : null;
       const target = found && !(found as HTMLButtonElement).disabled ? found : null;
       if (target) {
-        const group = target.closest("details");
-        if (group) group.open = true;
+        // Unhide the group now so the target can take focus; the state
+        // catches up in the render this schedules.
+        const id = groupForFocus(initialFocus!);
+        const panel = target.closest<HTMLElement>(".settings-group");
+        if (panel) panel.hidden = false;
+        setGroup(id);
+        rememberSettingsGroup(id);
       }
       // Default: the first focusable control — the .settings-close button
       // (panel header) in DOM order.
@@ -290,6 +405,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
     const dlg = ref.current;
     if (!dlg) return;
     const handleClose = () => {
+      setQuery("");
       onClose();
       // A11Y-02: restore focus to the trigger. showModal does not do this for us.
       triggerRef.current?.focus();
@@ -660,490 +776,397 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
             </button>
           </div>
 
-          <details className="settings-group" open>
-            <summary>Reading</summary>
-            <fieldset className="settings-section">
-              <legend>Typeface</legend>
-              <label className="settings-row">
-                <input
-                  type="radio"
-                  name="font"
-                  value="serif"
-                  checked={settings.font === "serif"}
-                  onChange={() => onFont("serif")}
-                />
-                <span>Serif</span>
-              </label>
-              <label className="settings-row">
-                <input
-                  type="radio"
-                  name="font"
-                  value="sans"
-                  checked={settings.font === "sans"}
-                  onChange={() => onFont("sans")}
-                />
-                <span>Sans</span>
-              </label>
-              <label className="settings-row">
-                <input
-                  type="radio"
-                  name="font"
-                  value="dyslexic"
-                  checked={settings.font === "dyslexic"}
-                  onChange={() => onFont("dyslexic")}
-                />
-                <span>Dyslexia-friendly</span>
-              </label>
-            </fieldset>
+          <input
+            type="search"
+            className="settings-search"
+            placeholder="Search settings"
+            aria-label="Search settings"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={onSearchKeyDown}
+          />
+          <div
+            className="settings-tabs"
+            role="tablist"
+            aria-label="Settings groups"
+            aria-orientation="vertical"
+            ref={tabsRef}
+          >
+            {SETTINGS_GROUPS.map(({ id, title }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={`settings-tab-${id}`}
+                className="settings-tab"
+                aria-selected={group === id && !searching}
+                aria-controls={`settings-group-${id}`}
+                tabIndex={group === id ? 0 : -1}
+                onClick={() => showGroup(id)}
+                onKeyDown={onTabKeyDown}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+          <div className="settings-body" ref={bodyRef}>
+            <StatusRegion>
+              {searching && nothingFound && <p>No settings match “{query.trim()}”.</p>}
+            </StatusRegion>
+            <SettingsGroup id="text" shown={groupShown("text")} searching={searching}>
+              <fieldset className="settings-section">
+                <legend>Typeface</legend>
+                <label className="settings-row">
+                  <input
+                    type="radio"
+                    name="font"
+                    value="serif"
+                    checked={settings.font === "serif"}
+                    onChange={() => onFont("serif")}
+                  />
+                  <span>Serif</span>
+                </label>
+                <label className="settings-row">
+                  <input
+                    type="radio"
+                    name="font"
+                    value="sans"
+                    checked={settings.font === "sans"}
+                    onChange={() => onFont("sans")}
+                  />
+                  <span>Sans</span>
+                </label>
+                <label className="settings-row">
+                  <input
+                    type="radio"
+                    name="font"
+                    value="dyslexic"
+                    checked={settings.font === "dyslexic"}
+                    onChange={() => onFont("dyslexic")}
+                  />
+                  <span>Dyslexia-friendly</span>
+                </label>
+              </fieldset>
 
-            <fieldset className="settings-section">
-              <legend>
-                Text size <span className="settings-value">{settings.size} px</span>
-              </legend>
-              {/* Stepped range over SIZE_STEPS — min/max bound the slider, step
+              <fieldset className="settings-section">
+                <legend>
+                  Text size <span className="settings-value">{settings.size} px</span>
+                </legend>
+                {/* Stepped range over SIZE_STEPS — min/max bound the slider, step
               matches the gap between consecutive steps so arrow keys land on a
               valid value. aria-valuenow carries the current value for AT. */}
-              <input
-                type="range"
-                name="size"
-                min={SIZE_STEPS[0]}
-                max={SIZE_STEPS[SIZE_STEPS.length - 1]}
-                step={SIZE_STEPS[1] - SIZE_STEPS[0]}
-                value={settings.size}
-                aria-label="Text size"
-                aria-valuenow={settings.size}
-                aria-valuemin={SIZE_STEPS[0]}
-                aria-valuemax={SIZE_STEPS[SIZE_STEPS.length - 1]}
-                onChange={(e) => {
-                  const next = Number(e.currentTarget.value);
-                  if (SIZE_STEPS.includes(next as (typeof SIZE_STEPS)[number])) {
-                    onSize(next as ReaderSettings["size"]);
-                  }
-                }}
-              />
-            </fieldset>
+                <input
+                  type="range"
+                  name="size"
+                  min={SIZE_STEPS[0]}
+                  max={SIZE_STEPS[SIZE_STEPS.length - 1]}
+                  step={SIZE_STEPS[1] - SIZE_STEPS[0]}
+                  value={settings.size}
+                  aria-label="Text size"
+                  aria-valuenow={settings.size}
+                  aria-valuemin={SIZE_STEPS[0]}
+                  aria-valuemax={SIZE_STEPS[SIZE_STEPS.length - 1]}
+                  onChange={(e) => {
+                    const next = Number(e.currentTarget.value);
+                    if (SIZE_STEPS.includes(next as (typeof SIZE_STEPS)[number])) {
+                      onSize(next as ReaderSettings["size"]);
+                    }
+                  }}
+                />
+              </fieldset>
 
-            <fieldset className="settings-section">
-              <legend>
-                Reading width <span className="settings-value">{settings.measure} ch</span>
-              </legend>
-              <input
-                type="range"
-                name="measure"
-                min={MEASURE_STEPS[0]}
-                max={MEASURE_STEPS[MEASURE_STEPS.length - 1]}
-                step={MEASURE_STEPS[1] - MEASURE_STEPS[0]}
-                value={settings.measure}
-                aria-label="Reading width"
-                aria-valuenow={settings.measure}
-                aria-valuemin={MEASURE_STEPS[0]}
-                aria-valuemax={MEASURE_STEPS[MEASURE_STEPS.length - 1]}
-                onChange={(e) => {
-                  const next = Number(e.currentTarget.value);
-                  if (MEASURE_STEPS.includes(next as (typeof MEASURE_STEPS)[number])) {
-                    onMeasure(next as ReaderSettings["measure"]);
-                  }
-                }}
-              />
-            </fieldset>
+              <fieldset className="settings-section">
+                <legend>
+                  Reading width <span className="settings-value">{settings.measure} ch</span>
+                </legend>
+                <input
+                  type="range"
+                  name="measure"
+                  min={MEASURE_STEPS[0]}
+                  max={MEASURE_STEPS[MEASURE_STEPS.length - 1]}
+                  step={MEASURE_STEPS[1] - MEASURE_STEPS[0]}
+                  value={settings.measure}
+                  aria-label="Reading width"
+                  aria-valuenow={settings.measure}
+                  aria-valuemin={MEASURE_STEPS[0]}
+                  aria-valuemax={MEASURE_STEPS[MEASURE_STEPS.length - 1]}
+                  onChange={(e) => {
+                    const next = Number(e.currentTarget.value);
+                    if (MEASURE_STEPS.includes(next as (typeof MEASURE_STEPS)[number])) {
+                      onMeasure(next as ReaderSettings["measure"]);
+                    }
+                  }}
+                />
+              </fieldset>
 
-            <fieldset className="settings-section">
-              <legend>Spacing</legend>
-              <label className="settings-row">
-                <input
-                  type="radio"
-                  name="spacing"
-                  value="compact"
-                  checked={settings.spacing === "compact"}
-                  onChange={() => onSpacing("compact")}
-                />
-                <span>Compact</span>
-              </label>
-              <label className="settings-row">
-                <input
-                  type="radio"
-                  name="spacing"
-                  value="comfortable"
-                  checked={settings.spacing === "comfortable"}
-                  onChange={() => onSpacing("comfortable")}
-                />
-                <span>Comfortable</span>
-              </label>
-              <label className="settings-row">
-                <input
-                  type="radio"
-                  name="spacing"
-                  value="spacious"
-                  checked={settings.spacing === "spacious"}
-                  onChange={() => onSpacing("spacious")}
-                />
-                <span>Spacious</span>
-              </label>
-            </fieldset>
-            {/* Issue #206 — the page indicator's progress measure (CONTEXT.md
-                "Progress measure"), the same per-device choice a press on the
-                indicator steps through. Each option shows what the
-                indicator would read. */}
-            <fieldset className="settings-section" aria-describedby="progress-measure-help">
-              <legend>Page indicator shows</legend>
-              {PROGRESS_MEASURE_OPTIONS.map((option) => (
-                <label className="settings-row" key={option.id}>
+              <fieldset className="settings-section">
+                <legend>Spacing</legend>
+                <label className="settings-row">
                   <input
                     type="radio"
-                    name="progress-measure"
-                    value={option.id}
-                    checked={(settings.progressMeasure ?? DEFAULT_PROGRESS_MEASURE) === option.id}
-                    onChange={() => update({ progressMeasure: option.id })}
+                    name="spacing"
+                    value="compact"
+                    checked={settings.spacing === "compact"}
+                    onChange={() => onSpacing("compact")}
                   />
-                  <span>
-                    {option.label}
-                    <span className="settings-value">{option.example}</span>
-                  </span>
+                  <span>Compact</span>
                 </label>
-              ))}
-              <p id="progress-measure-help" className="settings-help">
-                Press the page indicator while reading to switch. Where a choice doesn't apply, such
-                as chapters in an article that isn't part of a book, it shows the page number. For
-                an article, book progress is how far through the article you are.
-              </p>
-            </fieldset>
-            {/* Issue #211 — Block stepping (CONTEXT.md "Block stepping"), a
-                device setting; B toggles the same value while reading. */}
-            <fieldset className="settings-section">
-              <legend>Block stepping</legend>
-              <label className="settings-row">
-                <input
-                  type="checkbox"
-                  checked={settings.blockStepping ?? false}
-                  onChange={(e) => update({ blockStepping: e.currentTarget.checked })}
-                  aria-describedby="block-stepping-help"
-                />
-                <span>Step through blocks with the keyboard</span>
-              </label>
-              <p id="block-stepping-help" className="settings-help">
-                Up and Down, or K and J, move a marker from one paragraph, heading or list item to
-                the next. With nothing selected, a slot number, H or N highlights the marked block;
-                if it already has a highlight, N opens its note. Press B while reading to turn it on
-                or off.
-              </p>
-            </fieldset>
-            <fieldset className="settings-section" aria-describedby="block-step-scroll-help">
-              <legend>Block stepping in scrolling</legend>
-              {BLOCK_STEP_SCROLL_OPTIONS.map((option) => (
-                <label className="settings-row" key={option.id}>
+                <label className="settings-row">
                   <input
                     type="radio"
-                    name="block-step-scroll"
-                    value={option.id}
-                    checked={blockStepScroll(settings.blockStepScroll) === option.id}
-                    onChange={() => update({ blockStepScroll: option.id })}
+                    name="spacing"
+                    value="comfortable"
+                    checked={settings.spacing === "comfortable"}
+                    onChange={() => onSpacing("comfortable")}
                   />
-                  <span>{option.label}</span>
+                  <span>Comfortable</span>
                 </label>
-              ))}
-              <p id="block-step-scroll-help" className="settings-help">
-                Scroll a screenful at a time: stepping past the bottom of the screen brings the next
-                block in near the top, and stepping past the top brings it in near the bottom. Keep
-                the marked block in the middle: every step scrolls it to the middle of the screen.
-              </p>
-            </fieldset>
-            {/* The reader-menu consolidation: the Correction view's header
-                button is opt-in. The C shortcut works with or without it,
-                and the help line says so — the setting is where a reader
-                looking for corrections learns the key. */}
-            <fieldset className="settings-section">
-              <legend>Corrections</legend>
-              <label className="settings-row">
-                <input
-                  type="checkbox"
-                  checked={settings.showCorrectionButton ?? false}
-                  onChange={(e) => update({ showCorrectionButton: e.currentTarget.checked })}
-                  aria-describedby="show-correction-button-help"
-                />
-                <span>Show the correction button</span>
-              </label>
-              <p id="show-correction-button-help" className="settings-help">
-                Adds a button to the reader for fixing parts of an article the import got wrong.
-                Press C to correct an article's layout any time, with or without the button.
-              </p>
-            </fieldset>
-          </details>
-          <details className="settings-group">
-            <summary>Appearance</summary>
-            <fieldset className="settings-section">
-              <legend>Theme</legend>
-              {/* Issue #169 — theme FAMILIES, one native radio group; each
+                <label className="settings-row">
+                  <input
+                    type="radio"
+                    name="spacing"
+                    value="spacious"
+                    checked={settings.spacing === "spacious"}
+                    onChange={() => onSpacing("spacious")}
+                  />
+                  <span>Spacious</span>
+                </label>
+              </fieldset>
+            </SettingsGroup>
+            <SettingsGroup id="theme" shown={groupShown("theme")} searching={searching}>
+              <fieldset className="settings-section">
+                <legend>Theme</legend>
+                {/* Issue #169 — theme FAMILIES, one native radio group; each
                 row's chip shows the version the current appearance paints
                 (themeSwatch — presets byte-matched to app.css; issue #171's
                 custom themes resolved live from their records). */}
-              <div className="theme-rows" ref={themeRowsRef}>
-                {BUILT_IN_OPTIONS.map((option) => (
-                  <ThemeRow
-                    key={option.value}
-                    value={option.value}
-                    label={option.label}
-                    checked={settings.theme === option.value}
-                    swatch={themeSwatch(option.value, resolvedAppearance)}
-                    onSelect={() => onBuiltInTheme(option.value)}
-                  />
-                ))}
-                {(settings.customThemes ?? []).map((theme) => (
-                  <ThemeRow
-                    key={theme.id}
-                    value={theme.id}
-                    label={theme.name}
-                    checked={settings.theme === "custom" && settings.customThemeId === theme.id}
-                    swatch={customThemeSwatch(theme, resolvedAppearance)}
-                    onSelect={() => onCustomTheme(theme)}
-                  />
-                ))}
-              </div>
-              {/* Issue #171 — a new custom theme always starts as a copy of
+                <div className="theme-rows" ref={themeRowsRef}>
+                  {BUILT_IN_OPTIONS.map((option) => (
+                    <ThemeRow
+                      key={option.value}
+                      value={option.value}
+                      label={option.label}
+                      checked={settings.theme === option.value}
+                      swatch={themeSwatch(option.value, resolvedAppearance)}
+                      onSelect={() => onBuiltInTheme(option.value)}
+                    />
+                  ))}
+                  {(settings.customThemes ?? []).map((theme) => (
+                    <ThemeRow
+                      key={theme.id}
+                      value={theme.id}
+                      label={theme.name}
+                      checked={settings.theme === "custom" && settings.customThemeId === theme.id}
+                      swatch={customThemeSwatch(theme, resolvedAppearance)}
+                      onSelect={() => onCustomTheme(theme)}
+                    />
+                  ))}
+                </div>
+                {/* Issue #171 — a new custom theme always starts as a copy of
                 the theme that shows, so both versions exist from the start. */}
-              <div className="theme-actions">
-                <button
-                  type="button"
-                  className="btn btn-quiet"
-                  onClick={onDuplicate}
-                  disabled={!canAddCustomTheme(settings)}
-                  aria-describedby="duplicate-theme-help"
-                >
-                  {`Duplicate ${themeSourceName(settings, currentThemeSource(settings))}`}
-                </button>
-                <p id="duplicate-theme-help" className="settings-help">
-                  {canAddCustomTheme(settings)
-                    ? "Make your own theme from this one, with its Light and Dark versions."
-                    : `You have ${MAX_CUSTOM_THEMES} custom themes, the most Keepbook keeps. Delete one to make another.`}
-                </p>
-              </div>
-            </fieldset>
+                <div className="theme-actions">
+                  <button
+                    type="button"
+                    className="btn btn-quiet"
+                    onClick={onDuplicate}
+                    disabled={!canAddCustomTheme(settings)}
+                    aria-describedby="duplicate-theme-help"
+                  >
+                    {`Duplicate ${themeSourceName(settings, currentThemeSource(settings))}`}
+                  </button>
+                  <p id="duplicate-theme-help" className="settings-help">
+                    {canAddCustomTheme(settings)
+                      ? "Make your own theme from this one, with its Light and Dark versions."
+                      : `You have ${MAX_CUSTOM_THEMES} custom themes, the most Keepbook keeps. Delete one to make another.`}
+                  </p>
+                </div>
+              </fieldset>
 
-            {/* Issue #169 — Appearance: which version of the theme shows.
+              {/* Issue #169 — Appearance: which version of the theme shows.
               "Match system" follows the device live. D flips Light/Dark while
               reading (the shortcut pins the flipped version). */}
-            <fieldset className="settings-section">
-              <legend>Light or dark</legend>
-              {APPEARANCE_OPTIONS.map((option) => (
-                <label className="settings-row" key={option.value}>
-                  <input
-                    type="radio"
-                    name="appearance"
-                    value={option.value}
-                    checked={settings.appearance === option.value}
-                    onChange={() => onAppearance(option.value)}
-                    aria-describedby="appearance-help"
-                  />
-                  <span>{option.label}</span>
-                </label>
-              ))}
-              <p id="appearance-help" className="settings-help">
-                Every theme has a Light and a Dark version. Press D while reading to switch.
-              </p>
-            </fieldset>
+              <fieldset className="settings-section">
+                <legend>Light or dark</legend>
+                {APPEARANCE_OPTIONS.map((option) => (
+                  <label className="settings-row" key={option.value}>
+                    <input
+                      type="radio"
+                      name="appearance"
+                      value={option.value}
+                      checked={settings.appearance === option.value}
+                      onChange={() => onAppearance(option.value)}
+                      aria-describedby="appearance-help"
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+                <p id="appearance-help" className="settings-help">
+                  Every theme has a Light and a Dark version. Press D while reading to switch.
+                </p>
+              </fieldset>
 
-            {/* Issues #86/#120/#171 — the builder: ONLY while a custom theme
+              {/* Issues #86/#120/#171 — the builder: ONLY while a custom theme
               is the theme, directly below the theme controls (inside the
               shared sheet — no nested dialog). It edits the device's custom
               theme: its name, both versions side by side, and Delete. Keyed
               by the theme so drafts never carry between themes. */}
-            {settings.theme === "custom" && settings.customThemeId !== undefined && (
-              <Suspense
-                fallback={
-                  justDuplicated === settings.customThemeId ? (
-                    <div className="custom-theme-loading" />
-                  ) : null
-                }
-              >
-                <CustomThemeBuilder
-                  key={settings.customThemeId}
-                  startOpen={justDuplicated === settings.customThemeId}
-                  focusName={justDuplicated === settings.customThemeId}
-                  readerActedRef={actedSinceDuplicateRef}
-                  onDeleted={() => {
-                    setJustDuplicated(null);
-                    setFocusCheckedTheme(true);
-                  }}
-                />
-              </Suspense>
-            )}
-
-            {/* Issue #168 — the progress ribbon (device settings: shown,
+              {settings.theme === "custom" && settings.customThemeId !== undefined && (
+                <Suspense
+                  fallback={
+                    justDuplicated === settings.customThemeId ? (
+                      <div className="custom-theme-loading" />
+                    ) : null
+                  }
+                >
+                  <CustomThemeBuilder
+                    key={settings.customThemeId}
+                    startOpen={justDuplicated === settings.customThemeId}
+                    focusName={justDuplicated === settings.customThemeId}
+                    readerActedRef={actedSinceDuplicateRef}
+                    onDeleted={() => {
+                      setJustDuplicated(null);
+                      setFocusCheckedTheme(true);
+                    }}
+                  />
+                </Suspense>
+              )}
+            </SettingsGroup>
+            <SettingsGroup id="pages" shown={groupShown("pages")} searching={searching}>
+              {/* Issue #206 — the page indicator's progress measure (CONTEXT.md
+                "Progress measure"), the same per-device choice a press on the
+                indicator steps through. Each option shows what the
+                indicator would read. */}
+              <fieldset className="settings-section" aria-describedby="progress-measure-help">
+                <legend>Page indicator shows</legend>
+                {PROGRESS_MEASURE_OPTIONS.map((option) => (
+                  <label className="settings-row" key={option.id}>
+                    <input
+                      type="radio"
+                      name="progress-measure"
+                      value={option.id}
+                      checked={(settings.progressMeasure ?? DEFAULT_PROGRESS_MEASURE) === option.id}
+                      onChange={() => update({ progressMeasure: option.id })}
+                    />
+                    <span>
+                      {option.label}
+                      <span className="settings-value">{option.example}</span>
+                    </span>
+                  </label>
+                ))}
+                <p id="progress-measure-help" className="settings-help">
+                  Press the page indicator while reading to switch. Where a choice doesn't apply,
+                  such as chapters in an article that isn't part of a book, it shows the page
+                  number. For an article, book progress is how far through the article you are.
+                </p>
+              </fieldset>
+              {/* Issue #168 — the progress ribbon (device settings: shown,
               thickness, color). */}
-            <ProgressRibbonSettings />
+              <ProgressRibbonSettings />
 
-            <fieldset className="settings-section">
-              <legend>Motion</legend>
-              <label className="settings-row">
-                <input
-                  type="checkbox"
-                  checked={settings.animatePageTurns ?? false}
-                  onChange={(e) => update({ animatePageTurns: e.currentTarget.checked })}
-                  aria-describedby="page-turn-motion-help"
-                />
-                <span>Animate page turns</span>
-              </label>
-              <p id="page-turn-motion-help" className="settings-help">
-                A gentle fade between pages. Follows your device's reduced-motion setting.
-              </p>
-            </fieldset>
-            {/* The reader bar's look (CONTEXT.md "Reader bar"), a device
+              <fieldset className="settings-section">
+                <legend>Motion</legend>
+                <label className="settings-row">
+                  <input
+                    type="checkbox"
+                    checked={settings.animatePageTurns ?? false}
+                    onChange={(e) => update({ animatePageTurns: e.currentTarget.checked })}
+                    aria-describedby="page-turn-motion-help"
+                  />
+                  <span>Animate page turns</span>
+                </label>
+                <p id="page-turn-motion-help" className="settings-help">
+                  A gentle fade between pages. Follows your device's reduced-motion setting.
+                </p>
+              </fieldset>
+              {/* The reader bar's look (CONTEXT.md "Reader bar"), a device
                 setting stored with the other reader preferences: the reading
                 tools on the page beside the title, or on a band under the
                 header. */}
-            <fieldset className="settings-section" aria-describedby="reader-bar-look-help">
-              <legend>Reader bar</legend>
-              {READER_BAR_LOOK_OPTIONS.map((option) => (
-                <label className="settings-row" key={option.id}>
+              <fieldset className="settings-section" aria-describedby="reader-bar-look-help">
+                <legend>Reader bar</legend>
+                {READER_BAR_LOOK_OPTIONS.map((option) => (
+                  <label className="settings-row" key={option.id}>
+                    <input
+                      type="radio"
+                      name="reader-bar-look"
+                      value={option.id}
+                      checked={readerBarLook(settings.readerBarLook) === option.id}
+                      onChange={() => update({ readerBarLook: option.id })}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+                <p id="reader-bar-look-help" className="settings-help">
+                  On the page lines the title and reading tools up with the text, on the same
+                  background as the text. On a bar puts them on a bar that matches the header.
+                </p>
+              </fieldset>
+              {/* The reader-menu consolidation: the Correction view's header
+                button is opt-in. The C shortcut works with or without it,
+                and the help line says so — the setting is where a reader
+                looking for corrections learns the key. */}
+              <fieldset className="settings-section">
+                <legend>Corrections</legend>
+                <label className="settings-row">
                   <input
-                    type="radio"
-                    name="reader-bar-look"
-                    value={option.id}
-                    checked={readerBarLook(settings.readerBarLook) === option.id}
-                    onChange={() => update({ readerBarLook: option.id })}
+                    type="checkbox"
+                    checked={settings.showCorrectionButton ?? false}
+                    onChange={(e) => update({ showCorrectionButton: e.currentTarget.checked })}
+                    aria-describedby="show-correction-button-help"
                   />
-                  <span>{option.label}</span>
+                  <span>Show the correction button</span>
                 </label>
-              ))}
-              <p id="reader-bar-look-help" className="settings-help">
-                On the page lines the title and reading tools up with the text, on the same
-                background as the text. On a bar puts them on a bar that matches the header.
-              </p>
-            </fieldset>
-            {/* Issue #207 — how the library shows books (CONTEXT.md "Shelf"),
-                a device setting stored with the other reader preferences:
-                the Books section as a shelf of covers, or as rows. */}
-            <fieldset className="settings-section" aria-describedby="books-shown-as-help">
-              <legend>Books shown as</legend>
-              {BOOKS_SHOWN_AS_OPTIONS.map((option) => (
-                <label className="settings-row" key={option.id}>
+                <p id="show-correction-button-help" className="settings-help">
+                  Adds a button to the reader for fixing parts of an article the import got wrong.
+                  Press C to correct an article's layout any time, with or without the button.
+                </p>
+              </fieldset>
+            </SettingsGroup>
+            <SettingsGroup id="keyboard" shown={groupShown("keyboard")} searching={searching}>
+              {/* Issue #211 — Block stepping (CONTEXT.md "Block stepping"), a
+                device setting; B toggles the same value while reading. */}
+              <fieldset className="settings-section">
+                <legend>Block stepping</legend>
+                <label className="settings-row">
                   <input
-                    type="radio"
-                    name="books-shown-as"
-                    value={option.id}
-                    checked={booksShownAs(settings.booksShownAs) === option.id}
-                    onChange={() => update({ booksShownAs: option.id })}
+                    type="checkbox"
+                    checked={settings.blockStepping ?? false}
+                    onChange={(e) => update({ blockStepping: e.currentTarget.checked })}
+                    aria-describedby="block-stepping-help"
                   />
-                  <span>{option.label}</span>
+                  <span>Step through blocks with the keyboard</span>
                 </label>
-              ))}
-              <p id="books-shown-as-help" className="settings-help">
-                Covers puts your books on a shelf of covers. Rows lists them one per row, like your
-                articles.
-              </p>
-            </fieldset>
-            {/* Issue #208 (CONTEXT.md "Contents review") — when adding a PDF
-                or EPUB opens Contents review first, on this device. */}
-            <fieldset className="settings-section" aria-describedby="review-contents-help">
-              <legend>Review contents before adding</legend>
-              {REVIEW_CONTENTS_OPTIONS.map((option) => (
-                <label className="settings-row" key={option.id}>
-                  <input
-                    type="radio"
-                    name="review-contents"
-                    value={option.id}
-                    checked={reviewContentsChoice(settings.reviewContents) === option.id}
-                    onChange={() => update({ reviewContents: option.id })}
-                  />
-                  <span>{option.label}</span>
-                </label>
-              ))}
-              <p id="review-contents-help" className="settings-help">
-                Before a PDF or EPUB is saved, check its contents: headings, levels and chapters.
-                When uncertain opens the review for a PDF with no outline or an unsure reading
-                order. You can always review from the Add dialog.
-              </p>
-            </fieldset>
-          </details>
-          <details className="settings-group">
-            <summary>Read-aloud</summary>
-            {/* Issue #43 (O8) — the read-aloud voice control: the probed,
-              filtered local-voice list (system default first; a stored voice
-              the filter hid is appended so the control always shows the live
-              truth). Native <select>: keyboard/SR operable, role + name +
-              value announced by the platform. */}
-            <fieldset className="settings-section">
-              <legend>Reading space</legend>
-              <label className="settings-row">
-                <input
-                  type="checkbox"
-                  checked={settings.showReadAloud}
-                  onChange={(e) => update({ showReadAloud: e.currentTarget.checked })}
-                  aria-describedby="show-read-aloud-help"
-                />
-                <span>Show read-aloud controls</span>
-              </label>
-              <p id="show-read-aloud-help" className="settings-help">
-                Turn off for a cleaner reading space.
-              </p>
-            </fieldset>
-            {speechAvailable && settings.showReadAloud ? (
-              <>
-                <fieldset className="settings-section">
-                  <legend>Read-aloud voice</legend>
-                  <select
-                    aria-label="Read-aloud voice"
-                    className="settings-select"
-                    value={settings.voice ?? ""}
-                    onChange={(e) => onVoice(e.currentTarget.value)}
-                  >
-                    <option value="">System default voice</option>
-                    {voiceOptions.map((v) => (
-                      <option key={v.voiceURI} value={v.voiceURI}>
-                        {v.name} ({v.lang})
-                      </option>
-                    ))}
-                    {storedVoiceMissing && (
-                      <option value={settings.voice}>{storedVoiceLabel}</option>
-                    )}
-                  </select>
-                  <p className="settings-help">
-                    Voices installed on this device. Reading aloud falls back to the system default
-                    when a saved voice is missing.
-                  </p>
-                </fieldset>
-
-                {/* Issue #43 (O8) — the read-aloud rate: stepped 0.5–3
-                  (RATE_STEPS, arrow keys land on a valid step), the same
-                  stepped-range pattern as Text size. Issue #165: applies
-                  immediately — the live session re-tunes at the current
-                  passage; the help line says so. */}
-                <fieldset className="settings-section">
-                  <legend>
-                    Read-aloud rate{" "}
-                    <span className="settings-value">{formatRate(settings.rate)}×</span>
-                  </legend>
-                  <input
-                    type="range"
-                    name="readaloud-rate"
-                    min={RATE_STEPS[0]}
-                    max={RATE_STEPS[RATE_STEPS.length - 1]}
-                    step={RATE_STEPS[1] - RATE_STEPS[0]}
-                    value={settings.rate}
-                    aria-label="Read-aloud rate"
-                    aria-valuenow={settings.rate}
-                    aria-valuemin={RATE_STEPS[0]}
-                    aria-valuemax={RATE_STEPS[RATE_STEPS.length - 1]}
-                    aria-valuetext={`${formatRate(settings.rate)} times`}
-                    onChange={(e) => {
-                      const next = Number(e.currentTarget.value);
-                      if (RATE_STEPS.includes(next as (typeof RATE_STEPS)[number])) {
-                        onRate(next);
-                      }
-                    }}
-                  />
-                  <p className="settings-help">
-                    Changes apply right away — even while reading aloud.
-                  </p>
-                </fieldset>
-                {/* Issue #197 — how the spoken word and the spoken sentence
-                  look (device settings). */}
-                <SpokenMarkerSettings />
-              </>
-            ) : !speechAvailable ? (
-              <p className="settings-help">{SPEECH_BROWSER_NOTICE}</p>
-            ) : null}
-          </details>
-          {/* Issue #195 — the highlight slots (#41: an ordered 1..10 list): name/color/tags per slot
+                <p id="block-stepping-help" className="settings-help">
+                  Up and Down, or K and J, move a marker from one paragraph, heading or list item to
+                  the next. With nothing selected, a slot number, H or N highlights the marked
+                  block; if it already has a highlight, N opens its note. Press B while reading to
+                  turn it on or off.
+                </p>
+              </fieldset>
+              <fieldset className="settings-section" aria-describedby="block-step-scroll-help">
+                <legend>Block stepping in scrolling</legend>
+                {BLOCK_STEP_SCROLL_OPTIONS.map((option) => (
+                  <label className="settings-row" key={option.id}>
+                    <input
+                      type="radio"
+                      name="block-step-scroll"
+                      value={option.id}
+                      checked={blockStepScroll(settings.blockStepScroll) === option.id}
+                      onChange={() => update({ blockStepScroll: option.id })}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+                <p id="block-step-scroll-help" className="settings-help">
+                  Scroll a screenful at a time: stepping past the bottom of the screen brings the
+                  next block in near the top, and stepping past the top brings it in near the
+                  bottom. Keep the marked block in the middle: every step scrolls it to the middle
+                  of the screen.
+                </p>
+              </fieldset>
+            </SettingsGroup>
+            {/* Issue #195 — the highlight slots (#41: an ordered 1..10 list): name/color/tags per slot
               plus the explicit default-slot choice, in their own collapsible
               group (the form-heavy editor lives in HighlightSlotSettings).
               Issue #196 — the editors mount ONLY while the panel is open:
@@ -1154,109 +1177,242 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               dialog stays mounted while closed). The editors hold no
               cross-visit state (every value lives in the settings record;
               the debounced write-through), so a remount per open is free. */}
-          <details className="settings-group">
-            <summary>Highlights</summary>
-            {/* Issue #127 — margin notes (CONTEXT.md "Margin note"). */}
-            <fieldset className="settings-section">
-              <legend>Notes</legend>
-              <label className="settings-row">
-                <input
-                  type="checkbox"
-                  checked={settings.showMarginNotes}
-                  onChange={(e) => update({ showMarginNotes: e.currentTarget.checked })}
-                  aria-describedby="show-margin-notes-help"
+            <SettingsGroup id="highlights" shown={groupShown("highlights")} searching={searching}>
+              {/* Issue #127 — margin notes (CONTEXT.md "Margin note"). */}
+              <fieldset className="settings-section">
+                <legend>Notes</legend>
+                <label className="settings-row">
+                  <input
+                    type="checkbox"
+                    checked={settings.showMarginNotes}
+                    onChange={(e) => update({ showMarginNotes: e.currentTarget.checked })}
+                    aria-describedby="show-margin-notes-help"
+                  />
+                  <span>Show notes in the margin</span>
+                </label>
+                <p id="show-margin-notes-help" className="settings-help">
+                  Shows each highlight's note beside its passage when the screen is wide enough.
+                </p>
+              </fieldset>
+              {open && (
+                <HighlightSlotSettings
+                  // Issue #198 — a New slot launch opens Settings on that
+                  // slot's editor (its name field takes focus on open).
+                  initialOpenSlotId={
+                    typeof initialFocus === "object" ? initialFocus.slotName : undefined
+                  }
                 />
-                <span>Show notes in the margin</span>
-              </label>
-              <p id="show-margin-notes-help" className="settings-help">
-                Shows each highlight's note beside its passage when the screen is wide enough.
-              </p>
-            </fieldset>
-            {open && (
-              <HighlightSlotSettings
-                // Issue #198 — a New slot launch opens Settings on that
-                // slot's editor (its name field takes focus on open).
-                initialOpenSlotId={
-                  typeof initialFocus === "object" ? initialFocus.slotName : undefined
-                }
-              />
-            )}
-          </details>
-          <details className="settings-group">
-            <summary>Your data</summary>
-            {/* Plan 09-05 (D9-10) — the "Your data" cluster: the three
+              )}
+            </SettingsGroup>
+            <SettingsGroup id="read-aloud" shown={groupShown("read-aloud")} searching={searching}>
+              {/* Issue #43 (O8) — the read-aloud voice control: the probed,
+              filtered local-voice list (system default first; a stored voice
+              the filter hid is appended so the control always shows the live
+              truth). Native <select>: keyboard/SR operable, role + name +
+              value announced by the platform. */}
+              <fieldset className="settings-section">
+                <legend>Reading space</legend>
+                <label className="settings-row">
+                  <input
+                    type="checkbox"
+                    checked={settings.showReadAloud}
+                    onChange={(e) => update({ showReadAloud: e.currentTarget.checked })}
+                    aria-describedby="show-read-aloud-help"
+                  />
+                  <span>Show read-aloud controls</span>
+                </label>
+                <p id="show-read-aloud-help" className="settings-help">
+                  Turn off for a cleaner reading space.
+                </p>
+              </fieldset>
+              {speechAvailable && settings.showReadAloud ? (
+                <>
+                  <fieldset className="settings-section">
+                    <legend>Read-aloud voice</legend>
+                    <select
+                      aria-label="Read-aloud voice"
+                      className="settings-select"
+                      value={settings.voice ?? ""}
+                      onChange={(e) => onVoice(e.currentTarget.value)}
+                    >
+                      <option value="">System default voice</option>
+                      {voiceOptions.map((v) => (
+                        <option key={v.voiceURI} value={v.voiceURI}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                      {storedVoiceMissing && (
+                        <option value={settings.voice}>{storedVoiceLabel}</option>
+                      )}
+                    </select>
+                    <p className="settings-help">
+                      Voices installed on this device. Reading aloud falls back to the system
+                      default when a saved voice is missing.
+                    </p>
+                  </fieldset>
+
+                  {/* Issue #43 (O8) — the read-aloud rate: stepped 0.5–3
+                  (RATE_STEPS, arrow keys land on a valid step), the same
+                  stepped-range pattern as Text size. Issue #165: applies
+                  immediately — the live session re-tunes at the current
+                  passage; the help line says so. */}
+                  <fieldset className="settings-section">
+                    <legend>
+                      Read-aloud rate{" "}
+                      <span className="settings-value">{formatRate(settings.rate)}×</span>
+                    </legend>
+                    <input
+                      type="range"
+                      name="readaloud-rate"
+                      min={RATE_STEPS[0]}
+                      max={RATE_STEPS[RATE_STEPS.length - 1]}
+                      step={RATE_STEPS[1] - RATE_STEPS[0]}
+                      value={settings.rate}
+                      aria-label="Read-aloud rate"
+                      aria-valuenow={settings.rate}
+                      aria-valuemin={RATE_STEPS[0]}
+                      aria-valuemax={RATE_STEPS[RATE_STEPS.length - 1]}
+                      aria-valuetext={`${formatRate(settings.rate)} times`}
+                      onChange={(e) => {
+                        const next = Number(e.currentTarget.value);
+                        if (RATE_STEPS.includes(next as (typeof RATE_STEPS)[number])) {
+                          onRate(next);
+                        }
+                      }}
+                    />
+                    <p className="settings-help">
+                      Changes apply right away — even while reading aloud.
+                    </p>
+                  </fieldset>
+                  {/* Issue #197 — how the spoken word and the spoken sentence
+                  look (device settings). */}
+                  <SpokenMarkerSettings />
+                </>
+              ) : !speechAvailable ? (
+                <p className="settings-help">{SPEECH_BROWSER_NOTICE}</p>
+              ) : null}
+            </SettingsGroup>
+            <SettingsGroup id="library" shown={groupShown("library")} searching={searching}>
+              {/* Issue #207 — how the library shows books (CONTEXT.md "Shelf"),
+                a device setting stored with the other reader preferences:
+                the Books section as a shelf of covers, or as rows. */}
+              <fieldset className="settings-section" aria-describedby="books-shown-as-help">
+                <legend>Books shown as</legend>
+                {BOOKS_SHOWN_AS_OPTIONS.map((option) => (
+                  <label className="settings-row" key={option.id}>
+                    <input
+                      type="radio"
+                      name="books-shown-as"
+                      value={option.id}
+                      checked={booksShownAs(settings.booksShownAs) === option.id}
+                      onChange={() => update({ booksShownAs: option.id })}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+                <p id="books-shown-as-help" className="settings-help">
+                  Covers puts your books on a shelf of covers. Rows lists them one per row, like
+                  your articles.
+                </p>
+              </fieldset>
+              {/* Issue #208 (CONTEXT.md "Contents review") — when adding a PDF
+                or EPUB opens Contents review first, on this device. */}
+              <fieldset className="settings-section" aria-describedby="review-contents-help">
+                <legend>Review contents before adding</legend>
+                {REVIEW_CONTENTS_OPTIONS.map((option) => (
+                  <label className="settings-row" key={option.id}>
+                    <input
+                      type="radio"
+                      name="review-contents"
+                      value={option.id}
+                      checked={reviewContentsChoice(settings.reviewContents) === option.id}
+                      onChange={() => update({ reviewContents: option.id })}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+                <p id="review-contents-help" className="settings-help">
+                  Before a PDF or EPUB is saved, check its contents: headings, levels and chapters.
+                  When uncertain opens the review for a PDF with no outline or an unsure reading
+                  order. You can always review from the Add dialog.
+                </p>
+              </fieldset>
+            </SettingsGroup>
+            <SettingsGroup id="data" shown={groupShown("data")} searching={searching}>
+              {/* Plan 09-05 (D9-10) — the "Your data" cluster: the three
             whole-library data actions + the import file picker + the status
             live region. Conceptually grouped with the wipe action (which
             stays recovery-routed in App.tsx — 09-PATTERNS.md correction).
             All buttons type="button" (the panel avoids form submission). */}
-            <fieldset className="settings-section settings-data">
-              <legend>Your data</legend>
-              <RestoreStarterButton />
-              <div className="settings-data-actions">
-                {/* Issue #98 — the unified in-flight register via the shared
+              <fieldset className="settings-section settings-data">
+                <legend>Your data</legend>
+                <RestoreStarterButton />
+                <div className="settings-data-actions">
+                  {/* Issue #98 — the unified in-flight register via the shared
                 BusyButton primitive: the active action's button carries the
                 spinner arc (aria-hidden — the accessible name stays the
                 action) + aria-busy; all three disable together (the calm
                 single-flight rule above). */}
-                <BusyButton
-                  className="btn btn-quiet settings-data-action"
-                  data-settings-focus="export-bundle"
-                  onClick={handleExportBundle}
-                  busy={dataBusy === "export-bundle"}
-                  disabled={dataActionsDisabled}
-                >
-                  Export library bundle
-                </BusyButton>
-                <BusyButton
-                  className="btn btn-quiet settings-data-action"
-                  onClick={() => importFileRef.current?.click()}
-                  busy={dataBusy === "import"}
-                  disabled={dataActionsDisabled}
-                >
-                  Import bundle
-                </BusyButton>
-                <BusyButton
-                  className="btn btn-quiet settings-data-action"
-                  onClick={handleExportHighlights}
-                  busy={dataBusy === "export-highlights"}
-                  disabled={dataActionsDisabled}
-                >
-                  Export all highlights
-                </BusyButton>
-              </div>
-              {/* Visually-hidden file picker (the add-dialog ref discipline) —
+                  <BusyButton
+                    className="btn btn-quiet settings-data-action"
+                    data-settings-focus="export-bundle"
+                    onClick={handleExportBundle}
+                    busy={dataBusy === "export-bundle"}
+                    disabled={dataActionsDisabled}
+                  >
+                    Export library bundle
+                  </BusyButton>
+                  <BusyButton
+                    className="btn btn-quiet settings-data-action"
+                    onClick={() => importFileRef.current?.click()}
+                    busy={dataBusy === "import"}
+                    disabled={dataActionsDisabled}
+                  >
+                    Import bundle
+                  </BusyButton>
+                  <BusyButton
+                    className="btn btn-quiet settings-data-action"
+                    onClick={handleExportHighlights}
+                    busy={dataBusy === "export-highlights"}
+                    disabled={dataActionsDisabled}
+                  >
+                    Export all highlights
+                  </BusyButton>
+                </div>
+                {/* Visually-hidden file picker (the add-dialog ref discipline) —
               triggered by the Import bundle button; disabled together with
               it. tabIndex -1 keeps the hidden input off the Tab ring (the
               button is the keyboard path). */}
-              <input
-                ref={importFileRef}
-                type="file"
-                accept=".zip"
-                className="visually-hidden"
-                aria-label="Bundle file"
-                tabIndex={-1}
-                disabled={dataActionsDisabled}
-                onChange={handleImportChange}
-              />
-              {/* The D2-13 pattern: polite/atomic status region carrying every
+                <input
+                  ref={importFileRef}
+                  type="file"
+                  accept=".zip"
+                  className="visually-hidden"
+                  aria-label="Bundle file"
+                  tabIndex={-1}
+                  disabled={dataActionsDisabled}
+                  onChange={handleImportChange}
+                />
+                {/* The D2-13 pattern: polite/atomic status region carrying every
               progress, result, and refusal line in calm DOC-06 voice — the
               ONE StatusRegion primitive (issue #98). */}
-              <StatusRegion>{dataMessage !== null && <p>{dataMessage}</p>}</StatusRegion>
-            </fieldset>
-          </details>
-          <div className="settings-footer">
-            {/* The Reset button's accessible name conveys the consequence (D2-04,
+                <StatusRegion>{dataMessage !== null && <p>{dataMessage}</p>}</StatusRegion>
+              </fieldset>
+            </SettingsGroup>
+            <div className="settings-footer">
+              {/* The Reset button's accessible name conveys the consequence (D2-04,
               UI-SPEC §Copywriting line 317); applyTheme + SettingsContext state
               flip together the moment it's clicked. */}
-            <button type="button" className="btn btn-quiet settings-reset" onClick={onReset}>
-              Reset to defaults
-            </button>
-          </div>
-          {/* Issue #45 — the static version line (not a control): the
+              <button type="button" className="btn btn-quiet settings-reset" onClick={onReset}>
+                Reset to defaults
+              </button>
+            </div>
+            {/* Issue #45 — the static version line (not a control): the
             version alone on Production; channel + version + commit on Next. */}
-          <p className="settings-version">
-            {versionLine(currentChannel(), resolveAppVersion(), resolveAppCommit())}
-          </p>
+            <p className="settings-version">
+              {versionLine(currentChannel(), resolveAppVersion(), resolveAppCommit())}
+            </p>
+          </div>
         </div>
       </dialog>
 

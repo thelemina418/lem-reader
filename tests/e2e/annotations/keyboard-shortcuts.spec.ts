@@ -20,7 +20,7 @@ import {
   announcementRegion,
   visibleBlock,
 } from "./_fixtures";
-import { expandSettingsGroup } from "../settings";
+import { showSettingsGroup } from "../settings";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 
@@ -137,7 +137,7 @@ test.describe("A11Y-01 keyboard shortcuts H/N (05-05)", () => {
     // collapsed; expanding slot 1 reveals its live preview mark (a sample
     // mark that is NOT an article mark). Only article marks represent
     // created annotations (before and after H/N).
-    await expandSettingsGroup(page, "Highlights");
+    await showSettingsGroup(page, "Highlights");
     await page
       .locator("dialog.settings-panel")
       .getByRole("button", { name: /^Slot 1:/ })
@@ -145,6 +145,7 @@ test.describe("A11Y-01 keyboard shortcuts H/N (05-05)", () => {
     await expect(page.locator(".highlight-slot-preview mark.highlight")).toHaveCount(1);
     const articleMarks = page.locator("article mark.highlight");
     await expect(articleMarks).toHaveCount(0);
+    await showSettingsGroup(page, "Text");
     const slider = page.getByRole("slider", { name: "Text size" });
     await slider.focus();
     await expect(slider).toBeFocused();

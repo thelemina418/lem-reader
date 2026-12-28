@@ -163,6 +163,33 @@ function focusInitial(dlg: HTMLDialogElement) {
   initial.focus();
 }
 
+/** One value's Reset. It goes once pressed, so focus moves to the field. */
+function ResetButton({
+  what,
+  inputId,
+  disabled,
+  onReset,
+}: {
+  what: string;
+  inputId: string;
+  disabled: boolean;
+  onReset: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="btn btn-quiet detail-reset"
+      disabled={disabled}
+      onClick={() => {
+        onReset();
+        document.getElementById(inputId)?.focus();
+      }}
+    >
+      Reset <span className="visually-hidden">{what}</span>
+    </button>
+  );
+}
+
 interface ReadingDetailsDialogProps {
   /** When true, the dialog is open via showModal (focus-trapped). */
   open: boolean;
@@ -624,54 +651,27 @@ export function ReadingDetailsDialog({
         ? formatCanonicalDate(articleTarget.provenance.publishedAt)
         : undefined;
   const tagRecord = bookTarget ?? articleTarget;
+  // Reset shows only on a value that differs from the one the reading came
+  // with, and on an emptied title, where it says what an empty title means.
+  const editable = !displayLocked;
+  const titleChanged = editable && (titleValue.trim() !== "" || titleBlocked);
+  const authorChanged = editable && authorValue !== (ingestedBookAuthor ?? "");
+  const publishedChanged = editable && publishedValue !== "";
+  const sourceUrlChanged = editable && sourceUrlValue !== "";
+
+  const articleSource = articleTarget?.ingestionMeta?.source;
+  const canRepairPdf = articleSource === "pdf" && !displayLocked;
+  const canReprocess =
+    (articleSource === "url" && Boolean(articleTarget?.provenance.sourceUrl)) ||
+    isUploadSource(articleSource);
+  const canPrintArticle = articleTarget !== null && offersPrintedPages(articleTarget);
+  const canPrintBook = bookTarget?.source === "pdf-upload";
+  const hasSourceTools = canRepairPdf || canReprocess || canPrintArticle || canPrintBook;
 
   return (
     <dialog ref={ref} className="edit-metadata" aria-labelledby="edit-metadata-heading">
       <div className="edit-metadata-inner">
         <h2 id="edit-metadata-heading">Reading details</h2>
-        {/* Issue #208 — a PDF book's chapter is repaired with its book
-            (Reprocess book), never as a whole PDF of its own. */}
-        {sourceTools &&
-          open &&
-          articleTarget?.ingestionMeta?.source === "pdf" &&
-          articleTarget.ingestionMeta.bookId === undefined && (
-            <PdfRepairPanel
-              key={articleTarget.id}
-              article={articleTarget}
-              onSaved={onSaved}
-              onBusy={setSaving}
-            />
-          )}
-        {sourceTools &&
-          open &&
-          articleTarget &&
-          ((articleTarget.ingestionMeta?.source === "url" && articleTarget.provenance.sourceUrl) ||
-            isUploadSource(articleTarget.ingestionMeta?.source)) && (
-            <ReprocessPanel
-              key={articleTarget.id}
-              article={articleTarget}
-              onSaved={onSaved}
-              onBusy={setSaving}
-            />
-          )}
-        {/* Issue #234 (ADR 0027) — Printed pages on and off: a standalone
-            PDF article, or a PDF book (its chapters follow the book). */}
-        {sourceTools && open && articleTarget && offersPrintedPages(articleTarget) && (
-          <PrintedPagesPanel
-            key={`printed-${articleTarget.id}`}
-            target={{ article: articleTarget }}
-            onSaved={onSaved}
-            onBusy={setSaving}
-          />
-        )}
-        {sourceTools && open && bookTarget?.source === "pdf-upload" && (
-          <PrintedPagesPanel
-            key={`printed-${bookTarget.id}`}
-            target={{ book: bookTarget }}
-            onSaved={() => onSaved()}
-            onBusy={setSaving}
-          />
-        )}
         {!showForm && (
           <>
             <p className="edit-metadata-hint">
@@ -690,7 +690,11 @@ export function ReadingDetailsDialog({
           </>
         )}
         {showForm && (
-          <form onSubmit={handleFormSubmit} className="edit-metadata-form">
+          <form
+            id="reading-details-form"
+            onSubmit={handleFormSubmit}
+            className="edit-metadata-form"
+          >
             {/* Tags first — the detail readers change most. A draft:
               commits land in dialog state; Save writes them with the rest. */}
             {open && tagRecord && (
@@ -734,7 +738,7 @@ export function ReadingDetailsDialog({
             {/* Title field — placeholder carries the CANONICAL title
               (D17-03/D17-08: the canonical value is visible ONLY here,
               display-only, never persisted). */}
-            <div className="edit-metadata-field">
+            <div className="detail-row">
               <label htmlFor="edit-metadata-title">Title</label>
               <input
                 id="edit-metadata-title"
@@ -751,17 +755,17 @@ export function ReadingDetailsDialog({
                 the field empty AND flags titleReset so Save stays enabled:
                 the save then omits readerTitle and the canonical title
                 returns. */}
-              <button
-                type="button"
-                className="btn btn-quiet edit-metadata-reset"
-                disabled={saving || displayLocked}
-                onClick={() => {
-                  setTitleValue("");
-                  setTitleReset(true);
-                }}
-              >
-                Reset title
-              </button>
+              {titleChanged && (
+                <ResetButton
+                  what="title"
+                  inputId="edit-metadata-title"
+                  disabled={saving}
+                  onReset={() => {
+                    setTitleValue("");
+                    setTitleReset(true);
+                  }}
+                />
+              )}
             </div>
             {/* Author field — placeholder carries the canonical author, or
               "No author" when canonical is absent (D17-03/D17-08). An empty
@@ -770,7 +774,7 @@ export function ReadingDetailsDialog({
               is ONE free-text line that starts filled with the ingested
               authors joined; its Reset puts that joined list back (equal
               to the ingested value, so it saves as no override). */}
-            <div className="edit-metadata-field">
+            <div className="detail-row">
               <label htmlFor="edit-metadata-author">Author</label>
               <input
                 id="edit-metadata-author"
@@ -778,19 +782,20 @@ export function ReadingDetailsDialog({
                 type="text"
                 autoComplete="off"
                 placeholder={authorPlaceholder}
+                data-none={authorPlaceholder === "No author" || undefined}
                 value={shownAuthor}
                 readOnly={displayLocked}
                 disabled={saving}
                 onChange={(e) => setAuthorValue(e.target.value)}
               />
-              <button
-                type="button"
-                className="btn btn-quiet edit-metadata-reset"
-                disabled={saving || displayLocked}
-                onClick={() => setAuthorValue(ingestedBookAuthor ?? "")}
-              >
-                Reset author
-              </button>
+              {authorChanged && (
+                <ResetButton
+                  what="author"
+                  inputId="edit-metadata-author"
+                  disabled={saving}
+                  onReset={() => setAuthorValue(ingestedBookAuthor ?? "")}
+                />
+              )}
             </div>
             {/* Published-date field — a native date input converted to
               UTC-noon ISO on save (the canonical publishedAt shape). The
@@ -800,35 +805,46 @@ export function ReadingDetailsDialog({
               string its file gives ("1999"), shown as it is unless it is a
               full calendar date; the field stays empty until the reader
               picks a date, so saving untouched stores no override. */}
-            <div className="edit-metadata-field">
+            <div className="detail-row">
               <label htmlFor="edit-metadata-published">Published date</label>
-              <input
-                id="edit-metadata-published"
-                name="published"
-                type="date"
-                value={shownPublished}
-                readOnly={displayLocked}
-                disabled={saving}
-                onChange={(e) => setPublishedValue(e.target.value)}
-              />
-              {dateHint !== undefined && (
-                <p className="edit-metadata-hint">Publication metadata: {dateHint}</p>
+              <div className="detail-date" data-empty={shownPublished === "" || undefined}>
+                <input
+                  id="edit-metadata-published"
+                  name="published"
+                  type="date"
+                  aria-describedby="edit-metadata-published-hint"
+                  value={shownPublished}
+                  readOnly={displayLocked}
+                  disabled={saving}
+                  onChange={(e) => setPublishedValue(e.target.value)}
+                />
+                {/* An empty date field would read "mm/dd/yyyy": until it takes
+                    focus, the date the reading came with shows in its place. */}
+                <p id="edit-metadata-published-hint" className="detail-date-hint">
+                  {dateHint !== undefined ? (
+                    <>
+                      <span className="visually-hidden">Publication metadata:</span> {dateHint}
+                    </>
+                  ) : (
+                    "No date"
+                  )}
+                </p>
+              </div>
+              {publishedChanged && (
+                <ResetButton
+                  what="date"
+                  inputId="edit-metadata-published"
+                  disabled={saving}
+                  onReset={() => setPublishedValue("")}
+                />
               )}
-              <button
-                type="button"
-                className="btn btn-quiet edit-metadata-reset"
-                disabled={saving || displayLocked}
-                onClick={() => setPublishedValue("")}
-              >
-                Reset date
-              </button>
             </div>
             {/* Source-URL field — corrects the "Originally published at
               {domain}" link. The canonical URL shows as the placeholder
               (D17-03); "No source link" mirrors the author placeholder's
               absent-canonical voice. A book has none: it came from a file. */}
             {bookTarget === null && (
-              <div className="edit-metadata-field">
+              <div className="detail-row">
                 <label htmlFor="edit-metadata-source">Source URL</label>
                 <input
                   id="edit-metadata-source"
@@ -837,19 +853,20 @@ export function ReadingDetailsDialog({
                   inputMode="url"
                   autoComplete="off"
                   placeholder={articleTarget?.provenance.sourceUrl ?? "No source link"}
+                  data-none={articleTarget?.provenance.sourceUrl === undefined || undefined}
                   value={sourceUrlValue}
                   readOnly={displayLocked}
                   disabled={saving}
                   onChange={(e) => setSourceUrlValue(e.target.value)}
                 />
-                <button
-                  type="button"
-                  className="btn btn-quiet edit-metadata-reset"
-                  disabled={saving || displayLocked}
-                  onClick={() => setSourceUrlValue("")}
-                >
-                  Reset source
-                </button>
+                {sourceUrlChanged && (
+                  <ResetButton
+                    what="source"
+                    inputId="edit-metadata-source"
+                    disabled={saving}
+                    onReset={() => setSourceUrlValue("")}
+                  />
+                )}
               </div>
             )}
             {/* A book's cover: choose and crop a picture, or go back to the
@@ -878,7 +895,7 @@ export function ReadingDetailsDialog({
             )}
             {sourceUrlInvalid && (
               <p className="edit-metadata-hint">
-                Enter a full http(s) link, or choose Reset source to keep the original.
+                Enter a full http(s) link, or choose Reset to keep the original.
               </p>
             )}
             {/* Issue #98 — the honest-failure line. Always-mounted StatusRegion
@@ -893,28 +910,75 @@ export function ReadingDetailsDialog({
                 </p>
               )}
             </StatusRegion>
-            <div className="dialog-actions edit-metadata-actions">
-              <BusyButton
-                type="submit"
-                busy={saving}
-                className="btn btn-primary edit-metadata-save"
-                disabled={saveBlocked}
-              >
-                Save
-              </BusyButton>
-              {/* Cancel — carries [data-initial-focus] so the explicit focus
+          </form>
+        )}
+        {/* The slower tools, folded away until asked for. Each one starts from
+            what the reading was made from, so they show only for a reading
+            that still has it. */}
+        {open && sourceTools && hasSourceTools && (
+          <details className="source-tools">
+            <summary>Source and repair</summary>
+            {/* Issue #208 — a PDF book's chapter is repaired with its book
+                (Reprocess book), never as a whole PDF of its own. */}
+            {articleTarget !== null && canRepairPdf && (
+              <PdfRepairPanel
+                key={articleTarget.id}
+                article={articleTarget}
+                onSaved={onSaved}
+                onBusy={setSaving}
+              />
+            )}
+            {articleTarget !== null && canReprocess && (
+              <ReprocessPanel
+                key={articleTarget.id}
+                article={articleTarget}
+                onSaved={onSaved}
+                onBusy={setSaving}
+              />
+            )}
+            {/* Issue #234 (ADR 0027) — Printed pages on and off: a standalone
+                PDF article, or a PDF book (its chapters follow the book). */}
+            {articleTarget !== null && canPrintArticle && (
+              <PrintedPagesPanel
+                key={`printed-${articleTarget.id}`}
+                target={{ article: articleTarget }}
+                onSaved={onSaved}
+                onBusy={setSaving}
+              />
+            )}
+            {bookTarget !== null && canPrintBook && (
+              <PrintedPagesPanel
+                key={`printed-${bookTarget.id}`}
+                target={{ book: bookTarget }}
+                onSaved={() => onSaved()}
+                onBusy={setSaving}
+              />
+            )}
+          </details>
+        )}
+        {showForm && (
+          <div className="dialog-actions edit-metadata-actions">
+            <BusyButton
+              type="submit"
+              form="reading-details-form"
+              busy={saving}
+              className="btn btn-primary edit-metadata-save"
+              disabled={saveBlocked}
+            >
+              Save
+            </BusyButton>
+            {/* Cancel — carries [data-initial-focus] so the explicit focus
                 call lands here on open (NOT on Save — the non-destructive
                 default; an accidental Enter cannot commit a write). */}
-              <button
-                type="button"
-                className="btn btn-quiet edit-metadata-cancel"
-                onClick={onCancel}
-                data-initial-focus
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
+            <button
+              type="button"
+              className="btn btn-quiet edit-metadata-cancel"
+              onClick={onCancel}
+              data-initial-focus
+            >
+              Cancel
+            </button>
+          </div>
         )}
       </div>
     </dialog>

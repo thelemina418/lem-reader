@@ -18,7 +18,7 @@ import {
   selectRangeInBlock,
   countHighlightsInDexie,
 } from "./_fixtures";
-import { expandSettingsGroup, openSettingsPanel, openSlotEditor } from "../settings";
+import { showSettingsGroup, openSettingsPanel, openSlotEditor } from "../settings";
 
 const FIXTURE = FIXTURES[0]!;
 
@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
 async function openHighlights(page: Page): Promise<Locator> {
   await openArticle(page, FIXTURE);
   const settings = await openSettingsPanel(page);
-  await expandSettingsGroup(page, "Highlights");
+  await showSettingsGroup(page, "Highlights");
   return settings;
 }
 

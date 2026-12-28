@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "../settings";
+import { showSettingsGroup } from "../settings";
 // tests/e2e/chrome/custom-theme.spec.ts
 // Issues #86/#120/#146/#171 (decision #73, ADR 0022) — named custom themes
 // and the side-by-side Light/Dark builder, proven in the real browser
@@ -47,7 +47,7 @@ const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag2
 async function openSettings(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.getByRole("button", { name: "Reading settings" }).click();
-  await expandSettingsGroup(page, "Appearance");
+  await showSettingsGroup(page, "Theme");
   await expect(page.locator("dialog.settings-panel")).toBeVisible();
 }
 
@@ -331,7 +331,7 @@ test.describe("Named custom themes (#171) — side-by-side Light/Dark builder", 
     expect(await inlineToken(page, "--surface")).toBe("#f0e8d5"); // Paper Light's seed
 
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     await expect(themeRadio(page, "Evening")).toBeChecked();
     await appearanceRadio(page, "Dark").check();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "custom-dark");
@@ -448,7 +448,7 @@ test.describe("Named custom themes (#171) — side-by-side Light/Dark builder", 
     expect(await inlineToken(page, "--surface")).toBe("#1b1814");
 
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     await expect(themeRadio(page, "Custom")).toBeChecked();
     await expect(page.getByRole("group", { name: /^Theme/ }).getByRole("radio")).toHaveCount(5);
     await page.locator("details.custom-theme-builder summary").click();

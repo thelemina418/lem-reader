@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "./settings";
+import { showSettingsGroup } from "./settings";
 // tests/e2e/forced-colors.spec.ts
 // A11Y-05 — under forced-colors (Windows High Contrast mode), state and meaning
 // must survive without relying on color alone (UI-SPEC §Color contrast contract
@@ -119,7 +119,7 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     const dlg = page.locator("dialog.settings-panel");
     await expect(dlg).toBeVisible();
 
@@ -167,7 +167,7 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     // A new reader's appearance is "Match system" (#169) — its checked
     // state conveys selection independent of the marker color.
     const matchSystem = page.getByRole("radio", { name: "Match system" });

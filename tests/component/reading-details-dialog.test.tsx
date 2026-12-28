@@ -160,6 +160,30 @@ describe("ReadingDetailsDialog", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
+  it("Reset shows only on a changed value, and hands focus to its field", async () => {
+    const user = userEvent.setup();
+    render(<ReadingDetailsDialog open article={article()} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    const resets = () =>
+      screen.queryAllByRole("button", { name: /^Reset/ }).map((button) => button.textContent);
+    expect(resets()).toEqual([]);
+    const author = screen.getByLabelText("Author");
+    await user.type(author, "Someone");
+    expect(resets()).toEqual(["Reset author"]);
+    await user.click(screen.getByRole("button", { name: "Reset author" }));
+    expect(resets()).toEqual([]);
+    expect(author).toHaveFocus();
+  });
+
+  it("the source tools fold under Source and repair; a reading without any has no fold", () => {
+    const props = { open: true, sourceTools: true, onSaved: vi.fn(), onCancel: vi.fn() };
+    const { rerender } = render(<ReadingDetailsDialog {...props} article={article()} />);
+    const fold = screen.getByText("Source and repair").closest("details")!;
+    expect(fold.open).toBe(false);
+    expect(fold).toContainElement(screen.getByText("reprocess tools"));
+    rerender(<ReadingDetailsDialog {...props} article={article({ ingestionMeta: undefined })} />);
+    expect(screen.queryByText("Source and repair")).toBeNull();
+  });
+
   it("a book chapter edits only its tags: display fields are read-only and carried through", async () => {
     const user = userEvent.setup();
     const chapter = article({
@@ -175,7 +199,7 @@ describe("ReadingDetailsDialog", () => {
     render(<ReadingDetailsDialog open article={chapter} onSaved={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.getByText(/belong to the book/)).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toHaveAttribute("readonly");
-    expect(screen.getByRole("button", { name: "Reset title" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Reset/ })).toBeNull();
     await addTag(user, "essays");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(putMock).toHaveBeenCalledTimes(1));
@@ -261,7 +285,9 @@ describe("ReadingDetailsDialog — books (issue #221)", () => {
     expect(screen.getByLabelText("Title")).toHaveAttribute("placeholder", "Ingested Book");
     expect(screen.getByLabelText("Author")).toHaveValue("Ada Lovelace and Charles Babbage");
     expect(screen.getByLabelText("Published date")).toHaveValue("");
-    expect(screen.getByText("Publication metadata: 1999")).toBeInTheDocument();
+    expect(screen.getByLabelText("Published date")).toHaveAccessibleDescription(
+      "Publication metadata: 1999",
+    );
     expect(screen.queryByLabelText("Source URL")).toBeNull();
     // The dialog grammar: initial focus on the non-destructive Cancel.
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();

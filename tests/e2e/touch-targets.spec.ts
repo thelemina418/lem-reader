@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "./settings";
+import { showSettingsGroup } from "./settings";
 // tests/e2e/touch-targets.spec.ts
 // A11Y-07 — every interactive control in the new chrome has a ≥ 44 × 44 px hit
 // area (UI-SPEC §Spacing exceptions; iOS HIG / WCAG 2.5.5 target-size). The
@@ -56,7 +56,6 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
   test("every control inside the open panel meets 44×44px", async ({ page }) => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
     await expect(page.locator("dialog.settings-panel")).toBeVisible();
 
     const failures: string[] = [];
@@ -66,6 +65,14 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
     const closeBox = await bbox(close);
     if (closeBox.width < MIN || closeBox.height < MIN) {
       failures.push(`close ×: ${closeBox.width}×${closeBox.height}px`);
+    }
+
+    // Every group's tab, and the search field.
+    const tabs = page.locator("dialog.settings-panel").getByRole("tab");
+    await expect(tabs).toHaveCount(8);
+    for (const target of [...(await tabs.all()), page.getByLabel("Search settings")]) {
+      const b = await bbox(target);
+      if (b.width < MIN || b.height < MIN) failures.push(`${await target.textContent()} tab`);
     }
 
     // Reset button.
@@ -96,7 +103,7 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
     // {name, value} pairs: accessible names and input values part ways for
     // "Dyslexia-friendly" (value dyslexic) and the #169 theme families
     // (the #171 custom theme rows are measured below, by label).
-    for (const { name, value } of [
+    for (const { name, value, group } of [
       // Typeface
       { name: "Serif", value: "serif" },
       { name: "Sans", value: "sans" },
@@ -106,7 +113,7 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       { name: "Comfortable", value: "comfortable" },
       { name: "Spacious", value: "spacious" },
       // Theme families (#169)
-      { name: "Reading Room", value: "reading-room" },
+      { name: "Reading Room", value: "reading-room", group: "Theme" as const },
       { name: "Paper", value: "paper" },
       { name: "Marxism", value: "marxism" },
       { name: "High Contrast", value: "high-contrast" },
@@ -115,6 +122,7 @@ test.describe("Touch targets ≥ 44×44px (A11Y-07)", () => {
       { name: "Dark", value: "dark" },
       { name: "Match system", value: "system" },
     ]) {
+      if (group) await showSettingsGroup(page, group);
       const radio = page.getByRole("radio", { name, exact: true }).first();
       // The label row carries the hit area (the input itself is the 13px
       // glyph); the value pins the row even when names share substrings.

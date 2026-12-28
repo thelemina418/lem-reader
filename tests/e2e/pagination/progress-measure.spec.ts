@@ -20,7 +20,7 @@ import { mainTextLength } from "../../../src/content/normalizeText";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { prepareFreshPage } from "../portability/_portability";
 import { readPagination, waitForPaginationSettled, waitForTurnAcknowledged } from "./_harness";
-import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { showSettingsGroup, openSettingsPanel } from "../settings";
 import { BASE } from "../_base";
 
 const BOOK_ID = "pm-book";
@@ -174,15 +174,18 @@ test.describe("progress measures (issue #206)", () => {
     // the footer drops it beside the centered chapter link.
     await expect(page.locator(".reading-orientation")).toHaveText("Chapter 2 of 3");
     await expect(page.locator(".reading-orientation")).toBeHidden();
-    // A 44px target around the quiet 14px text: points 21px above and below
-    // its middle still land on the button.
-    const hits = await button.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const x = r.left + r.width / 2;
-      const y = r.top + r.height / 2;
-      return [y - 21, y + 21].map((py) => el.contains(document.elementFromPoint(x, py)));
-    });
-    expect(hits).toEqual([true, true]);
+    // The target around the quiet 14px text fills the footer and stops there:
+    // 32px with a mouse, so it never covers the page's last line; 44px on a
+    // phone, whose footer is taller.
+    const hitsAt = (reach: number) =>
+      button.evaluate((el, reach) => {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        return [y - reach, y + reach].map((py) => el.contains(document.elementFromPoint(x, py)));
+      }, reach);
+    expect(await hitsAt(15)).toEqual([true, true]);
+    expect((await hitsAt(18))[0]).toBe(false);
 
     await button.click();
     await expect(button).toHaveText("Chapter 2 of 3");
@@ -260,7 +263,7 @@ test.describe("progress measures (issue #206)", () => {
     // Settings shows the same choice, and choosing there changes the
     // indicator.
     const panel = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Reading");
+    await showSettingsGroup(page, "Pages");
     const group = panel.getByRole("group", { name: "Page indicator shows" });
     await expect(group.getByRole("radio", { name: /^Book progress/ })).toBeChecked();
     await group.getByRole("radio", { name: /^Chapter in book/ }).check();

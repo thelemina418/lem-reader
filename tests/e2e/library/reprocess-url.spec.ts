@@ -2,6 +2,7 @@
 // the ingest endpoint mocked (the happy-path URL precedent). A reader
 // previews, cancels with nothing changed, meets a calm refusal when the
 // source is unreachable, then applies and keeps their highlight.
+import { openSourceTool } from "../readingDetails";
 import { test, expect } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { prepareFreshPage, seedRows, readRow } from "../portability/_portability";
@@ -74,7 +75,7 @@ test("a reader previews, cancels, and applies reprocessing of a URL article", as
         exact: true,
       })
       .click();
-    await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
+    await openSourceTool(page, "Reprocess article");
   };
   const previewButton = page.getByRole("button", { name: "Preview reprocessing", exact: true });
 

@@ -1,4 +1,4 @@
-import { expandSettingsGroup, showCorrectionButton } from "../settings";
+import { showSettingsGroup, showCorrectionButton } from "../settings";
 // tests/e2e/chrome/reading-control-contrast.spec.ts
 // Issue #192 — the reading-control contrast contract, proven in the real
 // browser (jsdom owns no layout/color truth — the theme-appearance.spec
@@ -154,7 +154,7 @@ async function pickRoom(
   look: "On a bar" | "On the page" = "On a bar",
 ): Promise<void> {
   await page.getByRole("button", { name: "Reading settings" }).click();
-  await expandSettingsGroup(page, "Appearance");
+  await showSettingsGroup(page, "Theme");
   await expect(page.locator("dialog.settings-panel")).toBeVisible();
   const panel = page.locator("dialog.settings-panel");
   await panel

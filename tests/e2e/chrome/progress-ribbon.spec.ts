@@ -14,7 +14,7 @@
 //      and nothing is covered, in both reading modes.
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
-import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { showSettingsGroup, openSettingsPanel } from "../settings";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { clearAllRows, playAndAwaitProbe, READALOUD_ARTICLE_HREF } from "../readaloud/_harness";
 import {
@@ -55,7 +55,7 @@ async function surfaceHeight(page: Page): Promise<number> {
 /** Open the ribbon controls in the reader's settings panel. */
 async function openRibbonSettings(page: Page) {
   const dlg = await openSettingsPanel(page);
-  await expandSettingsGroup(page, "Appearance");
+  await showSettingsGroup(page, "Pages");
   return dlg;
 }
 
@@ -152,7 +152,8 @@ test.describe("progress ribbon (issue #168)", () => {
     }) => {
       await page.goto(`${BASE}/#/article/${FIXTURE}`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      const dlg = await openRibbonSettings(page);
+      const dlg = await openSettingsPanel(page);
+      await showSettingsGroup(page, "Theme");
       await dlg
         .getByRole("group", { name: /^Theme/ })
         .getByRole("radio", { name: "High Contrast", exact: true })
@@ -161,6 +162,7 @@ test.describe("progress ribbon (issue #168)", () => {
         .getByRole("group", { name: /^Light or dark/ })
         .getByRole("radio", { name: appearance, exact: true })
         .check();
+      await showSettingsGroup(page, "Pages");
       await dlg
         .getByRole("group", { name: "Ribbon color" })
         .getByRole("radio", { name: "Yellow" })

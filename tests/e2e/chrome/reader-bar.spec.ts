@@ -25,7 +25,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { BASE } from "../_base";
-import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { showSettingsGroup, openSettingsPanel } from "../settings";
 
 const FIXTURE = "essay-long-form";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
@@ -257,7 +257,7 @@ test.describe("Reader bar (issue #212)", () => {
 
     // On a bar: the header's board, the tools at the window's inline end.
     const settings = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Pages");
     await settings.getByRole("radio", { name: "On a bar" }).check();
     await page.keyboard.press("Escape");
     await expect(bar(page)).toHaveAttribute("data-look", "band");

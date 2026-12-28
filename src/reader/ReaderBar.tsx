@@ -9,7 +9,7 @@
 // app's header — the bar carries its own gear only in Full-page reading,
 // where the header has left.
 //
-// Its look is the reader's choice (Settings → Appearance → Reader bar):
+// Its look is the reader's choice (Settings → Pages → Reader bar):
 // "page" (the default) sets the bar on the reading area's own ground in the
 // paper voice, the title and the tools aligned with the text column (the
 // title at its start edge, the tools at its end edge); "band" keeps the
@@ -308,7 +308,7 @@ export function ReaderBar({
                   <ReadAloudIcon />
                 </button>
               )}
-              {/* Spec #68 / issue #70 — opt-in (Settings → Reading →
+              {/* Spec #68 / issue #70 — opt-in (Settings → Pages →
                 Corrections); always shown while the view is up, so the way
                 out stays visible when the reader came in by C. While the
                 view is up the mode toggle is disabled: the view is not a

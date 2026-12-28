@@ -30,7 +30,7 @@ import type { TextPositionSelector, TextQuoteSelector } from "../../../src/conte
 import { ExportBundleSchema } from "../../../src/portability/bundle";
 import { computeManifest } from "../../../src/portability/manifest";
 import { migrateReaderSettings } from "../../../src/settings/settingsMigration";
-import { expandSettingsGroup } from "../settings";
+import { showSettingsGroup } from "../settings";
 import { clearSettingsMirror } from "../annotations/_fixtures";
 import { BASE } from "../_base";
 import { LIBRARY_HEADING } from "../_library";
@@ -95,7 +95,7 @@ export async function prepareFreshPage(page: Page): Promise<void> {
 export async function openSettings(page: Page): Promise<Locator> {
   const panel = page.locator("dialog.settings-panel");
   await page.getByRole("button", { name: "Reading settings" }).click();
-  await expandSettingsGroup(page, "Your data");
+  await showSettingsGroup(page, "Your data");
   await expect(panel).toBeVisible();
   return panel;
 }

@@ -8,7 +8,7 @@
 //     an unflagged one carries none.
 
 import { test, expect, type Page } from "@playwright/test";
-import { expandSettingsGroup, openSettingsPanel, showCorrectionButton } from "../settings";
+import { showSettingsGroup, openSettingsPanel, showCorrectionButton } from "../settings";
 import { freshLibrary, openReader, para, view } from "./_corrections";
 
 const FLAGGED = {
@@ -82,7 +82,7 @@ test.describe("Correction view entry (reader-menu consolidation)", () => {
   test("the setting shows the toggle, and its help names the C shortcut", async ({ page }) => {
     await openReader(page, PLAIN, "Gulls follow the ferry");
     const settings = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Reading");
+    await showSettingsGroup(page, "Pages");
     const box = settings.getByRole("checkbox", { name: "Show the correction button" });
     await expect(box).not.toBeChecked();
     await expect(settings.locator("#show-correction-button-help")).toContainText("Press C");

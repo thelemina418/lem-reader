@@ -3,7 +3,7 @@ import { ArticleSchema, LocationRecordSchema } from "../../../src/content/schema
 import { prepareFreshPage, seedRows } from "../portability/_portability";
 import { waitForPaginationSettled, markPaginationEpoch, waitForRepagination } from "./_harness";
 import { BASE } from "../_base";
-import { openSettingsPanel, expandSettingsGroup } from "../settings";
+import { openSettingsPanel, showSettingsGroup } from "../settings";
 
 const heading = Array.from({ length: 90 }, (_, n) => `Heading segment ${n}. `)
   .join("")
@@ -138,7 +138,7 @@ test("a saved passage inside a heading restores through reflow, Contents jumps, 
     35,
   );
   const settings = await openSettingsPanel(page);
-  await expandSettingsGroup(page, "Reading");
+  await showSettingsGroup(page, "Text");
   await markPaginationEpoch(page);
   await settings.getByRole("slider", { name: "Text size", exact: true }).fill("24");
   await page.keyboard.press("Escape");

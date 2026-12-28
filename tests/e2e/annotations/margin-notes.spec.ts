@@ -23,6 +23,7 @@ import {
   noteTextarea,
   drawerTrigger,
 } from "./_fixtures";
+import { showSettingsGroup } from "../settings";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 
@@ -68,12 +69,7 @@ async function columnBox(page: Page) {
 
 async function setMarginNotes(page: Page, on: boolean): Promise<void> {
   await page.getByRole("button", { name: "Reading settings", exact: true }).click();
-  const group = page
-    .locator("details.settings-group")
-    .filter({ has: page.locator("summary", { hasText: /^Highlights$/ }) });
-  if (!(await group.evaluate((el) => (el as HTMLDetailsElement).open))) {
-    await group.locator("summary").click();
-  }
+  await showSettingsGroup(page, "Highlights");
   const box = page.getByRole("checkbox", { name: "Show notes in the margin" });
   if (on) await box.check();
   else await box.uncheck();

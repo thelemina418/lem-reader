@@ -29,6 +29,16 @@ export async function openReadingDetails(page: Page): Promise<Locator> {
   return dialog;
 }
 
+/** Unfold "Source and repair" and open one of its tools. */
+export async function openSourceTool(
+  page: Page,
+  name: "Reprocess article" | "Repair PDF structure" | "Printed pages",
+): Promise<void> {
+  const tools = readingDetailsDialog(page).locator("details.source-tools");
+  await tools.locator("summary", { hasText: "Source and repair" }).click();
+  await tools.locator("summary", { hasText: name }).click();
+}
+
 /** Save the open dialog and wait for it to close (the write landed). */
 export async function saveReadingDetails(page: Page): Promise<void> {
   const dialog = readingDetailsDialog(page);
