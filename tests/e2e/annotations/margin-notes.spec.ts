@@ -178,6 +178,9 @@ test.describe("Issue #127 — margin notes", () => {
   test("clicking a note opens the annotation panel in the note's place; the docked panel stands in for notes", async ({
     page,
   }) => {
+    // Narrow enough that every engine must slide the column to fit the panel:
+    // at 1440 Firefox's slightly narrower column leaves room without it.
+    await page.setViewportSize({ width: 1400, height: 900 });
     await openArticle(page, FIXTURE);
     const block = await findFirstBlockWithText(page, 60);
     await highlightWithNote(page, block, 0, 18, "Open me.");
