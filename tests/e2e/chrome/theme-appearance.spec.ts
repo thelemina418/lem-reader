@@ -83,6 +83,8 @@ test("TA-01 theme and appearance are independent choices", async ({ page }) => {
   // after the built-ins and follows the appearance like every theme.
   await page.getByRole("button", { name: "Duplicate Reading Room", exact: true }).click();
   await expect(themeRadio(page, "Reading Room copy")).toBeChecked();
+  // Its editor loads, then takes focus and scrolls the panel: pick after that.
+  await expect(page.getByLabel("Theme name", { exact: true })).toBeFocused();
 
   for (const { theme, appearance, palette } of [
     { theme: "Reading Room", appearance: "Dark", palette: "dark" },
@@ -107,6 +109,37 @@ test("TA-01 theme and appearance are independent choices", async ({ page }) => {
   await expect(page.getByText(/still being made/)).toHaveCount(0);
   // The retired pride themes are not offered.
   await expect(page.getByRole("radio", { name: /pride/i })).toHaveCount(0);
+});
+
+// Issue #296 — a new theme's editor loads on its own time. Its arrival used to
+// widen the panel (rewrapping the help text above the themes) and then scroll
+// to its name field; between a press and its release, either one slid the
+// theme out from under the pointer and the choice was lost. The editor's
+// module is held here so it lands exactly mid-press.
+test("a new theme's editor arriving mid-press does not undo the theme being chosen", async ({
+  page,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/CustomThemeBuilder/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openSettings(page);
+  await page.getByRole("button", { name: "Duplicate Reading Room", exact: true }).click();
+  await expect(themeRadio(page, "Reading Room copy")).toBeChecked();
+
+  const target = themeRadio(page, "Reading Room");
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  release();
+  await expect(page.getByLabel("Theme name", { exact: true })).toBeVisible();
+  await page.mouse.up();
+
+  await expect(target).toBeChecked();
+  await expect(html(page)).toHaveAttribute("data-theme", "light");
 });
 
 test("TA-02 Match system follows prefers-color-scheme live; a pinned version does not", async ({
@@ -244,6 +277,10 @@ test("TA-05 the pre-paint hint resolves theme × appearance before React mounts"
 }) => {
   // Block the app bundle so ONLY the index.html script runs.
   await page.route(/\/src\/main\.tsx/, (route) => route.abort());
+  // Leave the app beforeEach started: it is still running, and when its
+  // settings load finishes it rewrites the mirror over the one planted below
+  // (issue #296).
+  await page.goto(`${BASE}/`);
   const cases = [
     { mirror: { theme: "marxism", appearance: "system" }, scheme: "dark", palette: "marxism-dark" },
     {

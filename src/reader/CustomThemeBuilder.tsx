@@ -51,7 +51,7 @@
 // reduced-motion posture is inherited: token swaps are instant inline
 // writes; no transitions are added here (A11Y-06).
 import { useEffect, useId, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, RefObject } from "react";
 import { useSettings } from "../settings/SettingsContext";
 // Issue #98 (decision #96) — the ONE polite status-region primitive.
 import { StatusRegion } from "../ui/StatusRegion";
@@ -323,16 +323,24 @@ function VersionEditor({
  * screen; any non-empty (trimmed) draft is the name, and leaving the field
  * while it is empty restores the stored name (a custom theme is never
  * nameless). */
-function NameField({ theme, focusOnMount }: { theme: CustomTheme; focusOnMount: boolean }) {
+function NameField({
+  theme,
+  focusOnMount,
+  readerActedRef,
+}: {
+  theme: CustomTheme;
+  focusOnMount: boolean;
+  readerActedRef: RefObject<boolean>;
+}) {
   const { update } = useSettings();
   const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const id = useId();
   useEffect(() => {
-    if (!focusOnMount) return;
+    if (!focusOnMount || readerActedRef.current) return;
     inputRef.current?.focus();
     inputRef.current?.select();
-  }, [focusOnMount]);
+  }, [focusOnMount, readerActedRef]);
   return (
     <div className="custom-theme-name">
       <label htmlFor={id}>Theme name</label>
@@ -424,12 +432,16 @@ function DeleteTheme({ theme, onDeleted }: { theme: CustomTheme; onDeleted: () =
 export function CustomThemeBuilder({
   startOpen = false,
   focusName = false,
+  readerActedRef,
   onDeleted,
 }: {
   /** Open the disclosure on mount (a theme the reader just duplicated). */
   startOpen?: boolean;
   /** Move focus into the name field on mount (right after Duplicate). */
   focusName?: boolean;
+  /** Issue #296 — true once the reader has pressed or typed since Duplicate:
+   * an editor that loads late then leaves focus where it is. */
+  readerActedRef: RefObject<boolean>;
   /** Called after Delete — the panel moves focus to the theme it landed on. */
   onDeleted: () => void;
 }) {
@@ -439,7 +451,7 @@ export function CustomThemeBuilder({
   return (
     <details className="custom-theme-builder" open={startOpen || undefined}>
       <summary>Customize colors</summary>
-      <NameField theme={theme} focusOnMount={focusName} />
+      <NameField theme={theme} focusOnMount={focusName} readerActedRef={readerActedRef} />
       <p className="settings-help">
         Each version has its own colors; the rest of the page adapts automatically.
       </p>

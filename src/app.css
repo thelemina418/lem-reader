@@ -2020,9 +2020,12 @@ dialog.settings-panel {
 }
 /* On wide viewports the sheet widens while the editor is open so the two
    versions sit side by side (each column keeps the 400px sheet's row
-   geometry). Below that the versions stack inside the ordinary sheet. */
+   geometry). Below that the versions stack inside the ordinary sheet.
+   Issue #296 — a new theme's editor loads late; its placeholder widens the
+   sheet at once, on the reader's press of Duplicate, so the late arrival
+   cannot rewrap the help text above and move the theme list mid-press. */
 @media (min-width: 900px) {
-  dialog.settings-panel:has(.custom-theme-builder[open]) {
+  dialog.settings-panel:has(.custom-theme-builder[open], .custom-theme-loading) {
     width: min(860px, calc(100vw - 2 * var(--space-md)));
     max-width: none;
   }

@@ -334,9 +334,27 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
   // the name field. `justDuplicated` names that theme until another one is
   // chosen, so only the fresh duplicate opens itself.
   const themeRowsRef = useRef<HTMLDivElement>(null);
+  // Issue #296 — the editor's module loads on its own time. Once the reader
+  // has pressed or typed anything since Duplicate, the late editor must not
+  // take focus: that scrolls the panel, and mid-press it slid the theme being
+  // chosen out from under the pointer, so the choice was lost.
+  const actedSinceDuplicateRef = useRef(false);
+  useEffect(() => {
+    if (justDuplicated === null) return;
+    const onAct = () => {
+      actedSinceDuplicateRef.current = true;
+    };
+    window.addEventListener("pointerdown", onAct, true);
+    window.addEventListener("keydown", onAct, true);
+    return () => {
+      window.removeEventListener("pointerdown", onAct, true);
+      window.removeEventListener("keydown", onAct, true);
+    };
+  }, [justDuplicated]);
   const onDuplicate = () => {
     const patch = duplicateTheme(settings, currentThemeSource(settings));
     if (patch === undefined) return;
+    actedSinceDuplicateRef.current = false;
     setJustDuplicated(patch.customThemeId ?? null);
     update(patch);
   };
@@ -929,11 +947,18 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
               theme: its name, both versions side by side, and Delete. Keyed
               by the theme so drafts never carry between themes. */}
             {settings.theme === "custom" && settings.customThemeId !== undefined && (
-              <Suspense fallback={null}>
+              <Suspense
+                fallback={
+                  justDuplicated === settings.customThemeId ? (
+                    <div className="custom-theme-loading" />
+                  ) : null
+                }
+              >
                 <CustomThemeBuilder
                   key={settings.customThemeId}
                   startOpen={justDuplicated === settings.customThemeId}
                   focusName={justDuplicated === settings.customThemeId}
+                  readerActedRef={actedSinceDuplicateRef}
                   onDeleted={() => {
                     setJustDuplicated(null);
                     setFocusCheckedTheme(true);

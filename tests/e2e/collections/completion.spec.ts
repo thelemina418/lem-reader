@@ -515,8 +515,12 @@ test("jumping to a later chapter fabricates nothing; the correction names exactl
   expect(await readCompletions(page)).toEqual([]);
   // The landing position saves while still mounted (unmount cancels
   // pending debounces) — the jump's page anchor, never the work's end-pin.
+  // Opening the work can save its own position (0) first, so wait for the
+  // jump's save rather than for any save.
+  await expect
+    .poll(() => readLocationOffset(page, WORK.id), { timeout: 15_000 })
+    .toBeGreaterThan(0);
   const jumpLanded = await expectSavedLocation(page, WORK.id);
-  expect(jumpLanded).toBeGreaterThan(0);
   expect(jumpLanded).toBeLessThan(WORK_TOTAL);
 
   // The collection still shows honest zero progress.
@@ -717,6 +721,32 @@ test("a navigation scroll stream longer than the suppression interval fabricates
       window.scrollTo({ top: (endY * step) / 4, behavior: "instant" });
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }
+  }, chapterEndY);
+  await settledScrollY(page);
+  expect(await readCompletions(page)).toEqual([]);
+});
+
+// Issue #296 — a busy page can stop drawing for longer than the 250ms of quiet
+// that ends a navigation glide. The glide is still going when it draws again.
+test("a page that stalls mid-glide fabricates no completion", async ({ page }) => {
+  await seedScrollingMode(page);
+  await page.reload();
+  await page.goto(`${BASE}/#/article/${WORK.id}`);
+  await expect(page.locator(".article-body")).toBeVisible();
+  const chapterEndY = await page
+    .locator(`.article-body [data-block-index="${CH_INTERLUDE!.startBlock}"]`)
+    .evaluate((el) => el.getBoundingClientRect().top + window.scrollY + 1);
+  await page.evaluate(async (endY) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
+    window.scrollTo({ top: endY / 2, behavior: "instant" });
+    await frame();
+    await frame();
+    const stallEnd = performance.now() + 600;
+    while (performance.now() < stallEnd);
+    window.scrollTo({ top: endY, behavior: "instant" });
+    await frame();
+    await frame();
   }, chapterEndY);
   await settledScrollY(page);
   expect(await readCompletions(page)).toEqual([]);
