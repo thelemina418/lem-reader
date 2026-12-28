@@ -26,4 +26,10 @@ At the default reading width the band is wide enough only from about 1,350px of 
 - The panel may browse a book's other chapters. Browsing never moves the reading; choosing an entry does.
 - D or Delete on a focused entry deletes it by the annotation panel's own rule (a noted highlight confirms in the panel). This softens the consequence above about deleting from the list: there is still no Delete button on an entry that can be located.
 
+## Addendum: the annotation panel keeps off the list, and A closes it (2026-12)
+
+In use, the annotation panel opening inside its entry hid the list the reader was working from. It now treats the docked panel's edge as the edge of the window: it opens in the other margin, or above or below the passage, and beside the entry when the passage isn't in view. This replaces "opens inside the entry" above.
+
+A closes Highlights and notes as well as opening it, from the reading or from the list; F6 is the key that moves between them. A click on the empty page beside the text also closes it. A click in the text does not: selecting and opening highlights with the list alongside is what it docks for.
+
 See [Study and review](../specs/study-and-review.md).

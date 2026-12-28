@@ -50,7 +50,7 @@ import {
   REVIEW_CONTENTS_OPTIONS,
   reviewContentsChoice,
 } from "../ingestion/contents/reviewContentsChoice";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { useSettings } from "../settings/SettingsContext";
 import { formatRate, MEASURE_STEPS, RATE_STEPS, SIZE_STEPS } from "../settings/tokens";
@@ -273,7 +273,18 @@ function SettingsGroup({
   );
 }
 
-export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProps) {
+type SettingsPanelBodyProps = SettingsPanelProps & { context: ReturnType<typeof useSettings> };
+
+/** Every setting stays mounted while the dialog is closed (a half-finished edit
+ * survives), but a setting changed from the reading must not re-render all of
+ * them unseen: they catch up when the dialog opens. */
+const SettingsPanelBody = memo(SettingsPanelContent, (prev, next) => !prev.open && !next.open);
+
+export function SettingsPanel(props: SettingsPanelProps) {
+  return <SettingsPanelBody {...props} context={useSettings()} />;
+}
+
+function SettingsPanelContent({ open, onClose, initialFocus, context }: SettingsPanelBodyProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // The trigger that opened the dialog — captured on open so the close handler
   // can restore focus (Pitfall 1 / A11Y-02). HTMLElement, not HTMLButton,
@@ -281,7 +292,7 @@ export function SettingsPanel({ open, onClose, initialFocus }: SettingsPanelProp
   const triggerRef = useRef<HTMLElement | null>(null);
 
   const { settings, resolvedAppearance, update, reset, flushPendingSave, reloadFromStorage } =
-    useSettings();
+    context;
 
   // ── The groups and the search ───────────────────────────────────────────
   const [group, setGroup] = useState<SettingsGroupId>(lastSettingsGroup);

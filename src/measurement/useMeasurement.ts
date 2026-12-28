@@ -33,6 +33,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
+import type { ReaderSettings } from "../content/schema";
 import type { CanonicalArticle } from "../content/types";
 import { useSettings } from "../settings/SettingsContext";
 import { DiagnosticBus } from "./diagnostics";
@@ -243,14 +244,33 @@ export function useMeasurement(
   // Typography changes and explicit retry share the coalescer's fresh
   // constraints snapshot. Retry must run even before a trusted view exists;
   // retain the last valid view/window and let the engine drop stale work.
+  const seenRef = useRef<{ settings: typeof settings; retryEpoch: number } | null>(null);
   useEffect(() => {
+    const seen = seenRef.current;
+    seenRef.current = { settings, retryEpoch };
     const measuredWith = measuredWithRef.current;
     measuredWithRef.current = null;
     if (measuredWith?.settings === settings && measuredWith.retryEpoch === retryEpoch) return;
+    // Opening Highlights and notes, say, is a settings change too, and measuring
+    // a whole reading for it is felt.
+    if (seen?.retryEpoch === retryEpoch && onlyChromeChanged(seen.settings, settings)) return;
     coalescerRef.current?.notifySettingsChange();
   }, [settings, retryEpoch]);
 
   return { trustedView, diagnostics: diagnosticsRef.current! };
+}
+
+/** Device settings that can't move a line of the reading. */
+const CHROME_SETTINGS: ReadonlySet<string> = new Set<keyof ReaderSettings>([
+  "appearance",
+  "highlightsAndNotesDocked",
+  "highlightsAndNotesCompact",
+]);
+
+function onlyChromeChanged(a: ReaderSettings, b: ReaderSettings): boolean {
+  if (a === b) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof ReaderSettings>;
+  return [...keys].every((key) => a[key] === b[key] || CHROME_SETTINGS.has(key));
 }
 
 /**
