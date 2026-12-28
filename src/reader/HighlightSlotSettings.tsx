@@ -431,7 +431,8 @@ function HighlightSlotEditor({
           inputId={`slot-tags-input-${key}`}
         />
         <p className="settings-help">
-          Tags this preset adds to a new highlight. Existing tags on a highlight are never removed.
+          Tags this preset adds to a highlight. Changing to another preset swaps them out; tags you
+          added yourself stay.
         </p>
       </div>
       <label className="settings-row highlight-slot-default-row">
