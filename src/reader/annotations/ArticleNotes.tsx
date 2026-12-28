@@ -150,14 +150,7 @@ export function ArticleNotes({
       data-expanded={expanded ? "" : undefined}
     >
       <div className="article-notes-head">
-        <h3 id={`article-notes-title-${articleId}`}>
-          Article notes
-          {listed.length > 0 && (
-            <span className="hn-group-count" aria-hidden="true">
-              {new Intl.NumberFormat(navigator.language).format(listed.length)}
-            </span>
-          )}
-        </h3>
+        {(listed.length > 0 || session !== null) && <h3>Article notes</h3>}
         {!session && (
           <button
             ref={add}

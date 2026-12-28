@@ -18,19 +18,45 @@ const viewport = (width: number) => ({ left: 0, top: 0, width, height: 900 });
 const column = (left: number, width: number) => new DOMRect(left, 100, width, 700);
 
 describe("dockBand", () => {
-  it("docks at the viewport's inline end when the margin has room", () => {
-    const band = dockBand(column(400, 700), viewport(1600));
-    expect(band).toEqual({ left: 1600 - 8 - 400, width: 400 });
+  const room = { start: 16, gap: 8 };
+  it("docks at the viewport's inline end, the column unmoved, when the margin has room", () => {
+    expect(dockBand(column(400, 700), viewport(1600), room)).toEqual({
+      left: 1600 - 8 - 400,
+      width: 400,
+      slide: 0,
+    });
   });
-  it("narrows to the band between column and edge, down to the minimum", () => {
+  it("narrows to the margin before it moves the column", () => {
     // 1500 - 8 - (1100 + 8) = 384 wide.
-    expect(dockBand(column(400, 700), viewport(1500))).toEqual({ left: 1108, width: 384 });
+    expect(dockBand(column(400, 700), viewport(1500), room)).toEqual({
+      left: 1108,
+      width: 384,
+      slide: 0,
+    });
   });
-  it("is null when the band is narrower than the panel needs", () => {
-    const right = 400 + 700;
-    const tooNarrow = right + 8 + DOCK_MIN_WIDTH - 1 + 8;
-    expect(dockBand(column(400, 700), viewport(tooNarrow))).toBeNull();
-    expect(dockBand(null, viewport(1600))).toBeNull();
+  it("holds the column still wherever the panel fits at all", () => {
+    // 1436 - 8 - (1100 + 8) = 320, the minimum.
+    expect(dockBand(column(400, 700), viewport(1436), room)).toMatchObject({
+      width: DOCK_MIN_WIDTH,
+      slide: 0,
+    });
+  });
+  it("slides the column over when the margin is too narrow", () => {
+    // A 1280px window: 290 on each side, 274 of it usable; 86 more makes 360.
+    expect(dockBand(column(290, 700), viewport(1280), room)).toEqual({
+      left: 1280 - 8 - 360,
+      width: 360,
+      slide: 86,
+    });
+  });
+  it("never slides the column past its page inset, and gives up below the minimum", () => {
+    const at = (width: number) => dockBand(column((width - 700) / 2, 700), viewport(width), room);
+    // 700 of text, 16 before it, 8 + 8 around the panel.
+    const narrowest = 700 + 16 + 16 + DOCK_MIN_WIDTH;
+    expect(at(narrowest)).toMatchObject({ width: DOCK_MIN_WIDTH });
+    expect((narrowest - 700) / 2 - at(narrowest)!.slide).toBe(room.start);
+    expect(at(narrowest - 2)).toBeNull();
+    expect(dockBand(null, viewport(1600), room)).toBeNull();
   });
 });
 
@@ -121,5 +147,20 @@ describe("stepHighlight", () => {
   });
   it("never stops on an unplaced highlight", () => {
     expect(stepHighlight(list, "next", { currentId: "x", readingOffset: 0 })).toBe("a");
+  });
+});
+
+describe("the with-notes and slot filters", () => {
+  it("keeps highlights that have a note, and never article notes", () => {
+    const f = { ...NO_FILTERS, type: "with-notes" as const };
+    expect(entryMatches(hl(), f)).toBe(true);
+    expect(entryMatches(hl({ note: "  " }), f)).toBe(false);
+    expect(entryMatches(hl({ kind: "article-note" }), f)).toBe(false);
+  });
+  it("keeps highlights the slot matches", () => {
+    const f = { ...NO_FILTERS, slotId: "s2" };
+    expect(entryMatches(hl({ slotIds: ["s1", "s2"] }), f)).toBe(true);
+    expect(entryMatches(hl({ slotIds: ["s1"] }), f)).toBe(false);
+    expect(entryMatches(hl(), f)).toBe(false);
   });
 });

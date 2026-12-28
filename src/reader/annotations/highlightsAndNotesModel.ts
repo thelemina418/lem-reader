@@ -5,6 +5,7 @@
 // highlight highlight stepping lands on. No DOM, no React — every input is
 // passed in, so the rules are unit-testable without a layout engine.
 import { sameTag } from "../../ingestion/library/tagText";
+import { hasNoteContent } from "../../annotations/noteText";
 import { BLOCK_SEPARATOR } from "../../content/normalizeText";
 import { NOTE_EDITOR_EDGE_GUTTER, type ViewportRect } from "./notePlacement";
 
@@ -13,27 +14,54 @@ export const DOCK_MIN_WIDTH = 320;
 /** The docked panel's preferred width; it never grows past this. */
 export const DOCK_PREFERRED_WIDTH = 400;
 
+/** The width the text column slides to make for the panel, when the margin
+ *  alone gives less (it slides for less than this only at the window's end). */
+export const DOCK_SLIDE_WIDTH = 360;
+
 export interface DockBand {
   left: number;
   width: number;
+  /** How far the text column moves toward the left edge to make room. Its
+   *  width never changes, so nothing repaginates. 0 where the margin is
+   *  already wide enough. */
+  slide: number;
 }
 
-/** The inline-end margin band beside the visible reading column, or null
- *  when it is narrower than the panel needs (then the panel only ever opens
- *  as a sheet, and only when asked). Same band margin notes use. */
-export function dockBand(columnRect: DOMRect | null, viewport: ViewportRect): DockBand | null {
+/** What must stay clear beside the text column, in the band's pixel space. */
+export interface DockRoom {
+  /** Left of the column, once it has slid (its page inset). */
+  start: number;
+  /** Between the column and the panel (in pages, the next-page chevron). */
+  gap: number;
+}
+
+/** Where Highlights and notes docks beside the reading column, given the
+ *  column where it sits WITHOUT any slide; or null when even sliding the
+ *  column can't make the room (then the panel only ever opens as a sheet,
+ *  and only when asked). */
+export function dockBand(
+  columnRect: Pick<DOMRect, "left" | "right" | "width"> | null,
+  viewport: ViewportRect,
+  room: DockRoom,
+): DockBand | null {
   if (columnRect === null || columnRect.width <= 0) return null;
   const edge = NOTE_EDITOR_EDGE_GUTTER;
   const vpRight = viewport.left + viewport.width;
-  const band = vpRight - edge - (columnRect.right + edge);
-  if (band < DOCK_MIN_WIDTH) return null;
-  const width = Math.min(DOCK_PREFERRED_WIDTH, band);
-  // Hug the viewport's inline end: the space between column and panel stays
-  // open paper, so the text never butts against the panel.
-  return { left: vpRight - edge - width, width };
+  const margin = vpRight - edge - (columnRect.right + room.gap);
+  const maxSlide = Math.max(0, columnRect.left - viewport.left - room.start);
+  // Where the panel fits as things stand, the text holds still; only where it
+  // doesn't does the column move, and then far enough for a comfortable width.
+  const width =
+    margin >= DOCK_MIN_WIDTH
+      ? Math.min(DOCK_PREFERRED_WIDTH, margin)
+      : Math.min(DOCK_SLIDE_WIDTH, margin + maxSlide);
+  if (width < DOCK_MIN_WIDTH) return null;
+  // Hug the window's edge: any space left over stays open paper beside the
+  // column, so the text never butts against the panel.
+  return { left: vpRight - edge - width, width, slide: Math.max(0, width - margin) };
 }
 
-export type EntryType = "all" | "highlights" | "article-notes";
+export type EntryType = "all" | "highlights" | "with-notes" | "article-notes";
 
 export interface EntryFilters {
   /** Free-text search over quotes, notes and annotation tags. */
@@ -41,17 +69,26 @@ export interface EntryFilters {
   type: EntryType;
   /** One annotation tag, or null. Case-insensitive (sameTag). */
   tag: string | null;
+  /** One highlight slot (its id), or null: highlights that match it. */
+  slotId: string | null;
   /** Only highlights that couldn't be placed. */
   unplacedOnly: boolean;
 }
 
-export const NO_FILTERS: EntryFilters = { query: "", type: "all", tag: null, unplacedOnly: false };
+export const NO_FILTERS: EntryFilters = {
+  query: "",
+  type: "all",
+  tag: null,
+  slotId: null,
+  unplacedOnly: false,
+};
 
 export function filtersActive(filters: EntryFilters): boolean {
   return (
     filters.query.trim().length > 0 ||
     filters.type !== "all" ||
     filters.tag !== null ||
+    filters.slotId !== null ||
     filters.unplacedOnly
   );
 }
@@ -63,6 +100,8 @@ export interface SearchableEntry {
   quote: string;
   note: string;
   tags: readonly string[];
+  /** The slots the highlight matches (slotMatchesHighlight). */
+  slotIds?: readonly string[];
   unplaced: boolean;
 }
 
@@ -75,8 +114,11 @@ export function normalizeQuery(query: string): string {
  *  Notebook). The search haystack is the Notebook's: quote, note and tags. */
 export function entryMatches(entry: SearchableEntry, filters: EntryFilters): boolean {
   if (filters.type === "highlights" && entry.kind !== "highlight") return false;
+  if (filters.type === "with-notes" && (entry.kind !== "highlight" || !hasNoteContent(entry.note)))
+    return false;
   if (filters.type === "article-notes" && entry.kind !== "article-note") return false;
   if (filters.tag !== null && !entry.tags.some((t) => sameTag(t, filters.tag!))) return false;
+  if (filters.slotId !== null && !entry.slotIds?.includes(filters.slotId)) return false;
   if (filters.unplacedOnly && !entry.unplaced) return false;
   const q = normalizeQuery(filters.query);
   if (q.length > 0) {

@@ -113,7 +113,7 @@ test.describe("STATE-03 persist + reload (05-05)", () => {
 
     // The drawer count + entries match.
     await page.getByRole("button", { name: /^Highlights and notes/ }).click();
-    const entries = page.locator("dialog.annotations-drawer .drawer-list li");
+    const entries = page.locator(".hn-panel .drawer-list li");
     await expect(entries).toHaveCount(2);
   });
 
@@ -186,7 +186,7 @@ test.describe("STATE-03 persist + reload (05-05)", () => {
     // The drawer reflects exactly the one span record — the saved-location
     // behavior is unchanged for span-containing articles.
     await drawerTrigger(page).click();
-    const entries = page.locator("dialog.annotations-drawer .drawer-list li");
+    const entries = page.locator(".hn-panel .drawer-list li");
     await expect(entries).toHaveCount(1);
   });
 });

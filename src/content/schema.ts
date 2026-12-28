@@ -1511,6 +1511,10 @@ const ReaderSettingsObjectSchema = z.object({
   // blockStepping mould — an ADDITIVE OPTIONAL with no hydration default and
   // no schemaVersion bump; absence READS as closed. Kept LAST.
   highlightsAndNotesDocked: z.boolean().optional(),
+  // Whether Highlights and notes shortens its entries (CONTEXT.md
+  // "Highlights and notes"). A device setting in the blockStepping mould;
+  // absence READS as full text.
+  highlightsAndNotesCompact: z.boolean().optional(),
   // The reader bar's look (CONTEXT.md "Reader bar"): "page" sets the way
   // back, the title and the reading tools on the reading area's own ground;
   // "band" ("On a bar") keeps them on an enamel board under the header. A device setting

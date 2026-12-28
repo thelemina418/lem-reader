@@ -39,6 +39,7 @@ import {
   collectHighlightEntries,
   escapeMarkdownLine,
   orderSectionsByRecency,
+  quoteMarkdown,
   renderArticleHighlights,
   renderLibraryHighlights,
 } from "../../../src/portability/markdown";
@@ -599,5 +600,22 @@ describe("Plan 17-03: markdown export on effective (reader-owned) metadata", () 
       "article-ovr", // effective "Aardvark Renamed"
       "article-a", // effective "Article A"
     ]);
+  });
+});
+
+describe("quoteMarkdown (Shift+C)", () => {
+  it("quotes the passage with its paragraphs apart, its source, then the note", () => {
+    const article = sampleArticle();
+    const out = quoteMarkdown(
+      article,
+      { ...confidentHighlight, quote: { ...confidentHighlight.quote, exact: "One.\n# Two." } },
+      " Mine.\nTwo lines. ",
+    );
+    expect(out.startsWith("> One.\n>\n> \\# Two.\n>\n> — ")).toBe(true);
+    expect(out).toContain(`*${article.provenance.title}*`);
+    expect(out.endsWith("\n\nMine.\nTwo lines.")).toBe(true);
+  });
+  it("leaves the source out when the reading is unknown", () => {
+    expect(quoteMarkdown(null, confidentHighlight)).toBe(`> ${confidentHighlight.quote.exact}`);
   });
 });

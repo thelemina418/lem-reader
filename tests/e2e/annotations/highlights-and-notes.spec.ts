@@ -146,6 +146,7 @@ test("search narrows the rows and marks the match; Escape clears it first", asyn
     .split(/\s+/)
     .find((w) => w.length >= 5)!
     .replace(/[^\p{L}]/gu, "");
+  await panel(page).getByRole("button", { name: "Search", exact: true }).click();
   const search = panel(page).getByRole("searchbox", { name: "Search highlights and notes" });
   await search.fill(word);
   await expect(panel(page).locator(".hn-entry").first().locator(".hn-match").first()).toHaveText(
@@ -193,7 +194,7 @@ test("a too-narrow window hides it quietly; room brings it back", async ({ page 
   await threeHighlights(page);
   await drawerTrigger(page).click();
   await expect(panel(page)).toBeVisible();
-  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.setViewportSize({ width: 1000, height: 900 });
   await expect(panel(page)).toHaveCount(0);
   // Never turned into a sheet uninvited.
   await expect(page.locator("dialog.annotations-drawer")).not.toBeVisible();

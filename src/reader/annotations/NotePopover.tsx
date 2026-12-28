@@ -8,6 +8,7 @@ import { useHighlightOverlay } from "./HighlightOverlay";
 // adds the Copy action's clipboard derivation (the same verification gate;
 // paragraph breaks for multi-block spans).
 import { firstFragmentExcerpt, passagePlainText } from "../../annotations/excerpt";
+import { quoteMarkdown } from "../../portability/markdown";
 // Issue #175 — the shared mark-resolution helpers (the post-delete focus
 // target walk — the ONE copy, shared with HighlightControls).
 import {
@@ -912,19 +913,26 @@ export function NotePopover(): React.ReactElement | null {
     // outside a text field (note, tag input, slot name types as usual) and
     // never during the delete confirmation (only an explicit Delete answers
     // it, so a repeated D or Delete cannot confirm).
-    const plainKey =
+    const letterKey =
       !event.defaultPrevented &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
-      !event.shiftKey &&
       !isTextEntry(event.target) &&
       !isConfirmRef.current;
+    const plainKey = letterKey && !event.shiftKey;
     // Issue #261 — N goes to the note: shown if hidden (Add note's path),
     // focused, caret at the end; no "n" is typed.
     if (plainKey && (event.key === "n" || event.key === "N") && !isUnresolved) {
       event.preventDefault();
       revealNote();
+      return;
+    }
+    // Shift+C copies for a writing tool: the passage as a Markdown quotation
+    // with its source and note.
+    if (letterKey && event.shiftKey && event.key.toLowerCase() === "c" && !event.repeat) {
+      event.preventDefault();
+      void handleCopy("markdown");
       return;
     }
     // A slot's digit (a slot tap) and A / C / D / Delete press the very
@@ -1085,9 +1093,12 @@ export function NotePopover(): React.ReactElement | null {
    *  permission denied, engine rejection) shows the failure line with the
    *  next step — never a success claim. The dialog stays open either way;
    *  focus remains where the reader left it (the Copy button). */
-  const handleCopy = async (): Promise<void> => {
+  const handleCopy = async (format: "plain" | "markdown" = "plain"): Promise<void> => {
     if (!resolved) return;
-    const text = passagePlainText(resolved.record.quote.exact, article, resolved.resolvedPosition);
+    const text =
+      format === "markdown"
+        ? quoteMarkdown(article, resolved.record, noteText)
+        : passagePlainText(resolved.record.quote.exact, article, resolved.resolvedPosition);
     const attempt = ++copyAttemptRef.current;
     setCopyStatus({ phase: "idle", attempt });
     try {
@@ -1413,6 +1424,7 @@ export function NotePopover(): React.ReactElement | null {
                   compact
                   className="annotation-panel-copy"
                   shortcut="C"
+                  keyshortcuts="C Shift+C"
                   disabled={working}
                   onActivate={() => void handleCopy()}
                 />

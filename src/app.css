@@ -920,6 +920,10 @@ h6 {
    instead of only the article body (fixes fixture-list flush-edge gap). */
 main#main {
   padding-inline: var(--space-md);
+  /* ADR 0025 — room for the docked Highlights and notes: twice the slide on
+     the right moves the centered column left by the slide, its width
+     unchanged (useDockBand never slides past the inset on the left). */
+  padding-right: calc(var(--space-md) + 2 * var(--reading-slide));
   padding-block: var(--space-3xl);
 }
 /* Library opens close under the header: the product name now sits in the
@@ -2969,7 +2973,7 @@ dialog.reprocess-book.is-reviewing {
 .page-orientation-row {
   position: fixed;
   left: 0;
-  right: 0;
+  right: calc(2 * var(--reading-slide));
   bottom: calc(var(--ribbon-bottom) + (var(--space-2xl) - var(--touch)) / 2);
   display: flex;
   align-items: center;
@@ -3099,6 +3103,9 @@ body:has(.readaloud-bar--expanded) .page-orientation-row {
 }
 :root {
   --page-footer-compact-h: 24px;
+  /* ADR 0025 — set by useDockBand while Highlights and notes is docked. */
+  --reading-slide: 0px;
+  --dock-inset: 0px;
 }
 
 /* ── Quiet chevron buttons (D4-06 pointer path) ──────────────────────────── */
@@ -3126,7 +3133,8 @@ body:has(.readaloud-bar--expanded) .page-orientation-row {
   left: var(--space-sm);
 }
 .page-turn-next {
-  right: var(--space-sm);
+  /* Between the text and the docked Highlights and notes, never under it. */
+  right: max(var(--space-sm), calc(var(--dock-inset) + var(--space-xs)));
 }
 .page-turn:hover,
 .page-turn:focus-visible {
@@ -3148,6 +3156,10 @@ body:has(.readaloud-bar--expanded) .page-orientation-row {
 @media (min-width: 640px) {
   main#main.paginated-main {
     padding-inline: max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs)));
+    padding-right: calc(
+      max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs))) + 2 *
+        var(--reading-slide)
+    );
   }
 }
 @media (max-width: 639px) {
@@ -4259,9 +4271,8 @@ dialog.annotations-drawer[open] {
   font-weight: 700;
   color: var(--ink);
 }
-.hn-count,
-.hn-group-count {
-  margin-inline-start: var(--space-sm);
+.hn-count {
+  flex: none;
   font-family: var(--font-ui);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -4279,17 +4290,133 @@ dialog.annotations-drawer[open] {
   border-color: var(--brass);
 }
 
-/* ── Tools: search, type, tag chips ─────────────────────────────────────── */
+/* ── A book's chapter: what the list is showing ─────────────────────────── */
+.hn-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--touch);
+  padding: var(--space-xs) var(--space-md);
+  background: var(--surface);
+  border: 0;
+  border-block: 1px solid var(--hairline);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+}
+.hn-scope:hover .hn-scope-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hn-scope-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hn-scope > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-soft);
+}
+.hn-scope[aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+.hn-chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hn-chapter {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--space-sm) var(--space-md);
+  background: transparent;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+.hn-chapter:hover {
+  background: var(--surface);
+}
+.hn-chapter[data-empty] {
+  color: var(--ink-soft);
+}
+.hn-chapter[aria-current="true"] {
+  border-inline-start-color: var(--brass);
+  background: var(--surface);
+  font-weight: 700;
+}
+.hn-chapter-open {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ── Tools: types, search, slots and tags ───────────────────────────────── */
 .hn-tools {
   display: grid;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md) var(--space-md);
   border-block-end: 1px solid var(--hairline);
+}
+.hn-bar {
+  display: flex;
+  align-items: center;
+  padding-inline: var(--space-xs);
+}
+.hn-types {
+  display: flex;
+  flex: 1 1 auto;
+}
+/* Pressed is the lit label: the brass underline and weight, never color
+   alone. */
+.hn-type,
+.hn-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: var(--touch);
+  height: var(--touch);
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.hn-type:hover,
+.hn-tool:hover {
+  color: var(--ink);
+}
+.hn-type[aria-pressed="true"],
+.hn-tool[aria-pressed="true"],
+.hn-tool[aria-expanded="true"] {
+  color: var(--accent);
+  border-block-end-color: var(--brass);
+  font-weight: 700;
 }
 .hn-search {
   position: relative;
   display: flex;
   align-items: center;
+  margin: var(--space-xs) var(--space-md) var(--space-sm);
 }
 .hn-search-glyph {
   position: absolute;
@@ -4317,85 +4444,93 @@ dialog.annotations-drawer[open] {
   cursor: pointer;
 }
 
-/* The type filter: three boards on one rail; the chosen one is lit with the
-   brass underline (shape + aria-checked, never color alone). */
-.hn-types {
-  display: flex;
-  gap: var(--space-xs);
-  border-block-end: 1px solid var(--hairline);
-}
-.hn-type {
-  flex: 1 1 auto;
-  min-height: 40px;
-  padding: 0 var(--space-sm);
-  margin-block-end: -1px;
-  background: transparent;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  color: var(--ink-soft);
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.hn-type:hover {
-  color: var(--ink);
-}
-.hn-type[aria-checked="true"] {
-  color: var(--accent);
-  border-block-end-color: var(--brass);
-}
-
 .hn-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  gap: var(--space-sm) 6px;
+  padding: var(--space-sm) var(--space-md);
+  border-block-start: 1px solid var(--hairline);
 }
 .hn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   min-height: 32px;
   padding: 0 var(--space-sm);
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-align: start;
   cursor: pointer;
-  /* The hit area reaches 44px without fattening the chip. */
+  /* The hit area reaches past the chip without fattening it. */
   position: relative;
 }
 .hn-chip::after {
   content: "";
   position: absolute;
-  inset: -6px 0;
+  inset: -4px 0;
 }
 .hn-chip:hover {
   border-color: var(--brass);
 }
-.hn-chip[aria-pressed="true"] {
+.hn-chip[aria-pressed="true"],
+.hn-chip[data-active] {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
   color: var(--board-text);
   font-weight: 700;
 }
+.hn-chip-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.hn-chip-swatch > .highlight-color-swatch {
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+}
+.hn-chip-number {
+  position: relative;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
 .hn-chip-unplaced {
   border-style: dashed;
 }
-
-/* ── The scrolling list ─────────────────────────────────────────────────── */
-.hn-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
+/* Many tags scroll in their own few rows; the list keeps the panel. */
+.hn-tag-list {
+  padding-block-start: 0;
+  border-block-start: 0;
+  max-height: 136px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-md);
-  display: grid;
-  align-content: start;
-  gap: var(--space-lg);
+}
+
+/* ── The scrolling list, and its ticks ──────────────────────────────────── */
+.hn-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.hn-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--hairline) transparent;
 }
@@ -4403,78 +4538,128 @@ dialog.annotations-drawer[open] {
 .article-notes-head > h3 {
   margin: 0;
   font-family: var(--font-ui);
-  font-size: 13px;
-  line-height: 1.3;
+  font-size: 14px;
+  line-height: 1.35;
   font-weight: 700;
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
-  color: var(--ink-soft);
+  color: var(--ink);
 }
+/* A chapter's name stays in view while its highlights scroll by. */
 .hn-group-title {
-  margin-block-end: var(--space-sm);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface-raised);
+  border-block-end: 1px solid var(--hairline);
 }
-.hn-group-count {
-  font-size: 13px;
-  letter-spacing: 0;
+.hn-group + .hn-group > .hn-group-title {
+  border-block-start: 1px solid var(--hairline);
 }
 
 .hn-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
 }
-
-/* One entry: no card — rows are separated by space and a hairline between
-   peers, so the list reads as one calm column. */
 .hn-entry {
   position: relative;
-  padding-block: var(--space-sm);
+}
+.hn-entry + .hn-entry,
+.article-notes + .hn-list {
   border-block-start: 1px solid var(--hairline);
 }
-.hn-entry:first-child,
-.hn-entry[data-here="before"] {
-  border-block-start-color: transparent;
-}
-/* The entry the reader last moved to: a full brass border (shape, not a
-   tint) — the passage it names is the one marked in the reading. */
 .hn-entry-body {
-  border-radius: var(--radius-sm);
+  position: relative;
+  display: flex;
 }
+.hn-entry-body:hover {
+  background: var(--surface);
+}
+/* The entry the reader last moved to: paper and a full brass outline (shape,
+   not a tint). The passage it names is the one marked in the reading. */
 .hn-entry[aria-current="true"] > .hn-entry-body {
+  background: var(--surface);
   outline: 2px solid var(--brass);
   outline-offset: -2px;
-}
-.hn-entry[aria-current="true"] {
-  border-block-start-color: transparent;
-}
-.hn-entry[aria-current="true"] + .hn-entry {
-  border-block-start-color: transparent;
 }
 
 .hn-jump {
   display: grid;
-  gap: var(--space-xs);
-  width: 100%;
-  padding: var(--space-xs) var(--space-sm);
+  grid-template-columns: 22px minmax(0, 1fr) 16px;
+  gap: 10px;
+  align-items: start;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 12px 0 12px 12px;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
   color: inherit;
   text-align: start;
   cursor: pointer;
 }
-.hn-jump:hover:not(:disabled) .hn-quote-mark {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+.hn-jump:focus-visible {
+  outline-offset: -2px;
 }
 .hn-jump:disabled {
+  grid-template-columns: 22px minmax(0, 1fr);
   cursor: default;
 }
+.hn-go {
+  width: 16px;
+  height: 16px;
+  margin-block-start: 4px;
+  color: var(--accent);
+}
 
-/* The quote, as it was marked: Literata (it is prose), painted in its
-   highlight's own fill; the line clamp keeps a long passage to three. */
+/* A highlight's color, for its marker and its tick. The deep one is the same
+   hue at a weight a few pixels of it can be told apart by, on any theme. */
+.hn-slot,
+.hn-tick {
+  --hn-color: var(--highlight);
+  --hn-color-deep: oklch(from var(--hn-color) 0.62 calc(c * 1.7) h);
+}
+.hn-color-yellow {
+  --hn-color: var(--highlight-yellow);
+}
+.hn-color-green {
+  --hn-color: var(--highlight-green);
+}
+.hn-color-blue {
+  --hn-color: var(--highlight-blue);
+}
+.hn-color-pink {
+  --hn-color: var(--highlight-pink);
+}
+/* The marker: the slot's circle and number (a plain circle when the
+   highlight matches no slot). The quote itself carries no fill. */
+.hn-slot {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  margin-block-start: 1px;
+  background: var(--hn-color);
+  border: 1px solid var(--hn-color-deep);
+  border-radius: 50%;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.hn-slot[data-unplaced] {
+  background: transparent;
+  border-style: dashed;
+}
+.hn-text {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
 .hn-quote {
   font-family: var(--font-body);
   font-size: 16px;
@@ -4482,33 +4667,9 @@ dialog.annotations-drawer[open] {
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.hn-quote-mark {
-  background-color: var(--highlight);
-  border-radius: var(--radius-2xs);
-  padding-inline: 2px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-.hn-tint-yellow {
-  background-color: var(--highlight-yellow);
-}
-.hn-tint-green {
-  background-color: var(--highlight-green);
-}
-.hn-tint-blue {
-  background-color: var(--highlight-blue);
-}
-.hn-tint-pink {
-  background-color: var(--highlight-pink);
-}
-.hn-jump:disabled .hn-quote-mark {
-  background-color: transparent;
-  outline: 1px dashed var(--ink-soft);
-  outline-offset: 1px;
-}
 .hn-note {
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.45;
   color: var(--ink);
   white-space: pre-line;
@@ -4520,40 +4681,126 @@ dialog.annotations-drawer[open] {
   line-height: 1.45;
   color: var(--ink-soft);
 }
-.hn-clamp {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.hn-clamp[data-lines="3"] {
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
-.hn-clamp[data-lines="4"] {
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
-}
-.hn-entry[data-expanded] .hn-clamp {
-  display: block;
-  -webkit-line-clamp: unset;
-  line-clamp: none;
-  overflow: visible;
-}
-.hn-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-.hn-tag {
-  padding: 1px var(--space-sm);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
+.hn-meta {
   font-family: var(--font-ui);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--ink-soft);
 }
+.hn-on-page {
+  color: var(--accent);
+}
+.hn-meta > * + *::before {
+  content: " · ";
+  color: var(--ink-soft);
+}
+/* Shortened entries: two lines of the passage and one of the note, except
+   where the reader is. */
+.hn-inner[data-compact] .hn-entry:not([aria-current="true"]) :is(.hn-quote, .hn-note) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.hn-inner[data-compact] .hn-entry:not([aria-current="true"]) .hn-note {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.hn-actions {
+  position: relative;
+  display: grid;
+  align-content: start;
+  flex: none;
+  padding: 4px 4px 4px 0;
+}
+.hn-action {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.hn-action > svg {
+  width: 18px;
+  height: 18px;
+}
+.hn-action:hover {
+  color: var(--accent);
+}
+/* "Copied", over the entry for a moment: it takes no room. */
+.hn-copy-tip {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 100%;
+  padding: 3px var(--space-sm);
+  background: var(--board);
+  color: var(--board-text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hn-menu .btn.overflow-menu-item {
+  justify-content: space-between;
+  gap: var(--space-lg);
+}
+.hn-menu kbd {
+  color: var(--ink-soft);
+  font: 400 13px/1.4 var(--font-ui);
+}
+
+/* The ticks: evenly spaced from the top, closing up when there are many. */
+.hn-ticks {
+  display: flex;
+  flex: 0 0 26px;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding-block: var(--space-sm);
+  border-inline-start: 1px solid var(--hairline);
+  overflow: hidden;
+}
+.hn-tick-group {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.hn-tick {
+  position: relative;
+  flex: 0 1 14px;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.hn-tick::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(50% - 2px);
+  inset-inline-start: 5px;
+  width: 9px;
+  height: 4px;
+  background: var(--hn-color-deep);
+}
+.hn-tick[data-noted]::before {
+  width: 16px;
+}
+.hn-tick[data-on-page]::before {
+  outline: 1px solid var(--ink);
+  outline-offset: 1px;
+}
+
 /* Search matches, marked where they are — an underline and weight, so a
    match never reads as another highlight fill. */
 .hn-match {
@@ -4566,62 +4813,16 @@ dialog.annotations-drawer[open] {
   text-underline-offset: 3px;
 }
 
-/* The entry's foot: where it is, Show all, Open — one quiet line. */
-.hn-entry-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding-inline: var(--space-sm);
-  min-height: var(--touch);
-}
-.hn-on-page {
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
-  color: var(--accent);
-}
-.hn-more {
-  min-height: var(--touch);
-  padding: 0 var(--space-xs);
-  background: transparent;
-  border: 0;
-  color: var(--accent);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.hn-more[hidden] {
-  display: none;
-}
-.hn-entry-foot > .action-button-wrap {
-  margin-inline-start: auto;
-}
-/* The foot's action sits on the panel's mat board: no second board. */
-.hn-entry-foot .hn-action {
-  min-height: 36px;
-  background: transparent;
-  border-color: transparent;
-}
-.hn-entry-foot .hn-action:hover:not(:disabled) {
-  border-color: var(--brass);
-}
-
 /* "You are here": the reading position between entries — a brass rule
    with its name, the reading-room hall sign in miniature. */
 .hn-here {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin-block: 0 var(--space-sm);
+  padding-block: 6px;
   font-family: var(--font-ui);
   font-size: 13px;
   font-weight: 700;
-  letter-spacing: var(--label-tracking);
-  text-transform: uppercase;
   color: var(--accent);
 }
 .hn-here::before,
@@ -4633,12 +4834,9 @@ dialog.annotations-drawer[open] {
 .hn-here::before {
   flex: 0 0 var(--space-sm);
 }
-.hn-entry[data-here="after"] > .hn-here {
-  margin-block: var(--space-sm) 0;
-}
-
 .hn-no-match {
   margin: 0;
+  padding: var(--space-md);
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.45;
@@ -4675,6 +4873,7 @@ dialog.annotations-drawer[open] {
 
 /* ── Article notes, grouped ahead of the highlights ─────────────────────── */
 .article-notes {
+  padding: var(--space-xs) var(--space-md);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -4686,7 +4885,10 @@ dialog.annotations-drawer[open] {
 }
 .article-notes-add {
   min-height: 36px;
+  padding-inline: 0;
   background: transparent;
+  border-color: transparent;
+  color: var(--accent);
 }
 .article-notes .tag-entry {
   margin-block: var(--space-sm) 0;
@@ -4716,6 +4918,10 @@ dialog.annotations-drawer[open] {
   margin: var(--space-xs) 0 0;
   padding: 0;
   display: grid;
+}
+.hn-group > .article-note-list {
+  padding-inline: var(--space-sm);
+  border-block-end: 1px solid var(--hairline);
 }
 .article-note-list > li + li {
   border-block-start: 1px solid var(--hairline);
@@ -4783,9 +4989,15 @@ mark.highlight[data-located] {
   .hn-here::after {
     border-color: CanvasText;
   }
-  .hn-type[aria-checked="true"],
-  .hn-chip[aria-pressed="true"] {
+  .hn-type[aria-pressed="true"],
+  .hn-tool:is([aria-pressed="true"], [aria-expanded="true"]),
+  .hn-chip[aria-pressed="true"],
+  .hn-chapter[aria-current="true"] {
     border-color: Highlight;
+  }
+  .hn-slot,
+  .hn-tick::before {
+    forced-color-adjust: none;
   }
 }
 
@@ -7033,7 +7245,7 @@ main#main.book-main {
   position: fixed;
   bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
-  right: 0;
+  right: calc(2 * var(--reading-slide));
   margin: 0;
   text-align: center;
   z-index: var(--z-chrome); /* same chrome layer as the page indicator + chevrons */
@@ -7084,7 +7296,7 @@ main#main.book-main {
   position: fixed;
   bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
-  right: 0;
+  right: calc(2 * var(--reading-slide));
   width: fit-content;
   margin-inline: auto;
   z-index: var(--z-chrome); /* same chrome layer as the page indicator + chevrons */
@@ -7139,7 +7351,8 @@ main#main.book-main {
   /* Issue #196 — a Bottom ribbon owns the very edge; the bar sits above it. */
   bottom: calc(var(--space-xs) + var(--ribbon-bottom));
   left: 0;
-  right: 0;
+  /* Centered on what the docked Highlights and notes leaves free. */
+  right: var(--dock-inset);
   display: flex;
   justify-content: center;
   z-index: var(--z-chrome); /* same chrome layer as the page indicator + chevrons */
@@ -7724,10 +7937,17 @@ main:has(.readaloud-bar)
       );
     column-gap: 0;
     padding-inline: var(--space-md);
+    /* The title and tools follow the text when it makes room for the docked
+       Highlights and notes; the way back stays where it is. */
+    padding-right: calc(var(--space-md) + 2 * var(--reading-slide));
   }
   /* Paginated mode's inset (main#main.paginated-main at 640px+). */
   :root:has(main.paginated-main) .reader-bar[data-look="page"] {
     padding-inline: max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs)));
+    padding-right: calc(
+      max(var(--space-md), calc(var(--space-sm) + var(--touch) + var(--space-xs))) + 2 *
+        var(--reading-slide)
+    );
   }
   /* The way back never moves with the reading mode: the wider paginated
      inset keeps the column on the text, and this gives the difference back. */
@@ -7742,6 +7962,9 @@ main:has(.readaloud-bar)
      so the column stays centered on the text. */
   :root[data-full-page] .reader-bar[data-look="page"] {
     padding-inline: calc(var(--space-xs) + var(--touch) + var(--space-sm));
+    padding-right: calc(
+      var(--space-xs) + var(--touch) + var(--space-sm) + 2 * var(--reading-slide)
+    );
   }
   .reader-bar[data-look="page"] .reader-bar-way-back {
     container: reader-bar-way-back / inline-size;

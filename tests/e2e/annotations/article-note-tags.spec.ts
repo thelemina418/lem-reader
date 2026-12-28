@@ -25,7 +25,11 @@ import {
   drawerTrigger,
   modeToggle,
   waitForReadingSurface,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
+
+// The sheet: a docked panel stays open across the reloads below.
+test.use({ viewport: SHEET_VIEWPORT });
 import { makeArticle, seedRows } from "../portability/_portability";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form

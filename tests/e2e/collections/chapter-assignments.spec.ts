@@ -876,7 +876,7 @@ test.describe("Chapter assignments (issue #244)", () => {
     // The annotations drawer counts the same highlight (one badge, one
     // annotation — the assignment introduced no second identity).
     await page.getByRole("button", { name: /Highlights and notes/ }).click();
-    const drawer = page.locator("dialog.annotations-drawer");
+    const drawer = page.locator(".hn-panel");
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".drawer-entry")).toHaveCount(1);
     await page.keyboard.press("Escape");

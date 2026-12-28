@@ -17,6 +17,13 @@ We chose this because stable spatial orientation is Keepbook's core value: a pag
 - Deleting a highlight happens in the annotation panel again (with the in-place confirmation for noted highlights), not from a list button — reversing #175's Delete in the list: rows keep one secondary action, and the panel is reachable from the row.
 - Being non-modal, it is a labelled region with its own focus route (a key into it, F6 between it and the reading, Escape out), not a focus-trapping dialog.
 
-## Addendum: the column may slide to make room (decided 2026-12, not yet built)
+## Addendum: the column slides to make room (2026-12)
 
-At the default reading width the band is wide enough only from about 1,350px of window, so on a laptop the panel usually opened as the dimming sheet. The owner decided the text column may **slide toward the inline start** when the panel opens, down to about 1,100px of window. The column's width never changes, so nothing repaginates and no line breaks differently; only its position moves. This replaces "the reading column never moves" above. Narrowing the column stays rejected for the reason given there. See [Study and review](../specs/study-and-review.md).
+At the default reading width the band is wide enough only from about 1,350px of window, so on a laptop the panel usually opened as the dimming sheet. The owner decided the text column may **slide toward the left edge** while the panel is docked. The column's width never changes, so nothing repaginates and no line breaks differently; only its position moves. This replaces "the reading column never moves" above. Narrowing the column stays rejected for the reason given there.
+
+- It slides only as far as the panel needs, and never past the page's own inset. With the default measure that reaches down to about 1,060px of window in scrolling and 1,150px in pages, where the previous- and next-page buttons keep their places beside the text. Below that, the sheet.
+- The reader bar's title and tools, the page footer and the chapter links follow the text. The way back stays where it is.
+- The panel may browse a book's other chapters. Browsing never moves the reading; choosing an entry does.
+- D or Delete on a focused entry deletes it by the annotation panel's own rule (a noted highlight confirms in the panel). This softens the consequence above about deleting from the list: there is still no Delete button on an entry that can be located.
+
+See [Study and review](../specs/study-and-review.md).

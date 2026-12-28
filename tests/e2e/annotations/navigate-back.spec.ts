@@ -12,7 +12,10 @@ import {
   findFirstBlockWithText,
   drawerTrigger,
   switchMode,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
+
+test.use({ viewport: SHEET_VIEWPORT });
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 

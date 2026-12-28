@@ -187,6 +187,43 @@ export function mergeSlotTags(existing: readonly string[], incoming: readonly st
   return normalizeTags([...existing, ...incoming]);
 }
 
+/** The part of a highlight that says which slots it matches. */
+export interface SlotComparable {
+  tags?: readonly string[];
+  color?: HighlightColor;
+  customColor?: string;
+}
+
+function sameSlotColor(highlight: SlotComparable, slot: HighlightSlot): boolean {
+  const custom = activeCustomColor(slot);
+  return custom !== undefined || highlight.customColor !== undefined
+    ? custom === highlight.customColor
+    : slot.color === (highlight.color ?? "default");
+}
+
+/** Whether a slot's filter button in Highlights and notes keeps a highlight:
+ * by all the slot's tags, or by its color when it has none. */
+export function slotMatchesHighlight(highlight: SlotComparable, slot: HighlightSlot): boolean {
+  const tags = normalizeTags(slot.tags);
+  if (tags.length === 0) return sameSlotColor(highlight, slot);
+  const has = new Set((highlight.tags ?? []).map((t) => t.toLowerCase()));
+  return tags.every((t) => has.has(t.toLowerCase()));
+}
+
+/** The slot a highlight looks like, for its number in the list: same color
+ * and all the slot's tags, the most specific slot first. -1 when none. */
+export function highlightSlotIndex(
+  highlight: SlotComparable,
+  slots: readonly HighlightSlot[],
+): number {
+  let best = -1;
+  slots.forEach((slot, i) => {
+    if (!sameSlotColor(highlight, slot) || !slotMatchesHighlight(highlight, slot)) return;
+    if (best === -1 || slot.tags.length > slots[best]!.tags.length) best = i;
+  });
+  return best;
+}
+
 /** Applying a slot's tag result. When the highlight still clearly carries one
  * other slot (exactly one slot has its color AND all of that slot's tags are on
  * it), that slot's tags leave with it; every other tag stays. When several
@@ -200,12 +237,9 @@ export function swapSlotTags(
   const has = new Set(highlight.tags.map((t) => t.toLowerCase()));
   const carried = slots.filter((s) => {
     const tags = normalizeTags(s.tags);
-    const custom = activeCustomColor(s);
-    const sameColor =
-      custom !== undefined || highlight.customColor !== undefined
-        ? custom === highlight.customColor
-        : s.color === highlight.color;
-    return sameColor && tags.length > 0 && tags.every((t) => has.has(t.toLowerCase()));
+    return (
+      sameSlotColor(highlight, s) && tags.length > 0 && tags.every((t) => has.has(t.toLowerCase()))
+    );
   });
   const old = carried.length === 1 && carried[0]!.id !== slot.id ? carried[0]! : null;
   const leaving = new Set(normalizeTags(old?.tags ?? []).map((t) => t.toLowerCase()));

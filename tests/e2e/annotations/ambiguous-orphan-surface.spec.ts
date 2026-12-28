@@ -10,7 +10,10 @@ import {
   openArticle,
   drawerTrigger,
   announcementRegion,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
+
+test.use({ viewport: SHEET_VIEWPORT });
 import type { Page } from "@playwright/test";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
