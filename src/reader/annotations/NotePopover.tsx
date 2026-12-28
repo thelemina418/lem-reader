@@ -8,6 +8,7 @@ import { useHighlightOverlay } from "./HighlightOverlay";
 // adds the Copy action's clipboard derivation (the same verification gate;
 // paragraph breaks for multi-block spans).
 import { firstFragmentExcerpt, passagePlainText } from "../../annotations/excerpt";
+import { quoteText } from "../../annotations/skips";
 import { quoteMarkdown } from "../../portability/markdown";
 // Issue #175 — the shared mark-resolution helpers (the post-delete focus
 // target walk — the ONE copy, shared with HighlightControls).
@@ -375,7 +376,10 @@ export function NotePopover(): React.ReactElement | null {
   // stored quote via the shared pure helper — cap unchanged (200). It feeds
   // the accessible description of the dialog and of the inline delete
   // confirmation (visually hidden).
-  const excerpt = firstFragmentExcerpt(resolved?.record.quote.exact ?? "", EXCERPT_MAX_CHARS);
+  const excerpt = firstFragmentExcerpt(
+    resolved ? quoteText(resolved.record) : "",
+    EXCERPT_MAX_CHARS,
+  );
   const isUnresolved = resolved?.status === "ambiguous" || resolved?.status === "orphan";
 
   useLayoutEffect(() => {
@@ -1098,7 +1102,7 @@ export function NotePopover(): React.ReactElement | null {
     const text =
       format === "markdown"
         ? quoteMarkdown(article, resolved.record, noteText)
-        : passagePlainText(resolved.record.quote.exact, article, resolved.resolvedPosition);
+        : passagePlainText(resolved.record, article, resolved.resolvedPosition);
     const attempt = ++copyAttemptRef.current;
     setCopyStatus({ phase: "idle", attempt });
     try {

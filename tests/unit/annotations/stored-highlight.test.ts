@@ -12,7 +12,7 @@ import { applyCorrections, splitCorrection } from "../../../src/content/correcti
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
 import {
   resolveStoredHighlight,
-  wordsUnchanged,
+  exactMatchOnly,
   type StoredHighlightAnchor,
 } from "../../../src/annotations/storedHighlight";
 import { textIdOf, textStamp } from "../../../src/content/sameText";
@@ -104,7 +104,7 @@ describe("#144 — a highlight from another device's ingest", () => {
     });
     expect(textIdOf(other)).not.toBe(textIdOf(original));
     const record = { ...highlightOn(other, "before the fog"), textId: textIdOf(other) };
-    expect(wordsUnchanged(original, record)).toBe(false);
+    expect(exactMatchOnly(original, record)).toBe(false);
     expect(resolveStoredHighlight(original, record)).not.toBe("orphan");
   });
 });

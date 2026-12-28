@@ -93,10 +93,10 @@ describe("Highlight adjusting — provider + persistence (issue #258)", () => {
     act(() => void api().beginAdjusting("hl-a"));
     expect(api().adjusting).toMatchObject({
       id: "hl-a",
-      original: { start: 4, end: 7 },
+      original: { extent: { start: 4, end: 7 }, skips: [] },
       limits: { lower: 0, upper: 19 },
     });
-    act(() => api().setAdjustingExtent({ start: 4, end: 13 }));
+    act(() => api().setAdjustingPassage({ extent: { start: 4, end: 13 }, skips: [] }));
     expect(shown(api(), "hl-a").resolvedPosition).toEqual({ start: 4, end: 13 });
     // The stored record is untouched until Done.
     expect(shown(api(), "hl-a").record.position).toEqual({ start: 4, end: 7 });
@@ -105,7 +105,7 @@ describe("Highlight adjusting — provider + persistence (issue #258)", () => {
   it("cancel restores the original exactly and writes nothing", async () => {
     const { api, onStatusAnnounce } = await mount();
     act(() => void api().beginAdjusting("hl-a"));
-    act(() => api().setAdjustingExtent({ start: 0, end: 13 }));
+    act(() => api().setAdjustingPassage({ extent: { start: 0, end: 13 }, skips: [] }));
     act(() => api().cancelAdjusting());
     expect(api().adjusting).toBeNull();
     expect(shown(api(), "hl-a").resolvedPosition).toEqual({ start: 4, end: 7 });
@@ -116,7 +116,7 @@ describe("Highlight adjusting — provider + persistence (issue #258)", () => {
   it("Done persists the same highlight with only its passage changed", async () => {
     const { api } = await mount();
     act(() => void api().beginAdjusting("hl-a"));
-    act(() => api().setAdjustingExtent({ start: 0, end: 13 }));
+    act(() => api().setAdjustingPassage({ extent: { start: 0, end: 13 }, skips: [] }));
     await act(async () => void (await api().finishAdjusting()));
     expect(saveHighlight).toHaveBeenCalledTimes(1);
     const written = vi.mocked(saveHighlight).mock.calls[0]![0];
@@ -145,7 +145,7 @@ describe("Highlight adjusting — provider + persistence (issue #258)", () => {
     vi.mocked(saveHighlight).mockRejectedValueOnce(new Error("quota"));
     const { api, onStatusAnnounce } = await mount();
     act(() => void api().beginAdjusting("hl-a"));
-    act(() => api().setAdjustingExtent({ start: 0, end: 13 }));
+    act(() => api().setAdjustingPassage({ extent: { start: 0, end: 13 }, skips: [] }));
     let ok = true;
     await act(async () => {
       ok = await api().finishAdjusting();
@@ -159,7 +159,7 @@ describe("Highlight adjusting — provider + persistence (issue #258)", () => {
   it("a new selection over the live extent is refused as overlap", async () => {
     const { api } = await mount();
     act(() => void api().beginAdjusting("hl-a"));
-    act(() => api().setAdjustingExtent({ start: 4, end: 13 }));
+    act(() => api().setAdjustingPassage({ extent: { start: 4, end: 13 }, skips: [] }));
     const result = await api().createHighlightAt({ blockIndex: 0, start: 8, end: 13 });
     expect(result).toEqual({ ok: false, reason: "overlap" });
   });

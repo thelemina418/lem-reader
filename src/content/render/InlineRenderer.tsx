@@ -134,6 +134,25 @@ function highlightAriaLabel(slice: HighlightSlice): string {
   });
 }
 
+/** A highlight's skipped section (CONTEXT.md): the words read on as plain
+ *  text, tied to the passage on either side by a dotted line. Not part of the
+ *  highlight, so not its <mark>, and it opens nothing. */
+export function SkippedSection({
+  highlightId,
+  index,
+  children,
+}: {
+  highlightId: string;
+  index: number;
+  children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <span className="highlight-skip" data-skipped-in={highlightId} data-skip-index={index}>
+      {children}
+    </span>
+  );
+}
+
 export function InlineList({
   runs,
   highlightSlices,
@@ -192,6 +211,13 @@ export function InlineList({
             <SpokenMark key={i} kind={spokenKind}>
               {slice.runs.map((r, j) => run(r, j))}
             </SpokenMark>
+          );
+        }
+        if (slice.skip !== undefined) {
+          return (
+            <SkippedSection key={i} highlightId={slice.highlightId} index={slice.skip}>
+              {slice.runs.map((r, j) => run(r, j))}
+            </SkippedSection>
           );
         }
         // Highlighted slice — wrap in <mark class="highlight">. The modifiers

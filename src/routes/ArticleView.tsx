@@ -4232,7 +4232,7 @@ export function ArticleView({
       await navigator.clipboard.writeText(
         format === "markdown"
           ? quoteMarkdown(source, h.record, h.note?.text)
-          : passagePlainText(h.record.quote.exact, source ?? undefined, h.resolvedPosition),
+          : passagePlainText(h.record, source ?? undefined, h.resolvedPosition),
       );
       setAnnotationAnnouncement(format === "markdown" ? "Copied as Markdown." : COPY_OK_COPY);
       return true;

@@ -546,6 +546,7 @@ function sliceHighlightsForEntry(
         // too (same visual-only discipline; the tint was derived at the
         // mapping site against the active theme).
         ...(h.customColor !== undefined ? { customColor: h.customColor, tint: h.tint } : {}),
+        ...(h.skip !== undefined ? { skip: h.skip } : {}),
       });
     }
   }
@@ -583,7 +584,7 @@ export { claimCodeSegmentsFirstOccurrence as _test_claimCodeSegmentsFirstOccurre
  */
 function claimSlicesFirstOccurrence(slices: readonly HighlightSlice[], seen: Set<string>): void {
   for (const slice of slices) {
-    if (slice.highlightId === null) continue;
+    if (slice.highlightId === null || slice.skip !== undefined) continue;
     if (seen.has(slice.highlightId)) {
       slice.isFirst = false;
     } else {
@@ -623,7 +624,7 @@ function claimCodeSegmentsFirstOccurrence(
   seen: Set<string>,
 ): void {
   for (const segment of segments) {
-    if (segment.entry === null) continue;
+    if (segment.entry === null || segment.entry.skip !== undefined) continue;
     if (seen.has(segment.entry.id)) {
       segment.isFirst = false;
     } else {

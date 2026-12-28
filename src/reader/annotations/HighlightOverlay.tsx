@@ -52,8 +52,9 @@ import { captureSelection } from "../../annotations/capture";
 import type { CaptureResult } from "../../annotations/capture";
 import { rangesOverlap } from "../../annotations/overlap";
 // Issue #258 — Highlight adjusting's bounds (region + neighbors).
-import { adjustLimits } from "../../annotations/adjust";
-import type { AdjustLimits } from "../../annotations/adjust";
+import { adjustLimits, samePassage } from "../../annotations/adjust";
+import type { AdjustLimits, AdjustPassage } from "../../annotations/adjust";
+import { resolvedSkips } from "../../annotations/skips";
 // Issue #195 — the slot→creation-payload type threaded from the creation
 // routes (ordinary routes pass the explicit default slot; a slot activation
 // passes that slot).
@@ -127,14 +128,14 @@ export interface ControlsRequest {
 
 /**
  * Issue #258 — one Highlight adjusting session (CONTEXT.md). `original` is
- * the passage when adjusting began (Escape restores it exactly); `extent`
- * is the passage as the handles have it now; `limits` bound every move
+ * the passage when adjusting began (Escape restores it exactly); `passage`
+ * is the passage as the handles have it now, skipped sections included; `limits` bound every move
  * (the highlight's region, narrowed to its neighbors — adjust.ts).
  */
 export interface AdjustingSession {
   id: string;
-  original: TextPositionSelector;
-  extent: TextPositionSelector;
+  original: AdjustPassage;
+  passage: AdjustPassage;
   limits: AdjustLimits;
 }
 
@@ -289,9 +290,9 @@ export interface HighlightOverlayValue {
   /** Begin adjusting a placed highlight (Adjust in the annotation panel).
    * Returns false when it has no confident passage to adjust. */
   beginAdjusting: (id: string) => boolean;
-  /** Move the session's live extent (the handles; already rule-checked). */
-  setAdjustingExtent: (extent: TextPositionSelector) => void;
-  /** Done: persist the live extent (no write when unchanged) and end the
+  /** Reshape the session's live passage (the handles; already rule-checked). */
+  setAdjustingPassage: (passage: AdjustPassage) => void;
+  /** Done: persist the live passage (no write when unchanged) and end the
    * session. Resolves false when the write failed — the highlight is back
    * at its original passage (the commitHighlightEdit rollback). */
   finishAdjusting: () => Promise<boolean>;
@@ -426,7 +427,13 @@ export function HighlightOverlayProvider({
   const shownHighlights = useMemo(() => {
     if (adjusting === null) return state.highlights;
     return state.highlights.map((h) =>
-      h.record.id === adjusting.id ? { ...h, resolvedPosition: adjusting.extent } : h,
+      h.record.id === adjusting.id
+        ? {
+            ...h,
+            resolvedPosition: adjusting.passage.extent,
+            liveSkips: adjusting.passage.skips,
+          }
+        : h,
     );
   }, [state.highlights, adjusting]);
 
@@ -606,16 +613,16 @@ export function HighlightOverlayProvider({
       setAdjusting({
         article,
         id,
-        original: position,
-        extent: position,
+        original: { extent: position, skips: resolvedSkips(target) },
+        passage: { extent: position, skips: resolvedSkips(target) },
         limits: adjustLimits(article, position, others),
       });
       return true;
     },
     [article, state.highlights],
   );
-  const setAdjustingExtent = useCallback((extent: TextPositionSelector): void => {
-    setAdjusting((prev) => (prev === null ? prev : { ...prev, extent }));
+  const setAdjustingPassage = useCallback((passage: AdjustPassage): void => {
+    setAdjusting((prev) => (prev === null ? prev : { ...prev, passage }));
   }, []);
   const cancelAdjusting = useCallback((): void => {
     if (adjustingRef.current === null) return;
@@ -632,9 +639,7 @@ export function HighlightOverlayProvider({
   const finishAdjusting = useCallback(async (): Promise<boolean> => {
     const session = adjustingRef.current;
     if (session === null) return true;
-    const changed =
-      session.extent.start !== session.original.start ||
-      session.extent.end !== session.original.end;
+    const changed = !samePassage(session.passage, session.original);
     // Ending first keeps the shown list on the optimistic record (no frame
     // where the draft and the saved passage disagree).
     setAdjusting(null);
@@ -643,7 +648,7 @@ export function HighlightOverlayProvider({
       return true;
     }
     try {
-      await adjustHighlight(session.id, session.extent);
+      await adjustHighlight(session.id, session.passage.extent, session.passage.skips);
       onStatusAnnounceRef.current?.(ADJUST_SAVED_COPY);
       return true;
     } catch {
@@ -681,7 +686,7 @@ export function HighlightOverlayProvider({
       setConfirmDeleteFor,
       adjusting,
       beginAdjusting,
-      setAdjustingExtent,
+      setAdjustingPassage,
       finishAdjusting,
       cancelAdjusting,
       adjustAvailable,
@@ -694,7 +699,7 @@ export function HighlightOverlayProvider({
       shownHighlights,
       adjusting,
       beginAdjusting,
-      setAdjustingExtent,
+      setAdjustingPassage,
       finishAdjusting,
       cancelAdjusting,
       adjustAvailable,

@@ -1769,6 +1769,16 @@ export const HighlightRecordSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
+  // Skipped sections (CONTEXT.md): stretches inside the passage that aren't
+  // part of it, as grapheme offsets into `quote.exact`, in order and apart.
+  // Absent when there are none.
+  skips: z
+    .array(TextPositionSelectorSchema)
+    .min(1)
+    .refine((skips) =>
+      skips.every((s, i) => s.end > s.start && s.start > (i === 0 ? 0 : skips[i - 1]!.end)),
+    )
+    .optional(),
 });
 export type HighlightRecord = z.infer<typeof HighlightRecordSchema>;
 

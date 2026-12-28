@@ -64,8 +64,9 @@
 //     rendering plans (10-02) render it as React text children — never raw
 //     HTML (react/no-danger + lint:no-danger enforced repo-wide).
 import { resolveQuoteSelectorInText } from "../../annotations/resolution";
+import { quoteText } from "../../annotations/skips";
 import { isHiddenByCorrections } from "../../content/corrections/engine";
-import { wordsUnchanged } from "../../annotations/storedHighlight";
+import { exactMatchOnly } from "../../annotations/storedHighlight";
 import { articleGraphemeIndex, shareGraphemeIndex } from "../../content/normalizeText";
 import { articleContentKey } from "../../content/textLengthMemo";
 import { isCorrectedArticle, textStamp } from "../../content/sameText";
@@ -231,7 +232,7 @@ export function entryCreatedAt(entry: ReviewEntry): string {
  * article notes. Rendered text only — never markup (T-10-01b). */
 function entryHaystack(entry: ReviewEntry): string {
   if (entry.kind === "highlight") {
-    return [entry.highlight.quote.exact, entry.note?.text ?? "", ...(entry.highlight.tags ?? [])]
+    return [quoteText(entry.highlight), entry.note?.text ?? "", ...(entry.highlight.tags ?? [])]
       .join(" ")
       .toLowerCase();
   }
@@ -403,8 +404,8 @@ function metadataOf(article: CanonicalArticle): string {
 
 function anchorKey(h: HighlightRecord): string {
   // Everything classifyHighlight reads of the record: the article it joins,
-  // the quote, the position hint, and its text stamp (wordsUnchanged).
-  return JSON.stringify([h.articleId, h.quote, h.position, textStamp(h)]);
+  // the quote, the position hint, and its text stamp (exactMatchOnly).
+  return JSON.stringify([h.articleId, h.quote, h.position, textStamp(h), h.skips]);
 }
 
 const sameRecord = (a: object | undefined, b: object | undefined): boolean =>
@@ -417,7 +418,7 @@ function classifyHighlight(
 ): { status: ConfidenceValue; resolvedPosition?: TextPositionSelector } {
   // Spec #68 — the reader's rule (src/annotations/storedHighlight.ts):
   // never re-attached by the loose fallback across a corrected boundary.
-  const exactOnly = wordsUnchanged(article, highlight);
+  const exactOnly = exactMatchOnly(article, highlight);
   const resolved = resolveQuoteSelectorInText(
     articleGraphemeIndex(article).clusters,
     highlight.quote,

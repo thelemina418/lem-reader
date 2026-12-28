@@ -7,6 +7,7 @@ import { articleGraphemeIndex } from "../../../../src/content/normalizeText";
 import {
   blocksForPage,
   buildPageText,
+  keptOnPage,
   matchSelection,
   offsetForPage,
   pageAtOffset,
@@ -100,6 +101,33 @@ describe("placing an existing highlight on its page", () => {
     expect(placeOnPage(texts, 2, "The")).toBeNull();
     expect(placeOnPage(texts, 2, "salt marsh")).toBeNull();
     expect(placeOnPage(texts, 7, "runs")).toBeNull();
+  });
+});
+
+describe("a highlight's skipped sections on its printed page", () => {
+  const line = pdfArticle([p("The river runs past the town and on.")]);
+  // The PDF breaks the same words over two lines.
+  const page = buildPageText([
+    { str: "The river  runs past", hasEOL: true },
+    { str: "the town and on." },
+  ]);
+  const draw = (skips: { start: number; end: number }[]) =>
+    keptOnPage(page, { start: 0, end: page.text.length }, line, { start: 0, end: 36 }, skips).map(
+      (span) => page.text.slice(span.start, span.end),
+    );
+
+  it("fills only the kept words", () => {
+    expect(draw([{ start: 10, end: 19 }])).toEqual(["The river", "the town and on."]);
+    expect(
+      draw([
+        { start: 4, end: 9 },
+        { start: 24, end: 28 },
+      ]),
+    ).toEqual(["The", "runs past the", "and on."]);
+  });
+
+  it("fills the whole placement without any", () => {
+    expect(draw([])).toEqual([page.text]);
   });
 });
 

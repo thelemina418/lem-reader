@@ -70,6 +70,7 @@ export interface HighlightRecordRow {
   tags?: string[];
   color?: HighlightColor;
   customColor?: string;
+  skips?: { start: number; end: number }[];
 }
 
 /** Shape of a row in the `notes` store (Phase 5 — ANNO-02, STATE-03).

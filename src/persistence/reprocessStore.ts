@@ -45,6 +45,7 @@
 //     longer corresponds are disclosed and need explicit acceptance.
 //   - Image assets (embed card thumbnails included) are replaced together
 //     with the article.
+import { resolveQuoteSelectorExact } from "../annotations/resolution";
 import {
   ArticleSchema,
   BookSchema,
@@ -394,7 +395,9 @@ async function planRevision(
   for (const row of await everyRevision(db.highlights, articleId).toArray()) {
     const parsed = HighlightRecordSchema.safeParse(row);
     if (!parsed.success) continue;
-    const resolved = resolveQuoteSelector(shownAfter, parsed.data.quote, parsed.data.position);
+    const resolved = parsed.data.skips
+      ? resolveQuoteSelectorExact(shownAfter, parsed.data.quote)
+      : resolveQuoteSelector(shownAfter, parsed.data.quote, parsed.data.position);
     highlights.push({
       highlightId: parsed.data.id,
       exact: parsed.data.quote.exact,
@@ -696,7 +699,8 @@ const passagesOf = (article: CanonicalArticle): Set<string> =>
 /** Issue #237 — the one chapter, other than the highlight's own, that now
  * holds its text: among the chapters sharing a passage with the text the
  * highlight was made on (`fromPassages`), exactly one must find it
- * confidently (resolveQuoteSelector, the rule planRevision uses). Found in
+ * confidently (the rule planRevision uses; `exactOnly` for a highlight with
+ * skipped sections). Found in
  * none or in several, it does not move. */
 interface ReceivingChapter {
   chapter: ShownChapter;
@@ -709,13 +713,16 @@ function receivingChapter(
   fromPassages: ReadonlySet<string>,
   chapters: readonly ShownChapter[],
   quote: HighlightRecord["quote"],
+  exactOnly = false,
 ): ReceivingChapter | null {
   if (quote.exact === "") return null;
   let found: ReceivingChapter | null = null;
   for (const chapter of chapters) {
     if (chapter.articleId === fromId) continue;
     if (![...chapter.passages].some((text) => fromPassages.has(text))) continue;
-    const resolved = resolveQuoteSelector(chapter.shown, quote);
+    const resolved = exactOnly
+      ? resolveQuoteSelectorExact(chapter.shown, quote)
+      : resolveQuoteSelector(chapter.shown, quote);
     if (typeof resolved === "string") continue;
     if (found !== null) return null;
     found = { chapter, position: resolved };
@@ -935,7 +942,13 @@ export async function previewBookReprocess(
       // chapter, counted among the highlights a removed chapter takes.
       const parsed = HighlightRecordSchema.safeParse(row);
       if (!parsed.success) continue;
-      const home = receivingChapter(fromId, fromPassages, shownChapters, parsed.data.quote);
+      const home = receivingChapter(
+        fromId,
+        fromPassages,
+        shownChapters,
+        parsed.data.quote,
+        parsed.data.skips !== undefined,
+      );
       if (home === null) continue;
       highlightsMoved.push({
         highlightId: parsed.data.id,

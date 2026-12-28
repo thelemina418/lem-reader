@@ -78,6 +78,8 @@ describe("firstFragmentExcerpt — D19-10 excerpt honesty", () => {
   });
 });
 
+const stored = (exact: string) => ({ quote: { prefix: "", exact, suffix: "" } });
+
 function displayBlocks(blocks: Block[], exact?: string): string {
   const article = ArticleSchema.parse({
     id: "quote-display",
@@ -93,7 +95,7 @@ function displayBlocks(blocks: Block[], exact?: string): string {
   const text = normalizeText(article);
   const quote = exact ?? text;
   const start = graphemeClusters(text.slice(0, text.indexOf(quote)), "en").length;
-  return fullQuoteDisplay(quote, article, {
+  return fullQuoteDisplay(stored(quote), article, {
     start,
     end: start + graphemeClusters(quote, "en").length,
   });
@@ -176,14 +178,14 @@ describe("fullQuoteDisplay — the review row's full-span display", () => {
       },
       blocks: [{ kind: "paragraph", content: [{ text: "changed" }] }],
     });
-    expect(fullQuoteDisplay("one\ntwo", article, { start: 0, end: 7 })).toBe("one\ntwo");
+    expect(fullQuoteDisplay(stored("one\ntwo"), article, { start: 0, end: 7 })).toBe("one\ntwo");
   });
 
   it("preserves uncertain or article-less quotes without guessing boundaries", () => {
-    expect(fullQuoteDisplay("one\ntwo")).toBe("one\ntwo");
+    expect(fullQuoteDisplay(stored("one\ntwo"))).toBe("one\ntwo");
   });
 
   it("never invents content for an empty exact (returns empty)", () => {
-    expect(fullQuoteDisplay("")).toBe("");
+    expect(fullQuoteDisplay(stored(""))).toBe("");
   });
 });

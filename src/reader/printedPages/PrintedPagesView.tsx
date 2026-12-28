@@ -28,11 +28,13 @@ import { getKeptFile } from "../../persistence/keptFilesStore";
 import { turnOnPrintedPages, type PrintedPagesOwner } from "../../persistence/printedPagesStore";
 import { StatusRegion } from "../../ui/StatusRegion";
 import { useHighlightOverlay } from "../annotations/HighlightOverlay";
+import { resolvedSkips } from "../../annotations/skips";
 import { keyIsTaken } from "../readerKeys";
 import {
   blockAtOffset,
   blocksForPage,
   buildPageText,
+  keptOnPage,
   matchSelection,
   offsetForPage,
   pageAtOffset,
@@ -418,16 +420,23 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
       for (const h of overlay.highlights) {
         const where = placements.placed.get(h.record.id);
         if (!where || where.page !== clampedPage) continue;
-        for (const [piece, ranges] of pieceRanges(pageText, where.start, where.end)) {
-          const list = out.get(piece) ?? [];
-          for (const [start, end] of ranges) {
-            list.push({ start, end, id: h.record.id, color: h.record.color ?? "default" });
+        // Skipped sections stay unfilled here too (skips.ts).
+        const kept =
+          article && h.resolvedPosition
+            ? keptOnPage(pageText, where, article, h.resolvedPosition, resolvedSkips(h))
+            : [where];
+        for (const span of kept) {
+          for (const [piece, ranges] of pieceRanges(pageText, span.start, span.end)) {
+            const list = out.get(piece) ?? [];
+            for (const [start, end] of ranges) {
+              list.push({ start, end, id: h.record.id, color: h.record.color ?? "default" });
+            }
+            out.set(piece, list);
           }
-          out.set(piece, list);
         }
       }
       return out;
-    }, [pageText, overlay.highlights, placements.placed, clampedPage]);
+    }, [pageText, overlay.highlights, placements.placed, clampedPage, article]);
     useLayoutEffect(() => {
       const layer = textLayerRef.current;
       if (!layer || !layout || scale === null) return;

@@ -3376,6 +3376,13 @@ mark.highlight:focus-visible {
   outline-offset: 2px;
 }
 
+/* Skipped sections (CONTEXT.md): the words between two stretches of one
+   highlight, unfilled, with a dotted line tying them to it. */
+.highlight-skip {
+  text-decoration: underline dotted 1px var(--ink-soft);
+  text-underline-offset: 0.25em;
+}
+
 /* Issue #118 — the named-color modifiers: one token per name per theme
    (D5-14's ≥ 4.5:1 ink-on-fill contract extended to every named fill —
    pinned by highlight-color-contrast.test.ts). RULE ORDER MATTERS: these
@@ -11339,6 +11346,12 @@ dialog.reprocess-book {
 .adjust-handle--end .adjust-handle-grip {
   top: 100%;
 }
+/* A skipped section's handles: hollow, so they never read as the highlight's
+ * own ends. */
+.adjust-handle--skip .adjust-handle-grip {
+  background: var(--surface);
+  border: 2px solid var(--accent-strong);
+}
 /* An end not on the visible page: its handle waits at the page's corner on
  * its side, quieter, still focusable and movable from the keyboard. */
 .adjust-handle--off-page {
@@ -11373,5 +11386,9 @@ dialog.reprocess-book {
   .adjust-handle,
   .adjust-handle-grip {
     background: Highlight;
+  }
+  .adjust-handle--skip .adjust-handle-grip {
+    background: Canvas;
+    border-color: Highlight;
   }
 }

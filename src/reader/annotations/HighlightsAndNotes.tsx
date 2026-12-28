@@ -28,6 +28,7 @@ import {
 } from "react";
 import type { ArticleNote } from "../../persistence/articleNotesStore";
 import { hasNoteContent } from "../../annotations/noteText";
+import { quoteText } from "../../annotations/skips";
 import type { HighlightSlot } from "../../content/schema";
 import {
   highlightSlotIndex,
@@ -403,7 +404,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
           entryMatches(
             {
               kind: "highlight",
-              quote: quoteDisplay(h.record.quote.exact),
+              quote: quoteDisplay(quoteText(h.record)),
               note: h.note?.text ?? "",
               tags: h.record.tags ?? [],
               slotIds: slots.filter((s) => slotMatchesHighlight(h.record, s)).map((s) => s.id),
