@@ -619,6 +619,29 @@ describe("useSelectionToolbar — Block stepping's current block (issue #211)", 
     await waitFor(() => expect(api.setOpenPopoverFor).toHaveBeenCalledWith("hl-block"));
   });
 
+  it("a passage selected while the block's highlight is saving keeps its toolbar (issue #313)", async () => {
+    const api = makeApi();
+    let finish!: () => void;
+    vi.mocked(api.createHighlightAt).mockImplementationOnce(
+      (target, _preset, _undoable, onShown) => {
+        onShown?.("hl-block");
+        const position = { start: target.start, end: target.end };
+        return new Promise((resolve) => {
+          finish = () =>
+            resolve({ ok: true, highlightId: "hl-block", position, capture: VALID_CAPTURE });
+        });
+      },
+    );
+    renderHarness(api, { blockTarget: blockTarget() });
+    pressKey("h");
+    selectInRoot(6, 19);
+    fireSelectionChange();
+    act(() => flushRaf());
+    expect(queryToolbar()).not.toBeNull();
+    await act(async () => finish());
+    expect(queryToolbar()).not.toBeNull();
+  });
+
   it("Enter with nothing selected selects the block's text and the toolbar shows", async () => {
     const api = makeApi();
     renderHarness(api, { blockTarget: blockTarget() });
