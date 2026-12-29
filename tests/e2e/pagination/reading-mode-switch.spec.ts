@@ -24,7 +24,7 @@ const LIVE_BODY = ".article-body:not(.article-body-measurement)";
 /** Sub-pixel rounding between layouts. */
 const SAME_HEIGHT_PX = 2;
 /** A short window, so the article runs to enough pages. */
-const VIEWPORT = { name: "short", width: 900, height: 560 };
+const VIEWPORT = { name: "short", width: 900, height: 528 };
 
 test.beforeEach(async ({ page }) => {
   await page.route(/\.(png|jpe?g|gif|webp|svg)(\?|$)/, (route) =>

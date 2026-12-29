@@ -166,6 +166,7 @@ async function pickRoom(
     .getByRole("radio", { name: room.appearance, exact: true })
     .click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", room.literal);
+  await showSettingsGroup(page, "Pages");
   await panel
     .getByRole("group", { name: /^Reader bar/ })
     .getByRole("radio", { name: look, exact: true })
