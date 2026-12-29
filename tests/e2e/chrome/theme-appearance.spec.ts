@@ -34,6 +34,7 @@ import {
   type PaginationDev,
 } from "../pagination/_harness";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
+import { gotoThenReload } from "../_navigation";
 
 const MIRROR_KEY = "lem-settings-mirror-v1";
 
@@ -306,8 +307,7 @@ test("TA-05 the pre-paint hint resolves theme × appearance before React mounts"
       MIRROR_KEY,
       JSON.stringify({ ...DEFAULT_SETTINGS, ...mirror }),
     ] as const);
-    await page.goto(`${BASE}/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/`);
     await expect(html(page), JSON.stringify(mirror)).toHaveAttribute("data-theme", palette);
   }
 });

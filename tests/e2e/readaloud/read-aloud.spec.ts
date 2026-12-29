@@ -44,6 +44,7 @@ import {
   tabWalkFrom,
 } from "./_harness";
 import { FOLLOW_LABELS } from "../../../src/reader/ReadAloudBar";
+import { gotoThenReload } from "../_navigation";
 
 const TOTAL = graphemeClusters(normalizeText(ARTICLE), ARTICLE.lang).length;
 
@@ -210,8 +211,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     // article and restores the listened position (the restoration marker's
     // announce copy — the same restore pipeline every reader gets).
     await page.goto(`${BASE}/`);
-    await page.goto(`${BASE}/${ARTICLE_HREF}`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/${ARTICLE_HREF}`);
     await expect(page.getByText("Returned to where you left off.")).toBeVisible({
       timeout: 15_000,
     });

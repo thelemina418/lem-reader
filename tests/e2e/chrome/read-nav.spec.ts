@@ -40,6 +40,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 // Issue #185 round 6 — observable restore readiness for the READNAV-03
 // "let the 30% restore settle" sites (was a guessed 1500ms sleep each).
 import { restoredScrollY } from "../location-readiness";
@@ -218,8 +219,7 @@ async function openLibraryWith(
   page: Page,
   seeds: Array<{ article: CanonicalArticle; total: number; ratio: number; savedAt: string }>,
 ): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedArticleRows(
     page,
@@ -228,8 +228,7 @@ async function openLibraryWith(
   for (const seed of seeds) {
     await seedLocation(page, seed.article.id, Math.floor(seed.total * seed.ratio), seed.savedAt);
   }
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
@@ -309,14 +308,12 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     // Boot once AFTER the wipe (real reload — Dexie recreates the
     // schema), seed scrolling mode + the article row + a 30% location,
     // then reload into the Library.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_A]);
     await seedLocation(page, A_ID, Math.floor(TOTAL_A * 0.3), "2026-01-03T00:00:00.000Z");
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await readLink(page).click();
@@ -587,13 +584,11 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // Boot once AFTER the wipe (real reload — Dexie recreates the schema),
     // seed scrolling mode + the article row — NO location seed: the
     // progress must come from the REAL in-reader save path.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_A]);
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Baseline (the issue repro, step 3's nav shape): nothing opened →
@@ -647,15 +642,13 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // Two in-progress seeds (the READNAV-05 shape): A most recent → the
     // target; B older → the roll destination. Both rows seeded before the
     // reload; every PROGRESS move below happens in-reader.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_B, ARTICLE_A]);
     await seedLocation(page, B_ID, Math.floor(TOTAL_B * 0.2), "2026-01-02T00:00:00.000Z");
     await seedLocation(page, A_ID, Math.floor(TOTAL_A * 0.3), "2026-01-03T00:00:00.000Z");
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await expect(readLink(page)).toHaveAttribute("href", `#/article/${A_ID}`);

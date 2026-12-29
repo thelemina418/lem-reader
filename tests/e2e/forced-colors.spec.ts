@@ -18,6 +18,7 @@ import {
   seedRows,
 } from "./portability/_portability";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
 import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
@@ -73,8 +74,7 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     // Re-mount after the beforeEach wipe (the 10-03 fix — the schema must be
     // re-declared before raw rows can be seeded).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     const article = makeArticle({
       id: "fc-reading-controls",
@@ -193,8 +193,7 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     // The beforeEach wipe left the page against a deleted DB — re-mount
     // so Dexie re-declares its schema before seeding (the 10-03 fix).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({

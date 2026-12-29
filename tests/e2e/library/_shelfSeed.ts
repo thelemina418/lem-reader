@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { ArticleSchema, BookSchema, LocationRecordSchema } from "../../../src/content/schema";
 import type { Book, CanonicalArticle, LocationRecord } from "../../../src/content/schema";
 import { graphemeClusters, normalizeText } from "../../../src/content/normalizeText";
@@ -138,8 +139,7 @@ export async function seedShelf(page: Page): Promise<void> {
 }
 
 export async function openLibrary(page: Page, hash = "#/"): Promise<void> {
-  await page.goto(`${BASE}/${hash}`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/${hash}`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });

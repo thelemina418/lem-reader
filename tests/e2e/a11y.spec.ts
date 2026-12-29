@@ -60,6 +60,7 @@ import type { CanonicalArticle } from "../../src/content/types";
 import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
 import { showBooksAsRows } from "./library/booksAsRows";
 import { LIBRARY_HEADING, openRowMenu } from "./_library";
 
@@ -195,8 +196,7 @@ test("a11y #246: lists are axe-clean (Add to list, strip, in-place list view, di
   page,
 }) => {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   const scan = async () => {
     const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
     expect(seriousViolations(results), JSON.stringify(seriousViolations(results), null, 2)).toEqual(
@@ -575,8 +575,7 @@ test("review panel #/notebook: zero serious/critical WCAG 2.2 AA violations (see
   // harness fix (a hash-only goto is same-document; without the reload,
   // seedRows' raw indexedDB.open recreates a store-less v1 DB whose open
   // connection blocks Dexie's v4 upgrade).
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once the repository read completed — the
   // deterministic "Dexie is open + schema declared" signal.
@@ -670,8 +669,7 @@ test("a11y #115/#125: the library under a non-default sort is axe-clean (mixed c
   page,
 }) => {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
 

@@ -72,6 +72,7 @@ import {
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
 import { textIdOf } from "../../../src/content/sameText";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 /** SC#1: the md-style article's per-article source URL, asserted VERBATIM in
  * the exported bundle.json (markdown ingestion carries source URLs; paste
@@ -713,8 +714,7 @@ test("SC#4 overrides — an edited title/author travels machines byte-equal insi
     });
     // LibraryView loads once per mount (08-05) — reload so the seeded rows
     // render before the dialog drive.
-    await pageA.goto(`${BASE}/#/`);
-    await pageA.reload();
+    await gotoThenReload(pageA, `${BASE}/#/`);
     await expect(pageA.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });

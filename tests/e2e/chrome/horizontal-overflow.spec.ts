@@ -27,6 +27,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { showCorrectionButton } from "../settings";
 import { prepareFreshPage, seedRows } from "../portability/_portability";
 import {
@@ -110,8 +111,7 @@ async function openProbe(page: Page, width: number): Promise<void> {
     ],
   });
   await page.setViewportSize({ width, height: 720 });
-  await page.goto(`${BASE}/#/article/${ARTICLE.id}`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/article/${ARTICLE.id}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 

@@ -66,6 +66,7 @@ import {
 } from "../portability/_portability";
 import { graphemeLength, resolveQuoteSelector } from "../../../src/content/normalizeText";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const ARTICLE_ID = "deep-link-jump-corpus";
 const HIGHLIGHT_ID = "hl-deep-link-jump-1";
@@ -170,7 +171,6 @@ async function seedCorpus(
   page: Page,
   extra: { settings?: Record<string, unknown>[] } = {},
 ): Promise<void> {
-  await page.goto(`${BASE}/#/`);
   // FULL reload, not a hash-only navigation: wipeDatabase leaves the page
   // live against a deleted database (its own goto happens BEFORE the
   // delete), and BASE/ → BASE/#/ is same-document — the app never re-boots,
@@ -179,7 +179,7 @@ async function seedCorpus(
   // connection then blocks Dexie's v4 upgrade forever (article loads hang).
   // The reload re-boots the app so Dexie creates the full v4 schema before
   // any seeding happens.
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once the composite repository's listArticles()
   // read has completed — the deterministic "Dexie is open + schema declared"

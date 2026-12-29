@@ -31,6 +31,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { LIBRARY_HEADING, chooseRowRemove } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 /** The demo article both bundle highlights anchor into. */
 const DEMO_ARTICLE = makeArticle({
@@ -476,8 +477,7 @@ test.describe("PORT-02 metadata overrides (17-05 — D17-10/D17-11/D17-13)", () 
 
     // The row renders under the effective name; remove it through the real
     // library Remove flow (row ⋯ → Remove → RemoveConfirm → Remove article).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });

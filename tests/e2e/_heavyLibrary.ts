@@ -11,6 +11,7 @@
 
 import { expect, type Page } from "@playwright/test";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
 import {
   heavyLibrary,
   type HeavyLibrary,
@@ -96,8 +97,7 @@ export async function seedHeavyLibrary(
     stores,
   );
 
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   // The switcher's All count is the whole seed (the list itself draws in
   // "Show more" batches, so a given row need not be on the page).

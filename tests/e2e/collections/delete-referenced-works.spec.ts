@@ -32,6 +32,7 @@ import { ArticleSchema, BookSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { seedStoreRows } from "../library/seedStoreRows";
 import { LIBRARY_HEADING, openRowMenu } from "../_library";
 import { gotoList, listChip } from "../_lists";
@@ -281,8 +282,7 @@ test.describe("Deleting referenced works (issue #245)", () => {
     // Remount AFTER the wipe so the app recreates the Dexie schema (raw
     // seeding into a wiped browser context would build a schema-less
     // database — the a11y.spec seeded-panel precedent).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedCorpus(page);
     await page.reload();

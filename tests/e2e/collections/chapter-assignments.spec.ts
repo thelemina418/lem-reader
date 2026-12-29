@@ -59,6 +59,7 @@ import {
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { chunkArticleForSpeech } from "../../../src/readaloud/chunks";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { wipeDatabase, assertHighlightMark, seedHighlightRecord } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
 import {
@@ -334,8 +335,7 @@ test.describe("Chapter assignments (issue #244)", () => {
     // Remount AFTER the wipe so the app recreates the Dexie schema (raw
     // seeding into a wiped browser context would build a schema-less
     // database — the a11y.spec seeded-panel precedent).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedCorpus(page);
     await page.reload();
@@ -836,8 +836,7 @@ test.describe("Chapter assignments (issue #244)", () => {
     });
     await seedCollectionRow(page, row);
     // The library snapshot loads once per visit: reload so it sees the row.
-    await page.goto(`${BASE}/#/lists/stale-plan`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/lists/stale-plan`);
     await expect(listHeading(page, "Stale plan")).toBeVisible();
     const entries = page.locator(".collection-entries .collection-entry");
     await expect(entries).toHaveCount(2);

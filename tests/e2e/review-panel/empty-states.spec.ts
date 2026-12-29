@@ -30,6 +30,7 @@ import {
   type SeedRows,
 } from "../portability/_portability";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const A_ID = "review-empty-alpha";
 const B_ID = "review-empty-zeta";
@@ -72,8 +73,7 @@ test.beforeEach(async ({ page }) => {
  * seed (articles only, or the full corpus), then hash-navigate
  * #/notebook. */
 async function seedAndOpenReview(page: Page, rows: SeedRows): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);

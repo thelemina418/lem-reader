@@ -40,6 +40,7 @@ import { ArticleSchema, BookSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { focusWalkStart } from "../_keyboard";
 import { wipeDatabase, assertHighlightMark, seedHighlightRecord } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
@@ -181,8 +182,7 @@ async function seedScrollingMode(page: Page): Promise<void> {
  * closes for deletion; raw seeding then recreates a schema-less database
  * (the a11y.spec.ts seeded-panel setup precedent). */
 async function boot(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Getting started with Keepbook", exact: true }),

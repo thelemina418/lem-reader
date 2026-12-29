@@ -61,6 +61,7 @@ import {
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { chunkArticleForSpeech } from "../../../src/readaloud/chunks";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { settledScrollY } from "../location-readiness";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
@@ -339,8 +340,7 @@ test.beforeEach(async ({ page }) => {
   // Remount AFTER the wipe so the app recreates the Dexie schema (raw
   // seeding into a wiped browser context would build a schema-less
   // database — the chapter-assignments precedent).
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedCorpus(page);
 });
@@ -832,8 +832,7 @@ test("outside collections, chapter status stays out of the library and the ToC (
   ]);
   // All keeps the row in view once it is marked read (the Unfinished
   // landing at #/ would drop it).
-  await page.goto(`${BASE}/#/all`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/all`);
 
   // The library state action is the direct whole-reading toggle — no
   // Reading status dialog for a chaptered standalone work.

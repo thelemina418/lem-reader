@@ -40,6 +40,7 @@ import { resolveQuoteSelector } from "../../../src/content/normalizeText";
 // through the same pure helper the row renders with (REUSE-DO-NOT-FORK).
 import { firstFragmentExcerpt } from "../../../src/annotations/excerpt";
 import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const ARTICLE_ID = "review-tri-state-corpus";
 const TITLE = "Tern Lightkeeper Logbook";
@@ -105,8 +106,7 @@ test.beforeEach(async ({ page }) => {
 /** The listing.spec.ts seed shape: schema-declaring reload after the wipe,
  * seed, then hash-navigate to #/notebook. */
 async function seedAndOpenReview(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, CORPUS_ROWS);

@@ -25,6 +25,7 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { LIBRARY_HEADING, openRowMenu } from "../_library";
 
 /** Build an ArticleSchema-valid standalone article from plain paragraphs
@@ -193,8 +194,7 @@ async function seedLocation(page: Page, articleId: string, graphemeOffset: numbe
  */
 async function openLibrary(page: Page) {
   // All (#/all): finished rows stay listed (the Unfinished landing drops them).
-  await page.goto(`${BASE}/#/all`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/all`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,

@@ -5,6 +5,7 @@
 // chips under the masthead, and an in-place list view at `#/lists/<id>`.
 import { expect, type Locator, type Page } from "@playwright/test";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
 import { seedStoreRows } from "./library/seedStoreRows";
 
 function escapeRegExp(text: string): string {
@@ -41,8 +42,7 @@ export async function createList(page: Page, name: string): Promise<string> {
   await seedStoreRows(page, "collections", [
     { schemaVersion: 1, id, name, entries: [], createdAt: stamp, updatedAt: stamp },
   ]);
-  await page.goto(`${BASE}/#/lists/${id}`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/lists/${id}`);
   await expect(listHeading(page, name)).toBeVisible();
   // Small gap so the next list's createdAt sorts strictly after this one.
   await page.waitForTimeout(5);

@@ -39,6 +39,7 @@ import { filterLibrary } from "../../../src/ingestion/library/libraryFilter";
 import { articleReadingState, bookReadingState } from "../../../src/ingestion/library/readingState";
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 import { LIBRARY_HEADING } from "../_library";
 
@@ -285,8 +286,7 @@ async function seedCorpus(page: Page): Promise<void> {
  * readiness signal is the parenthetical All count (status-ready only).
  */
 async function openView(page: Page, hash: string): Promise<void> {
-  await page.goto(`${BASE}/${hash}`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/${hash}`);
   await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });

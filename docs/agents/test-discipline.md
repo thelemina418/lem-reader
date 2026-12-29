@@ -133,6 +133,10 @@ When a pagination/keyboard assertion fails, evidence beats theorizing. The DEV-o
 
 Specs enable it before navigation and attach it to failure artifacts through the shared helpers in `tests/e2e/pagination/_harness.ts` (`enablePaginationTrail`, `readPaginationTrail`, `attachPaginationTrail` — see `diagnostic-trail.spec.ts` for the usage pattern). A manual page refresh with the flag in the URL shows the same evidence in the console: `__lemPaginationTrail()`.
 
+## Going to an address and reloading it
+
+Use `gotoThenReload(page, url)` from `tests/e2e/_navigation.ts`, not `page.goto(url)` directly followed by `page.reload()`; lint rejects the pair. When only the `#/…` part changes, Playwright's Firefox can reload before the browser has recorded the new address, and the test lands on the previous page (#281).
+
 ## Diagnosing failures
 
 CI-repair and debug sessions on pagination/reflow bugs start from a red-capable feedback loop, not a theory: if your harness provides a `diagnosing-bugs` skill, use it — its phases (reproduce/minimise → ranked falsifiable hypotheses → one probe per prediction) are the discipline; the trail above is the instrumentation layer it consumes. Do not rerun full reference suites per hypothesis — use a targeted spec (`--project=chromium`) against the same seam. Reports distinguish **observations** (what the loop showed), **unverified hypotheses** (ranked, with predictions), and **demonstrated causes** (the hypothesis whose prediction the loop confirmed).

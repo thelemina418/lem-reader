@@ -8,6 +8,7 @@ import { test, expect } from "@playwright/test";
 import { ArticleSchema, BookSchema } from "../../../src/content/schema";
 import { prepareFreshPage, seedRows, readRow } from "../portability/_portability";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 
 const para = (text: string) => ({ kind: "paragraph", content: [{ text, marks: [] }] });
 const stamp = "2026-01-01T00:00:00Z";
@@ -53,8 +54,7 @@ test("a reader re-chooses an uploaded article's original file to reprocess it", 
       }),
     });
   });
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await page
     .getByRole("button", {
       name: `Edit reading details for ${saved.provenance.title}`,
@@ -148,8 +148,7 @@ test("a reader reprocesses an EPUB as a whole book, accepting its chapter conseq
       }),
     });
   });
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   await page.getByRole("button", { name: `Book actions for ${book.title}`, exact: true }).click();
   await page.getByRole("button", { name: `Reprocess ${book.title}`, exact: true }).click();
   const dialog = page.locator("dialog.reprocess-book");
