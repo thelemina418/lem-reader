@@ -175,6 +175,8 @@ export interface HighlightOverlayValue {
     preset?: HighlightSlotPreset,
     /** Issue #198 — false: no undo grace follows (see createHighlight). */
     undoable?: boolean,
+    /** Issue #309 — the highlight is on the page (see createHighlight). */
+    onShown?: (id: string) => void,
   ) => Promise<CreateFromSelectionResult>;
   /**
    * Check the current selection validity (capture + D5-13 overlap check)
@@ -195,6 +197,7 @@ export interface HighlightOverlayValue {
     target: { blockIndex: number; start: number; end: number },
     preset?: HighlightSlotPreset,
     undoable?: boolean,
+    onShown?: (id: string) => void,
   ) => Promise<CreateFromSelectionResult>;
   /**
    * Delete a highlight + cascade-delete its note (D5-12). Issue #174 failure
@@ -511,6 +514,7 @@ export function HighlightOverlayProvider({
       capture: ToolbarCaptureResult,
       preset?: HighlightSlotPreset,
       undoable?: boolean,
+      onShown?: (id: string) => void,
     ): Promise<CreateFromSelectionResult> => {
       if (!capture.ok) {
         if (capture.reason === "overlap") {
@@ -537,7 +541,7 @@ export function HighlightOverlayProvider({
       try {
         // Issue #195 — the creating slot's color + tags ride the record; the
         // validated capture rides the RESULT (the toolbar's Undo flip).
-        const id = await state.createHighlight(capture.position, preset, undoable);
+        const id = await state.createHighlight(capture.position, preset, undoable, onShown);
         if (id === null) {
           // Contract-defensive: the current useAnnotationState honors D2-13
           // (a failed save keeps the in-memory highlight and still resolves
@@ -564,8 +568,9 @@ export function HighlightOverlayProvider({
       readingRoot: HTMLElement,
       preset?: HighlightSlotPreset,
       undoable?: boolean,
+      onShown?: (id: string) => void,
     ): Promise<CreateFromSelectionResult> =>
-      createFromCapture(captureCurrentSelection(readingRoot), preset, undoable),
+      createFromCapture(captureCurrentSelection(readingRoot), preset, undoable, onShown),
     [createFromCapture, captureCurrentSelection],
   );
 
@@ -576,6 +581,7 @@ export function HighlightOverlayProvider({
       target: { blockIndex: number; start: number; end: number },
       preset?: HighlightSlotPreset,
       undoable?: boolean,
+      onShown?: (id: string) => void,
     ): Promise<CreateFromSelectionResult> =>
       createFromCapture(
         target.end > target.start
@@ -587,6 +593,7 @@ export function HighlightOverlayProvider({
           : { ok: false, reason: "empty-span" },
         preset,
         undoable,
+        onShown,
       ),
     [createFromCapture, overlapChecked],
   );

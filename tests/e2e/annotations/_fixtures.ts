@@ -163,6 +163,41 @@ export async function installNoteSaveSabotage(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Issue #309 — hold up highlight saves: a real transaction keeps the
+ * `highlights` store busy, so the app's own writes to it queue behind it, as
+ * on a slow device. Returns the function that lets them through.
+ */
+export async function holdHighlightSaves(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lem-reader");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const store = db.transaction("highlights", "readwrite").objectStore("highlights");
+    let held = true;
+    (window as unknown as Record<string, unknown>).__releaseHighlightSaves = () => {
+      held = false;
+    };
+    await new Promise<void>((resolve) => {
+      // A transaction stays open for as long as it has another request.
+      const keepOpen = () => {
+        store.count().onsuccess = () => {
+          resolve();
+          if (held) keepOpen();
+          else db.close();
+        };
+      };
+      keepOpen();
+    });
+  });
+  return () =>
+    page.evaluate(() => {
+      (window as unknown as { __releaseHighlightSaves: () => void }).__releaseHighlightSaves();
+    });
+}
+
 /** Arm the installed sabotage: the NEXT IndexedDB put on the notes store aborts its transaction (once). */
 export async function failNextNoteSave(page: Page): Promise<void> {
   await page.evaluate(() => {
