@@ -139,33 +139,47 @@ function makeApi(overrides?: {
       );
     }),
     createHighlightFromSelection: vi.fn(
-      async (_root: HTMLElement): Promise<CreateFromSelectionResult> => {
+      async (
+        _root: HTMLElement,
+        _preset?: unknown,
+        _undoable?: boolean,
+        onShown?: (id: string) => void,
+      ): Promise<CreateFromSelectionResult> => {
         api.createCalls += 1;
         const sel = window.getSelection();
         api.collapsedAtCreate = sel ? sel.isCollapsed : null;
-        return (
-          overrides?.createResult ?? {
-            ok: true,
-            highlightId: "hl-new",
-            position: { start: 6, end: 19 },
-            capture: VALID_CAPTURE,
-          }
-        );
+        const result: CreateFromSelectionResult = overrides?.createResult ?? {
+          ok: true,
+          highlightId: "hl-new",
+          position: { start: 6, end: 19 },
+          capture: VALID_CAPTURE,
+        };
+        // As in production: shown at once, resolved after the save (#309).
+        if (result.ok) onShown?.(result.highlightId);
+        return result;
       },
     ),
-    createHighlightAt: vi.fn(async (target: { blockIndex: number; start: number; end: number }) => {
-      api.createAtCalls += 1;
-      return {
-        ok: true as const,
-        highlightId: "hl-block",
-        position: { start: target.start, end: target.end },
-        capture: {
+    createHighlightAt: vi.fn(
+      async (
+        target: { blockIndex: number; start: number; end: number },
+        _preset?: unknown,
+        _undoable?: boolean,
+        onShown?: (id: string) => void,
+      ) => {
+        api.createAtCalls += 1;
+        onShown?.("hl-block");
+        return {
           ok: true as const,
-          blockIndex: target.blockIndex,
+          highlightId: "hl-block",
           position: { start: target.start, end: target.end },
-        },
-      };
-    }),
+          capture: {
+            ok: true as const,
+            blockIndex: target.blockIndex,
+            position: { start: target.start, end: target.end },
+          },
+        };
+      },
+    ),
     deleteHighlight: vi.fn(async () => {}),
     updateNote: vi.fn(),
     flushNoteSave: vi.fn(),
@@ -586,6 +600,7 @@ describe("useSelectionToolbar — Block stepping's current block (issue #211)", 
       BLOCK,
       expect.objectContaining({ color: defaultHighlightSlots()[1]!.color }),
       true,
+      expect.any(Function),
     );
     expect(api.createCalls).toBe(0);
     await waitFor(() => {
@@ -833,13 +848,18 @@ describe("completed pointer selection", () => {
 });
 
 describe("pending pointer saves", () => {
-  function deferredSave(api: FakeApi) {
+  function deferredSave(api: FakeApi, id = "hl-first") {
     let resolve!: (result: CreateFromSelectionResult) => void;
     const promise = new Promise<CreateFromSelectionResult>((done) => {
       resolve = done;
     });
-    vi.mocked(api.createHighlightFromSelection).mockImplementationOnce(() => promise);
-    return async (id = "hl-first") => {
+    vi.mocked(api.createHighlightFromSelection).mockImplementationOnce(
+      (_root, _preset, _undoable, onShown) => {
+        onShown?.(id);
+        return promise;
+      },
+    );
+    return async () => {
       await act(async () => {
         resolve({
           ok: true,
@@ -903,17 +923,86 @@ describe("pending pointer saves", () => {
     expect(queryToolbar()).toBeNull();
   });
 
-  it("Escape uses the same grace undo action during saving", async () => {
+  it("Escape undoes a highlight that is still being saved, once (issue #309)", async () => {
     const api = makeApi();
     const finish = deferredSave(api);
     renderHarness(api);
     selectInRoot(6, 19);
     release();
-    await finish("hl-new"); // resolves the pending creation — the grace arms
-    expect(api.createHighlightFromSelection).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(api.deleteHighlight).toHaveBeenCalledExactlyOnceWith("hl-new");
+    expect(api.deleteHighlight).toHaveBeenCalledExactlyOnceWith("hl-first");
+    await finish();
+    // The finished save must not make it undoable a second time.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(api.deleteHighlight).toHaveBeenCalledTimes(1);
     expect(queryToolbar()).toBeNull();
+  });
+
+  it("Escape during a save never undoes the older highlight instead (issue #309)", async () => {
+    const api = makeApi();
+    renderHarness(api);
+    selectInRoot(6, 19);
+    fireEvent.keyDown(window, { key: "h" });
+    await act(async () => {}); // hl-new is saved and still undoable
+    const finish = deferredSave(api, "hl-second");
+    selectInRoot(20, 24);
+    release();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(api.deleteHighlight).toHaveBeenCalledExactlyOnceWith("hl-second");
+    await finish();
+  });
+
+  it("N undone while saving opens no note (issue #309)", async () => {
+    const api = makeApi();
+    const finish = deferredSave(api);
+    renderHarness(api);
+    selectInRoot(6, 19);
+    fireEvent.keyDown(window, { key: "n" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    await finish();
+    expect(api.deleteHighlight).toHaveBeenCalledExactlyOnceWith("hl-first");
+    expect(api.setOpenPopoverFor).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "the undo window starts when the save finishes (newer gesture meanwhile: %s)",
+    async (newerGesture) => {
+      vi.useFakeTimers();
+      try {
+        const api = makeApi();
+        const finish = deferredSave(api);
+        renderHarness(api);
+        selectInRoot(6, 19);
+        release();
+        await vi.advanceTimersByTimeAsync(10_000); // a very slow save
+        if (newerGesture)
+          fireEvent.pointerDown(document.querySelector('[data-testid="reading-root"] p')!);
+        await finish();
+        await vi.advanceTimersByTimeAsync(3900);
+        fireEvent.keyDown(window, { key: "Escape" });
+        expect(api.deleteHighlight).toHaveBeenCalledExactlyOnceWith("hl-first");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("the undo window still ends after a save outlived by a newer gesture", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = makeApi();
+      const finish = deferredSave(api);
+      renderHarness(api);
+      selectInRoot(6, 19);
+      release();
+      fireEvent.pointerDown(document.querySelector('[data-testid="reading-root"] p')!);
+      await finish();
+      await act(() => vi.advanceTimersByTimeAsync(4001));
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(api.deleteHighlight).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -922,7 +1011,8 @@ describe("pointer save after highlight rendering", () => {
     const api = makeApi();
     const view = renderHarness(api);
     selectInRoot(6, 19);
-    vi.mocked(api.createHighlightFromSelection).mockImplementationOnce(async () => {
+    vi.mocked(api.createHighlightFromSelection).mockImplementationOnce(async (...args) => {
+      args[3]?.("hl-new");
       const paragraph = view.getByTestId("reading-root").querySelector("p")!;
       // Highlight rendering replaces inline text nodes while the selection
       // still covers the same passage (especially across multiple blocks).
@@ -2145,10 +2235,12 @@ describe("cancelled gestures and pending creation grace", () => {
       const api = makeApi();
       let finish!: (result: CreateFromSelectionResult) => void;
       vi.mocked(api.createHighlightFromSelection).mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
+        (_root, _preset, _undoable, onShown) => {
+          onShown?.("hl-pending");
+          return new Promise((resolve) => {
             finish = resolve;
-          }),
+          });
+        },
       );
       renderHarness(api, {
         extraBody: (

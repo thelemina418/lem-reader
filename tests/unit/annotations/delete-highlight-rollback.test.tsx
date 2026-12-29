@@ -15,7 +15,10 @@ import {
   HighlightOverlayProvider,
   type HighlightOverlayValue,
 } from "../../../src/reader/annotations/HighlightOverlay";
-import { deleteHighlight as deleteHighlightFromStore } from "../../../src/persistence/highlightsStore";
+import {
+  deleteHighlight as deleteHighlightFromStore,
+  saveHighlight,
+} from "../../../src/persistence/highlightsStore";
 import type { CanonicalArticle } from "../../../src/content/types";
 import type { Block } from "../../../src/content/types";
 
@@ -137,4 +140,56 @@ describe("useAnnotationState.deleteHighlight — failure rollback (issue #174)",
     await expect(apiRef.current!.deleteHighlight("hl-rollback-1")).resolves.toBeUndefined();
     await waitFor(() => expect(apiRef.current?.highlights).toHaveLength(0));
   });
+});
+
+describe("useAnnotationState.deleteHighlight — while the highlight is still being saved (issue #309)", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(["finishes", "fails"])(
+    "hides it at once, and never offers the undo again once the save %s",
+    async (outcome) => {
+      let settle!: () => void;
+      vi.mocked(saveHighlight).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            settle = outcome === "finishes" ? resolve : () => reject(new Error("quota"));
+          }),
+      );
+      const onStatusAnnounce = vi.fn();
+      const apiRef = { current: null } as React.MutableRefObject<HighlightOverlayValue | null>;
+      render(
+        <HighlightOverlayProvider
+          article={article}
+          apiRef={apiRef}
+          onStatusAnnounce={onStatusAnnounce}
+        >
+          <span />
+        </HighlightOverlayProvider>,
+      );
+      await waitFor(() => expect(apiRef.current?.highlights).toHaveLength(1));
+
+      let shown: string | undefined;
+      const creation = apiRef.current!.createHighlightAt(
+        { blockIndex: 0, start: 6, end: 11 },
+        undefined,
+        true,
+        (id) => {
+          shown = id;
+        },
+      );
+      expect(shown).toBeDefined(); // before the save finishes
+      await waitFor(() => expect(apiRef.current?.highlights).toHaveLength(2));
+
+      await apiRef.current!.deleteHighlight(shown!);
+      await waitFor(() => expect(apiRef.current?.highlights).toHaveLength(1));
+
+      settle();
+      await creation;
+      expect(deleteHighlightFromStore).toHaveBeenCalledExactlyOnceWith(shown);
+      expect(onStatusAnnounce.mock.calls).toEqual([["Highlight deleted."]]);
+      expect(apiRef.current?.highlights).toHaveLength(1);
+    },
+  );
 });

@@ -8,6 +8,7 @@ import {
   switchMode,
   modeToggle,
   announcementRegion,
+  holdHighlightSaves,
 } from "./_fixtures";
 
 test.beforeEach(async ({ page }) => {
@@ -113,3 +114,39 @@ for (const mode of ["paginated", "scrolling"] as const) {
     await expect(page.locator("mark.highlight")).toHaveCount(0);
   });
 }
+
+// Issue #309 — a highlight shows before its save finishes. Escape in between
+// must undo that highlight: not do nothing, and not undo the one before it.
+test("Escape while a highlight is still being saved undoes that one, not the one before it", async ({
+  page,
+}) => {
+  await openArticle(page, FIXTURES[0]!);
+  if ((await modeToggle(page).getAttribute("aria-pressed")) !== "false") await switchMode(page);
+  const paragraphs = page.locator(
+    ".article-body:not(.article-body-measurement) p[data-block-index]",
+  );
+  const highlightWordIn = async (n: number) => {
+    await page.keyboard.down("1");
+    await paragraphs.nth(n).dblclick({ position: { x: 40, y: 8 } });
+    await page.keyboard.up("1");
+  };
+  const marks = page.locator("mark.highlight");
+
+  await highlightWordIn(0);
+  await expect(announcementRegion(page)).toHaveText("Highlight saved. Press Escape to undo.");
+  const older = (await marks.first().getAttribute("data-highlight-id"))!;
+
+  const letSavesThrough = await holdHighlightSaves(page);
+  await highlightWordIn(1);
+  await expect(marks).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAttribute("data-highlight-id", older);
+
+  await letSavesThrough();
+  await expect(announcementRegion(page)).toHaveText("Highlight deleted.");
+  // The late save must not bring it back.
+  await page.reload();
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAttribute("data-highlight-id", older);
+});

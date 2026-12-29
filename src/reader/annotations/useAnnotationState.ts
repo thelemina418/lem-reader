@@ -189,6 +189,9 @@ export interface UseAnnotationStateResult {
     /** Issue #198 — false for a creation that gets no undo grace (the
      * toolbar's New slot): the announcement then does not offer Escape. */
     undoable?: boolean,
+    /** Issue #309 — called with the new id as the highlight is shown, before
+     * its save finishes. The undo grace starts here, not at the save. */
+    onShown?: (id: string) => void,
   ) => Promise<string | null>;
   /**
    * Delete a highlight + cascade-delete its note atomically (D5-12). The
@@ -361,6 +364,9 @@ export function useAnnotationState(
   // Retain the last tag edit identity after it settles. Slot compensation
   // must not overwrite a newer tag edit, including one already persisted.
   const latestTagEdits = useRef(new Map<string, symbol>());
+  // Issue #309 — new highlights whose first save is still running. Deleting
+  // one takes it out, so the finished save doesn't announce it as saved.
+  const firstSaves = useRef(new Set<string>());
 
   // Ref-stable callbacks so the load effect doesn't re-run on callback identity
   // drift (mirrors SettingsContext.tsx L67-68 pendingRef pattern).
@@ -462,6 +468,7 @@ export function useAnnotationState(
       position: TextPositionSelector,
       preset?: HighlightSlotPreset,
       undoable = true,
+      onShown?: (id: string) => void,
     ): Promise<string | null> => {
       // crypto.randomUUID() per RESEARCH.md Open Question #2 (no collision
       // with fn-N footnote ids which match /^fn-\d+$/).
@@ -510,8 +517,11 @@ export function useAnnotationState(
         note: null,
       };
       setHighlights((prev) => [resolved, ...prev]);
+      firstSaves.current.add(id);
+      onShown?.(id);
       try {
         await saveHighlight(record);
+        if (!firstSaves.current.has(id)) return id; // deleted meanwhile
         // Issue #220 — one polite announcement per creation, on EVERY path
         // (gesture, slot pill, H, N — all funnel through this ONE creation
         // seam). It names the undo grace; the toolbar itself auto-dismisses.
@@ -528,6 +538,8 @@ export function useAnnotationState(
         setStorageState(reason);
         callbacksRef.current.onStorageError?.(reason);
         return id;
+      } finally {
+        firstSaves.current.delete(id);
       }
     },
     [article],
@@ -547,6 +559,9 @@ export function useAnnotationState(
     const previous = highlightsRef.current;
     const index = previous.findIndex((h) => h.record.id === id);
     const removed = index >= 0 ? previous[index] : undefined;
+    // Still being saved (#309)? IndexedDB runs the queued writes in order, so
+    // the save cannot bring the row back after the deletion below.
+    firstSaves.current.delete(id);
     // Optimistic remove from in-memory state.
     setHighlights((prev) => prev.filter((h) => h.record.id !== id));
     try {

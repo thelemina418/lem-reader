@@ -197,7 +197,7 @@ Pressing and releasing a slot's digit to pick that slot, wherever a slot can be 
 _Avoid_: number shortcut, hotkey highlight
 
 **Undo grace**:
-The short window after a creation during which Escape deletes the just-created, unedited highlight. Retired by an edit, an open dialog, or a newer creation; it survives scrolling and new selections.
+The short window after a creation during which Escape deletes the just-created, unedited highlight. It opens as soon as the highlight is on the page, even while it is still being saved. Retired by an edit, an open dialog, or a newer creation; it survives scrolling and new selections.
 _Avoid_: undo timer, auto-dismiss (that is the toolbar leaving)
 
 **Current highlight**:

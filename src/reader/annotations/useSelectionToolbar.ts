@@ -274,6 +274,13 @@ export interface SelectionToolbarController {
   endCurrentHighlight: () => void;
 }
 
+/** Issue #220 — the highlight Escape would undo. `saving` until its first
+ * save finishes (issue #309). */
+interface UndoGrace {
+  id: string;
+  saving: boolean;
+}
+
 export function useSelectionToolbar({
   article,
   readingRootRef,
@@ -307,15 +314,22 @@ export function useSelectionToolbar({
   const generationRef = useRef(0);
   const lastValidRangeRef = useRef<Range | null>(null);
   // Issue #220 — the undo grace: the most recent UNEDITED creation, one
-  // Escape-shot. Ref mirror for event-time ladder reads; the state drives
-  // the expiry timer + re-renders. A newer creation REPLACES the target
-  // (fresh timer); retirement is expiry / edit / dialog-open (focusin).
-  const [grace, setGrace] = useState<{ id: string } | null>(null);
-  // Dialog focus retires pending creations too, even if the dialog closes
-  // before persistence finishes. Each creation captures this generation.
-  const dialogGenerationRef = useRef(0);
-  const graceRef = useRef(grace);
-  graceRef.current = grace;
+  // Escape-shot. The ref is what event-time reads use; the state drives the
+  // expiry timer. updateGrace is their only writer. A newer creation REPLACES
+  // the target (fresh timer); retirement is expiry / edit / dialog-open
+  // (focusin).
+  // Issue #309 — it starts when the highlight is shown, not when its save
+  // finishes: in between, Escape would do nothing, or undo an older highlight.
+  // The expiry window only starts once the save has finished.
+  const [grace, setGrace] = useState<UndoGrace | null>(null);
+  const graceRef = useRef<UndoGrace | null>(null);
+  const updateGrace = useCallback((next: UndoGrace | null): void => {
+    graceRef.current = next;
+    setGrace(next);
+  }, []);
+  // The highlight Escape undid while it was still being saved: its creation
+  // must not open a note for it afterwards.
+  const undoneWhileSavingRef = useRef<string | null>(null);
   // Issue #261 — the Current highlight's last event (currentHighlight.ts),
   // stamped with Block stepping's move count; read at N time.
   const currentMarkRef = useRef<CurrentHighlightMark>(null);
@@ -433,10 +447,10 @@ export function useSelectionToolbar({
   // turns, mode switches — are scrolling to the grace, and it survives
   // scrolling by contract.
   useEffect(() => {
-    setGrace(null);
+    updateGrace(null);
     // Issue #261 — the current highlight belongs to its article too.
     currentMarkRef.current = null;
-  }, [article]);
+  }, [article, updateGrace]);
 
   // Plan 13-11 (G6 — truth 4, the Tab-past exit): stable focus-exit
   // dismissal passed to SelectionToolbar as onFocusExit (the focusout
@@ -528,17 +542,12 @@ export function useSelectionToolbar({
   // Issue #220 — the undo-grace expiry: one timer per grace target; a newer
   // creation replaces the target (new object identity → fresh full window).
   useEffect(() => {
-    if (grace === null) return;
-    const timer = window.setTimeout(() => {
-      // The event-time mirror retires with the timer, not with the render
-      // that follows it: an Escape landing in between must not undo.
-      graceRef.current = null;
-      setGrace(null);
-    }, GRACE_MS);
+    if (grace === null || grace.saving) return;
+    const timer = window.setTimeout(() => updateGrace(null), GRACE_MS);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [grace]);
+  }, [grace, updateGrace]);
 
   // Issue #220 — "a dialog opening retires the grace": modal dialogs trap
   // focus (showModal moves it in synchronously), so the FIRST focus landing
@@ -551,8 +560,7 @@ export function useSelectionToolbar({
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest("dialog[open]") !== null) {
-        dialogGenerationRef.current += 1;
-        setGrace(null);
+        updateGrace(null);
         // Issue #261 — opening any panel ends the current highlight.
         endCurrentHighlight();
       }
@@ -561,14 +569,19 @@ export function useSelectionToolbar({
     return () => {
       document.removeEventListener("focusin", onFocusIn, true);
     };
-  }, [article, articleEl, endCurrentHighlight]);
+  }, [article, articleEl, endCurrentHighlight, updateGrace]);
 
-  /** Issue #220 — arm the undo grace for a fresh creation. A newer creation
-   * replaces the target (and restarts the window). */
-  const armGrace = useCallback((id: string, dialogGeneration: number) => {
-    if (dialogGeneration !== dialogGenerationRef.current) return;
-    setGrace({ id });
-  }, []);
+  /** Issue #220 — arm the undo grace for a creation as it is shown. A newer
+   * creation replaces the target. */
+  const armGrace = useCallback((id: string) => updateGrace({ id, saving: true }), [updateGrace]);
+  /** Issue #309 — the creation's save finished: its undo window starts now,
+   * unless the grace was used, retired or replaced while saving. */
+  const startGraceWindow = useCallback(
+    (id: string) => {
+      if (graceRef.current?.id === id) updateGrace({ id, saving: false });
+    },
+    [updateGrace],
+  );
 
   /**
    * H/N shortcuts (UI-SPEC §Interaction 33) + the toolbar buttons' +
@@ -616,11 +629,13 @@ export function useSelectionToolbar({
           return null;
         }
       }
-      const dialogGeneration = dialogGenerationRef.current;
       const result: CreateFromSelectionResult = await api.createHighlightFromSelection(
         readingRoot,
         preset,
         armUndo,
+        // Issue #198 — New slot ("+") arms no undo grace: Settings takes over
+        // at once (the reader deletes the highlight from the panel if unwanted).
+        armUndo ? armGrace : undefined,
       );
       if (!result.ok) return null; // invalid selection — toolbar shows the hint
       // Clear the selection so the <mark> renders cleanly, then the toolbar
@@ -629,13 +644,11 @@ export function useSelectionToolbar({
       // focus-exit dismissal can only ever be a no-op after this.
       window.getSelection()?.removeAllRanges();
       clearToolbarState();
-      // Issue #198 — New slot ("+") arms no undo grace: Settings takes over
-      // at once (the reader deletes the highlight from the panel if unwanted).
-      if (armUndo) armGrace(result.highlightId, dialogGeneration);
+      startGraceWindow(result.highlightId);
       // Issue #261 — the highlight just made is the current highlight (a
       // panel opening next — N, New slot's Settings — ends it at once).
       setCurrentHighlight(result.highlightId);
-      if (withNote) {
+      if (withNote && undoneWhileSavingRef.current !== result.highlightId) {
         // N: open the note popover for the new highlight. Strictly ordered:
         // state-clear → toolbar unmount → popover opens — any focusout the
         // unmount dispatches is an idempotent no-op, never a double-dismiss.
@@ -646,7 +659,14 @@ export function useSelectionToolbar({
       }
       return result.highlightId;
     },
-    [highlightApiRef, readingRootRef, clearToolbarState, armGrace, setCurrentHighlight],
+    [
+      highlightApiRef,
+      readingRootRef,
+      clearToolbarState,
+      armGrace,
+      startGraceWindow,
+      setCurrentHighlight,
+    ],
   );
 
   /**
@@ -663,18 +683,25 @@ export function useSelectionToolbar({
       const api = highlightApiRef.current;
       const stop = blockTargetRef?.current?.current() ?? null;
       if (!api || !stop || pendingSavesRef.current > 0) return false;
-      const dialogGeneration = dialogGenerationRef.current;
       void (async () => {
-        const result = await api.createHighlightAt(stop, preset, true);
+        const result = await api.createHighlightAt(stop, preset, true, armGrace);
         if (!result.ok) return; // refused (overlap) — announced by the overlay
         clearToolbarState();
-        armGrace(result.highlightId, dialogGeneration);
+        startGraceWindow(result.highlightId);
         setCurrentHighlight(result.highlightId); // issue #261
-        if (withNote) api.setOpenPopoverFor(result.highlightId);
+        if (withNote && undoneWhileSavingRef.current !== result.highlightId)
+          api.setOpenPopoverFor(result.highlightId);
       })();
       return true;
     },
-    [highlightApiRef, blockTargetRef, clearToolbarState, armGrace, setCurrentHighlight],
+    [
+      highlightApiRef,
+      blockTargetRef,
+      clearToolbarState,
+      armGrace,
+      startGraceWindow,
+      setCurrentHighlight,
+    ],
   );
   /**
    * Issue #261 — plain N with nothing selected: open the current
@@ -770,11 +797,13 @@ export function useSelectionToolbar({
   // Issue #220 — retire the grace when an edit (note, tags, color, or
   // deletion) targets ITS highlight. Wired from ArticleView to the overlay's
   // onHighlightEdited notification; only the matching id clears (an edit to
-  // an OLDER highlight never retires a newer creation's grace). Functional
-  // update — no stale-closure read.
-  const retireGraceFor = useCallback((id: string): void => {
-    setGrace((prev) => (prev !== null && prev.id === id ? null : prev));
-  }, []);
+  // an OLDER highlight never retires a newer creation's grace).
+  const retireGraceFor = useCallback(
+    (id: string): void => {
+      if (graceRef.current?.id === id) updateGrace(null);
+    },
+    [updateGrace],
+  );
 
   useEffect(() => {
     if (!article || !articleEl) return;
@@ -831,7 +860,8 @@ export function useSelectionToolbar({
         const g = graceRef.current;
         if (g !== null) {
           event.preventDefault();
-          setGrace(null); // consume first — one shot, never a repeat
+          updateGrace(null); // consume first — one shot, never a repeat
+          if (g.saving) undoneWhileSavingRef.current = g.id;
           // Issue #174 — deleteHighlight RETHROWS after routing a failed
           // write to StorageBanner (the optimistic removal rolls back, so
           // the mark stays); the no-op catch keeps the fire-and-forget
@@ -1025,6 +1055,7 @@ export function useSelectionToolbar({
     isToolbarRectActive,
     setPaintSlot,
     blockTargetRef,
+    updateGrace,
   ]);
 
   // Issue #220 — the armed hold's release semantics: a digit keyup disarms
@@ -1199,11 +1230,13 @@ export function useSelectionToolbar({
       // Copy boundaries before awaiting: DOM Range objects remain live.
       const { startContainer, startOffset, endContainer, endOffset } = range;
       const generation = generationRef.current;
-      const dialogGeneration = dialogGenerationRef.current;
       pendingSavesRef.current += 1;
       void (async () => {
         try {
-          const result = await api.createHighlightFromSelection(root, preset);
+          const result = await api.createHighlightFromSelection(root, preset, true, armGrace);
+          // Before the checks below: a newer gesture or selection leaves the
+          // grace alone, so its window must start either way.
+          if (result.ok) startGraceWindow(result.highlightId);
           if (!result.ok || generation !== generationRef.current) {
             // A failed armed save (the pre-save capture re-validation raced
             // a DOM change): re-publish the live selection state unless a
@@ -1233,7 +1266,6 @@ export function useSelectionToolbar({
           }
           clearToolbarState();
           disarmHold();
-          armGrace(result.highlightId, dialogGeneration);
           setCurrentHighlight(result.highlightId); // issue #261
         } finally {
           pendingSavesRef.current -= 1;
@@ -1279,6 +1311,7 @@ export function useSelectionToolbar({
     syncToolbarFromSelection,
     disarmHold,
     armGrace,
+    startGraceWindow,
     setPaintSlot,
     setCurrentHighlight,
   ]);
