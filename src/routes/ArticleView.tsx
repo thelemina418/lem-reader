@@ -479,6 +479,15 @@ interface ModeSwap {
   readonly selection?: CarriedSelection | null;
 }
 
+/** A switch waiting for the other surface, and what its scrolling landing
+ * recorded. `landedLine` is where the passage landed when no line came along
+ * (issue #310), so switching back returns to it. */
+interface SwapArrival extends ModeSwap {
+  readonly to: ReadingMode;
+  landedScrollY?: number;
+  landedLine?: ReadingLine;
+}
+
 /**
  * Plan 04-09 (PAGE-01 round-trip fix): check if two article-global grapheme
  * offsets fall within the SAME article block. Used by handleToggleMode to
@@ -1349,6 +1358,11 @@ export function ArticleView({
   // offset of the topmost-visible block (scrolling) / the current page's
   // first block (paginated) — both in the SAME D-05 coordinate system.
   const currentAnchorOffsetRef = useRef(0);
+  // Issue #310 — the saved place while paged reading is still on its way to
+  // it: loaded, but not shown yet. Until then the anchor above still reads
+  // "the top", so whatever captures or saves the place uses this instead.
+  // Null once a place has been shown.
+  const pendingRestoreOffsetRef = useRef<number | null>(null);
   // D4-10 pending mode-swap: {from, offset} captured synchronously in the
   // toggle handler, consumed by the post-commit apply effect. Cleared on
   // consumption so a stale swap cannot re-apply.
@@ -1362,9 +1376,7 @@ export function ArticleView({
   // before paint (the layout pass below), and where: the round-trip memory
   // records THAT, not wherever the window is a frame later (the reader may
   // already have scrolled on). The later pass only restores selection.
-  const swapArrivalRef = useRef<(ModeSwap & { to: ReadingMode; landedScrollY?: number }) | null>(
-    null,
-  );
+  const swapArrivalRef = useRef<SwapArrival | null>(null);
   // Issue #257 — the line the last switch carried, and where it landed
   // (window scrollY in scrolling, the committed page anchor in pages). While
   // the reader has not moved since, switching back carries the SAME line at
@@ -1429,6 +1441,11 @@ export function ArticleView({
   );
   const handleAnchorChange = useCallback(
     (offset: number, cause: AnchorChangeCause) => {
+      // Issue #310 — the restore asks for the saved place before showing it;
+      // any other navigation is the reader going somewhere else.
+      if (cause === "navigation" && offset !== pendingRestoreOffsetRef.current) {
+        pendingRestoreOffsetRef.current = null;
+      }
       // Issue #246 — capture the move's origin BEFORE the ref update: the
       // reading-move classifier needs the (prev → next) pair.
       const prevAnchorOffset = currentAnchorOffsetRef.current;
@@ -1498,7 +1515,9 @@ export function ArticleView({
       // (the bar keeps showing Retry), so manual navigation saves again
       // exactly as when stopped.
       if (!preservePosition && !transportIsActive(readAloudStateRef.current)) {
-        recordProgress(offset);
+        // Issue #310 — the first page shown on the way to the saved place is
+        // not where the reader is.
+        recordProgress(pendingRestoreOffsetRef.current ?? offset);
       }
       // Plan 12-06 (D12-05): mirror the committed page state (the handle reads
       // from refs, so by the time this effect-scoped callback runs the values
@@ -1900,6 +1919,12 @@ export function ArticleView({
   // prop receives the precise value.
   const captureModeSwapAnchor = useCallback(
     (preferPrecise: boolean): number => {
+      const restoring = pendingRestoreOffsetRef.current;
+      if (restoring !== null) {
+        currentAnchorOffsetRef.current = restoring;
+        lastPreciseAnchorRef.current = restoring;
+        return restoring;
+      }
       let offset = currentAnchorOffsetRef.current;
       if (preferPrecise && article && lastPreciseAnchorRef.current !== null) {
         const precise = lastPreciseAnchorRef.current;
@@ -1936,7 +1961,10 @@ export function ArticleView({
   // on anchor/article changes would replay an old buffered failure.
   const switchSessionToScrolling = useCallback(() => {
     if (!isPaginatedRef.current) return;
-    pendingModeSwapRef.current = { from: "paginated", offset: currentAnchorOffsetRef.current };
+    pendingModeSwapRef.current = {
+      from: "paginated",
+      offset: pendingRestoreOffsetRef.current ?? currentAnchorOffsetRef.current,
+    };
     setSessionModeOverride((prev) => prev ?? "scrolling");
   }, []);
   const handleContinueScrollingFromFailure = useCallback(() => {
@@ -1954,7 +1982,11 @@ export function ArticleView({
   const captureSwitchCarry = useCallback(
     (from: ReadingMode): { line: ReadingLine | null; selection: CarriedSelection | null } => {
       const root = articleRef.current;
-      if (!article || !root) return { line: null, selection: null };
+      // Issue #310 — any line on screen before the saved place is shown is
+      // not the reader's.
+      if (!article || !root || pendingRestoreOffsetRef.current !== null) {
+        return { line: null, selection: null };
+      }
       let selection = captureCarriedSelection(article, root);
       const previous = carriedSelectionRef.current;
       if (
@@ -2806,10 +2838,7 @@ export function ArticleView({
   // effect) and a frame painted the scrolling body at the work's start for
   // a moment first — long works visibly jumped to the beginning.
   const landScrollingArrival = useCallback(
-    (
-      arrival: ModeSwap & { to: ReadingMode; landedScrollY?: number },
-      root: HTMLElement,
-    ): boolean => {
+    (arrival: SwapArrival, root: HTMLElement): boolean => {
       if (!article) return false;
       const blocks = queryBlocks(root);
       if (blocks.length === 0) return false;
@@ -2827,7 +2856,13 @@ export function ArticleView({
         if (top !== null && top !== line.y) {
           window.scrollBy({ top: top - line.y, behavior: "instant" });
         }
+      } else if (arrival.offset > 0) {
+        // Issue #310 — no line came along (nothing of the reader's was on
+        // screen yet): the passage just landed is the line to switch back to.
+        const top = lineTopAt(article, root, arrival.offset);
+        if (top !== null) arrival.landedLine = { offset: arrival.offset, y: top };
       }
+      pendingRestoreOffsetRef.current = null; // shown, in scrolling
       swapSaveHoldRef.current = { until: 0, landedScrollY: window.scrollY };
       arrival.landedScrollY = window.scrollY;
       return true;
@@ -2870,7 +2905,6 @@ export function ArticleView({
       const root = articleRef.current;
       if (swapArrivalRef.current !== arrival || !root) return;
       swapArrivalRef.current = null;
-      const line = arrival.line ?? null;
       if (arrival.to === "scrolling") {
         // Normally landed already in the layout phase; this is the fallback
         // for a body that had no blocks at that commit.
@@ -2878,6 +2912,7 @@ export function ArticleView({
       } else {
         swapSaveHoldRef.current = { until: 0, landedScrollY: null };
       }
+      const line = arrival.line ?? arrival.landedLine ?? null;
       swapLineMemoryRef.current =
         line === null
           ? null
@@ -3048,6 +3083,7 @@ export function ArticleView({
     // behavior every library open already gets.
     currentAnchorOffsetRef.current = 0;
     lastPreciseAnchorRef.current = null;
+    pendingRestoreOffsetRef.current = null;
     // Issue #244 — a pending continue-the-work landing belongs to the
     // article it was issued in: an article swap abandons it.
     pendingContinueOffsetRef.current = null;
@@ -3807,17 +3843,32 @@ export function ArticleView({
         if (isPaginatedRef.current) {
           const RETRY_CAP_MS = 5000; // the deep-link template's cap
           const startedAt = performance.now();
+          pendingRestoreOffsetRef.current = loc.graphemeOffset;
           const attemptPaginatedRestore = () => {
             if (cancelled) return;
-            // The mode flipped mid-retry (settings hydration landed on
-            // scrolling, or the reader toggled): stop — the D4-10 mode-swap
-            // anchor already owns the passage, and a marker here would
-            // claim a restore that did not land this way.
-            if (!isPaginatedRef.current) return;
+            // The mode flipped mid-retry: stop — a marker here would claim a
+            // restore that did not land this way. After a Reading mode switch
+            // the swap's own landing has the passage (pendingRestoreOffsetRef
+            // carried it over). Settings hydration landing on scrolling is no
+            // switch, so the passage lands here (issue #310).
+            if (!isPaginatedRef.current) {
+              const offset = pendingRestoreOffsetRef.current;
+              pendingRestoreOffsetRef.current = null;
+              if (offset !== null && swapArrivalRef.current === null && articleRef.current) {
+                jumpProgrammatically(article, offset, {
+                  mode: "scrolling",
+                  surface: null,
+                  blocks: queryBlocks(articleRef.current),
+                  endLanding: true,
+                });
+              }
+              return;
+            }
             const surface = surfaceRef.current;
             const pages = surface?.getPages() ?? null;
             if (!surface || (!surface.goToOffset && (!pages || pages.length === 0))) {
               if (performance.now() - startedAt >= RETRY_CAP_MS) {
+                pendingRestoreOffsetRef.current = null;
                 return; // bounded — never-committing surface degrades to page 1
               }
               requestAnimationFrame(attemptPaginatedRestore);
@@ -3830,6 +3881,7 @@ export function ArticleView({
               surface,
               blocks: [],
               onSettled: () => {
+                if (!cancelled) pendingRestoreOffsetRef.current = null;
                 // A windowed restore may still be measuring. Claim a
                 // restored passage only after it really committed.
                 if (

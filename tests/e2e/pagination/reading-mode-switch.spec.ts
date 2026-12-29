@@ -8,7 +8,11 @@
 // Layout truth (selection, geometry): runs on every engine. Harness: the
 // shared observable-readiness helpers (tests/e2e/pagination/_harness.ts)
 // and the mode-switch-anchor spec's image stub + database wipe.
+import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
+import { articleGraphemeIndex, BLOCK_SEPARATOR } from "../../../src/content/normalizeText";
+import { ArticleSchema } from "../../../src/content/schema";
+import type { CanonicalArticle } from "../../../src/content/types";
 import { BASE } from "../_base";
 import {
   markPaginationEpoch,
@@ -429,4 +433,110 @@ test("pages → scrolling never paints the scrolling body away from where it lan
   // Within a pixel or two: WebKit can settle a fractional landing a pixel
   // off a frame later. A flash to the opening would be hundreds of pixels.
   for (const f of scrollingFrames) expect(Math.abs(f.y - landed)).toBeLessThanOrEqual(2);
+});
+
+/** Everything in one store of the app's database. */
+async function storedRows<T>(page: Page, store: string): Promise<T[]> {
+  return page.evaluate(async (name) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lem-reader");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const r = db.transaction(name).objectStore(name).getAll();
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    db.close();
+    return rows;
+  }, store) as Promise<T[]>;
+}
+
+/** The saved reading place, once there is one. */
+const savedPlace = async (page: Page) =>
+  (await storedRows<{ graphemeOffset: number }>(page, "location"))[0]?.graphemeOffset;
+
+/** The offset at which the fixture's paragraph holding `offset` starts. */
+function paragraphStart(offset: number): number {
+  const article = ArticleSchema.parse(
+    JSON.parse(
+      readFileSync(
+        new URL(`../../../src/fixtures/articles/${FIXTURE}.canonical.json`, import.meta.url),
+        "utf8",
+      ),
+    ),
+  ) as CanonicalArticle;
+  let start = 0;
+  for (const length of articleGraphemeIndex(article).perBlockLengths) {
+    const next = start + length + BLOCK_SEPARATOR.length;
+    if (offset < next) return start;
+    start = next;
+  }
+  return start;
+}
+
+// Issue #310 — a switch made while the pages are still being laid out, so
+// before the saved place is shown, used to start from the top: one switch
+// opened the article there, a second one saved it as the reader's place.
+for (const switches of [1, 2]) {
+  test(`the saved place survives ${switches} switch(es) made before the pages appear`, async ({
+    page,
+  }) => {
+    await openOnPage3(page);
+    const place = (await readPagination(page))!.anchorOffset!;
+    await expect.poll(() => savedPlace(page)).toBe(place);
+
+    // Page layout waits for the fonts: hold them.
+    let releaseFonts!: () => void;
+    const fontsReleased = new Promise<void>((resolve) => (releaseFonts = resolve));
+    await page.route(/\.woff2(\?|$)/, async (route) => {
+      await fontsReleased;
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "domcontentloaded" }); // "load" waits for fonts
+    await expect(toggle(page)).toBeVisible();
+    // The saved place is read from storage as the article opens; a read made
+    // after that has finished means it has loaded.
+    await savedPlace(page);
+    await expect(page.locator(".page-fragment")).toHaveCount(0);
+
+    await toScrolling(page);
+    expect(await settledScrollY(page), "lands at the saved place").toBeGreaterThan(0);
+    if (switches === 2) {
+      await page.keyboard.press("m");
+      await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
+      releaseFonts();
+      await waitForPageSettled(page, 2);
+      expect((await readPagination(page))!.anchorOffset).toBe(place);
+    }
+    releaseFonts();
+    await page.waitForTimeout(1_500); // past the save delay (1.2 s)
+    // Pages save the page's start; scrolling saves its paragraph's start, if
+    // the text moved when the fonts arrived.
+    const accepted = switches === 2 ? [place] : [place, paragraphStart(place)];
+    expect(accepted).toContain(await savedPlace(page));
+  });
+}
+
+test("the saved place survives settings that arrive late and choose scrolling", async ({
+  page,
+}) => {
+  await openOnPage3(page);
+  await toScrolling(page);
+  const landed = await settledScrollY(page);
+  expect(landed).toBeGreaterThan(0);
+  await expect
+    .poll(async () => {
+      const rows = await storedRows<{ value?: { readingMode?: string } }>(page, "settings");
+      return rows.some((row) => row.value?.readingMode === "scrolling");
+    })
+    .toBe(true);
+  await expect.poll(() => savedPlace(page)).toBeGreaterThan(0);
+  // Without the quick local copy, the article starts out in pages until the
+  // stored settings are read.
+  await page.evaluate(() => localStorage.removeItem("lem-settings-mirror-v1"));
+  await page.reload();
+  await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 });
