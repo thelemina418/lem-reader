@@ -21,7 +21,12 @@ import {
   ReaderSettingsSchema,
 } from "../../../src/content/schema";
 import { prepareFreshPage, seedRows, readRow } from "../portability/_portability";
-import { waitForPaginationSettled, waitForRepagination, markPaginationEpoch } from "./_harness";
+import {
+  waitForPageSettled,
+  waitForPaginationSettled,
+  waitForRepagination,
+  markPaginationEpoch,
+} from "./_harness";
 import { BASE } from "../_base";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe } from "../readaloud/_harness";
@@ -629,15 +634,18 @@ test("a late headingless continuation has no article-start metadata or reserve",
   await expect
     .poll(async () => {
       const s = await scope(page);
-      return (
-        s.startBlock === 0 &&
-        (s.startGrapheme ?? 0) > 0 &&
-        (s.startGrapheme ?? 0) <= 8_050 &&
-        s.currentPageIdx === 0
-      );
+      return s.startBlock === 0 && (s.startGrapheme ?? 0) > 0 && (s.startGrapheme ?? 0) <= 8_050;
     })
     .toBe(true);
-  await waitForPaginationSettled(page);
+  // Its first page is where a work's start would carry metadata. Whether
+  // 8,050 falls there or on the next page is the engine's line breaking.
+  const { currentPageIdx } = await waitForPaginationSettled(page);
+  expect(currentPageIdx).toBeLessThanOrEqual(1);
+  if (currentPageIdx === 1) {
+    await page.getByRole("button", { name: "Previous page", exact: true }).click();
+    await waitForPageSettled(page, 0);
+    expect((await scope(page)).startGrapheme ?? 0).toBeGreaterThan(0);
+  }
   await expect(page.locator(".page-viewport .article-top-meta")).toHaveCount(0);
   await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
   expect(

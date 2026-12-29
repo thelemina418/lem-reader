@@ -241,6 +241,9 @@ test("a click beside the text closes the panel; a click in the text leaves it", 
 
 test("the sheet closes with A too", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 800 });
+  // Open at this width: WebKit lays a resize out after the call returns, so a
+  // key pressed at once would still find room to dock.
+  await page.reload();
   await waitForPaginationSettled(page);
   await page.keyboard.press("a");
   const sheet = page.locator("dialog.annotations-drawer");
