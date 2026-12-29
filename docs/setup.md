@@ -16,7 +16,7 @@ node --version           # → v22.23.4
 npm ci                   # dependencies (NOT machine bootstrap — see below)
 npm run doctor           # runtime + requested browsers, once, with verdicts
 npm run test:unit -- --run tests/unit/<area>          # targeted unit
-npx playwright test <spec> --project=chromium         # targeted functional
+fleet run e2e -- <spec> --project=chromium            # targeted functional (see "Targeted browser specs")
 ```
 
 `npm ci` installs project dependencies. It is **not** machine bootstrap:
@@ -70,9 +70,33 @@ never a complete verdict.
 ## Local lanes (host-native, fast)
 
 - Unit: `npm run test:unit -- --run tests/unit/<area>`
-- Quick functional: `npx playwright test <spec> --project=chromium` (or
-  `--project=firefox`). WebKit on Linux/Arch is expected launch-blocked —
-  use the container lane for it.
+- Quick functional: `fleet run e2e -- <spec> --project=chromium`, described
+  next. Without `fleet`, run `npx playwright test <spec> --project=chromium`
+  (or `--project=firefox`) directly. WebKit on Linux/Arch is expected
+  launch-blocked there — use a fleet member or the container lane for it.
+
+### Targeted browser specs: `fleet run e2e`
+
+```bash
+fleet run e2e -- <spec or dir> --project=chromium
+fleet status                                     # which machines are available
+```
+
+`fleet` sends your working tree, including uncommitted and untracked files but
+nothing gitignored, to a free machine in the fleet and runs the specs there in
+the [container lane](#container-lane-three-engines-including-webkit). If no
+machine is free it runs `npx playwright test` here instead, and says so.
+`.fleet.json` declares both commands. Install `fleet` by running
+`fleet/install.sh` from a lemfleet checkout; its `fleet/README.md` covers the
+rest.
+
+- Always name an engine. A request without `--project` counts as all three, and
+  this machine can't run WebKit, so with no fleet machine free it is refused.
+  So is `--project=webkit`.
+- Results land in `.fleet/results/<run>/` (gitignored): the full log,
+  `test-results/` and `playwright-report/`.
+- The results are for the person working. They are never check, acceptance or
+  performance evidence.
 
 ### Server isolation (no more "unknowingly tested FlowSynth")
 

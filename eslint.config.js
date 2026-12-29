@@ -33,12 +33,14 @@ export default [
     // vite build output; playwright-report is test output. `.github/skills`
     // is VENDORED agent tooling (third-party skill scripts, including a
     // minified UMD bundle) — never product source; linting it would fail on
-    // upstream formatting and reformatting would break upstream diffs.
+    // upstream formatting and reformatting would break upstream diffs. `.fleet`
+    // holds `fleet run` results, which include Playwright's bundled report.
     ignores: [
       "dist",
       ".perf-build",
       "node_modules",
       "playwright-report",
+      ".fleet",
       "api",
       ".vercel",
       ".github/skills",
