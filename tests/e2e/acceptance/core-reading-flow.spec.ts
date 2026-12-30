@@ -32,7 +32,11 @@ import {
   modeToggle,
   drawerTrigger,
   announcementRegion,
+  SHEET_VIEWPORT,
 } from "../annotations/_fixtures";
+
+// The flow opens Highlights and notes as the sheet, which closes on a jump.
+test.use({ viewport: SHEET_VIEWPORT });
 
 /**
  * Wipe IndexedDB + stub remote images so each acceptance cell starts from a

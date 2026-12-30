@@ -109,7 +109,7 @@ test.describe("PORT-03 — highlights Markdown export content", () => {
     // annotations/_fixtures.ts drawerTrigger, inlined — this suite does not
     // import that helper).
     await page.getByRole("button", { name: /^Highlights and notes/ }).click();
-    await expect(page.locator("dialog.annotations-drawer")).toBeVisible({
+    await expect(page.locator(".hn-panel")).toBeVisible({
       timeout: 15_000,
     });
     const exportButton = page.getByRole("button", { name: "Export highlights" });

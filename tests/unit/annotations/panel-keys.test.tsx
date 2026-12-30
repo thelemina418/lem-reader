@@ -214,7 +214,7 @@ describe("annotation panel — C copies", () => {
   it("Copy announces C and underlines it in its floating name", async () => {
     await openOnControls();
     const copy = screen.getByRole("button", { name: "Copy highlight" });
-    expect(copy.getAttribute("aria-keyshortcuts")).toBe("C");
+    expect(copy.getAttribute("aria-keyshortcuts")).toBe("C Shift+C");
     fireEvent.mouseEnter(copy);
     const tip = copy.parentElement!.querySelector(".action-button-tip");
     expect(tip?.textContent).toBe("Copy highlight");

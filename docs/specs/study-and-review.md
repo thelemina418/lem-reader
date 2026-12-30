@@ -1,6 +1,6 @@
 # Study and review: agreed design
 
-Status: agreed with the owner on 2026-12-27. Batch 1 is implemented; batches 2 to 4 are not started. Terms follow [CONTEXT.md](../../CONTEXT.md), which changes with the batch that ships each behavior.
+Status: agreed with the owner on 2026-12-27. Batches 1 and 2 are implemented; 3 and 4 are not started. Terms follow [CONTEXT.md](../../CONTEXT.md), which changes with the batch that ships each behavior.
 
 The owner reads heavily from the keyboard in Block stepping and wants to use Keepbook for research: review highlights in full, study a quote in its context, and carry quotes into a writing tool.
 
@@ -18,11 +18,11 @@ The owner reads heavily from the keyboard in Block stepping and wants to use Kee
 
 ## Batch 2: Highlights and notes
 
-- **Room.** The text column may slide toward the inline start so the panel fits beside it. Its width never changes, so nothing repaginates. The target is about 1,100px of window; below that, the sheet. This amends [ADR 0025](../adr/0025-highlights-and-notes-docks-in-the-margin.md).
+- **Room.** The text column may slide toward the inline start so the panel fits beside it. Its width never changes, so nothing repaginates. That reaches down to about 1,060px of window in scrolling and 1,150px in pages; below that, the sheet. This amends [ADR 0025](../adr/0025-highlights-and-notes-docks-in-the-margin.md).
 - **Books.** A chapter row at the top opens the chapters with their counts, and "Whole book" lists everything under chapter headings. The panel opens on the current chapter. Choosing a chapter there never moves the reading; choosing an entry does.
 - **Ticks.** One per listed highlight, in its color, down the panel's edge. Longer ticks have notes; outlined ticks are on this page.
 - **Cards.** Plain text in full, with no highlight fill. A small slot-colored marker, then the note and tags. A remembered device setting offers a compact list. Activating a card goes to the passage; Copy and Edit are quick actions, also in a context menu.
-- **Types.** Icons with counts replace the tabs: Highlights, With notes, Article notes, Bookmarks. Empty ones are hidden.
+- **Types.** Icons with counts replace the tabs: Highlights, With notes, Article notes, Bookmarks. Empty ones are hidden. With none pressed the list shows everything.
 - **Filters.** Slot buttons, where a slot matches the reading's highlights by all its tags, or by color when it has none. Other tags sit behind one Tags button.
 - **Copying.** C copies the plain passage. Shift+C copies a Markdown blockquote with author, title, link, and note.
 

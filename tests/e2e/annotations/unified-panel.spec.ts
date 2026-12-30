@@ -12,6 +12,7 @@ import {
   failNextNoteSave,
   drawerTrigger,
   pressTab,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
 
 async function create(page: import("@playwright/test").Page) {
@@ -344,6 +345,7 @@ test("failed Escape retains writing; Retry saves and closes the whole panel", as
 test("drawer entry restores its action and deletion focuses the neighboring item", async ({
   page,
 }) => {
+  await page.setViewportSize(SHEET_VIEWPORT);
   await create(page);
   await noteTextarea(page).fill("First note");
   await highlightControls(page).getByRole("button", { name: "Done" }).click();

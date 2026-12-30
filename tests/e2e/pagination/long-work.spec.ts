@@ -509,7 +509,7 @@ test("a pre-windowing saved work keeps its identity, note, and highlight through
   await page.keyboard.press("Escape");
   // The close is async (native <dialog> state + focus restore); a turn key
   // pressed while the drawer still owns focus bails on the dialog guard.
-  await expect(page.locator("dialog.annotations-drawer")).not.toBeVisible();
+  await expect(page.locator(".hn-panel")).not.toBeVisible();
   // Read FORWARD until the turn actually crosses a WINDOW boundary (the
   // restored page may sit anywhere in its window), then cold-reload: the
   // exact turned position must come back, and the seeded rows must be

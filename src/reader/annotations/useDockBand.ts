@@ -1,32 +1,82 @@
 // src/reader/annotations/useDockBand.ts
-// ADR 0025 — the margin band Highlights and notes can dock in, kept current
-// as the window, zoom, measure or reading surface change. Null while there
-// is no room (the panel then leaves quietly and returns with the room).
-// Reads geometry only: it never touches the reading column.
-import { useEffect, useState } from "react";
-import { currentViewportRect, visibleReadingColumnRect } from "./notePlacement";
+// ADR 0025 — where Highlights and notes can dock beside the reading, kept
+// current as the window, zoom, measure or reading surface change. Null while
+// there is no room (the panel then leaves quietly and returns with the room).
+//
+// Where the margin alone is too narrow, the text column slides toward the
+// left edge while the panel is docked. Its width never changes, so nothing
+// repaginates. The slide is two custom properties on <html> that app.css
+// spends (--reading-slide, --dock-inset). They are written here, in the frame
+// that measured them, not through React: a resize must never paint (or
+// report to the pagination engine) a column squeezed by a stale slide.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { effectiveZoom } from "./anchorPosition";
+import { currentViewportRect, visibleReadingColumn } from "./notePlacement";
 import { dockBand, type DockBand } from "./highlightsAndNotesModel";
+
+/** Beside a scrolling column: the page's own inset. */
+const SCROLLING_ROOM = { start: 16, gap: 16 };
+/** Beside a page: the inset that seats the previous-page chevron, and room
+ *  for the next-page chevron between the text and the panel. */
+const PAGES_ROOM = { start: 56, gap: 52 };
 
 function sameBand(a: DockBand | null, b: DockBand | null): boolean {
   if (a === null || b === null) return a === b;
-  return Math.abs(a.left - b.left) < 0.5 && Math.abs(a.width - b.width) < 0.5;
+  return (
+    Math.abs(a.left - b.left) < 0.5 &&
+    Math.abs(a.width - b.width) < 0.5 &&
+    Math.abs(a.slide - b.slide) < 0.5
+  );
 }
 
-export function useDockBand(enabled: boolean): DockBand | null {
+function setLength(name: string, px: number): void {
+  const root = document.documentElement;
+  if (px > 0) root.style.setProperty(name, `${px / effectiveZoom()}px`);
+  else root.style.removeProperty(name);
+}
+
+/** Measure with the column where it sits on its own, then place it. */
+function measureAndApply(docked: boolean): DockBand | null {
+  setLength("--reading-slide", 0);
+  const column = visibleReadingColumn();
+  const paged = column?.classList.contains("paginated-surface") ?? false;
+  const viewport = currentViewportRect();
+  const zoom = effectiveZoom();
+  const room = paged ? PAGES_ROOM : SCROLLING_ROOM;
+  const band = dockBand(column?.getBoundingClientRect() ?? null, viewport, {
+    start: room.start * zoom,
+    gap: room.gap * zoom,
+  });
+  const showing = docked && band !== null;
+  setLength("--reading-slide", showing ? band.slide : 0);
+  setLength("--dock-inset", showing ? viewport.left + viewport.width - band.left : 0);
+  return band;
+}
+
+export function useDockBand(enabled: boolean, docked: boolean): DockBand | null {
   const [band, setBand] = useState<DockBand | null>(null);
+  const dockedRef = useRef(docked);
+  const measure = useCallback(() => {
+    const next = measureAndApply(dockedRef.current);
+    setBand((prev) => (sameBand(prev, next) ? prev : next));
+  }, []);
+  // Opening and closing place the column before the panel paints.
+  useLayoutEffect(() => {
+    dockedRef.current = docked;
+    if (enabled) measure();
+  }, [enabled, docked, measure]);
   useEffect(() => {
     if (!enabled) {
       setBand(null);
       return;
     }
     let frame: number | null = null;
-    const measure = () => {
-      frame = null;
-      const next = dockBand(visibleReadingColumnRect(), currentViewportRect());
-      setBand((prev) => (sameBand(prev, next) ? prev : next));
-    };
     const schedule = () => {
-      if (frame === null) frame = requestAnimationFrame(measure);
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        measure();
+      });
     };
     measure();
     const vv = window.visualViewport;
@@ -37,29 +87,39 @@ export function useDockBand(enabled: boolean): DockBand | null {
       for (const body of document.querySelectorAll(".article-body")) resizes.observe(body);
     };
     observeBodies();
-    // The reading surface remounts on mode swaps and page renders.
+    // The reading surface remounts on mode swaps and page renders, and the
+    // mode is a class on the column itself.
     const main = document.getElementById("main") ?? document.body;
     const mutations = new MutationObserver((records) => {
-      const surfaceAdded = records.some((r) =>
-        Array.from(r.addedNodes).some(
-          (n) =>
-            n instanceof Element &&
-            (n.matches(".article-body") || n.querySelector(".article-body")),
-        ),
+      const surfaceChanged = records.some((r) =>
+        r.type === "attributes"
+          ? (r.target as Element).matches(".article-body")
+          : Array.from(r.addedNodes).some(
+              (n) =>
+                n instanceof Element &&
+                (n.matches(".article-body") || n.querySelector(".article-body")),
+            ),
       );
-      if (surfaceAdded) {
+      if (surfaceChanged) {
         observeBodies();
         schedule();
       }
     });
-    mutations.observe(main, { childList: true, subtree: true });
+    mutations.observe(main, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
     return () => {
       window.removeEventListener("resize", schedule);
       vv?.removeEventListener("resize", schedule);
       resizes.disconnect();
       mutations.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
+      setLength("--reading-slide", 0);
+      setLength("--dock-inset", 0);
     };
-  }, [enabled]);
+  }, [enabled, measure]);
   return band;
 }

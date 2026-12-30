@@ -380,3 +380,42 @@ export function SearchIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** Highlighter — the reading's highlights. */
+export function HighlighterIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M4 20h7" />
+      <path d="m8 16-2-2 9-10 4 4-9 9z" />
+    </Svg>
+  );
+}
+
+/** Note slip with a folded corner — highlights with notes. */
+export function NoteIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M5 4h14v12l-4 4H5z" />
+      <path d="M8.5 9h7M8.5 13h4" />
+    </Svg>
+  );
+}
+
+/** Page with a folded corner — article notes. */
+export function ArticleNoteIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M6 3h9l4 4v14H6z" />
+      <path d="M9.5 12h6M9.5 16h4" />
+    </Svg>
+  );
+}
+
+/** Short stacked lines — shortened entries in a list. */
+export function CompactListIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+    </Svg>
+  );
+}

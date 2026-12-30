@@ -42,7 +42,7 @@ function highlight(id: string, start: number, exact: string): ResolvedHighlight 
   } as unknown as ResolvedHighlight;
 }
 
-const BAND = { left: 900, width: 400 };
+const BAND = { left: 900, width: 400, slide: 0 };
 function props() {
   return {
     articleId: "a",
@@ -55,7 +55,7 @@ function props() {
     onClose: vi.fn(),
     onLocate: vi.fn(),
     onOpen: vi.fn(),
-    onCopy: vi.fn(),
+    onCopy: vi.fn(async () => true),
     onDelete: vi.fn(),
     onStep: vi.fn(),
     onExportHighlights: vi.fn(),
@@ -87,7 +87,7 @@ describe("Highlights and notes across reader re-renders (issue #103)", () => {
     act(() => rerender(<HighlightsAndNotes {...latest} />));
 
     fireEvent.click(screen.getByRole("button", { name: /^Go to highlight: first passage/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^Open highlight: first passage/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Edit highlight: first passage/ }));
 
     expect(latest.onLocate).toHaveBeenCalledWith("h1");
     expect(latest.onOpen).toHaveBeenCalledWith("h1");

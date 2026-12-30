@@ -16,6 +16,8 @@ import {
   activeCustomColor,
   defaultSlotIndex,
   mergeSlotTags,
+  highlightSlotIndex,
+  slotMatchesHighlight,
   swapSlotTags,
   slotPreset,
 } from "../../../src/annotations/highlightSlots";
@@ -198,5 +200,24 @@ describe("swapSlotTags (applying a slot swaps the old slot's tags out)", () => {
         slots,
       ),
     ).toEqual(["Evidence", "Question"]);
+  });
+});
+
+describe("slotMatchesHighlight and highlightSlotIndex", () => {
+  const plain = slot({ id: "plain", color: "yellow" });
+  const claim = slot({ id: "claim", color: "yellow", tags: ["Claim"] });
+  it("matches by all the slot's tags, whatever the color", () => {
+    expect(slotMatchesHighlight({ tags: ["claim", "x"], color: "pink" }, claim)).toBe(true);
+    expect(slotMatchesHighlight({ tags: ["x"], color: "yellow" }, claim)).toBe(false);
+  });
+  it("matches by color when the slot has no tags", () => {
+    expect(slotMatchesHighlight({ tags: ["x"], color: "yellow" }, plain)).toBe(true);
+    expect(slotMatchesHighlight({ color: "blue" }, plain)).toBe(false);
+    expect(slotMatchesHighlight({ color: "yellow", customColor: "#123456" }, plain)).toBe(false);
+  });
+  it("numbers a highlight by the most specific slot of its color", () => {
+    expect(highlightSlotIndex({ tags: ["Claim"], color: "yellow" }, [plain, claim])).toBe(1);
+    expect(highlightSlotIndex({ tags: [], color: "yellow" }, [plain, claim])).toBe(0);
+    expect(highlightSlotIndex({ tags: ["Claim"], color: "pink" }, [plain, claim])).toBe(-1);
   });
 });

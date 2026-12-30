@@ -190,6 +190,26 @@ function blockLines(article: CanonicalArticle | null, e: HighlightEntry): string
   return lines;
 }
 
+/**
+ * One highlight for a writing tool (Shift+C in Highlights and notes and the
+ * annotation panel): the passage as a blockquote, its paragraphs kept apart,
+ * then the note, then who wrote it, with the same citation the export uses.
+ */
+export function quoteMarkdown(
+  article: CanonicalArticle | null,
+  highlight: HighlightRecord,
+  noteText = "",
+): string {
+  const quoted = highlight.quote.exact
+    .split(BLOCK_SEPARATOR)
+    .map((fragment) => `> ${escapeMarkdownLine(fragment)}`)
+    .join("\n>\n");
+  const parts = [article === null ? quoted : `${quoted}\n>\n${citationLine(article)}`];
+  const note = noteText.trim();
+  if (note.length > 0) parts.push(note);
+  return parts.join("\n\n");
+}
+
 /** The honest-counts fragment shared by per-article and totals footers. */
 function countsFragment(entries: readonly HighlightEntry[]): string {
   const ambiguous = entries.filter((e) => e.status === "ambiguous").length;

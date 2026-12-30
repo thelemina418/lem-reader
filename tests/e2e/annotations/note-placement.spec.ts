@@ -550,9 +550,9 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
     // only editor entry point once the lightweight controls are gone): the
     // ladder has no visible anchor, so the dialog keeps the pre-#176
     // UA-centered look — no data-placement, centered on both axes (the
-    // dialog-centering register, ±24px). ADR 0025: at 1280px the margin is
-    // too narrow to dock Highlights and notes, so it opens as the sheet.
-    await page.setViewportSize({ width: 1280, height: 900 });
+    // dialog-centering register, ±24px). ADR 0025: 1000px is too
+    // narrow to dock Highlights and notes, so it opens as the sheet.
+    await page.setViewportSize({ width: 1000, height: 900 });
     await openArticle(page, FIXTURE);
     await switchMode(page);
     await createHighlight(page);

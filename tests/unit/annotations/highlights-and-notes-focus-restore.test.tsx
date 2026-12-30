@@ -69,7 +69,7 @@ function mount() {
     onClose: () => {},
     onLocate: () => {},
     onOpen: () => {},
-    onCopy: () => {},
+    onCopy: async () => true,
     onDelete: () => {},
     onStep: () => {},
     onExportHighlights: () => {},

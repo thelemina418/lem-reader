@@ -566,6 +566,10 @@ export async function selectViaKeyboard(
   await page.waitForTimeout(150);
 }
 
+/** A window too narrow to dock Highlights and notes beside the text (ADR
+ *  0025), so its button opens the modal sheet. For specs about the sheet. */
+export const SHEET_VIEWPORT = { width: 1000, height: 720 };
+
 /**
  * The drawer-trigger button in the slim header (D5-09). aria-label is
  * "Highlights and notes" (or "Highlights and notes, N" when N>0).

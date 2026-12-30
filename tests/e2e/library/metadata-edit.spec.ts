@@ -688,7 +688,7 @@ test.describe("META-02 cross-surface — one effective name everywhere (17-05, D
       timeout: 15_000,
     });
     await page.getByRole("button", { name: /^Highlights and notes/ }).click();
-    await expect(page.locator("dialog.annotations-drawer")).toBeVisible({
+    await expect(page.locator(".hn-panel")).toBeVisible({
       timeout: 15_000,
     });
     const exportButton = page.getByRole("button", { name: "Export highlights" });

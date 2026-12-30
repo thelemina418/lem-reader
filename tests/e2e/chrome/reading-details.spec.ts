@@ -194,11 +194,11 @@ test.describe("Reading details from the reader", () => {
     // Open the annotations drawer via the header trigger (count-suffix-
     // tolerant — the aria-label carries ", N" when highlights exist).
     await page.getByRole("button", { name: /^Highlights and notes/ }).click();
-    await expect(page.locator("dialog.annotations-drawer")).toBeVisible();
+    await expect(page.locator(".hn-panel")).toBeVisible();
 
     // The relocated Export button lives in the drawer header row.
     const exportButton = page
-      .locator("dialog.annotations-drawer")
+      .locator(".hn-panel")
       .getByRole("button", { name: "Export highlights" });
     await expect(exportButton).toBeVisible();
 

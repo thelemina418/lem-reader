@@ -3,31 +3,21 @@
 // read alongside the reading.
 //
 // Two placements, one body:
-//   - DOCKED — where the inline-end margin band has room, a non-modal,
-//     flat labelled region (role complementary) sitting in the band margin
-//     notes use, standing in for them. The reading never moves and nothing
-//     repaginates. Whether it sits open is a device setting; when the band
-//     gets too narrow it leaves quietly and returns with the room.
-//   - SHEET — where the band is too narrow, the native modal <dialog> over
-//     the reading (focus trap, Escape, inert backdrop), opened only when the
-//     reader asks.
+//   - DOCKED — beside the text: a non-modal, flat labelled region (role
+//     complementary) at the window's end, standing in for margin notes. Where
+//     the margin is too narrow the text column slides over to make room; it
+//     is never narrowed, so nothing repaginates. Whether it sits open is a
+//     device setting; when there is no room it leaves quietly and returns.
+//   - SHEET — where even sliding can't make the room, the native modal
+//     <dialog> over the reading, opened only when the reader asks.
 //
-// The body is the Notebook's vocabulary scoped to this reading: search over
-// quotes, notes and annotation tags; the All / Highlights / Article notes
-// type filter; annotation-tag chips; and a "Couldn't place" chip only when
-// some highlight couldn't be relocated. Entries run in reading order, article
-// notes grouped ahead (they have no passage). The entries on the reader's
-// page are marked, and a "You are here" divider sits at the reading position.
-//
-// Rows: the quote painted in its highlight's tint, the note, the annotation
-// tags. Activating a row brings the passage into view (docked: focus stays
-// in the list, so arrows study entry after entry; sheet: the sheet closes and
-// focus lands on the highlight). One secondary action — Open — opens the
-// annotation panel, which (docked) opens within the entry and holds Delete.
+// Entries run in reading order, article notes ahead (they have no passage).
+// The type buttons, the slot buttons, the tags and search all narrow the
+// same list. In a book the list can show another chapter or the whole book:
+// that only browses. The reading moves when an entry is chosen.
 //
 // Pitfall 8: every quote, note and tag renders as React text. NEVER raw HTML.
 import {
-  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -38,26 +28,44 @@ import {
 } from "react";
 import type { ArticleNote } from "../../persistence/articleNotesStore";
 import { hasNoteContent } from "../../annotations/noteText";
-import { customHighlightTint, type HighlightTintBases } from "../../settings/highlightTint";
+import type { HighlightSlot } from "../../content/schema";
+import {
+  highlightSlotIndex,
+  slotDisplayName,
+  slotMatchesHighlight,
+} from "../../annotations/highlightSlots";
+import type { HighlightTintBases } from "../../settings/highlightTint";
 import { ActionButton } from "../../ui/ActionButton";
 import { StatusRegion } from "../../ui/StatusRegion";
 import {
+  ArticleNoteIcon,
+  ChevronRightIcon,
   CloseIcon,
+  CompactListIcon,
   DownloadIcon,
-  EditIcon,
+  HighlighterIcon,
+  NoteIcon,
   ReviewListIcon,
   SearchIcon,
-  TrashIcon,
 } from "../../ui/icons";
 import { effectiveZoom } from "./anchorPosition";
 import { ArticleNotes } from "./ArticleNotes";
+import {
+  HighlightEntry,
+  isUnplaced,
+  markColor,
+  Runs,
+  type HighlightEntryActions,
+} from "./HighlightEntry";
+import { HighlightEntryMenu, type EntryMenuItem } from "./HighlightEntryMenu";
 import { useHighlightOverlay } from "./HighlightOverlay";
+import { SlotSwatch } from "./SlotSwatch";
+import { useBookAnnotations } from "./useBookAnnotations";
 import type { ResolvedHighlight } from "./useAnnotationState";
 import {
   collectTags,
   entryMatches,
   filtersActive,
-  matchRuns,
   NO_FILTERS,
   quoteDisplay,
   youAreHereIndex,
@@ -66,7 +74,12 @@ import {
   type EntryType,
 } from "./highlightsAndNotesModel";
 
-const ARIA_EXCERPT_CHARS = 60;
+export { NOT_SHOWN_ON_PRINTED_PAGE } from "./HighlightEntry";
+
+const NO_SLOTS: readonly HighlightSlot[] = [];
+const NO_CHAPTERS: readonly string[] = [];
+/** How long an entry says what came of a copy. */
+const COPY_RESULT_MS = 2500;
 
 const DOCKED_SELECTOR = ".hn-panel[data-placement='docked']";
 
@@ -100,17 +113,33 @@ export function focusInDockedPanel(): boolean {
   return document.activeElement?.closest(DOCKED_SELECTOR) != null;
 }
 
-/** Move focus into the docked panel: the current entry, else the first entry
- *  on the reader's page, else the search field. False when not docked. */
+/** Move focus into the docked panel: the current entry, else the first on
+ *  the reader's page, else the first of all. False when not docked. */
 export function focusDockedPanel(): boolean {
   const panel = document.querySelector<HTMLElement>(DOCKED_SELECTOR);
-  if (!panel) return false;
-  const target =
-    panel.querySelector<HTMLElement>(".hn-entry[aria-current='true'] .hn-jump:not(:disabled)") ??
-    panel.querySelector<HTMLElement>(".hn-entry[data-on-page] .hn-jump:not(:disabled)") ??
-    panel.querySelector<HTMLElement>(".hn-search-input");
+  const target = panel ? firstFocus(panel) : null;
   target?.focus({ preventScroll: false });
   return target != null;
+}
+
+/** Where focus lands in the panel. */
+function firstFocus(panel: HTMLElement): HTMLElement | null {
+  return (
+    panel.querySelector<HTMLElement>(".hn-entry[aria-current='true'] .hn-jump:not(:disabled)") ??
+    panel.querySelector<HTMLElement>(".hn-entry[data-on-page] .hn-jump:not(:disabled)") ??
+    panel.querySelector<HTMLElement>(".hn-jump:not(:disabled)") ??
+    panel.querySelector<HTMLElement>(".hn-close")
+  );
+}
+
+/** A book open at one of its chapters. */
+export interface HighlightsAndNotesBook {
+  openId: string;
+  chapters: readonly { id: string; title: string }[];
+  /** Go to a passage in another chapter. */
+  onOpenHighlight: (chapterId: string, highlightId: string) => void;
+  /** Go to another chapter's start (its article notes have no passage). */
+  onOpenChapter: (chapterId: string) => void;
 }
 
 export interface HighlightsAndNotesProps {
@@ -132,8 +161,10 @@ export interface HighlightsAndNotesProps {
   onLocate: (highlightId: string) => void;
   /** Open the annotation panel on a highlight. */
   onOpen: (highlightId: string) => void;
-  /** Copy a highlight's passage as plain text (C on a focused entry). */
-  onCopy: (highlightId: string) => void;
+  /** Copy a highlight: its passage as plain text (C), or as a Markdown
+   *  quotation with its source and note (Shift+C). Resolves whether the
+   *  clipboard took it; the host announces the outcome. */
+  onCopy: (highlight: ResolvedHighlight, format: "plain" | "markdown") => Promise<boolean>;
   /** Delete a highlight with the proportional rule: the button on one that
    *  couldn't be placed (the annotation panel can't open on it), and D or
    *  Delete on any focused entry. */
@@ -148,18 +179,18 @@ export interface HighlightsAndNotesProps {
    * that can't be drawn on the printed page, each listed as not shown
    * there (null otherwise, or until every page has been read). */
   notShownOnPrintedPage?: ReadonlySet<string> | null;
+  /** The reader's highlight slots, for the slot buttons and markers. */
+  slots?: readonly HighlightSlot[];
+  /** Whether entries are shortened (a device setting). */
+  compact?: boolean;
+  onCompactChange?: (compact: boolean) => void;
+  /** Present when the reading is a chapter of a book. */
+  book?: HighlightsAndNotesBook;
 }
-
-/** Issue #234 (ADR 0027) — a highlight Printed pages can't draw exactly. */
-export const NOT_SHOWN_ON_PRINTED_PAGE = "Not shown on the printed page";
 
 function startOf(h: ResolvedHighlight): number | null {
   if (h.status === "ambiguous" || h.status === "orphan") return null;
   return h.resolvedPosition?.start ?? h.record.position.start ?? null;
-}
-
-function isUnplaced(h: ResolvedHighlight): boolean {
-  return h.status === "ambiguous" || h.status === "orphan";
 }
 
 /** Visible marks on the reading surface: the measurement clone never counts. */
@@ -241,183 +272,18 @@ function useReadingPlace(active: boolean, getReadingOffset: () => number) {
   return place;
 }
 
-function Runs({ text, query }: { text: string; query: string }) {
-  return (
-    <>
-      {matchRuns(text, query).map((run, i) =>
-        run.match ? (
-          <mark key={i} className="hn-match">
-            {run.text}
-          </mark>
-        ) : (
-          run.text
-        ),
-      )}
-    </>
-  );
+/** What the list shows: the open reading (a book's open chapter), another
+ *  chapter, or the whole book. */
+type Scope = { kind: "open" } | { kind: "chapter"; id: string } | { kind: "book" };
+
+/** One run of entries: the open reading's, or one chapter's. */
+interface Group {
+  id: string;
+  title: string | null;
+  open: boolean;
+  highlights: readonly ResolvedHighlight[];
+  articleNotes: readonly ArticleNote[];
 }
-
-interface EntryProps {
-  highlight: ResolvedHighlight;
-  /** "You are here" sits just before (or, for the last entry, after) it. */
-  here: "before" | "after" | null;
-  query: string;
-  current: boolean;
-  onPage: boolean;
-  /** Issue #234 — Printed pages are up and this highlight isn't drawn. */
-  notShownOnPrintedPage: boolean;
-  expanded: boolean;
-  forceExpanded: boolean;
-  tintBases?: HighlightTintBases;
-  onToggleExpanded: (id: string) => void;
-  actionsRef: React.RefObject<{
-    onLocate: (id: string) => void;
-    onOpen: (id: string) => void;
-    onDelete: (id: string) => void;
-  }>;
-}
-
-const Entry = memo(function Entry({
-  highlight: h,
-  here,
-  query,
-  current,
-  onPage,
-  notShownOnPrintedPage,
-  expanded,
-  forceExpanded,
-  tintBases,
-  onToggleExpanded,
-  actionsRef,
-}: EntryProps) {
-  const id = h.record.id;
-  const quote = quoteDisplay(h.record.quote.exact);
-  const noteText = h.note?.text ?? "";
-  const hasNote = hasNoteContent(noteText);
-  const tags = h.record.tags ?? [];
-  const unplaced = isUnplaced(h);
-  const tint = customHighlightTint(h.record.customColor, tintBases);
-  const color = h.record.color ?? "default";
-  const ariaQuote =
-    quote.length > ARIA_EXCERPT_CHARS ? `${quote.slice(0, ARIA_EXCERPT_CHARS)}…` : quote;
-  const ariaLabel = unplaced
-    ? `${ariaQuote}. This highlight can't be located, so going to it is disabled.`
-    : `Go to highlight: ${ariaQuote}${hasNote ? `; note: ${noteText.trim().slice(0, ARIA_EXCERPT_CHARS)}` : ""}${
-        tags.length > 0 ? `; tags: ${tags.join(", ")}` : ""
-      }${onPage ? "; on this page" : ""}${notShownOnPrintedPage ? `; ${NOT_SHOWN_ON_PRINTED_PAGE.toLowerCase()}` : ""}`;
-  const open = expanded || forceExpanded;
-  return (
-    <li
-      className="hn-entry drawer-item"
-      data-highlight-id={id}
-      data-on-page={onPage ? "" : undefined}
-      data-expanded={open ? "" : undefined}
-      aria-current={current ? "true" : undefined}
-      data-here={here ?? undefined}
-    >
-      {here === "before" && <HereDivider />}
-      <div className="hn-entry-body">
-        <button
-          type="button"
-          className="hn-jump drawer-entry"
-          aria-label={ariaLabel}
-          disabled={unplaced}
-          onClick={(event) => {
-            // WebKit does not focus a button on a mouse click; focus stays in
-            // the list either way (ADR 0025), so arrows continue from here.
-            event.currentTarget.focus({ preventScroll: true });
-            if (!unplaced) actionsRef.current.onLocate(id);
-          }}
-        >
-          <span className="hn-quote hn-clamp" data-lines="3">
-            <span
-              className={`hn-quote-mark${tint === undefined ? ` hn-tint-${color}` : ""}`}
-              style={tint !== undefined ? { backgroundColor: tint } : undefined}
-            >
-              <Runs text={quote} query={query} />
-            </span>
-          </span>
-          {unplaced && (
-            <span className="hn-flag">
-              {h.status === "ambiguous"
-                ? "Couldn't find a unique match. The passage may have changed."
-                : "Couldn't relocate this highlight. The passage may have changed."}
-            </span>
-          )}
-          {!unplaced && notShownOnPrintedPage && (
-            <span className="hn-flag">{NOT_SHOWN_ON_PRINTED_PAGE}.</span>
-          )}
-          {hasNote && (
-            <span className="hn-note hn-clamp" data-lines="4">
-              <Runs text={noteText.trim()} query={query} />
-            </span>
-          )}
-          {tags.length > 0 && (
-            <span className="hn-tags">
-              {tags.map((tag) => (
-                <span key={tag} className="hn-tag">
-                  <Runs text={tag} query={query} />
-                </span>
-              ))}
-            </span>
-          )}
-        </button>
-        <div className="hn-entry-foot">
-          {onPage && (
-            <span className="hn-on-page" aria-hidden="true">
-              On this page
-            </span>
-          )}
-          {!forceExpanded && (
-            <button
-              type="button"
-              className="hn-more"
-              aria-expanded={open}
-              hidden
-              onClick={() => onToggleExpanded(id)}
-            >
-              {open ? "Show less" : "Show all"}
-            </button>
-          )}
-          {unplaced ? (
-            <ActionButton
-              label={`Delete highlight: ${ariaQuote}`}
-              text="Delete"
-              icon={<TrashIcon />}
-              align="end"
-              className="hn-action drawer-entry-action drawer-entry-action-delete"
-              onActivate={(event) => {
-                event.currentTarget.focus();
-                actionsRef.current.onDelete(id);
-              }}
-            />
-          ) : (
-            <ActionButton
-              label={`Open highlight: ${ariaQuote}`}
-              text="Open"
-              icon={<EditIcon />}
-              align="end"
-              className="hn-action hn-open"
-              onActivate={(event) => {
-                // Safari pointer clicks do not focus buttons: capture it so the
-                // annotation panel returns here when it closes.
-                event.currentTarget.focus();
-                actionsRef.current.onOpen(id);
-              }}
-            />
-          )}
-        </div>
-      </div>
-      {here === "after" && <HereDivider />}
-    </li>
-  );
-});
-
-const TYPE_OPTIONS: ReadonlyArray<{ value: EntryType; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "highlights", label: "Highlights" },
-  { value: "article-notes", label: "Article notes" },
-];
 
 export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactElement | null {
   const {
@@ -438,6 +304,10 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     exportingHighlights,
     notebookHref,
     notShownOnPrintedPage = null,
+    slots = NO_SLOTS,
+    compact = false,
+    onCompactChange,
+    book,
   } = props;
   const docked = placement === "docked";
   const visible = open && (!docked || band !== null);
@@ -445,16 +315,20 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
   // Search and filters last while the reader stays in this reading (the
   // host keys the component by article, so a new reading starts fresh).
   const [filters, setFilters] = useState<EntryFilters>(NO_FILTERS);
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [articleNotes, setArticleNotes] = useState<readonly ArticleNote[]>([]);
   const [editingArticleNote, setEditingArticleNote] = useState(false);
+  const [scope, setScope] = useState<Scope>({ kind: "open" });
+  const [choosingChapter, setChoosingChapter] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [copyResult, setCopyResult] = useState<{ id: string; text: string } | null>(null);
+  const [menu, setMenu] = useState<{
+    highlight: ResolvedHighlight;
+    at: { x: number; y: number };
+    opener: HTMLElement;
+  } | null>(null);
 
   const { highlights } = useHighlightOverlay();
-  const actionsRef = useRef({ onLocate, onOpen, onDelete });
-  useLayoutEffect(() => {
-    actionsRef.current = { onLocate, onOpen, onDelete };
-  });
-
   // Reading order: placed highlights by start offset; unplaced ones after
   // them (their stored hint can't be trusted for order).
   const sorted = useMemo(
@@ -466,40 +340,110 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
       }),
     [highlights],
   );
-  const unplacedCount = useMemo(() => sorted.filter(isUnplaced).length, [sorted]);
+  const chapterIds = useMemo(() => book?.chapters.map((c) => c.id) ?? NO_CHAPTERS, [book]);
+  const elsewhere = useBookAnnotations(chapterIds, articleId, visible && book !== undefined);
+
+  // The runs the current scope covers, before any filter.
+  const groups = useMemo<readonly Group[]>(() => {
+    const own: Group = { id: articleId, title: null, open: true, highlights: sorted, articleNotes };
+    if (book === undefined || scope.kind === "open") return [own];
+    const other = (chapter: { id: string; title: string }): Group => ({
+      ...chapter,
+      open: false,
+      highlights: elsewhere.byChapter.get(chapter.id)?.highlights ?? [],
+      articleNotes: elsewhere.byChapter.get(chapter.id)?.articleNotes ?? [],
+    });
+    if (scope.kind === "chapter") {
+      const chapter = book.chapters.find((c) => c.id === scope.id);
+      return chapter ? [{ ...other(chapter), title: null }] : [own];
+    }
+    return book.chapters.map((c) => (c.id === articleId ? { ...own, title: c.title } : other(c)));
+  }, [articleId, book, scope, sorted, articleNotes, elsewhere]);
+  const inScope = useMemo(() => groups.flatMap((g) => g.highlights), [groups]);
+  const notesInScope = useMemo(() => groups.flatMap((g) => g.articleNotes), [groups]);
+
+  const unplacedCount = useMemo(() => inScope.filter(isUnplaced).length, [inScope]);
+  const withNotesCount = useMemo(
+    () => inScope.filter((h) => hasNoteContent(h.note?.text ?? "")).length,
+    [inScope],
+  );
   const tags = useMemo(
     () =>
       collectTags([
-        ...sorted.map((h) => ({ tags: h.record.tags ?? [] })),
-        ...articleNotes.map((n) => ({ tags: n.tags ?? [] })),
+        ...inScope.map((h) => ({ tags: h.record.tags ?? [] })),
+        ...notesInScope.map((n) => ({ tags: n.tags ?? [] })),
       ]),
-    [sorted, articleNotes],
+    [inScope, notesInScope],
   );
-  const shown = useMemo(
+  // A slot gets a button while something here matches it.
+  const slotButtons = useMemo(
     () =>
-      sorted.filter((h) =>
-        entryMatches(
-          {
-            kind: "highlight",
-            quote: quoteDisplay(h.record.quote.exact),
-            note: h.note?.text ?? "",
-            tags: h.record.tags ?? [],
-            unplaced: isUnplaced(h),
-          },
-          filters,
-        ),
+      slots.flatMap((slot, index) =>
+        inScope.some((h) => slotMatchesHighlight(h.record, slot)) ? [{ slot, index }] : [],
       ),
-    [sorted, filters],
+    [slots, inScope],
+  );
+  // A tag a slot button already stands for isn't offered twice.
+  const looseTags = useMemo(
+    () =>
+      tags.filter(
+        (tag) =>
+          !slotButtons.some(
+            ({ slot }) =>
+              slot.tags.length === 1 && slot.tags[0]!.toLowerCase() === tag.toLowerCase(),
+          ),
+      ),
+    [tags, slotButtons],
+  );
+  const shownGroups = useMemo(
+    () =>
+      groups.map((g) => ({
+        ...g,
+        highlights: g.highlights.filter((h) =>
+          entryMatches(
+            {
+              kind: "highlight",
+              quote: quoteDisplay(h.record.quote.exact),
+              note: h.note?.text ?? "",
+              tags: h.record.tags ?? [],
+              slotIds: slots.filter((s) => slotMatchesHighlight(h.record, s)).map((s) => s.id),
+              unplaced: isUnplaced(h),
+            },
+            filters,
+          ),
+        ),
+        articleNotes: g.articleNotes.filter((n) =>
+          entryMatches(
+            { kind: "article-note", quote: "", note: n.text, tags: n.tags ?? [], unplaced: false },
+            filters,
+          ),
+        ),
+      })),
+    [groups, filters, slots],
+  );
+  const shown = useMemo(() => shownGroups.find((g) => g.open)?.highlights ?? [], [shownGroups]);
+  const shownCount = shownGroups.reduce(
+    (n, g) => n + g.highlights.length + g.articleNotes.length,
+    0,
   );
   // A tag that left the reading (its last highlight retagged) stops filtering.
   useEffect(() => {
     if (filters.tag !== null && !tags.some((t) => t.toLowerCase() === filters.tag!.toLowerCase())) {
       setFilters((f) => ({ ...f, tag: null }));
     }
+    if (filters.slotId !== null && !slotButtons.some(({ slot }) => slot.id === filters.slotId)) {
+      setFilters((f) => ({ ...f, slotId: null }));
+    }
     if (filters.unplacedOnly && unplacedCount === 0) {
       setFilters((f) => ({ ...f, unplacedOnly: false }));
     }
-  }, [tags, filters.tag, filters.unplacedOnly, unplacedCount]);
+    if (
+      (filters.type === "with-notes" && withNotesCount === 0) ||
+      (filters.type === "article-notes" && notesInScope.length === 0)
+    ) {
+      setFilters((f) => ({ ...f, type: "all" }));
+    }
+  }, [tags, slotButtons, filters, unplacedCount, withNotesCount, notesInScope.length]);
 
   const place = useReadingPlace(visible, getReadingOffset);
   const searching = filters.query.trim().length > 0;
@@ -510,18 +454,53 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     () => (filtering ? -1 : youAreHereIndex(shown.map(startOf), place.offset)),
     [filtering, shown, place.offset],
   );
-  const total = sorted.length + articleNotes.length;
-  const showHighlights = filters.type !== "article-notes";
-  const showArticleNotes = filters.type !== "highlights" && !filters.unplacedOnly;
+  const total = inScope.length + notesInScope.length;
 
-  const toggleExpanded = useCallback((id: string) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+  const copyRunRef = useRef(0);
+  const copy = useCallback(
+    async (h: ResolvedHighlight, format: "plain" | "markdown") => {
+      const run = ++copyRunRef.current;
+      const ok = await onCopy(h, format);
+      if (run !== copyRunRef.current) return;
+      const text = !ok ? "Couldn't copy" : format === "markdown" ? "Copied as Markdown" : "Copied";
+      setCopyResult({ id: h.record.id, text });
+    },
+    [onCopy],
+  );
+  useEffect(() => {
+    if (copyResult === null) return;
+    const timer = window.setTimeout(() => setCopyResult(null), COPY_RESULT_MS);
+    return () => window.clearTimeout(timer);
+  }, [copyResult]);
+  const go = (h: ResolvedHighlight) => {
+    if (h.record.articleId === undefined || h.record.articleId === articleId || !book) {
+      onLocate(h.record.id);
+    } else book.onOpenHighlight(h.record.articleId, h.record.id);
+  };
+  // Entries are memoized on their own data; their actions always reach the
+  // latest handlers (issue #103).
+  const actions: HighlightEntryActions = {
+    onGo: go,
+    onOpen: (h) => onOpen(h.record.id),
+    onDelete: (h) => onDelete(h.record.id),
+    onCopy: (h, format) => void copy(h, format),
+    onMenu: (highlight, at, opener) => setMenu({ highlight, at, opener }),
+  };
+  const actionsRef = useRef(actions);
+  useLayoutEffect(() => {
+    actionsRef.current = actions;
+  });
+  const menuItems = (h: ResolvedHighlight): EntryMenuItem[] => {
+    const local = !book || h.record.articleId === articleId;
+    const placed = !isUnplaced(h);
+    return [
+      ...(placed ? [{ label: "Go to passage", shortcut: "Enter", run: () => go(h) }] : []),
+      { label: "Copy", shortcut: "C", run: () => void copy(h, "plain") },
+      { label: "Copy as Markdown", shortcut: "Shift+C", run: () => void copy(h, "markdown") },
+      ...(local && placed ? [{ label: "Edit", run: () => onOpen(h.record.id) }] : []),
+      ...(local ? [{ label: "Delete", shortcut: "D", run: () => onDelete(h.record.id) }] : []),
+    ];
+  };
 
   // ── The sheet: native modal <dialog> ─────────────────────────────────────
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -548,7 +527,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
       triggerRef.current = document.activeElement as HTMLElement | null;
       dlg.showModal();
       // WebKit does not auto-focus a modal dialog's controls.
-      dlg.querySelector<HTMLElement>(".hn-search-input, .hn-close")?.focus();
+      firstFocus(dlg)?.focus();
     } else if (!open && dlg.open) {
       dlg.close();
       restoreFocusAfterClose();
@@ -602,30 +581,29 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     el.style.width = `${band.width / zoom}px`;
   }, [docked, band, visible]);
 
-  // ── Clamp detection: "Show all" only where text is actually clipped ─────
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    const root = scrollRef.current;
-    if (!root || !visible) return;
-    const measure = () => {
-      for (const entry of root.querySelectorAll<HTMLElement>(".hn-entry")) {
-        const more = entry.querySelector<HTMLButtonElement>(".hn-more");
-        if (!more) continue;
-        if (entry.hasAttribute("data-expanded")) {
-          more.hidden = false;
-          continue;
-        }
-        const clipped = Array.from(entry.querySelectorAll<HTMLElement>(".hn-clamp")).some(
-          (el) => el.scrollHeight > el.clientHeight + 1,
-        );
-        more.hidden = !clipped;
+
+  // A wheel over the panel scrolls its list, or nothing: never the reading
+  // behind it. Only the list (and an open tag list) scroll by themselves.
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (!inner || !visible) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return; // zoom
+      for (
+        let el = event.target as HTMLElement | null;
+        el !== null && el !== inner;
+        el = el.parentElement
+      ) {
+        const scrolls = /auto|scroll/.test(getComputedStyle(el).overflowY);
+        if (scrolls && el.scrollHeight > el.clientHeight) return;
       }
+      event.preventDefault();
     };
-    measure();
-    const resizes = new ResizeObserver(measure);
-    resizes.observe(root);
-    return () => resizes.disconnect();
-  }, [visible, shown, expandedIds, searching]);
+    inner.addEventListener("wheel", onWheel, { passive: false });
+    return () => inner.removeEventListener("wheel", onWheel);
+  }, [visible, docked]);
 
   // ── Follow the reading: keep "You are here" (or the page's entries) in
   // view, but never pull the list away from a reader who is using it.
@@ -633,7 +611,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
   const lastListScrollRef = useRef(0);
   useEffect(() => {
     const root = scrollRef.current;
-    if (!root || !visible || filtering) return;
+    if (!root || !visible || filtering || scope.kind === "chapter") return;
     if (interactingRef.current) return;
     if (Date.now() - lastListScrollRef.current < 1500) return;
     const target =
@@ -647,7 +625,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     if (rect.top < rootRect.top + margin || rect.bottom > rootRect.bottom - margin) {
       root.scrollTop += rect.top - rootRect.top - rootRect.height / 3;
     }
-  }, [visible, filtering, place, currentId, hereIndex]);
+  }, [visible, filtering, scope, place, currentId, hereIndex]);
 
   // ── Keys inside the panel ────────────────────────────────────────────────
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -655,6 +633,12 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     const inField = target.matches("input, textarea, select") || target.isContentEditable;
     if (editingArticleNote) return;
     if (event.key === "Escape") {
+      if (choosingChapter) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeChapters();
+        return;
+      }
       if (target.classList.contains("hn-search-input") && filters.query !== "") {
         event.preventDefault();
         event.stopPropagation();
@@ -675,17 +659,19 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     }
     // The panel owns its keys: C copies and D (or Delete) deletes the entry
     // focus is in, by the same rule as the annotation panel's Delete.
-    const id = target.closest<HTMLElement>(".hn-entry")?.dataset.highlightId;
+    const entry = target.closest<HTMLElement>(".hn-entry");
+    const h = entry && inScope.find((x) => x.record.id === entry.dataset.highlightId);
     const key = event.key.toLowerCase();
-    if (id !== undefined && !event.shiftKey && !event.repeat) {
+    if (h && !event.repeat) {
       if (key === "c") {
         event.preventDefault();
-        onCopy(id);
+        void copy(h, event.shiftKey ? "markdown" : "plain");
         return;
       }
-      if (key === "d" || key === "delete") {
+      // Another chapter's highlight is deleted in its own chapter.
+      if ((key === "d" || key === "delete") && !event.shiftKey && "local" in entry.dataset) {
         event.preventDefault();
-        onDelete(id);
+        onDelete(h.record.id);
         return;
       }
     }
@@ -697,7 +683,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     ) {
       const stops = Array.from(
         (scrollRef.current ?? event.currentTarget).querySelectorAll<HTMLElement>(
-          ".hn-jump:not(:disabled), .article-note-entry",
+          choosingChapter ? ".hn-chapter" : ".hn-jump:not(:disabled), .article-note-entry",
         ),
       );
       if (stops.length === 0) return;
@@ -713,11 +699,55 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     }
   };
 
+  const chapterButtonRef = useRef<HTMLButtonElement>(null);
+  const closeChapters = () => {
+    setChoosingChapter(false);
+    chapterButtonRef.current?.focus();
+  };
+  const chooseScope = (next: Scope) => {
+    setScope(next);
+    closeChapters();
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  };
+  useLayoutEffect(() => {
+    if (!choosingChapter) return;
+    const chosen = scrollRef.current?.querySelector<HTMLElement>(".hn-chapter[aria-current]");
+    chosen?.focus({ preventScroll: true });
+    chosen?.scrollIntoView({ block: "center" });
+  }, [choosingChapter]);
+  const chapterCount = (id: string): number => {
+    if (id === articleId) return sorted.length + articleNotes.length;
+    const chapter = elsewhere.byChapter.get(id);
+    return chapter ? chapter.highlights.length + chapter.articleNotes.length : 0;
+  };
+  const scopeTitle =
+    scope.kind === "book"
+      ? "Whole book"
+      : (book?.chapters.find((c) => c.id === (scope.kind === "chapter" ? scope.id : articleId))
+          ?.title ?? "This chapter");
+
+  const toggleType = (type: EntryType) =>
+    setFilters((f) => ({ ...f, type: f.type === type ? "all" : type }));
+  const typeButtons = [
+    { type: "highlights", label: "Highlights", count: inScope.length, icon: <HighlighterIcon /> },
+    { type: "with-notes", label: "With notes", count: withNotesCount, icon: <NoteIcon /> },
+    {
+      type: "article-notes",
+      label: "Article notes",
+      count: notesInScope.length,
+      icon: <ArticleNoteIcon />,
+    },
+  ] as const;
+  const searchVisible = searchOpen || filters.query !== "";
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const countFormatter = new Intl.NumberFormat(navigator.language);
 
   const body = (
     <div
+      ref={innerRef}
       className="hn-inner"
+      data-compact={compact && !searching ? "" : undefined}
       onKeyDown={onKeyDown}
       onPointerEnter={() => (interactingRef.current = true)}
       onPointerLeave={() => (interactingRef.current = false)}
@@ -731,11 +761,6 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
       <div className="hn-head" inert={editingArticleNote}>
         <h2 id={`hn-title-${articleId}`} className="hn-title">
           Highlights and notes
-          {total > 0 && (
-            <span className="hn-count" aria-hidden="true">
-              {countFormatter.format(total)}
-            </span>
-          )}
         </h2>
         <button
           type="button"
@@ -747,54 +772,142 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
         </button>
       </div>
 
-      {total > 0 && (
+      {book !== undefined && (
+        <button
+          ref={chapterButtonRef}
+          type="button"
+          className="hn-scope"
+          aria-expanded={choosingChapter}
+          aria-label={`Showing ${scopeTitle}. Choose a chapter`}
+          inert={editingArticleNote}
+          onClick={() => setChoosingChapter((on) => !on)}
+        >
+          <span className="hn-scope-title">{scopeTitle}</span>
+          <span className="hn-count" aria-hidden="true">
+            {countFormatter.format(total)}
+          </span>
+          <ChevronRightIcon />
+        </button>
+      )}
+
+      {total > 0 && !choosingChapter && (
         <div className="hn-tools" inert={editingArticleNote}>
-          <div className="hn-search">
-            <SearchIcon className="hn-search-glyph" />
-            <input
-              type="search"
-              className="hn-search-input"
-              aria-label="Search highlights and notes"
-              placeholder="Search quotes, notes, tags"
-              value={filters.query}
-              onChange={(e) => {
-                const query = e.currentTarget.value;
-                setFilters((f) => ({ ...f, query }));
-              }}
-            />
-          </div>
-          <div className="hn-types" role="radiogroup" aria-label="Show">
-            {TYPE_OPTIONS.map((option) => (
+          <div className="hn-bar">
+            <div className="hn-types" role="group" aria-label="Show only">
+              {typeButtons.map(
+                ({ type, label, count, icon }) =>
+                  count > 0 && (
+                    <button
+                      key={type}
+                      type="button"
+                      className="hn-type"
+                      aria-pressed={filters.type === type}
+                      aria-label={`${label}, ${countFormatter.format(count)}`}
+                      title={label}
+                      onClick={() => toggleType(type)}
+                    >
+                      {icon}
+                      <span aria-hidden="true">{countFormatter.format(count)}</span>
+                    </button>
+                  ),
+              )}
+            </div>
+            {onCompactChange && (
               <button
-                key={option.value}
                 type="button"
-                role="radio"
-                className="hn-type"
-                aria-checked={filters.type === option.value}
-                tabIndex={filters.type === option.value ? 0 : -1}
-                onClick={() => setFilters((f) => ({ ...f, type: option.value }))}
-                onKeyDown={(e) => {
-                  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const i = TYPE_OPTIONS.findIndex((o) => o.value === filters.type);
-                  const step = e.key === "ArrowRight" ? 1 : -1;
-                  const next =
-                    TYPE_OPTIONS[(i + step + TYPE_OPTIONS.length) % TYPE_OPTIONS.length]!;
-                  setFilters((f) => ({ ...f, type: next.value }));
-                  const group = e.currentTarget.parentElement;
-                  requestAnimationFrame(() =>
-                    group?.querySelector<HTMLElement>("[aria-checked='true']")?.focus(),
-                  );
-                }}
+                className="hn-tool"
+                aria-pressed={compact}
+                aria-label="Shorten entries"
+                title="Shorten entries"
+                onClick={() => onCompactChange(!compact)}
               >
-                {option.label}
+                <CompactListIcon />
               </button>
-            ))}
+            )}
+            <button
+              type="button"
+              className="hn-tool hn-search-toggle"
+              aria-expanded={searchVisible}
+              aria-label="Search"
+              title="Search"
+              onClick={() => {
+                if (searchVisible) {
+                  setSearchOpen(false);
+                  setFilters((f) => ({ ...f, query: "" }));
+                } else {
+                  setSearchOpen(true);
+                  requestAnimationFrame(() => searchInputRef.current?.focus());
+                }
+              }}
+            >
+              <SearchIcon />
+            </button>
           </div>
-          {(tags.length > 0 || unplacedCount > 0) && (
-            <div className="hn-chips" role="group" aria-label="Filter by tag">
-              {tags.map((tag) => {
+          {searchVisible && (
+            <div className="hn-search">
+              <SearchIcon className="hn-search-glyph" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                className="hn-search-input"
+                aria-label="Search highlights and notes"
+                placeholder="Search quotes, notes, tags"
+                value={filters.query}
+                onChange={(e) => {
+                  const query = e.currentTarget.value;
+                  setFilters((f) => ({ ...f, query }));
+                }}
+              />
+            </div>
+          )}
+          {(slotButtons.length > 0 || looseTags.length > 0 || unplacedCount > 0) && (
+            <div className="hn-chips" role="group" aria-label="Filter by slot or tag">
+              {slotButtons.map(({ slot, index }) => {
+                const name = slotDisplayName(slot, index);
+                const on = filters.slotId === slot.id;
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    className="hn-chip hn-chip-slot"
+                    aria-pressed={on}
+                    title={slot.tags.length > 0 ? slot.tags.join(", ") : undefined}
+                    onClick={() => setFilters((f) => ({ ...f, slotId: on ? null : slot.id }))}
+                  >
+                    <span className="hn-chip-swatch" aria-hidden="true">
+                      <SlotSwatch slot={slot} bases={tintBases} />
+                      <span className="hn-chip-number">{index + 1}</span>
+                    </span>
+                    {name.startsWith(`Slot ${index + 1} · `) ? name.split(" · ")[1] : name}
+                  </button>
+                );
+              })}
+              {looseTags.length > 0 && (
+                <button
+                  type="button"
+                  className="hn-chip hn-chip-tags"
+                  aria-expanded={tagsOpen}
+                  data-active={filters.tag !== null ? "" : undefined}
+                  onClick={() => setTagsOpen((on) => !on)}
+                >
+                  {filters.tag !== null ? `Tag: ${filters.tag}` : `Tags ${looseTags.length}`}
+                </button>
+              )}
+              {unplacedCount > 0 && (
+                <button
+                  type="button"
+                  className="hn-chip hn-chip-unplaced"
+                  aria-pressed={filters.unplacedOnly}
+                  onClick={() => setFilters((f) => ({ ...f, unplacedOnly: !f.unplacedOnly }))}
+                >
+                  Couldn't place ({countFormatter.format(unplacedCount)})
+                </button>
+              )}
+            </div>
+          )}
+          {tagsOpen && looseTags.length > 0 && (
+            <div className="hn-chips hn-tag-list" role="group" aria-label="Filter by tag">
+              {looseTags.map((tag) => {
                 const on = filters.tag !== null && filters.tag.toLowerCase() === tag.toLowerCase();
                 return (
                   <button
@@ -808,104 +921,191 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
                   </button>
                 );
               })}
-              {unplacedCount > 0 && (
-                <button
-                  type="button"
-                  className="hn-chip hn-chip-unplaced"
-                  aria-pressed={filters.unplacedOnly}
-                  onClick={() => setFilters((f) => ({ ...f, unplacedOnly: !f.unplacedOnly }))}
-                >
-                  Couldn't place ({countFormatter.format(unplacedCount)})
-                </button>
-              )}
             </div>
           )}
         </div>
       )}
 
-      <div
-        className="hn-scroll"
-        ref={scrollRef}
-        onScroll={() => (lastListScrollRef.current = Date.now())}
-      >
-        {visible && showArticleNotes && (
-          <ArticleNotes
-            key={articleId}
-            articleId={articleId}
-            onEditingChange={setEditingArticleNote}
-            filters={filters}
-            onNotesChange={setArticleNotes}
+      <div className="hn-body">
+        <div
+          className="hn-scroll"
+          ref={scrollRef}
+          onScroll={() => (lastListScrollRef.current = Date.now())}
+        >
+          {choosingChapter && book !== undefined && (
+            <ol className="hn-chapters" aria-label="Chapters">
+              <li>
+                <button
+                  type="button"
+                  className="hn-chapter"
+                  aria-current={scope.kind === "book" ? "true" : undefined}
+                  onClick={() => chooseScope({ kind: "book" })}
+                >
+                  <span>Whole book</span>
+                  <span className="hn-count">
+                    {countFormatter.format(
+                      book.chapters.reduce((n, c) => n + chapterCount(c.id), 0),
+                    )}
+                  </span>
+                </button>
+              </li>
+              {book.chapters.map((c) => {
+                const own = c.id === articleId;
+                const chosen =
+                  scope.kind === "open" ? own : scope.kind === "chapter" && scope.id === c.id;
+                const count = chapterCount(c.id);
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      className="hn-chapter"
+                      data-empty={count === 0 ? "" : undefined}
+                      aria-current={chosen ? "true" : undefined}
+                      onClick={() =>
+                        chooseScope(own ? { kind: "open" } : { kind: "chapter", id: c.id })
+                      }
+                    >
+                      <span>
+                        {c.title}
+                        {own && <span className="hn-chapter-open"> You are here</span>}
+                      </span>
+                      <span className="hn-count">{countFormatter.format(count)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {elsewhere.status === "failed" && (choosingChapter || scope.kind !== "open") && (
+            <StatusRegion className="hn-no-match">
+              Couldn't load the other chapters' highlights. Close this panel and open it again.
+            </StatusRegion>
+          )}
+          <div className="hn-groups" hidden={choosingChapter}>
+            {shownGroups.map((g) => {
+              // The open reading's group stays while it can take an article
+              // note; the rest only while they have something to show.
+              const empty = g.highlights.length + g.articleNotes.length === 0;
+              if (!g.open && empty) return null;
+              if (g.open && g.title !== null && empty && !editingArticleNote) return null;
+              return (
+                <section key={g.id} className="hn-group">
+                  {g.title !== null && (
+                    <h3 className="hn-group-title">
+                      <span>{g.title}</span>
+                      <span className="hn-count" aria-hidden="true">
+                        {countFormatter.format(g.highlights.length + g.articleNotes.length)}
+                      </span>
+                    </h3>
+                  )}
+                  {g.open
+                    ? visible && (
+                        <ArticleNotes
+                          key={articleId}
+                          articleId={articleId}
+                          onEditingChange={setEditingArticleNote}
+                          filters={filters}
+                          onNotesChange={setArticleNotes}
+                        />
+                      )
+                    : g.articleNotes.length > 0 && (
+                        <ol className="article-note-list">
+                          {g.articleNotes.map((note) => (
+                            <li key={note.id}>
+                              <button
+                                type="button"
+                                className="article-note-entry"
+                                aria-label={`Go to the chapter of this article note: ${note.text}`}
+                                onClick={() => book?.onOpenChapter(g.id)}
+                              >
+                                <span className="article-note-text">
+                                  <Runs text={note.text} query={filters.query} />
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                  {g.highlights.length > 0 && (
+                    <ol className="hn-list drawer-list" inert={editingArticleNote}>
+                      {g.highlights.map((h, i) => {
+                        const slotIndex = highlightSlotIndex(h.record, slots);
+                        const last = i === g.highlights.length - 1;
+                        return (
+                          <HighlightEntry
+                            key={h.record.id}
+                            highlight={h}
+                            local={g.open}
+                            slotNumber={slotIndex === -1 ? null : slotIndex + 1}
+                            here={
+                              !g.open
+                                ? null
+                                : i === hereIndex
+                                  ? "before"
+                                  : last && hereIndex === g.highlights.length
+                                    ? "after"
+                                    : null
+                            }
+                            query={filters.query}
+                            current={g.open && h.record.id === currentId}
+                            onPage={g.open && place.onPage.has(h.record.id)}
+                            notShownOnPrintedPage={
+                              g.open && (notShownOnPrintedPage?.has(h.record.id) ?? false)
+                            }
+                            copyResult={copyResult?.id === h.record.id ? copyResult.text : null}
+                            tintBases={tintBases}
+                            actionsRef={actionsRef}
+                          />
+                        );
+                      })}
+                    </ol>
+                  )}
+                </section>
+              );
+            })}
+            {total === 0 && elsewhere.status !== "failed" && (
+              <StatusRegion className="drawer-empty hn-empty">
+                <h3>
+                  {scope.kind === "chapter" ? "Nothing in this chapter" : "No highlights yet"}
+                </h3>
+                <p>
+                  {scope.kind === "chapter"
+                    ? "This chapter has no highlights or notes."
+                    : "Select any text in the reading to highlight it. Your highlights and their notes gather here, in reading order."}
+                </p>
+              </StatusRegion>
+            )}
+            {total > 0 && filtering && shownCount === 0 && (
+              <p className="hn-no-match">
+                {inScope.length === 0
+                  ? "No highlights in this reading yet."
+                  : "No highlights match."}{" "}
+                <button
+                  type="button"
+                  className="hn-clear"
+                  onClick={() => {
+                    setFilters(NO_FILTERS);
+                    setSearchOpen(false);
+                  }}
+                >
+                  Clear search and filters
+                </button>
+              </p>
+            )}
+          </div>
+        </div>
+        {!choosingChapter && (
+          <HighlightTicks
+            groups={shownGroups}
+            onPage={place.onPage}
+            tintBases={tintBases}
+            scrollRef={scrollRef}
           />
         )}
-        <div className="hn-highlights" inert={editingArticleNote}>
-          {total === 0 ? (
-            <StatusRegion className="drawer-empty hn-empty">
-              <h3>No highlights yet</h3>
-              <p>
-                Select any text in the reading to highlight it. Your highlights and their notes
-                gather here, in reading order.
-              </p>
-            </StatusRegion>
-          ) : (
-            showHighlights && (
-              <>
-                {filters.type === "all" && showArticleNotes && shown.length > 0 && (
-                  <h3 className="hn-group-title">
-                    Highlights
-                    <span className="hn-group-count" aria-hidden="true">
-                      {countFormatter.format(filtering ? shown.length : sorted.length)}
-                    </span>
-                  </h3>
-                )}
-                {shown.length > 0 ? (
-                  <ol className="hn-list drawer-list">
-                    {shown.map((h, i) => (
-                      <Entry
-                        key={h.record.id}
-                        here={
-                          i === hereIndex
-                            ? "before"
-                            : i === shown.length - 1 && hereIndex === shown.length
-                              ? "after"
-                              : null
-                        }
-                        highlight={h}
-                        query={filters.query}
-                        current={h.record.id === currentId}
-                        onPage={place.onPage.has(h.record.id)}
-                        notShownOnPrintedPage={notShownOnPrintedPage?.has(h.record.id) ?? false}
-                        expanded={expandedIds.has(h.record.id)}
-                        forceExpanded={searching}
-                        tintBases={tintBases}
-                        onToggleExpanded={toggleExpanded}
-                        actionsRef={actionsRef}
-                      />
-                    ))}
-                  </ol>
-                ) : (
-                  filtering && (
-                    <p className="hn-no-match">
-                      {sorted.length === 0
-                        ? "No highlights in this reading yet."
-                        : "No highlights match."}{" "}
-                      <button
-                        type="button"
-                        className="hn-clear"
-                        onClick={() => setFilters(NO_FILTERS)}
-                      >
-                        Clear search and filters
-                      </button>
-                    </p>
-                  )
-                )}
-              </>
-            )
-          )}
-        </div>
       </div>
 
       <div className="hn-foot" inert={editingArticleNote}>
-        {notebookHref !== undefined && total > 0 && (
+        {notebookHref !== undefined && sorted.length + articleNotes.length > 0 && (
           <ActionButton
             label="Open in Notebook"
             text="Notebook"
@@ -924,6 +1124,16 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
           disabled={exportingHighlights}
         />
       </div>
+      {menu !== null && (
+        <HighlightEntryMenu
+          at={menu.at}
+          items={menuItems(menu.highlight)}
+          onClose={(refocus) => {
+            setMenu(null);
+            if (refocus) menu.opener.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </div>
   );
 
@@ -954,7 +1164,12 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
           event.preventDefault();
           return;
         }
-        // Layered Escape: a search with text clears first.
+        // Layered Escape: the chapter list, then a search with text.
+        if (choosingChapter) {
+          event.preventDefault();
+          closeChapters();
+          return;
+        }
         const input = dialogRef.current?.querySelector<HTMLInputElement>(".hn-search-input");
         if (input && document.activeElement === input && input.value !== "") {
           event.preventDefault();
@@ -967,12 +1182,49 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
   );
 }
 
-function HereDivider() {
+/** One tick per listed highlight down the panel's edge, in its color: longer
+ *  with a note, outlined while on the reader's page. A map for the pointer;
+ *  the list itself is the keyboard's and the screen reader's way through. */
+function HighlightTicks({
+  groups,
+  onPage,
+  tintBases,
+  scrollRef,
+}: {
+  groups: readonly Group[];
+  onPage: ReadonlySet<string>;
+  tintBases?: HighlightTintBases;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const filled = groups.filter((g) => g.highlights.length > 0);
+  if (filled.reduce((n, g) => n + g.highlights.length, 0) < 2) return null;
   return (
-    <div className="hn-here" role="separator" aria-label="You are here">
-      <span className="hn-here-label" aria-hidden="true">
-        You are here
-      </span>
+    <div className="hn-ticks" aria-hidden="true">
+      {filled.map((g) => (
+        <div key={g.id} className="hn-tick-group">
+          {g.highlights.map((h) => {
+            const color = markColor(h, tintBases);
+            return (
+              <button
+                key={h.record.id}
+                type="button"
+                tabIndex={-1}
+                className={`hn-tick ${color.className}`}
+                style={color.style}
+                data-noted={hasNoteContent(h.note?.text ?? "") ? "" : undefined}
+                data-on-page={g.open && onPage.has(h.record.id) ? "" : undefined}
+                onClick={() => {
+                  const entry = Array.from(
+                    scrollRef.current?.querySelectorAll<HTMLElement>(".hn-entry") ?? [],
+                  ).find((el) => el.dataset.highlightId === h.record.id);
+                  entry?.scrollIntoView({ block: "center" });
+                  entry?.querySelector<HTMLElement>(".hn-jump")?.focus({ preventScroll: true });
+                }}
+              />
+            );
+          })}
+        </div>
+      ))}
     </div>
   );
 }

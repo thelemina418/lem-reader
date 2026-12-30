@@ -88,9 +88,9 @@ test.describe("issue #76 — the per-article review scope", () => {
     // carries no review entry (hidden at 0, one entry point per surface).
     await page.goto(`${BASE}/#/article/essay-long-form`);
     await page.getByRole("button", { name: /^Highlights and notes/ }).click({ timeout: 10_000 });
-    await expect(page.locator("dialog.annotations-drawer")).toBeVisible();
+    await expect(page.locator(".hn-panel")).toBeVisible();
     await expect(
-      page.locator("dialog.annotations-drawer").getByRole("link", { name: "Open in Notebook" }),
+      page.locator(".hn-panel").getByRole("link", { name: "Open in Notebook" }),
     ).toHaveCount(0);
     await page.getByRole("button", { name: "Close highlights and notes" }).click();
 
@@ -104,9 +104,7 @@ test.describe("issue #76 — the per-article review scope", () => {
     // drawer keeps its highlight-specific gate; issue #210 renames the
     // link to the destination vocabulary).
     await page.getByRole("button", { name: /^Highlights and notes/ }).click();
-    const reviewEntry = page
-      .locator("dialog.annotations-drawer")
-      .getByRole("link", { name: "Open in Notebook" });
+    const reviewEntry = page.locator(".hn-panel").getByRole("link", { name: "Open in Notebook" });
     await expect(reviewEntry).toBeVisible();
 
     await reviewEntry.click();

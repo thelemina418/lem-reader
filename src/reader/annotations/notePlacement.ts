@@ -192,10 +192,14 @@ export function chooseNoteEditorPlacement(
  * VISIBLE reading surface only. Returns the FIRST visible .article-body.
  */
 export function visibleReadingColumnRect(): DOMRect | null {
+  return visibleReadingColumn()?.getBoundingClientRect() ?? null;
+}
+
+/** The reading column itself (never the hidden measurement copy). */
+export function visibleReadingColumn(): HTMLElement | null {
   const bodies = document.querySelectorAll<HTMLElement>(".article-body");
   for (const body of bodies) {
-    if (body.closest(".article-body-measurement")) continue;
-    return body.getBoundingClientRect();
+    if (!body.closest(".article-body-measurement")) return body;
   }
   return null;
 }

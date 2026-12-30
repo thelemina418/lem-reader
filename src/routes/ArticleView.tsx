@@ -117,7 +117,11 @@ import type { BlockStepTarget } from "../reader/blockStepping";
 // Issue #238 — the cancellation-safe whole-book chapter handoff (intent,
 // deferred route assignment, supersession, once-per-generation arrival).
 import { useBookHandoff, type ReadAloudStopScope } from "../reader/useBookHandoff";
-import { navigateToChapter, type CollectionRouteContext } from "../reader/readerHistory";
+import {
+  navigateToChapter,
+  navigateToHighlight,
+  type CollectionRouteContext,
+} from "../reader/readerHistory";
 // Issue #247 — the collection reading context (the /col/ route params →
 // orientation + the explicit Next reading action) and its end-of-entry
 // card. The active-entry write is NAVIGATION CONTEXT (ADR 0011 — never a
@@ -206,6 +210,7 @@ import {
   focusDockedPanel,
   focusInDockedPanel,
 } from "../reader/annotations/HighlightsAndNotes";
+import type { ResolvedHighlight } from "../reader/annotations/useAnnotationState";
 import { useDockBand } from "../reader/annotations/useDockBand";
 import { stepHighlight } from "../reader/annotations/highlightsAndNotesModel";
 import { visibleHighlightRect } from "../reader/annotations/notePlacement";
@@ -232,7 +237,11 @@ import type { TocEntry } from "../content/toc";
 // Entries re-resolves the honest tri-state through the SHIPPED resolver —
 // no forked resolution logic), a sanitizeFilename-derived download name, and
 // a calm visually-hidden live-region announcement.
-import { collectHighlightEntries, renderArticleHighlights } from "../portability/markdown";
+import {
+  collectHighlightEntries,
+  quoteMarkdown,
+  renderArticleHighlights,
+} from "../portability/markdown";
 import { sanitizeFilename } from "../portability/zipSlip";
 import { downloadBlob } from "../portability/download";
 import { loadAllHighlights } from "../persistence/highlightsStore";
@@ -3271,6 +3280,7 @@ export function ArticleView({
         scrollAlignment: "center",
         onSettled: () => {
           document.getElementById(`hl-${jumpHighlightId}`)?.focus();
+          setCurrentHighlightId(jumpHighlightId);
         },
       });
 
@@ -4036,7 +4046,7 @@ export function ArticleView({
   // Sheet: App's drawerOpen, opened only when the reader asks.
   const dockedSetting = settings.highlightsAndNotesDocked ?? false;
   const annotationsAvailable = article !== null && correctionEntry === null;
-  const dockBandNow = useDockBand(annotationsAvailable);
+  const dockBandNow = useDockBand(annotationsAvailable, dockedSetting);
   const dockedVisible = annotationsAvailable && dockedSetting && dockBandNow !== null;
   // The highlight the reader last moved to (a row, or highlight stepping).
   const [currentHighlightId, setCurrentHighlightId] = useState<string | null>(null);
@@ -4204,18 +4214,31 @@ export function ArticleView({
     onToggleDrawer();
   }, [dockBandNow, drawerOpen, dockedSetting, update, onToggleDrawer]);
 
-  /** C on an entry in Highlights and notes: the passage as plain text, the
-   * same words the annotation panel's Copy gives. */
-  const copyHighlightPassage = async (id: string): Promise<void> => {
-    const h = highlightApiRef.current?.highlights.find((x) => x.record.id === id);
-    if (!h || !article) return;
+  /** C and Shift+C on an entry in Highlights and notes: the passage as plain
+   * text, or as a Markdown quotation with its source and note. The same
+   * words the annotation panel's Copy gives; another chapter's highlight
+   * copies from that chapter's stored text. */
+  const copyHighlight = async (
+    h: ResolvedHighlight,
+    format: "plain" | "markdown",
+  ): Promise<boolean> => {
+    const source =
+      h.record.articleId === article?.id
+        ? (shown ?? article)
+        : (snapshot.chaptersByBook
+            .get(article?.ingestionMeta?.bookId ?? "")
+            ?.find((c) => c.id === h.record.articleId) ?? null);
     try {
       await navigator.clipboard.writeText(
-        passagePlainText(h.record.quote.exact, article, h.resolvedPosition),
+        format === "markdown"
+          ? quoteMarkdown(source, h.record, h.note?.text)
+          : passagePlainText(h.record.quote.exact, source ?? undefined, h.resolvedPosition),
       );
-      setAnnotationAnnouncement(COPY_OK_COPY);
+      setAnnotationAnnouncement(format === "markdown" ? "Copied as Markdown." : COPY_OK_COPY);
+      return true;
     } catch {
       setAnnotationAnnouncement(COPY_FAILED_COPY);
+      return false;
     }
   };
 
@@ -4428,6 +4451,36 @@ export function ArticleView({
           }
         : undefined,
     [chapterContext, article, handleTocChapter],
+  );
+
+  // Highlights and notes across a book's chapters: browsing there never moves
+  // the reading; choosing an entry leaves this chapter as a Contents jump
+  // does (its real position saved first) and lands on the passage.
+  const annotationsBook = useMemo(
+    () =>
+      chapterContext !== null && article !== null
+        ? {
+            openId: article.id,
+            chapters: chapterContext.chapters,
+            onOpenChapter: handleTocChapter,
+            onOpenHighlight: (chapterId: string, highlightId: string) => {
+              if (drawerOpen) onCloseDrawer();
+              handoff.cancelPending();
+              flushChapterDeparture("jump");
+              navigateToHighlight(chapterId, highlightId, hasAppHistory);
+            },
+          }
+        : undefined,
+    [
+      chapterContext,
+      article,
+      handleTocChapter,
+      drawerOpen,
+      onCloseDrawer,
+      handoff,
+      flushChapterDeparture,
+      hasAppHistory,
+    ],
   );
 
   // A pending book session must remain cancellable even while the target
@@ -5679,7 +5732,11 @@ export function ArticleView({
                   : handleOpenAnnotation
               }
               notShownOnPrintedPage={printedEntry !== null ? printedNotShown : null}
-              onCopy={(id) => void copyHighlightPassage(id)}
+              onCopy={copyHighlight}
+              slots={settings.highlightSlots}
+              compact={settings.highlightsAndNotesCompact ?? false}
+              onCompactChange={(compact) => update({ highlightsAndNotesCompact: compact })}
+              book={annotationsBook}
               onDelete={(id) => {
                 const api = highlightApiRef.current;
                 if (!api) return;
