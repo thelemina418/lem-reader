@@ -49,7 +49,7 @@ import { useSlotEditing } from "./useSlotEditing";
 import { TagEntry } from "../TagEntry";
 import { effectiveZoom } from "./anchorPosition";
 import { marginNoteTopFor } from "./MarginNotes";
-import { dockedEntryRectFor } from "./HighlightsAndNotes";
+import { dockedEntryTopFor, dockedPanelLeft } from "./HighlightsAndNotes";
 import { ActionButton } from "../../ui/ActionButton";
 import {
   AdjustIcon,
@@ -76,15 +76,18 @@ function placeEditor(
   // must use the resulting box, rather than the previous session's height.
   dlg.style.maxHeight = `${Math.max(viewport.height - 2 * NOTE_EDITOR_EDGE_GUTTER, 0) / effectiveZoom()}px`;
   const box = dlg.getBoundingClientRect();
+  const panelLeft = dockedPanelLeft();
   return {
     placement: chooseNoteEditorPlacement(
       anchorRect,
       { width: box.width, height: box.height },
-      viewport,
+      // Highlights and notes docked in the margin keeps its place: the editor
+      // uses what is left beside it.
+      panelLeft === null ? viewport : { ...viewport, width: panelLeft - viewport.left },
       visibleReadingColumnRect(),
       // Issue #127 — open in the margin note's place when one is shown.
       marginNoteTopFor(highlightId),
-      dockedEntryRectFor(highlightId),
+      dockedEntryTopFor(highlightId),
     ),
     viewportHeight: viewport.height,
   };

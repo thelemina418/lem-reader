@@ -45,13 +45,17 @@ function Harness({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
+/** Render with every group showing (one shows at a time in use), so a test
+ * can reach any control without choosing its group first. */
 function renderExpanded(ui: React.ReactElement) {
   const view = render(ui);
-  for (const summary of view.container.querySelectorAll(".settings-group > summary")) {
-    if (!(summary.parentElement as HTMLDetailsElement).open) fireEvent.click(summary);
+  for (const group of view.container.querySelectorAll<HTMLElement>(".settings-group")) {
+    group.hidden = false;
   }
   return view;
 }
+
+beforeEach(() => window.localStorage.removeItem("lem-settings-group"));
 
 describe("SettingsPanel — structure + aria (D2-01)", () => {
   it("renders a native <dialog> with aria-labelledby='settings-title'", () => {
@@ -684,34 +688,93 @@ describe("SettingsPanel — read-aloud controls (issue #43, O8)", () => {
   });
 });
 
-it("starts with Reading open and preserves independent disclosure choices while mounted", () => {
-  const { rerender } = render(<Harness open={true} onClose={() => undefined} />);
-  const reading = screen.getByText("Reading", { selector: "summary" })
-    .parentElement as HTMLDetailsElement;
-  const appearance = screen.getByText("Appearance", { selector: "summary" })
-    .parentElement as HTMLDetailsElement;
-  const data = screen.getByText("Your data", { selector: "summary" })
-    .parentElement as HTMLDetailsElement;
-  expect(reading.open).toBe(true);
-  expect(appearance.open).toBe(false);
-  expect(data.open).toBe(false);
-  fireEvent.click(appearance.querySelector("summary")!);
-  expect(appearance.open).toBe(true);
-  expect(reading.open).toBe(true);
-  rerender(<Harness open={false} onClose={() => undefined} />);
-  rerender(<Harness open={true} onClose={() => undefined} />);
-  expect(appearance.open).toBe(true);
-  expect(data.open).toBe(false);
+describe("SettingsPanel — groups and search", () => {
+  const tab = (name: string) => screen.getByRole("tab", { name });
+  const shown = () => screen.getAllByRole("tabpanel").map((panel) => panel.id);
+
+  it("shows one group at a time, Text first, and reopens on the last one", () => {
+    const { rerender, unmount } = render(<Harness open={true} onClose={() => undefined} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Text",
+      "Theme",
+      "Pages",
+      "Keyboard",
+      "Highlights",
+      "Read-aloud",
+      "Library",
+      "Your data",
+    ]);
+    expect(shown()).toEqual(["settings-group-text"]);
+    fireEvent.click(tab("Library"));
+    expect(shown()).toEqual(["settings-group-library"]);
+    expect(tab("Library")).toHaveAttribute("aria-selected", "true");
+    rerender(<Harness open={false} onClose={() => undefined} />);
+    rerender(<Harness open={true} onClose={() => undefined} />);
+    expect(shown()).toEqual(["settings-group-library"]);
+    unmount();
+    render(<Harness open={true} onClose={() => undefined} />);
+    expect(shown()).toEqual(["settings-group-library"]);
+  });
+
+  it("arrows, Home and End move between the groups, around the ends", () => {
+    render(<Harness open={true} onClose={() => undefined} />);
+    tab("Text").focus();
+    for (const [key, name] of [
+      ["ArrowDown", "Theme"],
+      ["ArrowUp", "Text"],
+      ["ArrowUp", "Your data"],
+      ["ArrowRight", "Text"],
+      ["End", "Your data"],
+      ["Home", "Text"],
+    ] as const) {
+      fireEvent.keyDown(document.activeElement!, { key });
+      expect(document.activeElement).toBe(tab(name));
+      expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    }
+  });
+
+  it("search finds settings in every group; Escape clears it; a group leaves it", () => {
+    render(<Harness open={true} onClose={() => undefined} />);
+    const search = screen.getByRole("searchbox", { name: "Search settings" });
+    const missed = (name: string) =>
+      screen.getByRole("group", { name, hidden: true }).closest("[data-search-miss]") !== null;
+    fireEvent.change(search, { target: { value: "scrolling  BLOCK" } });
+    expect(missed("Block stepping in scrolling")).toBe(false);
+    expect(missed("Typeface")).toBe(true);
+    // A group's own name brings all of it.
+    fireEvent.change(search, { target: { value: "library" } });
+    expect(missed("Books shown as")).toBe(false);
+    expect(missed("Review contents before adding")).toBe(false);
+    fireEvent.change(search, { target: { value: "zebra" } });
+    expect(screen.getByText("No settings match “zebra”.")).toBeInTheDocument();
+
+    expect(fireEvent.keyDown(search, { key: "Escape" })).toBe(false);
+    expect(search).toHaveValue("");
+    expect(shown()).toEqual(["settings-group-text"]);
+    expect(missed("Typeface")).toBe(false);
+
+    fireEvent.change(search, { target: { value: "margin" } });
+    fireEvent.click(tab("Theme"));
+    expect(search).toHaveValue("");
+    expect(shown()).toEqual(["settings-group-theme"]);
+    expect(missed("Theme")).toBe(false);
+  });
+
+  it("Enter in the search goes to the first setting found", () => {
+    render(<Harness open={true} onClose={() => undefined} />);
+    const search = screen.getByRole("searchbox", { name: "Search settings" });
+    fireEvent.change(search, { target: { value: "animate page" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("checkbox", { name: "Animate page turns" }),
+    );
+  });
 });
 
 // Issue #198 — the Settings-launch focus targets for the slot editor.
 describe("SettingsPanel — highlight-slot focus targets (issue #198)", () => {
-  function highlightsGroup(): HTMLDetailsElement {
-    const summary = Array.from(document.querySelectorAll(".settings-group > summary")).find(
-      (el) => el.textContent === "Highlights",
-    );
-    return summary!.parentElement as HTMLDetailsElement;
-  }
+  const highlightsShown = () =>
+    expect(screen.getAllByRole("tabpanel").map((p) => p.id)).toEqual(["settings-group-highlights"]);
 
   it('"highlight-slots" expands Highlights and focuses the slot editor heading', () => {
     render(
@@ -719,7 +782,7 @@ describe("SettingsPanel — highlight-slot focus targets (issue #198)", () => {
         <SettingsPanel open={true} onClose={() => undefined} initialFocus="highlight-slots" />
       </SettingsProvider>,
     );
-    expect(highlightsGroup().open).toBe(true);
+    highlightsShown();
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Slots" }));
     // No slot editor is expanded: the reader starts from the list.
     expect(screen.queryByLabelText("Slot 2 name")).toBeNull();
@@ -735,7 +798,7 @@ describe("SettingsPanel — highlight-slot focus targets (issue #198)", () => {
         />
       </SettingsProvider>,
     );
-    expect(highlightsGroup().open).toBe(true);
+    highlightsShown();
     expect(document.activeElement).toBe(screen.getByLabelText("Slot 2 name"));
   });
 });

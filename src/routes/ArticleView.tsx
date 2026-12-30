@@ -4252,7 +4252,8 @@ export function ArticleView({
   );
 
   /** Open the annotation panel on a highlight. Docked, the passage is
-   *  brought into view first and the panel opens within the entry. */
+   *  brought into view first and the panel opens beside it, clear of the
+   *  list. */
   const handleOpenAnnotation = useCallback(
     (highlightId: string) => {
       const api = highlightApiRef.current;
@@ -4373,8 +4374,38 @@ export function ArticleView({
     });
   }, [update, currentHighlightId]);
 
-  // Keys from the reading: ] / [ step between highlights; A opens (or moves
-  // into) Highlights and notes; F6 moves between it and the reading.
+  // Clicking away closes the docked panel. "Away" is the empty page: the text
+  // is what the panel is read beside, so clicking or selecting in it, or using
+  // any control, leaves the panel open.
+  const closeDockedPanelRef = useRef(closeDockedPanel);
+  closeDockedPanelRef.current = closeDockedPanel;
+  useEffect(() => {
+    if (!dockedVisible) return;
+    const onEmptyPage = (target: EventTarget | null) =>
+      target instanceof Element &&
+      target.closest(
+        ".article-body, .hn-panel, dialog, [popover], [role], [tabindex], a, button, input, select, textarea, label, summary",
+      ) === null;
+    // A drag that began in the text can end out here (a selection).
+    let pressedAway = false;
+    const onPointerDown = (event: PointerEvent) => {
+      pressedAway = event.button === 0 && onEmptyPage(event.target);
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!pressedAway || event.defaultPrevented || !onEmptyPage(event.target)) return;
+      if (document.querySelector(".adjust-bar") !== null) return;
+      closeDockedPanelRef.current();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("click", onClick);
+    };
+  }, [dockedVisible]);
+
+  // Keys from the reading: ] / [ step between highlights; A opens and closes
+  // Highlights and notes; F6 moves between it and the reading.
   const annotationKeysRef = useRef({
     toggleAnnotations,
     dockedVisible,
@@ -4432,10 +4463,12 @@ export function ArticleView({
       }
       if ((event.key === "a" || event.key === "A") && !event.repeat) {
         event.preventDefault();
-        dockOpenerRef.current = document.activeElement as HTMLElement | null;
         if (keys.dockedVisible) {
-          focusDockedPanel();
-        } else if (keys.dockAvailable) {
+          closeDockedPanelRef.current();
+          return;
+        }
+        dockOpenerRef.current = document.activeElement as HTMLElement | null;
+        if (keys.dockAvailable) {
           keys.toggleAnnotations();
           // Focus follows once the panel has rendered.
           requestAnimationFrame(() => requestAnimationFrame(() => focusDockedPanel()));
@@ -5828,7 +5861,7 @@ export function ArticleView({
           {/* Highlights and notes (CONTEXT.md; ADR 0025): docked in the
             margin band while it sits open and there is room, else the modal
             sheet on request. Rows locate their passage; Open opens the
-            annotation panel (docked: within the entry), which holds Delete.
+            annotation panel (docked: clear of the list), which holds Delete.
             An unplaced highlight keeps a direct Delete with the issue #174
             proportionality (no passage to open a panel on). */}
           {correctionEntry === null && (

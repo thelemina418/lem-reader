@@ -5,6 +5,7 @@
 // preview names both cards (the not-captured one has no text for the passage
 // diff to show), reports each highlight's re-match outcome, and cancelling
 // leaves the article unchanged; applying writes the cards.
+import { openSourceTool } from "../readingDetails";
 import { test, expect } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { deriveQuoteSelector, normalizeText } from "../../../src/content/normalizeText";
@@ -94,7 +95,7 @@ test("the reprocess preview names the embed cards an article gains", async ({ pa
         exact: true,
       })
       .click();
-    await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
+    await openSourceTool(page, "Reprocess article");
     await page.getByRole("button", { name: "Preview reprocessing", exact: true }).click();
     return page.getByRole("region", { name: "Reprocess preview" });
   };

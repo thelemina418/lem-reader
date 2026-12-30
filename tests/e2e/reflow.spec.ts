@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "./settings";
+import { showSettingsGroup } from "./settings";
 // tests/e2e/reflow.spec.ts
 // A11Y-04 — content and controls remain visible, operable, and within a single
 // column at 320 CSS px (the WCAG reflow breakpoint) and at 200% browser zoom,
@@ -72,11 +72,13 @@ test.describe("Reflow at 320px (A11Y-04)", () => {
     const dlg = page.locator("dialog.settings-panel");
     await expect(dlg).toBeVisible();
 
-    await expandSettingsGroup(page, "Appearance");
-    // Reading and Appearance controls stay reachable at 320px.
-    for (const legend of ["Typeface", "Text size", "Reading width", "Spacing", "Theme"]) {
-      await expect(page.getByText(legend, { exact: false }).first()).toBeVisible();
+    // The groups and their controls stay reachable at 320px.
+    for (const name of ["Typeface", /^Text size/, /^Reading width/, "Spacing"]) {
+      await expect(page.getByRole("group", { name })).toBeVisible();
     }
+    await showSettingsGroup(page, "Your data");
+    await showSettingsGroup(page, "Theme");
+    await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
 
     // Reset + close buttons are visible and operable.
     await expect(page.getByRole("button", { name: "Reset to defaults" })).toBeVisible();

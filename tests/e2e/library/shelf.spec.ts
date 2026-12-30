@@ -43,7 +43,7 @@ import {
   readRow,
   settingsStatus,
 } from "../portability/_portability";
-import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { showSettingsGroup, openSettingsPanel } from "../settings";
 import { LIBRARY_HEADING } from "../_library";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] as const;
@@ -114,7 +114,7 @@ test.describe("the shelf (issue #207)", () => {
 
     // Rows: chosen in Settings, the shelf goes and the books are rows again.
     const panel = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Library");
     await panel
       .getByRole("group", { name: "Books shown as" })
       .getByRole("radio", { name: "Rows" })
@@ -491,7 +491,7 @@ test.describe("the shelf (issue #207)", () => {
 
     // Rows has no covers to size: no slider.
     const panel = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Library");
     await panel
       .getByRole("group", { name: "Books shown as" })
       .getByRole("radio", { name: "Rows" })

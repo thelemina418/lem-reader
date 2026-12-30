@@ -35,8 +35,31 @@ function setLength(name: string, px: number): void {
   else root.style.removeProperty(name);
 }
 
+/** What the last placing left on screen. While all of it still holds there is
+ *  nothing to place again: page turns ask often, and moving the column away
+ *  and back to measure it costs two layouts of the whole reading. */
+interface Settled {
+  band: DockBand | null;
+  key: string;
+}
+
+function placeKey(docked: boolean, column: HTMLElement | null): string {
+  const rect = column?.getBoundingClientRect();
+  const viewport = currentViewportRect();
+  return [
+    docked,
+    column?.classList.contains("paginated-surface"),
+    rect?.left,
+    rect?.width,
+    viewport.left,
+    viewport.width,
+    effectiveZoom(),
+  ].join();
+}
+
 /** Measure with the column where it sits on its own, then place it. */
-function measureAndApply(docked: boolean): DockBand | null {
+function measureAndApply(docked: boolean, settled: Settled | null): Settled {
+  if (settled !== null && settled.key === placeKey(docked, visibleReadingColumn())) return settled;
   setLength("--reading-slide", 0);
   const column = visibleReadingColumn();
   const paged = column?.classList.contains("paginated-surface") ?? false;
@@ -50,14 +73,16 @@ function measureAndApply(docked: boolean): DockBand | null {
   const showing = docked && band !== null;
   setLength("--reading-slide", showing ? band.slide : 0);
   setLength("--dock-inset", showing ? viewport.left + viewport.width - band.left : 0);
-  return band;
+  return { band, key: placeKey(docked, column) };
 }
 
 export function useDockBand(enabled: boolean, docked: boolean): DockBand | null {
   const [band, setBand] = useState<DockBand | null>(null);
   const dockedRef = useRef(docked);
+  const settledRef = useRef<Settled | null>(null);
   const measure = useCallback(() => {
-    const next = measureAndApply(dockedRef.current);
+    settledRef.current = measureAndApply(dockedRef.current, settledRef.current);
+    const next = settledRef.current.band;
     setBand((prev) => (sameBand(prev, next) ? prev : next));
   }, []);
   // Opening and closing place the column before the panel paints.
@@ -117,6 +142,7 @@ export function useDockBand(enabled: boolean, docked: boolean): DockBand | null 
       resizes.disconnect();
       mutations.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
+      settledRef.current = null;
       setLength("--reading-slide", 0);
       setLength("--dock-inset", 0);
     };

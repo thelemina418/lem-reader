@@ -21,7 +21,7 @@ import {
   openHighlightControls,
   highlightControls,
 } from "./_fixtures";
-import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { showSettingsGroup, openSettingsPanel } from "../settings";
 
 const FIXTURE = FIXTURES[0]!;
 
@@ -179,7 +179,7 @@ test.describe("New slot and Edit slots from annotating (issue #198)", () => {
   }) => {
     await openArticle(page, FIXTURE);
     const settings = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Highlights");
+    await showSettingsGroup(page, "Highlights");
     const add = settings.getByRole("button", { name: "Add preset" });
     for (let n = 6; n <= 10; n++) {
       await add.click();

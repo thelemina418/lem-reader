@@ -39,11 +39,8 @@ typography:
     fontFamily: 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace'
     fontSize: "14px"
 rounded:
-  xs: "4px"
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  pill: "999px"
+  none: "0"
+  slot: "50%"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -56,19 +53,19 @@ components:
   button-primary:
     backgroundColor: "{colors.bottle-green}"
     textColor: "{colors.board-white}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.none}"
     padding: "0 16px"
     height: "44px"
   button-quiet:
     backgroundColor: "{colors.mat-board}"
     textColor: "{colors.graphite-ink}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.none}"
     padding: "0 16px"
     height: "44px"
   card:
     backgroundColor: "{colors.mat-board}"
     textColor: "{colors.graphite-ink}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.none}"
   classification-band:
     backgroundColor: "{colors.enamel-board}"
     textColor: "{colors.board-white}"
@@ -157,13 +154,13 @@ Flat by conviction, with exactly one earned shadow. Depth is conveyed by materia
 
 ## Shapes
 
-Painted-panel radii on a tight ladder: 4px for small surface blocks, 8px for controls, 12px for cards and pickers, 16px for dialogs, 999px reserved for pill chips. Nav boards use the 8px control radius — painted metal panels, not sharp print rectangles, not fully rounded lozenges. Inline markers (highlight marks, the restoration bar) stay at 2px. Borders are 1px hairlines between peers; the exceptions are semantic: the 2px brass band edge, the 2px brass dialog top, the 2px brass quotation rule, and the 2px lit-board underline.
+Corners are square on everything: panels, controls, cards, tags, dialogs, highlight marks. The one round shape is a highlight slot's circle, so a circle always means a slot. Native radios and sliders keep the platform's own shape. Borders are 1px hairlines between peers; the exceptions are semantic: the 2px brass band edge, the 2px brass dialog top, the 2px brass quotation rule, and the 2px lit-board underline.
 
 ## Components
 
 ### Buttons
 
-The signage register: PT Sans 700 caps, +0.05em tracking, 13px, 44px min height, 8px radius.
+The signage register: PT Sans 700 caps, +0.05em tracking, 13px, 44px min height.
 
 - **Primary:** solid Bottle Green fill, Board White caps — the enamel board you press. Hover lights a brass edge; active mixes 12% brass into the fill.
 - **Quiet:** Mat Board fill, 1px hairline, ink caps. Hover lights a brass edge and shifts text to Bottle Green.
@@ -186,15 +183,15 @@ The reading view's own 48px enamel board, sticky directly under the band and edg
 
 ### Highlights and notes
 
-One reading's annotations, read beside the reading (ADR 0025). Where the inline-end margin band is at least 320px it **docks in that band** — the same band margin notes use, standing in for them — as a flat Mat Board panel (hairline, 12px radius, no shadow, no scrim: it is not a dialog), so the reading column never moves and nothing repaginates. Narrower, it is the inline-end modal sheet with the dialog anatomy. Inside, chrome speaks the signage voice and quotes speak Literata, **painted in their highlight's own tint** — the mark the reader made, in miniature. Head: the Panel Title with a quiet count and close. Tools: a 44px search field (quotes, notes, tags), the All / Highlights / Article notes type rail (the chosen board carries the brass underline and `aria-checked`), and pill chips for annotation tags (pressed = solid bottle green) plus a dashed "Couldn't place (n)" chip only when one exists. Rows are not cards: a hairline between peers, the quote clamped to three lines, the note to four, tags as small pills, and a foot of "On this page" (green caps), "Show all" (only when clipped) and one Open action. The entry the reader last moved to carries a full 2px brass border; "You are here" is a brass rule with its name in caps, the hall sign in miniature. Search matches are bold with a brass underline — never another fill. The foot holds Notebook and Export.
+One reading's annotations, read beside the reading (ADR 0025). Where the inline-end margin band is at least 320px it **docks in that band** — the same band margin notes use, standing in for them — as a flat Mat Board panel (hairline, no shadow, no scrim: it is not a dialog), so the reading column never moves and nothing repaginates. Narrower, it is the inline-end modal sheet with the dialog anatomy. Inside, chrome speaks the signage voice and quotes speak Literata, **painted in their highlight's own tint** — the mark the reader made, in miniature. Head: the Panel Title with a quiet count and close. Tools: a 44px search field (quotes, notes, tags), the All / Highlights / Article notes type rail (the chosen board carries the brass underline and `aria-checked`), and chips for annotation tags (pressed = solid bottle green) plus a dashed "Couldn't place (n)" chip only when one exists. Rows are not cards: a hairline between peers, the quote clamped to three lines, the note to four, tags as small chips, and a foot of "On this page" (green caps), "Show all" (only when clipped) and one Open action. The entry the reader last moved to carries a full 2px brass border; "You are here" is a brass rule with its name in caps, the hall sign in miniature. Search matches are bold with a brass underline — never another fill. The foot holds Notebook and Export.
 
 ### Cards / Containers
 
-Mat Board fill, 1px hairline, 12px radius, flat. Status cards, disclosure blocks, and library rows share this anatomy; spacing does the separating, never internal rule lines. A library row shows only its direct actions — mark finished or unfinished, and the Reading details pencil (the reader bar's) — then one ⋯, the same overflow menu as a shelf tile's book actions, holding the rest in plain words: a reading's highlights review and Remove; a book's Chapters, Reprocess and Remove. Remove is always last.
+Mat Board fill, 1px hairline, flat. Status cards, disclosure blocks, and library rows share this anatomy; spacing does the separating, never internal rule lines. A library row shows only its direct actions — mark finished or unfinished, and the Reading details pencil (the reader bar's) — then one ⋯, the same overflow menu as a shelf tile's book actions, holding the rest in plain words: a reading's highlights review and Remove; a book's Chapters, Reprocess and Remove. Remove is always last.
 
 ### Inputs / Fields
 
-Mat Board-on-paper fill (surface inside dialogs), 1px hairline, 8px radius, 44px min height, PT Sans 14–16px, accent caret. Every `input`, `textarea`, and `select` takes the chrome face at the 16px field step by default — never the UA face, and never the reader's article size. The note editor is a field, not prose: PT Sans 14px, independent of the article's Font and Text size settings (issue #193). Placeholders render at Pencil Gray, never UA-faded. Focus takes the global 2px brass ring. Selection paints the classification tint (`--highlight`) under the theme's ink.
+Mat Board-on-paper fill (surface inside dialogs), 1px hairline, 44px min height, PT Sans 14–16px, accent caret. Every `input`, `textarea`, and `select` takes the chrome face at the 16px field step by default — never the UA face, and never the reader's article size. The note editor is a field, not prose: PT Sans 14px, independent of the article's Font and Text size settings (issue #193). Placeholders render at Pencil Gray, never UA-faded. Focus takes the global 2px brass ring. Selection paints the classification tint (`--highlight`) under the theme's ink.
 
 The one exception is renaming in place, where the field stands where a title stood: the library masthead's Library name field (issue #243) keeps the h1's type (Literata 600, 32px), sits on a 2px brass rule instead of a box, and carries its label above it in the Label voice and its character limit below in Meta. Its rename pencil beside the h1 is a transparent icon square, always visible, never revealed on hover.
 
@@ -224,7 +221,7 @@ The accessibility theme keeps the Wayfinder grammar — enamel band, white caps,
 
 ### Dialogs
 
-Raised paper card, 16px radius, 2px brass top rule, the one elevation token, deep-green scrim (`rgba(16,24,20,.55)`). Native `<dialog>` top-layer only.
+Raised paper card, 2px brass top rule, the one elevation token, deep-green scrim (`rgba(16,24,20,.55)`). Native `<dialog>` top-layer only.
 
 ## Do's and Don'ts
 
@@ -233,7 +230,7 @@ Raised paper card, 16px radius, 2px brass top rule, the one elevation token, dee
 - **Do** keep chrome in the signage voice: PT Sans caps, enamel fills, brass edges.
 - **Do** reserve brass for rules, focus, and lit states — and gray for hairlines between peers.
 - **Do** theme every browser surface from the palette: selection tint, caret, focus ring are tokens, not defaults.
-- **Do** keep the 48px band, 44px targets, and the 4px spacing scale exact — they are load-bearing contracts.
+- **Do** keep the 48px band, 44px targets, and the 4px spacing scale exact — they are load-bearing contracts. The one exception: with a mouse, the paged page's footer is 32px and the controls in it stand no taller than it (28px to 32px); phones and touch screens keep a 48px footer and 44px targets.
 - **Do** express state beyond color: weight, underline, shape, and `aria-current`/`aria-expanded` carry what brass and green suggest.
 
 ### Don't:

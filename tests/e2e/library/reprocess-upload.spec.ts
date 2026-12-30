@@ -4,6 +4,7 @@
 // the right one goes through the same preview and confirm as URL
 // reprocessing, and a book reprocesses as a whole book with its chapter
 // consequences in the preview.
+import { openSourceTool } from "../readingDetails";
 import { test, expect } from "@playwright/test";
 import { ArticleSchema, BookSchema } from "../../../src/content/schema";
 import { prepareFreshPage, seedRows, readRow } from "../portability/_portability";
@@ -61,7 +62,7 @@ test("a reader re-chooses an uploaded article's original file to reprocess it", 
       exact: true,
     })
     .click();
-  await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
+  await openSourceTool(page, "Reprocess article");
   const fileInput = page.getByLabel("Original file", { exact: true });
   const previewButton = page.getByRole("button", { name: "Preview reprocessing", exact: true });
   await expect(previewButton).toBeDisabled();

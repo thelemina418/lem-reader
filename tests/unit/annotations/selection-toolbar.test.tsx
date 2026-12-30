@@ -37,6 +37,34 @@ function pointer(target: HTMLElement, type: string, x = 0) {
 }
 
 describe("compact selection toolbar", () => {
+  it("opens under the selection when the reader bar leaves no room above it", () => {
+    const at = () => {
+      const view = render(
+        <SelectionToolbar
+          selectionRect={new DOMRect(20, 140, 100, 20)}
+          captureResult={{ ok: true, blockIndex: 0, position: { start: 0, end: 12 } }}
+          slots={defaultHighlightSlots()}
+          onActivateSlot={vi.fn()}
+          onHighlightAndNote={vi.fn()}
+          onFocusExit={vi.fn()}
+        />,
+      );
+      const top = Number.parseFloat(view.getByRole("toolbar").style.top);
+      view.unmount();
+      return top;
+    };
+    expect(at(), "above, with only the header there").toBeLessThan(140);
+    const bar = document.createElement("section");
+    bar.className = "reader-bar";
+    bar.getBoundingClientRect = () => new DOMRect(0, 48, 1000, 48);
+    document.body.append(bar);
+    try {
+      expect(at(), "below, clear of the bar").toBeGreaterThanOrEqual(160);
+    } finally {
+      bar.remove();
+    }
+  });
+
   it("keeps six directly named actions and reveals the default status on focus", () => {
     const view = setup();
     expect(view.getAllByRole("button")).toHaveLength(6);

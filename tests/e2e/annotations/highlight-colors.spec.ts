@@ -26,7 +26,7 @@
 //      survival only.
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { expandSettingsGroup } from "../settings";
+import { showSettingsGroup } from "../settings";
 import {
   BASE,
   FIXTURES,
@@ -287,7 +287,7 @@ test.describe("highlight colors in the reader (issue #118 + #175; #222 slot pill
     // Reading Room Dark via the REAL settings dialog (the radios drive
     // applyTheme; #169 — Dark is the appearance, the theme stays Reading Room).
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     const settings = page.locator("dialog.settings-panel");
     await expect(settings).toBeVisible();
     await settings.getByRole("radio", { name: "Dark", exact: true }).click();

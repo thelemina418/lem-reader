@@ -16,7 +16,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { chunkArticleForSpeech } from "../../../src/readaloud/chunks";
 import { FOLLOW_LABELS } from "../../../src/reader/ReadAloudBar";
-import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { showSettingsGroup, openSettingsPanel } from "../settings";
 import { READALOUD_ARTICLE, openArticle, playAndAwaitProbe, pressReadAloudEntry } from "./_harness";
 
 const CHUNKS = chunkArticleForSpeech(READALOUD_ARTICLE);
@@ -111,7 +111,7 @@ test.describe("Issue #197 — spoken sentence + marker looks", () => {
   test("Show the spoken sentence: the band sits under the moving word", async ({ page }) => {
     await openArticle(page, "word");
     const settings = await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Read-aloud");
+    await showSettingsGroup(page, "Read-aloud");
     const show = settings.getByRole("checkbox", { name: "Show the spoken sentence" });
     await expect(show).not.toBeChecked();
     await show.check();

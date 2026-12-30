@@ -25,7 +25,7 @@
 // ../annotations/_fixtures; the pagination DEV-hook readers from
 // ../pagination/_harness.
 import { test, expect, type Page } from "@playwright/test";
-import { expandSettingsGroup } from "../settings";
+import { showSettingsGroup } from "../settings";
 import { wipeDatabase, BASE } from "../annotations/_fixtures";
 import {
   openPaginated,
@@ -42,7 +42,7 @@ const MIRROR_KEY = "lem-settings-mirror-v1";
 async function openSettings(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
   await page.getByRole("button", { name: "Reading settings" }).click();
-  await expandSettingsGroup(page, "Appearance");
+  await showSettingsGroup(page, "Theme");
   await expect(page.locator("dialog.settings-panel")).toBeVisible();
 }
 
@@ -254,7 +254,7 @@ test("TA-04 a retired Bi pride reader lands on Reading Room Dark with a one-time
   // The migrated reader's appearance is PINNED (never Match system): a light
   // system keeps the Dark version.
   await page.getByRole("button", { name: "Reading settings" }).click();
-  await expandSettingsGroup(page, "Appearance");
+  await showSettingsGroup(page, "Theme");
   await expect(themeRadio(page, "Reading Room")).toBeChecked();
   await expect(appearanceRadio(page, "Dark")).toBeChecked();
   await page.keyboard.press("Escape");

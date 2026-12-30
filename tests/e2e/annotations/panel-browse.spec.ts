@@ -210,3 +210,61 @@ test("a wheel over the filters never scrolls the reading", async ({ page }) => {
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
+
+for (const from of ["the list", "the reading"] as const) {
+  test(`A closes what A opened, from ${from}`, async ({ page }) => {
+    await page.keyboard.press("a");
+    await expect(entries(page).first()).toBeVisible();
+    await expect(panel(page).locator(":focus")).toHaveCount(1);
+    if (from === "the reading") {
+      await page.keyboard.press("F6");
+      await expect(panel(page).locator(":focus")).toHaveCount(0);
+    }
+    await page.keyboard.press("a");
+    await expect(panel(page)).toHaveCount(0);
+  });
+}
+
+test("a click beside the text closes the panel; a click in the text leaves it", async ({
+  page,
+}) => {
+  await page.keyboard.press("a");
+  await expect(panel(page)).toBeVisible();
+  const text = page.locator("article.paginated-surface p").last();
+  await text.click({ position: { x: 4, y: 4 } });
+  await expect(panel(page)).toBeVisible();
+  // The strip of page left of the text, clear of the page-turn button.
+  const left = (await column(page)).left;
+  await page.mouse.click(left / 2, 200);
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("the sheet closes with A too", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  // Open at this width: WebKit lays a resize out after the call returns, so a
+  // key pressed at once would still find room to dock.
+  await page.reload();
+  await waitForPaginationSettled(page);
+  await page.keyboard.press("a");
+  const sheet = page.locator("dialog.annotations-drawer");
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("a");
+  await expect(sheet).toBeHidden();
+});
+
+test("the annotation panel opens clear of the list, and a click away closes it", async ({
+  page,
+}) => {
+  await page.keyboard.press("a");
+  for (const id of ["h-0a", "h-0b"]) {
+    await panel(page).locator(`[data-highlight-id="${id}"] .hn-open`).click();
+    const editor = page.locator("dialog.highlight-popover");
+    await expect(editor).toBeVisible();
+    const box = (await editor.boundingBox())!;
+    const list = (await panel(page).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(list.x);
+    await page.mouse.click(list.x + 20, list.y + list.height - 60);
+    await expect(editor).toBeHidden();
+    await expect(panel(page)).toBeVisible();
+  }
+});

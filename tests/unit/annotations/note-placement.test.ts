@@ -190,6 +190,24 @@ describe("chooseNoteEditorPlacement — bottom sheet (last resort)", () => {
   });
 });
 
+describe("chooseNoteEditorPlacement — beside a docked Highlights and notes", () => {
+  // The viewport the caller passes ends where the panel starts.
+  const BESIDE = { ...VP, width: 900 };
+
+  it("stays clear of the panel, above or below the passage", () => {
+    const anchor = rect(500, 500, 300, 30);
+    const p = chooseNoteEditorPlacement(anchor, EDITOR, BESIDE, rect(56, 0, 780, 720), null, 90);
+    expect(p.mode).toBe("above");
+    expect(p.left + p.width).toBeLessThanOrEqual(900 - 8);
+    expect(p.top + EDITOR.height).toBeLessThanOrEqual(anchor.top);
+  });
+
+  it("sits beside the entry when the passage is out of view", () => {
+    const p = chooseNoteEditorPlacement(null, EDITOR, BESIDE, rect(56, 0, 780, 720), null, 90);
+    expect(p).toEqual({ mode: "gutter", left: 900 - 8 - 380, top: 90, width: 380 });
+  });
+});
+
 describe("oversized editor geometry", () => {
   it("bounds the gutter height before clamping a keyboard-shrunk viewport", () => {
     const p = chooseNoteEditorPlacement(

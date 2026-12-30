@@ -1,3 +1,4 @@
+import { showSettingsGroup } from "../settings";
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { openArticle, readAloudEntry } from "./_harness";
@@ -61,10 +62,7 @@ test("Firefox explains the audio limitation without starting synthesis", async (
 test("read-aloud controls can be hidden and restored in settings", async ({ page }) => {
   await openArticle(page, "word");
   await page.getByRole("button", { name: "Reading settings", exact: true }).click();
-  await page
-    .locator(".settings-group > summary")
-    .filter({ hasText: /^Read-aloud$/ })
-    .click();
+  await showSettingsGroup(page, "Read-aloud");
   const toggle = page.getByRole("checkbox", { name: "Show read-aloud controls" });
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
@@ -73,9 +71,11 @@ test("read-aloud controls can be hidden and restored in settings", async ({ page
   await page.reload();
   await expect(readAloudEntry(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Reading settings", exact: true }).click();
-  const group = page.locator(".settings-group > summary").filter({ hasText: /^Read-aloud$/ });
-  if (!(await group.evaluate((el) => (el.parentElement as HTMLDetailsElement).open)))
-    await group.click();
+  // Settings reopens on the group it was left on, a reload included.
+  await expect(page.getByRole("tab", { name: "Read-aloud" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await toggle.check();
   await expect(readAloudEntry(page)).toBeAttached();
 });

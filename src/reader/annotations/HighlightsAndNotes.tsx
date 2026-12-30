@@ -18,6 +18,7 @@
 //
 // Pitfall 8: every quote, note and tag renders as React text. NEVER raw HTML.
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -63,6 +64,7 @@ import {
 } from "./HighlightEntry";
 import { HighlightEntryMenu, type EntryMenuItem } from "./HighlightEntryMenu";
 import { useHighlightOverlay } from "./HighlightOverlay";
+import { scrolledOutsideReading } from "./MarginNotes";
 import { SlotSwatch } from "./SlotSwatch";
 import { useBookAnnotations } from "./useBookAnnotations";
 import type { ResolvedHighlight } from "./useAnnotationState";
@@ -82,18 +84,23 @@ export { NOT_SHOWN_ON_PRINTED_PAGE } from "./HighlightEntry";
 
 const NO_SLOTS: readonly HighlightSlot[] = [];
 const NO_CHAPTERS: readonly string[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
 const NO_BOOKMARKS: readonly ResolvedBookmark[] = [];
 /** How long an entry says what came of a copy. */
 const COPY_RESULT_MS = 2500;
 
 const DOCKED_SELECTOR = ".hn-panel[data-placement='docked']";
 
-/** ADR 0025 — the highlight's entry rect inside the DOCKED panel (visual
- *  px), scrolled into the list's view first, so the annotation panel can open
- *  within it. Null when the panel isn't docked or lists no such entry. */
-export function dockedEntryRectFor(
-  highlightId: string,
-): { left: number; top: number; width: number } | null {
+/** ADR 0025 — where the docked panel starts (visual px), so the annotation
+ *  panel can stay clear of it; null when it isn't docked. */
+export function dockedPanelLeft(): number | null {
+  return document.querySelector<HTMLElement>(DOCKED_SELECTOR)?.getBoundingClientRect().left ?? null;
+}
+
+/** The top of the highlight's entry in the docked panel (visual px), scrolled
+ *  into the list's view first. Null when it isn't docked or lists no such
+ *  entry. */
+export function dockedEntryTopFor(highlightId: string): number | null {
   const panel = document.querySelector<HTMLElement>(DOCKED_SELECTOR);
   if (!panel) return null;
   const entry = Array.from(panel.querySelectorAll<HTMLElement>(".hn-entry")).find(
@@ -108,9 +115,7 @@ export function dockedEntryRectFor(
       list.scrollTop += rect.top - listRect.top - listRect.height / 4;
     }
   }
-  const panelRect = panel.getBoundingClientRect();
-  const rect = entry.getBoundingClientRect();
-  return { left: panelRect.left, top: rect.top, width: panelRect.width };
+  return entry.getBoundingClientRect().top;
 }
 
 /** Whether focus is inside the docked panel. */
@@ -278,13 +283,16 @@ function useReadingPlace(active: boolean, getReadingOffset: () => number) {
     let frame: number | null = null;
     const refresh = () => {
       frame = null;
-      const onPage = onPageHighlightIds();
+      const found = onPageHighlightIds();
       const offset = readRef.current();
-      setPlace((prev) =>
-        prev.offset === offset && sameSet(prev.onPage, onPage) ? prev : { onPage, offset },
-      );
+      // The same set keeps its identity: the list re-renders on it.
+      setPlace((prev) => {
+        const onPage = sameSet(prev.onPage, found) ? prev.onPage : found;
+        return prev.offset === offset && prev.onPage === onPage ? prev : { onPage, offset };
+      });
     };
-    const schedule = () => {
+    const schedule = (event?: Event) => {
+      if (event && scrolledOutsideReading(event)) return;
       if (frame === null) frame = requestAnimationFrame(refresh);
     };
     refresh();
@@ -322,6 +330,11 @@ interface Group {
   highlights: readonly ResolvedHighlight[];
   articleNotes: readonly ArticleNote[];
   bookmarks: readonly ResolvedBookmark[];
+}
+
+/** A run after the filters, with its lines in reading order. */
+interface ShownGroup extends Group {
+  rows: readonly Row[];
 }
 
 export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactElement | null {
@@ -454,11 +467,10 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
       ),
     [tags, slotButtons],
   );
-  const shownGroups = useMemo(
+  const shownGroups = useMemo<readonly ShownGroup[]>(
     () =>
-      groups.map((g) => ({
-        ...g,
-        highlights: g.highlights.filter((h) =>
+      groups.map((g) => {
+        const highlights = g.highlights.filter((h) =>
           entryMatches(
             {
               kind: "highlight",
@@ -470,14 +482,14 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
             },
             filters,
           ),
-        ),
-        articleNotes: g.articleNotes.filter((n) =>
+        );
+        const articleNotes = g.articleNotes.filter((n) =>
           entryMatches(
             { kind: "article-note", quote: "", note: n.text, tags: n.tags ?? [], unplaced: false },
             filters,
           ),
-        ),
-        bookmarks: g.bookmarks.filter((b) =>
+        );
+        const bookmarks = g.bookmarks.filter((b) =>
           entryMatches(
             {
               kind: "bookmark",
@@ -488,14 +500,13 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
             },
             filters,
           ),
-        ),
-      })),
+        );
+        const rows = rowsOf({ open: g.open, highlights, bookmarks });
+        return { ...g, highlights, articleNotes, bookmarks, rows };
+      }),
     [groups, filters, slots],
   );
-  const shown = useMemo(() => {
-    const own = shownGroups.find((g) => g.open);
-    return own ? rowsOf(own) : [];
-  }, [shownGroups]);
+  const shown = useMemo(() => shownGroups.find((g) => g.open)?.rows ?? [], [shownGroups]);
   const shownCount = shownGroups.reduce(
     (n, g) => n + g.highlights.length + g.articleNotes.length + g.bookmarks.length,
     0,
@@ -757,6 +768,12 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     const entry = target.closest<HTMLElement>(".hn-entry");
     const h = entry && inScope.find((x) => x.record.id === entry.dataset.highlightId);
     const key = event.key.toLowerCase();
+    // The key that opened it closes it.
+    if (key === "a" && !event.repeat) {
+      event.preventDefault();
+      onClose();
+      return;
+    }
     if (key === "s" && !event.repeat && onBookmarkHere && !choosingChapter) {
       event.preventDefault();
       onBookmarkHere();
@@ -853,7 +870,9 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
 
   const countFormatter = new Intl.NumberFormat(navigator.language);
 
-  const body = (
+  // Built only while it shows: closed, the reader's every page turn still
+  // renders this component.
+  const body = () => (
     <div
       ref={innerRef}
       className="hn-inner"
@@ -1095,7 +1114,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
             {shownGroups.map((g) => {
               // The open reading's group stays while it can take an article
               // note; the rest only while they have something to show.
-              const rows = rowsOf(g);
+              const { rows } = g;
               const empty = rows.length + g.articleNotes.length === 0;
               if (!g.open && empty) return null;
               if (g.open && g.title !== null && empty && !editingArticleNote) return null;
@@ -1138,50 +1157,20 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
                         </ol>
                       )}
                   {rows.length > 0 && (
-                    <ol className="hn-list drawer-list" inert={editingArticleNote}>
-                      {rows.map((row, i) => {
-                        const last = i === rows.length - 1;
-                        const here = !g.open
-                          ? null
-                          : i === hereIndex
-                            ? "before"
-                            : last && hereIndex === rows.length
-                              ? "after"
-                              : null;
-                        if (row.kind === "bookmark") {
-                          return (
-                            <BookmarkEntry
-                              key={row.bookmark.record.id}
-                              bookmark={row.bookmark}
-                              local={g.open}
-                              here={here}
-                              query={filters.query}
-                              actionsRef={actionsRef}
-                            />
-                          );
-                        }
-                        const h = row.highlight;
-                        const slotIndex = highlightSlotIndex(h.record, slots);
-                        return (
-                          <HighlightEntry
-                            key={h.record.id}
-                            highlight={h}
-                            local={g.open}
-                            slotNumber={slotIndex === -1 ? null : slotIndex + 1}
-                            here={here}
-                            query={filters.query}
-                            current={g.open && h.record.id === currentId}
-                            onPage={g.open && place.onPage.has(h.record.id)}
-                            notShownOnPrintedPage={
-                              g.open && (notShownOnPrintedPage?.has(h.record.id) ?? false)
-                            }
-                            copyResult={copyResult?.id === h.record.id ? copyResult.text : null}
-                            tintBases={tintBases}
-                            actionsRef={actionsRef}
-                          />
-                        );
-                      })}
-                    </ol>
+                    <EntryList
+                      rows={rows}
+                      open={g.open}
+                      inert={editingArticleNote}
+                      hereIndex={g.open ? hereIndex : -1}
+                      query={filters.query}
+                      currentId={g.open ? currentId : null}
+                      onPage={g.open ? place.onPage : NO_IDS}
+                      notShownOnPrintedPage={g.open ? notShownOnPrintedPage : null}
+                      copyResult={copyResult}
+                      slots={slots}
+                      tintBases={tintBases}
+                      actionsRef={actionsRef}
+                    />
                   )}
                 </section>
               );
@@ -1284,7 +1273,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
         data-dialog=""
         aria-labelledby={`hn-title-${articleId}`}
       >
-        {body}
+        {body()}
       </aside>
     );
   }
@@ -1312,15 +1301,87 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
         }
       }}
     >
-      {open && body}
+      {open && body()}
     </dialog>
   );
 }
 
+/** One run's lines. Memoized: the reader renders several times on a page turn,
+ *  and a long list must not be rebuilt each time. */
+const EntryList = memo(function EntryList({
+  rows,
+  open,
+  inert,
+  hereIndex,
+  query,
+  currentId,
+  onPage,
+  notShownOnPrintedPage,
+  copyResult,
+  slots,
+  tintBases,
+  actionsRef,
+}: {
+  rows: readonly Row[];
+  /** Whether this is the reading that is open. */
+  open: boolean;
+  inert: boolean;
+  /** The line "You are here" sits before (past the last: after it); -1 none. */
+  hereIndex: number;
+  query: string;
+  currentId: string | null;
+  onPage: ReadonlySet<string>;
+  notShownOnPrintedPage: ReadonlySet<string> | null;
+  copyResult: { id: string; text: string } | null;
+  slots: readonly HighlightSlot[];
+  tintBases?: HighlightTintBases;
+  actionsRef: React.RefObject<HighlightEntryActions & BookmarkEntryActions>;
+}) {
+  return (
+    <ol className="hn-list drawer-list" inert={inert}>
+      {rows.map((row, i) => {
+        const last = i === rows.length - 1;
+        const here =
+          i === hereIndex ? "before" : last && hereIndex === rows.length ? "after" : null;
+        if (row.kind === "bookmark") {
+          return (
+            <BookmarkEntry
+              key={row.bookmark.record.id}
+              bookmark={row.bookmark}
+              local={open}
+              here={here}
+              query={query}
+              actionsRef={actionsRef}
+            />
+          );
+        }
+        const { record } = row.highlight;
+        const slotIndex = highlightSlotIndex(record, slots);
+        return (
+          <HighlightEntry
+            key={record.id}
+            highlight={row.highlight}
+            local={open}
+            slotNumber={slotIndex === -1 ? null : slotIndex + 1}
+            here={here}
+            query={query}
+            current={record.id === currentId}
+            onPage={onPage.has(record.id)}
+            notShownOnPrintedPage={notShownOnPrintedPage?.has(record.id) ?? false}
+            copyResult={copyResult?.id === record.id ? copyResult.text : null}
+            tintBases={tintBases}
+            actionsRef={actionsRef}
+          />
+        );
+      })}
+    </ol>
+  );
+});
+
 /** One tick per listed highlight down the panel's edge, in its color: longer
  *  with a note, outlined while on the reader's page. A map for the pointer;
  *  the list itself is the keyboard's and the screen reader's way through. */
-function HighlightTicks({
+const HighlightTicks = memo(function HighlightTicks({
   groups,
   onPage,
   tintBases,
@@ -1362,4 +1423,4 @@ function HighlightTicks({
       ))}
     </div>
   );
-}
+});

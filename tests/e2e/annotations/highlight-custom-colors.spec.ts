@@ -33,7 +33,7 @@ import {
   visibleBlock,
   switchMode,
 } from "./_fixtures";
-import { expandSettingsGroup, openSettingsPanel, openSlotEditor } from "../settings";
+import { showSettingsGroup, openSettingsPanel, openSlotEditor } from "../settings";
 import { customHighlightTint, highlightBases } from "../../../src/settings/highlightTint";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 
@@ -219,7 +219,7 @@ test("slot custom color: preview = mark, snapshot on the record, reload-stable, 
   //    while the slot editor's live preview shows the dark derivation of the
   //    slot's CURRENT choice (REPLACEMENT — future highlights).
   await openSettingsPanel(page);
-  await expandSettingsGroup(page, "Appearance");
+  await showSettingsGroup(page, "Theme");
   const settingsReopened = page.locator("dialog.settings-panel");
   await settingsReopened.getByRole("radio", { name: "Dark", exact: true }).click();
   const slot2Dark = await openSlotEditor(page, 2);

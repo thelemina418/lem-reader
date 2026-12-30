@@ -1,3 +1,4 @@
+import { openSourceTool } from "../readingDetails";
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
@@ -61,7 +62,7 @@ for (const withConsequences of [false, true])
           exact: true,
         })
         .click();
-      await page.locator("summary").filter({ hasText: "Repair PDF structure" }).click();
+      await openSourceTool(page, "Repair PDF structure");
     };
     await openRepair();
     await page.getByLabel("Original PDF", { exact: true }).setInputFiles(path);

@@ -7,7 +7,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { CanonicalArticle } from "../../content/types";
 import { BookmarkIcon } from "../../ui/icons";
-import { renderedStops, stopModel } from "../blockStepping";
+import { renderedStopsOf, stopModel, surfaceBlocks } from "../blockStepping";
 import { effectiveZoom } from "./anchorPosition";
 import type { ResolvedBookmark } from "./bookmarks";
 import { watchReading } from "./MarginNotes";
@@ -47,13 +47,19 @@ export const BookmarkMarks = memo(function BookmarkMarks({
     if (!layer || !articleEl || !column) return;
     // Where each block starts on this surface (in pages, its rest on a later
     // page is not its start).
+    const marks = Array.from(layer.querySelectorAll<HTMLElement>(".bookmark-mark"));
+    // Only the marked blocks: this runs on every scrolled frame.
+    const blocks = new Set(marks.map((mark) => (mark.dataset.stop ?? "").split(".")[0]!));
+    const model = stopModel(article);
     const starts = new Map(
-      renderedStops(articleEl, stopModel(article))
+      surfaceBlocks(articleEl)
+        .filter((el) => blocks.has(el.dataset.blockIndex ?? ""))
+        .flatMap((el) => renderedStopsOf(el, model))
         .filter((r) => !r.continuation)
         .map((r) => [r.stop.key, r.el]),
     );
     const zoom = effectiveZoom();
-    for (const mark of layer.querySelectorAll<HTMLElement>(".bookmark-mark")) {
+    for (const mark of marks) {
       const el = starts.get(mark.dataset.stop ?? "");
       const rect = el?.getBoundingClientRect();
       mark.hidden = rect === undefined || rect.height === 0;

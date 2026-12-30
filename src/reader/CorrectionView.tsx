@@ -74,24 +74,8 @@ import {
   type SelectionCommandKind,
   type SelectionCommands,
 } from "../content/corrections/moveWords";
+import { chromeBottomPx } from "./annotations/anchorPosition";
 import { CORRECTION_SHORTCUTS, SELECTION_COMMAND_KEYS, typeChoiceKey } from "./correctionShortcuts";
-
-/** The app header's band height — the sticky chrome's floor where no
- * layout is measured (a DOM emulator). */
-const HEADER_PX = 48;
-
-/**
- * Where the sticky chrome ends: the app header and, while reading, the
- * reader bar under it (issue #212) — the same line the reading anchors
- * measure from.
- */
-function chromeBottomPx(): number {
-  let bottom = 0;
-  for (const el of document.querySelectorAll(".app-header, .reader-bar")) {
-    bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
-  }
-  return bottom > 0 ? bottom : HEADER_PX;
-}
 
 /** Where a landed frame's top sits: just under the sticky chrome. */
 function landingLinePx(): number {

@@ -71,6 +71,15 @@ export function mutationsMayMoveText(records: MutationRecord[]): boolean {
   });
 }
 
+/** A list or dialog scrolling by itself: the reading under it stayed put. */
+export function scrolledOutsideReading(event: Event): boolean {
+  return (
+    event.type === "scroll" &&
+    event.target instanceof Element &&
+    event.target.closest(".hn-panel, dialog") !== null
+  );
+}
+
 /** Runs `refresh` (one rAF-coalesced pass) whenever a passage can have moved:
  *  scrolling, resizing, page turns, font settling, typography. Returns the
  *  stop function. */
@@ -83,8 +92,11 @@ export function watchReading(refresh: () => void): () => void {
       refresh();
     });
   };
+  const onScroll = (event: Event) => {
+    if (!scrolledOutsideReading(event)) schedule();
+  };
   const vv = window.visualViewport;
-  window.addEventListener("scroll", schedule, { capture: true, passive: true });
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
   window.addEventListener("resize", schedule);
   vv?.addEventListener("resize", schedule);
   const mutations = new MutationObserver((records) => {
@@ -96,7 +108,7 @@ export function watchReading(refresh: () => void): () => void {
   for (const body of document.querySelectorAll(".article-body")) resizes.observe(body);
   void document.fonts?.ready.then(schedule);
   return () => {
-    window.removeEventListener("scroll", schedule, { capture: true });
+    window.removeEventListener("scroll", onScroll, { capture: true });
     window.removeEventListener("resize", schedule);
     vv?.removeEventListener("resize", schedule);
     mutations.disconnect();

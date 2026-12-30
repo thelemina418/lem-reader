@@ -18,13 +18,19 @@ describe("paginated mobile viewport geometry", () => {
     // moved to the footer in the bottom inset), spent in the same budget.
     const flat = css.replace(/\s+/g, " ");
     expect(flat).toContain(
-      "--paginated-budget: max( 1px, calc(100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)) );",
+      "--paginated-budget: max( 1px, calc(100vh - var(--top-chrome-h) - var(--ribbon-height) - var(--page-top) - var(--page-foot)) );",
     );
     expect(flat).toContain(
-      "--paginated-budget: max( 1px, calc(100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--space-lg) - var(--space-2xl)) );",
+      "--paginated-budget: max( 1px, calc(100dvh - var(--top-chrome-h) - var(--ribbon-height) - var(--page-top) - var(--page-foot)) );",
     );
     expect(flat).toContain(
-      "padding-block: calc(var(--space-lg) + var(--ribbon-top)) calc(var(--space-2xl) + var(--ribbon-bottom));",
+      "padding-block: calc(var(--page-top) + var(--ribbon-top)) calc(var(--page-foot) + var(--ribbon-bottom));",
+    );
+    // The insets themselves: 32px at the foot with a mouse on a wide window,
+    // 48px on phones and touch screens, where 44px targets sit in it.
+    expect(flat).toContain("--page-top: 8px; --page-foot: 48px;");
+    expect(flat).toContain(
+      "@media (min-width: 640px) and (pointer: fine) { :root { --page-foot: 32px; } }",
     );
     expect(flat).toContain("--header-h: 48px;");
     expect(flat).toContain("--reader-bar-size: 48px;");

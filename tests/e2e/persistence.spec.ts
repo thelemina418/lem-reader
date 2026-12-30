@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "./settings";
+import { showSettingsGroup } from "./settings";
 // tests/e2e/persistence.spec.ts
 // STATE-02 + dual-flush Pitfall 4 e2e coverage (02-02 Task 2). Proves in a
 // REAL browser (Chromium / Firefox / WebKit — playwright.config.ts) that:
@@ -134,7 +134,7 @@ test.describe("STATE-02 + Pitfall 4 persistence", () => {
     // Open the settings panel and switch to the Dark version (#169 — the
     // Light / Dark / Match system appearance; Reading Room Dark is "dark").
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     await expect(page.locator("dialog.settings-panel")).toBeVisible();
     await page.getByRole("radio", { name: "Dark", exact: true }).click();
 
@@ -164,7 +164,7 @@ test.describe("STATE-02 + Pitfall 4 persistence", () => {
 
     // Open the panel and pin the Light version (#169).
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     await page.getByRole("radio", { name: "Light", exact: true }).click();
     await expectDataTheme(page, "light");
 
@@ -207,7 +207,7 @@ test.describe("STATE-02 + Pitfall 4 persistence", () => {
     // Open the settings panel — the happy-path controls are present and
     // operable; the recovery surfaces do NOT interfere with reading.
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     await expect(page.locator("dialog.settings-panel")).toBeVisible();
     await expect(page.getByRole("radio", { name: "Paper", exact: true })).toBeVisible();
 

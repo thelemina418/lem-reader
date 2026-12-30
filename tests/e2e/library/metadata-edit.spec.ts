@@ -392,7 +392,6 @@ test.describe("META-03 + D17-04 — reset + blank refusal", () => {
     // (OQ4 — the explicit keep-original affordance), so the stored row
     // carries ONLY readerAuthor.
     await authorInput.fill("Anonymous Reader");
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();
 
@@ -406,7 +405,6 @@ test.describe("META-03 + D17-04 — reset + blank refusal", () => {
     // Reset author → no author line rendered; the readerAuthor key is gone.
     dialog = await openEditDialog(page, ABSENT_AUTHOR_TITLE);
     await dialog.getByRole("button", { name: "Reset author" }).click();
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();
     const restoredRow = page.locator(".library-list > li").filter({ hasText: ABSENT_AUTHOR_TITLE });
@@ -772,7 +770,6 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
 
     // Keep the canonical title (Reset title — the explicit keep affordance),
     // set BOTH new overrides, Save.
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.locator("#edit-metadata-published").fill(DATE_OVERRIDE_INPUT);
     await dialog.locator("#edit-metadata-source").fill(SOURCE_OVERRIDE);
     await dialog.getByRole("button", { name: "Save" }).click();
@@ -817,7 +814,6 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
     // Save both overrides (title kept canonical via Reset title).
     await openLibrary(page);
     let dialog = await openEditDialog(page, DATE_CANONICAL_TITLE);
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.locator("#edit-metadata-published").fill(DATE_OVERRIDE_INPUT);
     await dialog.locator("#edit-metadata-source").fill(SOURCE_OVERRIDE);
     await dialog.getByRole("button", { name: "Save" }).click();
@@ -833,7 +829,6 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
     // (META-03 — never blank) and the canonical values return in the reader.
     // The title stays blank here, so the pinned D17-04 rule applies: Reset
     // title first (the explicit keep-original affordance) or Save refuses.
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.getByRole("button", { name: "Reset date" }).click();
     await dialog.getByRole("button", { name: "Reset source" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
@@ -880,20 +875,19 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
     // Keep the canonical title, type a garbage source URL → Save blocks
     // with the calm explanation (the native type=url constraint would also
     // refuse a submit; the disabled button is the reader-visible first line).
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     const saveBtn = dialog.getByRole("button", { name: "Save" });
     await expect(saveBtn).toBeEnabled();
     await dialog.locator("#edit-metadata-source").fill("not a url at all");
     await expect(saveBtn).toBeDisabled();
     await expect(dialog).toContainText(
-      "Enter a full http(s) link, or choose Reset source to keep the original.",
+      "Enter a full http(s) link, or choose Reset to keep the original.",
     );
 
     // Reset source re-enables Save (the explicit clear affordance).
     await dialog.getByRole("button", { name: "Reset source" }).click();
     await expect(saveBtn).toBeEnabled();
     await expect(dialog).not.toContainText(
-      "Enter a full http(s) link, or choose Reset source to keep the original.",
+      "Enter a full http(s) link, or choose Reset to keep the original.",
     );
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();
