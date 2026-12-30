@@ -651,21 +651,25 @@ export function useSelectionToolbar({
         readingRoot,
         preset,
         armUndo,
-        // Issue #198 — New slot ("+") arms no undo grace: Settings takes over
-        // at once (the reader deletes the highlight from the panel if unwanted).
-        armUndo ? armGrace : undefined,
+        // Issue #313 — all of this happens as the highlight is shown, not when
+        // its save finishes: by then the selection may be the reader's next.
+        (id) => {
+          // Clear the selection so the <mark> renders cleanly, then the toolbar
+          // state so it dismisses on highlight creation (UI-SPEC §Interaction
+          // 25). Runs BEFORE any focus move (Enter does not move focus), so the
+          // focus-exit dismissal can only ever be a no-op after this.
+          window.getSelection()?.removeAllRanges();
+          clearToolbarState();
+          // Issue #198 — New slot ("+") arms no undo grace: Settings takes over
+          // at once (the reader deletes the highlight from the panel if unwanted).
+          if (armUndo) armGrace(id);
+          // Issue #261 — the highlight just made is the current highlight (a
+          // panel opening next — N, New slot's Settings — ends it at once).
+          setCurrentHighlight(id);
+        },
       );
       if (!result.ok) return null; // invalid selection — toolbar shows the hint
-      // Clear the selection so the <mark> renders cleanly, then the toolbar
-      // state so it dismisses on highlight creation (UI-SPEC §Interaction
-      // 25). Runs BEFORE any focus move (Enter does not move focus), so the
-      // focus-exit dismissal can only ever be a no-op after this.
-      window.getSelection()?.removeAllRanges();
-      clearToolbarState();
       startGraceWindow(result.highlightId);
-      // Issue #261 — the highlight just made is the current highlight (a
-      // panel opening next — N, New slot's Settings — ends it at once).
-      setCurrentHighlight(result.highlightId);
       if (withNote && undoneWhileSavingRef.current !== result.highlightId) {
         // N: open the note popover for the new highlight. Strictly ordered:
         // state-clear → toolbar unmount → popover opens — any focusout the
@@ -702,11 +706,13 @@ export function useSelectionToolbar({
       const stop = blockTargetRef?.current?.current() ?? null;
       if (!api || !stop || pendingSavesRef.current > 0) return false;
       void (async () => {
-        const result = await api.createHighlightAt(stop, preset, true, armGrace);
+        const result = await api.createHighlightAt(stop, preset, true, (id) => {
+          clearToolbarState();
+          armGrace(id);
+          setCurrentHighlight(id); // issue #261
+        });
         if (!result.ok) return; // refused (overlap) — announced by the overlay
-        clearToolbarState();
         startGraceWindow(result.highlightId);
-        setCurrentHighlight(result.highlightId); // issue #261
         if (withNote && undoneWhileSavingRef.current !== result.highlightId)
           api.setOpenPopoverFor(result.highlightId);
       })();

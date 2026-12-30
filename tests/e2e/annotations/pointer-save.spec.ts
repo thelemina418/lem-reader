@@ -9,6 +9,7 @@ import {
   modeToggle,
   announcementRegion,
   holdHighlightSaves,
+  selectRangeInBlock,
 } from "./_fixtures";
 
 test.beforeEach(async ({ page }) => {
@@ -150,3 +151,41 @@ test("Escape while a highlight is still being saved undoes that one, not the one
   await expect(marks).toHaveCount(1);
   await expect(marks).toHaveAttribute("data-highlight-id", older);
 });
+
+// Issue #313 — the toolbar's own creation used to clear the selection when its
+// save finished, taking whatever the reader had selected by then.
+for (const how of ["button", "H"] as const) {
+  test(`a passage selected while a highlight is still being saved stays selected (${how})`, async ({
+    page,
+  }) => {
+    await openArticle(page, FIXTURES[0]!);
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== "false") await switchMode(page);
+    const first = await findFirstBlockWithText(page, 40);
+    const paragraphs = page.locator(
+      ".article-body:not(.article-body-measurement) p[data-block-index]",
+    );
+    const next = Number(await paragraphs.nth(1).getAttribute("data-block-index"));
+    expect(next).not.toBe(first);
+    const slot = page.locator(".selection-toolbar").getByRole("button", { name: /^Slot 1/ });
+    const marks = page.locator("mark.highlight");
+    const selected = () => page.evaluate(() => window.getSelection()!.toString());
+
+    expect(await selectRangeInBlock(page, first, 0, 24)).toBe(true);
+    await expect(slot).toBeVisible();
+    const letSavesThrough = await holdHighlightSaves(page);
+    if (how === "button") await slot.click();
+    else await page.keyboard.press("h");
+    await expect(marks).toHaveCount(1);
+    // The finished creation leaves the screen at once, not when it is saved.
+    await expect(slot).toHaveCount(0);
+
+    expect(await selectRangeInBlock(page, next, 0, 24)).toBe(true);
+    await expect(slot).toBeVisible();
+    const passage = await selected();
+    await letSavesThrough();
+    await expect(announcementRegion(page)).toHaveText("Highlight saved. Press Escape to undo.");
+    expect(await selected()).toBe(passage);
+    await slot.click();
+    await expect(marks).toHaveCount(2);
+  });
+}
