@@ -540,29 +540,10 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
         .getByRole("link", { name: "The Synthetic Book" }),
     ).toBeVisible({ timeout: 10_000 });
 
-    // ── The chapter-2 highlight renders a visible mark on machine B ───────
-    await pageB.goto(`${BASE}/#/article/${chapter2Id}`);
-    await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
-      timeout: 15_000,
-    });
-    const modeToggleB = pageB.getByRole("button", { name: "Paginated reading" });
-    await modeToggleB.click(); // paginated → scrolling so the whole body mounts
-    await expect(modeToggleB).toHaveAttribute("aria-pressed", "false");
-    await expect(
-      pageB.locator('mark.highlight[data-highlight-id="hl-rt-chapter"]'),
-      "the chapter-2 highlight must render a visible mark on machine B",
-    ).toBeVisible({ timeout: 15_000 });
-
-    // Return to the traveled reading mode before re-exporting — the mode
-    // toggle PERSISTS readingMode, and B's re-export must reflect the
-    // library that traveled (the imported preferences), not the viewing
-    // detour the mark assertion took.
-    await modeToggleB.click(); // scrolling → paginated (the imported default)
-    await expect(modeToggleB).toHaveAttribute("aria-pressed", "true");
-
     // ── Deterministic re-export from machine B ────────────────────────────
     // B's library is exactly what traveled; a fresh export of it hashes
-    // identically (manifest blocks equal; only exportedAt moves).
+    // identically (manifest blocks equal; only exportedAt moves). Before the
+    // chapter is opened below: opening one records reading there (issue #310).
     const panelB2 = await openSettings(pageB);
     const downloadPromiseB = pageB.waitForEvent("download", { timeout: 20_000 });
     await panelB2.getByRole("button", { name: "Export library bundle" }).click();
@@ -576,6 +557,21 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     const { exportedAt: _atB, ...restB } = parsedB;
     expect(restB).toEqual(restA);
     expect(await computeManifest(parsedB)).toEqual(await computeManifest(parsedA));
+    await pageB.keyboard.press("Escape"); // close the settings panel
+    await expect(panelB2).not.toBeVisible();
+
+    // ── The chapter-2 highlight renders a visible mark on machine B ───────
+    await pageB.goto(`${BASE}/#/article/${chapter2Id}`);
+    await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
+      timeout: 15_000,
+    });
+    const modeToggleB = pageB.getByRole("button", { name: "Paginated reading" });
+    await modeToggleB.click(); // paginated → scrolling so the whole body mounts
+    await expect(modeToggleB).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      pageB.locator('mark.highlight[data-highlight-id="hl-rt-chapter"]'),
+      "the chapter-2 highlight must render a visible mark on machine B",
+    ).toBeVisible({ timeout: 15_000 });
   } finally {
     await machineA.close();
     await machineB.close();
