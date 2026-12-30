@@ -24,6 +24,7 @@ export async function isStarterRemovedAfterImport(incoming?: boolean): Promise<b
     db.books.count(),
     db.highlights.count(),
     db.articleNotes.count(),
+    db.bookmarks.count(),
     db.location.count(),
     db.readingSessions.count(),
     db.subscriptions.count(),

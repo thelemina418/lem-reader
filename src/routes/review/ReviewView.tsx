@@ -100,6 +100,7 @@ import { useLibrarySnapshot } from "../../ingestion/library/useLibrarySnapshot";
 // first fragment + a calm ellipsis, never a truncated multi-block blob. The
 // row's center-stage quote renders through the twin full-span derivation.
 import { firstFragmentExcerpt, fullQuoteDisplay } from "../../annotations/excerpt";
+import { quoteText } from "../../annotations/skips";
 // Issue #174 — the ONE "does this note carry written content?" predicate
 // (empty OR whitespace-only commentary counts as no note; never trims
 // stored content). Gates both the immediate-remove routing and the row's
@@ -326,12 +327,8 @@ const ReviewRow = memo(function ReviewRow({
   // boundaries verified against the current article, no cap. The capped
   // first-fragment derivation (60 chars) remains the ONE voice for every
   // accessible name below.
-  const quoteText = fullQuoteDisplay(
-    entry.highlight.quote.exact,
-    entry.article,
-    entry.resolvedPosition,
-  );
-  const ariaExcerpt = firstFragmentExcerpt(entry.highlight.quote.exact, ARIA_MAX_CHARS);
+  const quoteShown = fullQuoteDisplay(entry.highlight, entry.article, entry.resolvedPosition);
+  const ariaExcerpt = firstFragmentExcerpt(quoteText(entry.highlight), ARIA_MAX_CHARS);
   const footnoteLabel = noteHighlightLabel(entry);
   const noteText = entry.note?.text ?? "";
   const jumpable = entry.status === "confident" && entry.article !== undefined;
@@ -352,7 +349,7 @@ const ReviewRow = memo(function ReviewRow({
 
   const content = (
     <div className="review-row">
-      <blockquote className="review-quote">{quoteText}</blockquote>
+      <blockquote className="review-quote">{quoteShown}</blockquote>
       {/* Issue #174 — the preview gate rides the ONE hasNoteContent
           predicate: whitespace-only commentary is treated as absent here
           exactly as it is in the delete routing (the stored text itself is
@@ -1526,7 +1523,7 @@ export function ReviewView({
         highlightId={removeTarget?.highlight.id ?? ""}
         excerpt={
           removeTarget
-            ? firstFragmentExcerpt(removeTarget.highlight.quote.exact, CONFIRM_EXCERPT_MAX_CHARS)
+            ? firstFragmentExcerpt(quoteText(removeTarget.highlight), CONFIRM_EXCERPT_MAX_CHARS)
             : ""
         }
         onConfirm={() => {
@@ -1580,7 +1577,7 @@ export function ReviewView({
         }}
         excerpt={
           colorTarget
-            ? firstFragmentExcerpt(colorTarget.highlight.quote.exact, CONFIRM_EXCERPT_MAX_CHARS)
+            ? firstFragmentExcerpt(quoteText(colorTarget.highlight), CONFIRM_EXCERPT_MAX_CHARS)
             : ""
         }
         onClose={() => setColorTarget(null)}

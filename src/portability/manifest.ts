@@ -44,7 +44,8 @@ export type Manifest = {
     | "collectionActiveEntries"
     | "corrections"
     | "keptFiles"
-    | "libraryName",
+    | "libraryName"
+    | "bookmarks",
     string
   >;
 };
@@ -100,6 +101,9 @@ export type Manifest = {
 // JSON.stringify(bundle.libraryName ?? []) — the empty-array hash stands for
 // an unnamed library; v1..v18 claimed manifests predate the key and are read
 // as the empty-array hash (the corrections precedent).
+//
+// Bookmarks: JSON.stringify(bundle.bookmarks ?? []); v1..v20 claimed manifests
+// predate the key and are read as the empty-array hash.
 
 /** The hash of an ABSENT block — `sha256("[]")`, the single derivation
  * both fallbacks share: computeManifest's `block ?? []` arms and
@@ -133,6 +137,7 @@ export async function computeManifest(bundle: ExportBundle): Promise<Manifest> {
       corrections: await entry(bundle.corrections ?? []),
       keptFiles: await entry(bundle.keptFiles ?? []),
       libraryName: await entry(bundle.libraryName ?? []),
+      bookmarks: await entry(bundle.bookmarks ?? []),
     },
   };
 }

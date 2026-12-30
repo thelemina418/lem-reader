@@ -3376,6 +3376,13 @@ mark.highlight:focus-visible {
   outline-offset: 2px;
 }
 
+/* Skipped sections (CONTEXT.md): the words between two stretches of one
+   highlight, unfilled, with a dotted line tying them to it. */
+.highlight-skip {
+  text-decoration: underline dotted 1px var(--ink-soft);
+  text-underline-offset: 0.25em;
+}
+
 /* Issue #118 — the named-color modifiers: one token per name per theme
    (D5-14's ≥ 4.5:1 ink-on-fill contract extended to every named fill —
    pinned by highlight-color-contrast.test.ts). RULE ORDER MATTERS: these
@@ -3513,6 +3520,82 @@ mark.highlight[data-margin-paired] {
   mark.highlight[data-margin-paired] {
     outline-color: Highlight;
   }
+}
+
+/* ── Bookmarks (CONTEXT.md) ───────────────────────────────────────────────── */
+/* The mark beside a bookmarked block, clear of the block marker. Filled when
+   it has a note. */
+.bookmark-mark {
+  position: fixed;
+  z-index: var(--z-content);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+.bookmark-mark[hidden] {
+  display: none;
+}
+.bookmark-mark[data-tight] svg {
+  width: 13px;
+  height: 13px;
+}
+.bookmark-mark[data-noted] path {
+  fill: currentColor;
+}
+.bookmark-mark:hover {
+  color: var(--ink);
+}
+.bookmark-mark[data-located] {
+  outline: 2px solid var(--brass);
+}
+dialog.bookmark-editor {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 16px));
+  padding: 0;
+}
+.bookmark-editor-body {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+}
+.bookmark-editor-place {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.bookmark-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 5.5em;
+  padding: var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  resize: vertical;
+}
+.bookmark-editor-status:empty {
+  display: none;
+}
+.bookmark-editor-actions {
+  display: flex;
+  justify-content: space-between;
 }
 
 /* ── Issue #42: the synthetic spoken-word marker ──────────────────────────── */
@@ -4680,6 +4763,32 @@ dialog.annotations-drawer[open] {
   font-size: 14px;
   line-height: 1.45;
   color: var(--ink-soft);
+}
+.hn-bookmark-glyph svg,
+.hn-type svg,
+.bookmark-mark svg {
+  width: 18px;
+  height: 18px;
+}
+.hn-bookmark-glyph {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-block-start: 1px;
+  color: var(--accent);
+}
+.hn-place {
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .hn-meta {
   font-family: var(--font-ui);
@@ -11339,6 +11448,12 @@ dialog.reprocess-book {
 .adjust-handle--end .adjust-handle-grip {
   top: 100%;
 }
+/* A skipped section's handles: hollow, so they never read as the highlight's
+ * own ends. */
+.adjust-handle--skip .adjust-handle-grip {
+  background: var(--surface);
+  border: 2px solid var(--accent-strong);
+}
 /* An end not on the visible page: its handle waits at the page's corner on
  * its side, quieter, still focusable and movable from the keyboard. */
 .adjust-handle--off-page {
@@ -11373,5 +11488,9 @@ dialog.reprocess-book {
   .adjust-handle,
   .adjust-handle-grip {
     background: Highlight;
+  }
+  .adjust-handle--skip .adjust-handle-grip {
+    background: Canvas;
+    border-color: Highlight;
   }
 }

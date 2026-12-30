@@ -238,6 +238,15 @@
 //     stamps (conflicts.ts). A v21+ bundle forward-rejects, and writers
 //     emit schemaVersion 20.
 //
+//   - Bookmarks and skipped sections (CONTEXT.md) — the TWENTY-FIRST
+//     application: schemaVersion is the 1|..|21 UNION. A v21 bundle carries
+//     the `bookmarks` block, and highlight rows may carry `skips`. The bump
+//     exists because an older build strips both at parse time, so its
+//     manifest recompute would call the bundle corrupted; with it, the older
+//     build refuses calmly as "made by a newer version". v1..v20 bundles
+//     parse exactly as before (neither occurs); a v22+ bundle
+//     forward-rejects, and writers emit schemaVersion 21.
+//
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
 // boundary shared with every Dexie read/write path).
@@ -245,6 +254,7 @@ import { z } from "zod";
 import {
   ArticleNoteSchema,
   ArticleSchema,
+  BookmarkRecordSchema,
   BookSchema,
   CollectionActiveEntrySchema,
   CollectionSchema,
@@ -343,6 +353,7 @@ export const ExportBundleSchema = z
       z.literal(18),
       z.literal(19),
       z.literal(20),
+      z.literal(21),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -416,6 +427,9 @@ export const ExportBundleSchema = z
     // on a v19 export of an unnamed library (the default is never stored or
     // exported — its absence IS the default).
     libraryName: LibraryNameSchema.optional(),
+    // Bookmarks — absent on v1..v20 bundles; ALWAYS present on v21 writes
+    // (empty array when there are none).
+    bookmarks: z.array(BookmarkRecordSchema).optional(),
   })
   .refine((bundle) => bundle.schemaVersion < 7 || bundle.starterRemoved !== undefined, {
     message: "Version 7 bundles must include the starter article choice",
@@ -426,7 +440,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 20 as const;
+export const BUNDLE_WRITER_VERSION = 21 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";

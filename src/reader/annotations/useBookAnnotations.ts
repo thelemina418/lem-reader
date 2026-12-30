@@ -6,11 +6,14 @@
 import { useEffect, useState } from "react";
 import type { ArticleNote } from "../../persistence/articleNotesStore";
 import { loadChapterAnnotations } from "../../persistence/bookAnnotationsStore";
+import type { ResolvedBookmark } from "./bookmarks";
 import type { ResolvedHighlight } from "./useAnnotationState";
 
 export interface ChapterAnnotations {
   highlights: readonly ResolvedHighlight[];
   articleNotes: readonly ArticleNote[];
+  /** As stored: located only when their chapter opens. */
+  bookmarks: readonly ResolvedBookmark[];
 }
 
 export interface BookAnnotations {
@@ -40,6 +43,7 @@ export function useBookAnnotations(
           for (const [id, chapter] of chapters) {
             byChapter.set(id, {
               articleNotes: chapter.articleNotes,
+              bookmarks: chapter.bookmarks.map((record) => ({ record, stop: null })),
               highlights: chapter.highlights.map(({ record, note }) => ({
                 record,
                 note,

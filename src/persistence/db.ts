@@ -10,6 +10,7 @@
 //
 // Index syntax: "primaryKey, index1, index2, &uniqueIndex, [compound+index]"
 import { Dexie, type Table } from "dexie";
+import type { BookmarkRecord } from "../content/schema";
 import type { ArticleNote } from "./articleNotesStore";
 import type {
   Book,
@@ -70,6 +71,7 @@ export interface HighlightRecordRow {
   tags?: string[];
   color?: HighlightColor;
   customColor?: string;
+  skips?: { start: number; end: number }[];
 }
 
 /** Shape of a row in the `notes` store (Phase 5 — ANNO-02, STATE-03).
@@ -194,6 +196,8 @@ export class LemReaderDB extends Dexie {
   // (CorrectionsRecordSchema, validated on every read by correctionsStore).
   // Never written into the article row; deleted with the article.
   corrections!: Table<{ articleId: string } & Record<string, unknown>, string>;
+  // Bookmarks: one row per marked place (BookmarkRecordSchema).
+  bookmarks!: Table<BookmarkRecord, string>;
   articleNotes!: Table<ArticleNote, string>;
   articleNoteDrafts!: Table<ArticleNote, string>;
   settings!: Table<SettingsRecord, string>;
@@ -585,6 +589,13 @@ export class LemReaderDB extends Dexie {
     // (tests/unit/persistence/kept-files-migration.spec.ts).
     this.version(16).stores({
       keptFiles: "ownerId",
+    });
+    // The bookmarks store: primary key `id`, with `articleId` for one
+    // reading's bookmarks. Delta declaration, NO `.upgrade()` callback — a
+    // new store that starts EMPTY; every existing row survives untouched
+    // (tests/unit/persistence/bookmarks-migration.spec.ts).
+    this.version(17).stores({
+      bookmarks: "id, articleId",
     });
   }
 }

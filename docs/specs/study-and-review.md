@@ -1,6 +1,6 @@
 # Study and review: agreed design
 
-Status: agreed with the owner on 2026-12-27. Batches 1 and 2 are implemented; 3 and 4 are not started. Terms follow [CONTEXT.md](../../CONTEXT.md), which changes with the batch that ships each behavior.
+Status: agreed with the owner on 2026-12-27. Batches 1 to 3 are implemented; 4 is not started. Terms follow [CONTEXT.md](../../CONTEXT.md), which changes with the batch that ships each behavior.
 
 The owner reads heavily from the keyboard in Block stepping and wants to use Keepbook for research: review highlights in full, study a quote in its context, and carry quotes into a writing tool.
 

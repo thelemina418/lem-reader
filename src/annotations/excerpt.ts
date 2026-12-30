@@ -28,7 +28,29 @@ import {
   clusterTextIndex,
 } from "../content/normalizeText";
 import type { TextPositionSelector } from "../content/normalizeText";
-import type { Block, CanonicalArticle } from "../content/schema";
+import type { Block, CanonicalArticle, HighlightRecord } from "../content/schema";
+import { quoteParts, SKIP_MARK } from "./skips";
+
+/** A stored passage: its words, and what is skipped among them. */
+type Passage = Pick<HighlightRecord, "quote" | "skips">;
+
+/** Derive each kept stretch on its own, against its own place in the article,
+ *  and join them with "…" where words were skipped. */
+function acrossSkips(
+  passage: Passage,
+  position: TextPositionSelector | null | undefined,
+  derive: (exact: string, position: TextPositionSelector | null | undefined) => string,
+): string {
+  if (!passage.skips?.length) return derive(passage.quote.exact, position);
+  return quoteParts(passage)
+    .map(({ text, span }) =>
+      derive(
+        text,
+        position && { start: position.start + span.start, end: position.start + span.end },
+      ),
+    )
+    .join(SKIP_MARK);
+}
 
 /** The calm ellipsis — exactly one U+2026 (never three dots). */
 const ELLIPSIS = "\u2026";
@@ -129,9 +151,17 @@ function verifiedQuoteStart(
  * establish the stored quote's boundaries, so its text passes through unchanged.
  */
 export function fullQuoteDisplay(
-  exact: string,
+  passage: Passage,
   article?: CanonicalArticle,
   position?: TextPositionSelector,
+): string {
+  return acrossSkips(passage, position, (exact, at) => displayOf(exact, article, at));
+}
+
+function displayOf(
+  exact: string,
+  article: CanonicalArticle | undefined,
+  position: TextPositionSelector | null | undefined,
 ): string {
   const start = verifiedQuoteStart(exact, article, position);
   if (start === null) return exact;
@@ -156,9 +186,17 @@ export function fullQuoteDisplay(
  * rewrite.
  */
 export function passagePlainText(
-  exact: string,
+  passage: Passage,
   article?: CanonicalArticle,
   position?: TextPositionSelector | null,
+): string {
+  return acrossSkips(passage, position, (exact, at) => plainTextOf(exact, article, at));
+}
+
+function plainTextOf(
+  exact: string,
+  article: CanonicalArticle | undefined,
+  position: TextPositionSelector | null | undefined,
 ): string {
   const start = verifiedQuoteStart(exact, article, position);
   if (start === null) return exact;

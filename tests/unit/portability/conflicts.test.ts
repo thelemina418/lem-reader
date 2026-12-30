@@ -391,6 +391,7 @@ describe("detectImportPreview — conflict kinds (09-03 Task 1)", () => {
       highlights: 1,
       notes: 1,
       articleNotes: 0, // issue #211 — the preview counts the new record type
+      bookmarks: 0,
       locations: 1,
       collections: 0, // issue #248 — the preview counts the new record type
     });
@@ -400,6 +401,7 @@ describe("detectImportPreview — conflict kinds (09-03 Task 1)", () => {
       highlights: 1,
       notes: 1,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 1,
       collections: 0,
     });
@@ -701,6 +703,7 @@ const ALL_SKIP: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 };
 
@@ -745,6 +748,7 @@ describe("resolveImportPlan — override matrix (09-03 Task 2)", () => {
       highlights: 1,
       notes: 1,
       articleNotes: 0, // issue #211 — the plan counts the new record type
+      bookmarks: 0,
       locations: 1,
       collections: 0, // issue #248 — the plan counts the new record type
     });

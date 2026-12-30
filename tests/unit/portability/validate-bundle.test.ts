@@ -714,6 +714,7 @@ describe("validateBundle — round trip (09-04 Task 2)", () => {
         "highlight-id": "skip",
         "note-id": "skip",
         "article-note-id": "skip",
+        "bookmark-id": "skip",
         location: "skip",
       },
       true,

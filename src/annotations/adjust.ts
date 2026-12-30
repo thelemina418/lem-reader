@@ -31,6 +31,7 @@ import {
 } from "../content/normalizeText";
 import type { TextPositionSelector } from "../content/normalizeText";
 import { textStamp } from "../content/sameText";
+import { keptSpans, storedSkips } from "./skips";
 
 /** Which end of the highlight a handle moves. */
 export type AdjustEnd = "start" | "end";
@@ -222,6 +223,156 @@ export function placeEnd(
   return extent;
 }
 
+// ── Skipped sections (skips.ts) ──────────────────────────────────────────────
+
+/** What a session shapes: the passage's ends, and the sections skipped in it. */
+export interface AdjustPassage {
+  readonly extent: TextPositionSelector;
+  readonly skips: readonly TextPositionSelector[];
+}
+
+/** One handle: an end of the passage (`skip` null) or of a skipped section. */
+export interface AdjustHandle {
+  readonly skip: number | null;
+  readonly end: AdjustEnd;
+}
+
+/** The span a handle belongs to and the bounds that span moves within. The
+ * passage's own ends stop a word short of the nearest skipped section; a
+ * skipped section keeps a whole word of the passage on either side of it. */
+function handleFrame(
+  article: CanonicalArticle,
+  { extent, skips }: AdjustPassage,
+  limits: AdjustLimits,
+  handle: AdjustHandle,
+): { span: TextPositionSelector; limits: AdjustLimits } {
+  if (handle.skip === null) {
+    const span =
+      handle.end === "start"
+        ? { start: extent.start, end: skips[0]?.start ?? extent.end }
+        : { start: skips[skips.length - 1]?.end ?? extent.start, end: extent.end };
+    return { span, limits };
+  }
+  const { clusters } = articleGraphemeIndex(article);
+  const before = skips[handle.skip - 1]?.end ?? extent.start;
+  const after = skips[handle.skip + 1]?.start ?? extent.end;
+  return {
+    span: skips[handle.skip]!,
+    limits: {
+      lower: minEndFor(clusters, before, after),
+      upper: maxStartFor(clusters, after, before),
+    },
+  };
+}
+
+function withHandle(passage: AdjustPassage, handle: AdjustHandle, offset: number): AdjustPassage {
+  if (handle.skip === null) {
+    return { ...passage, extent: withEnd(passage.extent, handle.end, offset) };
+  }
+  return {
+    ...passage,
+    skips: passage.skips.map((s, i) => (i === handle.skip ? withEnd(s, handle.end, offset) : s)),
+  };
+}
+
+/** `stepEnd` for any of the passage's handles; the same object when it can't
+ * move that way. */
+export function stepHandle(
+  article: CanonicalArticle,
+  passage: AdjustPassage,
+  limits: AdjustLimits,
+  handle: AdjustHandle,
+  direction: 1 | -1,
+  unit: AdjustUnit,
+): AdjustPassage {
+  const frame = handleFrame(article, passage, limits, handle);
+  const next = stepEnd(article, frame.span, frame.limits, handle.end, direction, unit);
+  return next === frame.span ? passage : withHandle(passage, handle, next[handle.end]);
+}
+
+/** `placeEnd` for any of the passage's handles. */
+export function placeHandle(
+  article: CanonicalArticle,
+  passage: AdjustPassage,
+  limits: AdjustLimits,
+  handle: AdjustHandle,
+  offset: number,
+): AdjustPassage {
+  const frame = handleFrame(article, passage, limits, handle);
+  const next = placeEnd(article, frame.span, frame.limits, handle.end, offset);
+  return next === frame.span ? passage : withHandle(passage, handle, next[handle.end]);
+}
+
+/** The whole words of a span, in order. */
+function wordsIn(clusters: readonly string[], span: TextPositionSelector): TextPositionSelector[] {
+  const words: TextPositionSelector[] = [];
+  let start = -1;
+  for (let i = span.start; i <= span.end; i++) {
+    const inWord = i < span.end && !isSpace(clusters, i);
+    if (inWord && start === -1) start = i;
+    else if (!inWord && start !== -1) {
+      words.push({ start, end: i });
+      start = -1;
+    }
+  }
+  return words;
+}
+
+/**
+ * Skip one word in the middle of the stretch the reader is working on (the
+ * one beside `near`), or of the longest stretch when that one is too short; the new
+ * section's handles then take it from there. Null when no stretch has a word
+ * to spare: each side of a skipped section keeps one.
+ */
+export function addSkip(
+  article: CanonicalArticle,
+  passage: AdjustPassage,
+  near: AdjustHandle,
+): { passage: AdjustPassage; index: number } | null {
+  const { clusters } = articleGraphemeIndex(article);
+  const stretches = keptSpans(passage.extent, passage.skips).map((s) => wordsIn(clusters, s));
+  const beside =
+    near.skip === null
+      ? near.end === "start"
+        ? 0
+        : stretches.length - 1
+      : near.skip + (near.end === "end" ? 1 : 0);
+  const order = stretches
+    .map((_, i) => i)
+    .sort(
+      (a, b) =>
+        Number(b === beside) - Number(a === beside) || stretches[b]!.length - stretches[a]!.length,
+    );
+  for (const index of order) {
+    const words = stretches[index]!;
+    const middle = Math.floor(words.length / 2);
+    const spare = words
+      .slice(1, -1)
+      .filter((w) => isEligibleCluster(article, w.start))
+      .sort((a, b) => Math.abs(words.indexOf(a) - middle) - Math.abs(words.indexOf(b) - middle));
+    if (spare[0] === undefined) continue;
+    const skips = [...passage.skips];
+    skips.splice(index, 0, spare[0]);
+    return { passage: { ...passage, skips }, index };
+  }
+  return null;
+}
+
+/** Take a skipped section back into the passage. */
+export function removeSkip(passage: AdjustPassage, index: number): AdjustPassage {
+  return { ...passage, skips: passage.skips.filter((_, i) => i !== index) };
+}
+
+export function samePassage(a: AdjustPassage, b: AdjustPassage): boolean {
+  const same = (x: TextPositionSelector, y: TextPositionSelector) =>
+    x.start === y.start && x.end === y.end;
+  return (
+    same(a.extent, b.extent) &&
+    a.skips.length === b.skips.length &&
+    a.skips.every((s, i) => same(s, b.skips[i]!))
+  );
+}
+
 /** The first and last word of an extent, for the screen-reader account of
  * where it now starts and ends. */
 export function extentWords(
@@ -242,7 +393,8 @@ export function extentWords(
 
 /**
  * The same highlight over a new passage: id, note (keyed by the id), tags,
- * color, custom color and creation time are kept; only the selectors change.
+ * color, custom color and creation time are kept; only the selectors and the
+ * skipped sections (`skips`, article offsets) change.
  * The position is in the reading article's coordinates, so the record is
  * restamped with that text (revision, fingerprint, text id) — the stamp says
  * which text the stored position is trusted against (storedHighlight.ts),
@@ -252,14 +404,18 @@ export function reextentRecord(
   article: CanonicalArticle,
   record: HighlightRecord,
   position: TextPositionSelector,
+  skips: readonly TextPositionSelector[] = [],
 ): HighlightRecord {
-  const { fingerprint: _fingerprint, textId: _textId, ...rest } = record;
+  const { fingerprint: _fingerprint, textId: _textId, skips: _skips, ...rest } = record;
   void _fingerprint;
   void _textId;
+  void _skips;
+  const stored = storedSkips(position, skips);
   return {
     ...rest,
     ...textStamp(article),
     position: { start: position.start, end: position.end },
     quote: deriveQuoteSelector(article, position),
+    ...(stored ? { skips: stored } : {}),
   };
 }

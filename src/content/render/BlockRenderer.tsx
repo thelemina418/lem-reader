@@ -29,6 +29,7 @@ import { createContext, Fragment, memo, useContext, useMemo, useState } from "re
 import { footnoteReferenceAnchorId, legacyReferenceAnchorIds } from "../footnoteReferences";
 import {
   InlineList,
+  SkippedSection,
   LegacyReferenceAnchorsContext,
   MeasurementProjectionContext,
   InertInteractionContext,
@@ -60,6 +61,7 @@ import { SpokenMark } from "./SpokenMark";
 import { highlightAriaLabelForText, highlightClassName } from "../../annotations/highlightColors";
 // Issue #177 — the ONE has-note predicate (whitespace-only = no note).
 import { hasNoteContent } from "../../annotations/noteText";
+import { resolvedSkips, splitAtSkips } from "../../annotations/skips";
 // Issue #196 — the active-theme tint derivation (mapping-site seam), the
 // conditional snapshot spread, and the ONE --highlight-custom inline-style
 // spelling for both render twins.
@@ -129,6 +131,9 @@ export interface ArticleBodyHighlight {
    */
   customColor?: string;
   tint?: string;
+  /** Which stretch of a highlight with skipped sections this is (skips.ts). */
+  skip?: number;
+  continuation?: true;
 }
 
 /**
@@ -388,6 +393,13 @@ export function BlockView({
                   <SpokenMark key={i} kind={spokenKind}>
                     {seg.text}
                   </SpokenMark>
+                );
+              }
+              if (seg.entry.skip !== undefined) {
+                return (
+                  <SkippedSection key={i} highlightId={seg.entry.id} index={seg.entry.skip}>
+                    {seg.text}
+                  </SkippedSection>
                 );
               }
               const status = seg.entry.status ?? "confident";
@@ -1014,14 +1026,18 @@ export const ArticleBody = memo(
       const bases = ctx?.bases;
       effectiveHighlights = resolved
         .filter((h) => h.resolvedPosition !== null)
-        .map((h) => ({
+        .flatMap((h) =>
+          splitAtSkips(ctx!.article, { h, position: h.resolvedPosition! }, resolvedSkips(h)),
+        )
+        .map(({ h, position, ...piece }) => ({
+          ...piece,
           id: h.record.id,
           position: highlightOffsetMap
             ? {
-                start: highlightOffsetMap(h.resolvedPosition!.start),
-                end: highlightOffsetMap(h.resolvedPosition!.end),
+                start: highlightOffsetMap(position.start),
+                end: highlightOffsetMap(position.end),
               }
-            : h.resolvedPosition!,
+            : position,
           // Issue #177 — the has-note modifier rides the ONE shared
           // predicate: a persisted whitespace-only row (pre-#177 data)
           // renders as the no-note shape, consistent with every other gate.

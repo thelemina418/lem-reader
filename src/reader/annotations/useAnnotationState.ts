@@ -144,6 +144,10 @@ export interface ResolvedHighlight {
   status: HighlightStatus;
   resolvedPosition: TextPositionSelector | null;
   note: NoteRecord | null;
+  /** The skipped sections as the adjusting handles have them now, in article
+   *  offsets. Read through
+   *  skips.ts `resolvedSkips`. */
+  liveSkips?: readonly TextPositionSelector[];
 }
 
 export type AnnotationStorageState = "ok" | "unavailable" | "corrupt" | "unupgradeable";
@@ -337,7 +341,11 @@ export interface UseAnnotationStateResult {
    * optimistic in memory, rolled back to the prior passage on a failed
    * write, routed to StorageBanner and rethrown.
    */
-  adjustHighlight: (id: string, position: TextPositionSelector) => Promise<void>;
+  adjustHighlight: (
+    id: string,
+    position: TextPositionSelector,
+    skips?: readonly TextPositionSelector[],
+  ) => Promise<void>;
   storageState: AnnotationStorageState;
 }
 
@@ -1156,13 +1164,17 @@ export function useAnnotationState(
 
   // Issue #258 — Highlight adjusting's Done (see the interface doc).
   const adjustHighlight = useCallback(
-    async (id: string, position: TextPositionSelector): Promise<void> => {
+    async (
+      id: string,
+      position: TextPositionSelector,
+      skips: readonly TextPositionSelector[] = [],
+    ): Promise<void> => {
       const previous = highlightsRef.current.find((h) => h.record.id === id);
       if (!previous) return;
       // An adjustment is an edit: it retires the creation's undo grace (the
       // grace must never delete a passage the reader has since reshaped).
       callbacksRef.current.onHighlightEdited?.(id);
-      const record = reextentRecord(article, previous.record, position);
+      const record = reextentRecord(article, previous.record, position, skips);
       // Only the passage moves: the optimistic write and its rollback carry
       // the selector fields alone, so a concurrent tag/color/note edit on the
       // same highlight is never overwritten by either.
@@ -1177,6 +1189,7 @@ export function useAnnotationState(
           textId: from.record.textId,
           position: from.record.position,
           quote: from.record.quote,
+          skips: from.record.skips,
         },
       });
       // Adjusted on the text being read: confident by construction.

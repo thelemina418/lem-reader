@@ -113,6 +113,7 @@ import { useOptionalHighlightOverlay } from "./annotations/HighlightOverlay";
 import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 // Issue #177 — the ONE has-note predicate (whitespace-only = no note).
 import { hasNoteContent } from "../annotations/noteText";
+import { resolvedSkips, splitAtSkips } from "../annotations/skips";
 // Issue #196 — the active-theme tint derivation for the paginated twin's
 // mapping (the same seam + conditional spelling the scrolling twin maps with).
 import { customSnapshotFields } from "../settings/highlightTint";
@@ -570,9 +571,13 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
       () =>
         overlayHighlights
           ?.filter((h) => h.resolvedPosition !== null)
-          .map((h) => ({
+          .flatMap((h) =>
+            splitAtSkips(article, { h, position: h.resolvedPosition! }, resolvedSkips(h)),
+          )
+          .map(({ h, position, ...piece }) => ({
+            ...piece,
             id: h.record.id,
-            position: h.resolvedPosition!,
+            position,
             // Issue #177 — the has-note modifier rides the ONE shared
             // predicate (whitespace-only rows render as no-note).
             hasNote: hasNoteContent(h.note?.text ?? ""),
@@ -585,7 +590,7 @@ export const PaginatedSurface = forwardRef<PaginatedSurfaceHandle, PaginatedSurf
             // one conditional spelling, one anatomy in both reading modes).
             ...customSnapshotFields(h.record.customColor, overlayBases),
           })),
-      [overlayHighlights, overlayBases],
+      [overlayHighlights, overlayBases, article],
     );
 
     // Refs mirror the latest committed state so the imperative handle and the

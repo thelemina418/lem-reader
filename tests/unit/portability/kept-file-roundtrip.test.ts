@@ -75,6 +75,7 @@ const ALL_SKIP = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 } as const;
 
@@ -129,7 +130,7 @@ describe("a kept PDF travels with its article (issue #234)", () => {
     const article = await pdfIssue({ printedPages: true, lastView: "printed-pages" });
     const bytes = await exportLibrary(article, true);
     const bundle = JSON.parse(strFromU8(unzipSync(bytes)["bundle.json"]!));
-    expect(bundle.schemaVersion).toBe(20);
+    expect(bundle.schemaVersion).toBe(21);
     expect(bundle.keptFiles).toHaveLength(1);
     expect(bundle.keptFiles[0].entry).toBe(`files/${article.id}.pdf`);
 

@@ -28,6 +28,7 @@ import {
 } from "react";
 import type { ArticleNote } from "../../persistence/articleNotesStore";
 import { hasNoteContent } from "../../annotations/noteText";
+import { quoteText } from "../../annotations/skips";
 import type { HighlightSlot } from "../../content/schema";
 import {
   highlightSlotIndex,
@@ -39,6 +40,7 @@ import { ActionButton } from "../../ui/ActionButton";
 import { StatusRegion } from "../../ui/StatusRegion";
 import {
   ArticleNoteIcon,
+  BookmarkIcon,
   ChevronRightIcon,
   CloseIcon,
   CompactListIcon,
@@ -50,6 +52,8 @@ import {
 } from "../../ui/icons";
 import { effectiveZoom } from "./anchorPosition";
 import { ArticleNotes } from "./ArticleNotes";
+import { BookmarkEntry, type BookmarkEntryActions } from "./BookmarkEntry";
+import { bookmarkExcerpt, type ResolvedBookmark } from "./bookmarks";
 import {
   HighlightEntry,
   isUnplaced,
@@ -78,6 +82,7 @@ export { NOT_SHOWN_ON_PRINTED_PAGE } from "./HighlightEntry";
 
 const NO_SLOTS: readonly HighlightSlot[] = [];
 const NO_CHAPTERS: readonly string[] = [];
+const NO_BOOKMARKS: readonly ResolvedBookmark[] = [];
 /** How long an entry says what came of a copy. */
 const COPY_RESULT_MS = 2500;
 
@@ -138,6 +143,8 @@ export interface HighlightsAndNotesBook {
   chapters: readonly { id: string; title: string }[];
   /** Go to a passage in another chapter. */
   onOpenHighlight: (chapterId: string, highlightId: string) => void;
+  /** Go to a bookmark in another chapter. */
+  onOpenBookmark: (chapterId: string, bookmarkId: string) => void;
   /** Go to another chapter's start (its article notes have no passage). */
   onOpenChapter: (chapterId: string) => void;
 }
@@ -171,6 +178,13 @@ export interface HighlightsAndNotesProps {
   onDelete: (highlightId: string) => void;
   /** Highlight stepping from inside the panel ([ and ]). */
   onStep: (direction: "next" | "previous") => void;
+  /** This reading's bookmarks, in reading order. */
+  bookmarks?: readonly ResolvedBookmark[];
+  /** Bookmark the reader's place, or open the bookmark already there. */
+  onBookmarkHere?: () => void;
+  onGoToBookmark?: (bookmarkId: string) => void;
+  onEditBookmark?: (bookmarkId: string) => void;
+  onDeleteBookmark?: (bookmarkId: string) => void;
   onExportHighlights: () => void;
   exportingHighlights: boolean;
   /** This reading in the Notebook. */
@@ -186,6 +200,30 @@ export interface HighlightsAndNotesProps {
   onCompactChange?: (compact: boolean) => void;
   /** Present when the reading is a chapter of a book. */
   book?: HighlightsAndNotesBook;
+}
+
+/** One line of the list: a highlight or a bookmark, in reading order. */
+type Row =
+  | { kind: "highlight"; start: number | null; highlight: ResolvedHighlight }
+  | { kind: "bookmark"; start: number | null; bookmark: ResolvedBookmark };
+
+function rowsOf(group: Pick<Group, "open" | "highlights" | "bookmarks">): Row[] {
+  const rows: Row[] = [
+    ...group.bookmarks.map((bookmark): Row => ({
+      kind: "bookmark",
+      // Another chapter's is where it was saved (located when that opens).
+      start: group.open ? (bookmark.stop?.start ?? null) : bookmark.record.position.start,
+      bookmark,
+    })),
+    ...group.highlights.map((highlight): Row => ({
+      kind: "highlight",
+      start: startOf(highlight),
+      highlight,
+    })),
+  ];
+  return rows.sort(
+    (a, b) => (a.start ?? Number.MAX_SAFE_INTEGER) - (b.start ?? Number.MAX_SAFE_INTEGER),
+  );
 }
 
 function startOf(h: ResolvedHighlight): number | null {
@@ -283,6 +321,7 @@ interface Group {
   open: boolean;
   highlights: readonly ResolvedHighlight[];
   articleNotes: readonly ArticleNote[];
+  bookmarks: readonly ResolvedBookmark[];
 }
 
 export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactElement | null {
@@ -300,6 +339,11 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     onCopy,
     onDelete,
     onStep,
+    bookmarks = NO_BOOKMARKS,
+    onBookmarkHere,
+    onGoToBookmark,
+    onEditBookmark,
+    onDeleteBookmark,
     onExportHighlights,
     exportingHighlights,
     notebookHref,
@@ -345,24 +389,39 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
 
   // The runs the current scope covers, before any filter.
   const groups = useMemo<readonly Group[]>(() => {
-    const own: Group = { id: articleId, title: null, open: true, highlights: sorted, articleNotes };
+    const own: Group = {
+      id: articleId,
+      title: null,
+      open: true,
+      highlights: sorted,
+      articleNotes,
+      bookmarks,
+    };
     if (book === undefined || scope.kind === "open") return [own];
     const other = (chapter: { id: string; title: string }): Group => ({
       ...chapter,
       open: false,
       highlights: elsewhere.byChapter.get(chapter.id)?.highlights ?? [],
       articleNotes: elsewhere.byChapter.get(chapter.id)?.articleNotes ?? [],
+      bookmarks: elsewhere.byChapter.get(chapter.id)?.bookmarks ?? [],
     });
     if (scope.kind === "chapter") {
       const chapter = book.chapters.find((c) => c.id === scope.id);
       return chapter ? [{ ...other(chapter), title: null }] : [own];
     }
     return book.chapters.map((c) => (c.id === articleId ? { ...own, title: c.title } : other(c)));
-  }, [articleId, book, scope, sorted, articleNotes, elsewhere]);
+  }, [articleId, book, scope, sorted, articleNotes, bookmarks, elsewhere]);
   const inScope = useMemo(() => groups.flatMap((g) => g.highlights), [groups]);
   const notesInScope = useMemo(() => groups.flatMap((g) => g.articleNotes), [groups]);
 
-  const unplacedCount = useMemo(() => inScope.filter(isUnplaced).length, [inScope]);
+  const bookmarkCount = groups.reduce((n, g) => n + g.bookmarks.length, 0);
+
+  const unplacedCount = useMemo(
+    () =>
+      inScope.filter(isUnplaced).length +
+      groups.reduce((n, g) => n + (g.open ? g.bookmarks.filter((b) => !b.stop).length : 0), 0),
+    [inScope, groups],
+  );
   const withNotesCount = useMemo(
     () => inScope.filter((h) => hasNoteContent(h.note?.text ?? "")).length,
     [inScope],
@@ -403,7 +462,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
           entryMatches(
             {
               kind: "highlight",
-              quote: quoteDisplay(h.record.quote.exact),
+              quote: quoteDisplay(quoteText(h.record)),
               note: h.note?.text ?? "",
               tags: h.record.tags ?? [],
               slotIds: slots.filter((s) => slotMatchesHighlight(h.record, s)).map((s) => s.id),
@@ -418,12 +477,27 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
             filters,
           ),
         ),
+        bookmarks: g.bookmarks.filter((b) =>
+          entryMatches(
+            {
+              kind: "bookmark",
+              quote: bookmarkExcerpt(b.record),
+              note: b.record.note,
+              tags: [],
+              unplaced: g.open && b.stop === null,
+            },
+            filters,
+          ),
+        ),
       })),
     [groups, filters, slots],
   );
-  const shown = useMemo(() => shownGroups.find((g) => g.open)?.highlights ?? [], [shownGroups]);
+  const shown = useMemo(() => {
+    const own = shownGroups.find((g) => g.open);
+    return own ? rowsOf(own) : [];
+  }, [shownGroups]);
   const shownCount = shownGroups.reduce(
-    (n, g) => n + g.highlights.length + g.articleNotes.length,
+    (n, g) => n + g.highlights.length + g.articleNotes.length + g.bookmarks.length,
     0,
   );
   // A tag that left the reading (its last highlight retagged) stops filtering.
@@ -439,11 +513,20 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     }
     if (
       (filters.type === "with-notes" && withNotesCount === 0) ||
-      (filters.type === "article-notes" && notesInScope.length === 0)
+      (filters.type === "article-notes" && notesInScope.length === 0) ||
+      (filters.type === "bookmarks" && bookmarkCount === 0)
     ) {
       setFilters((f) => ({ ...f, type: "all" }));
     }
-  }, [tags, slotButtons, filters, unplacedCount, withNotesCount, notesInScope.length]);
+  }, [
+    tags,
+    slotButtons,
+    filters,
+    unplacedCount,
+    withNotesCount,
+    notesInScope.length,
+    bookmarkCount,
+  ]);
 
   const place = useReadingPlace(visible, getReadingOffset);
   const searching = filters.query.trim().length > 0;
@@ -451,10 +534,16 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
   // "You are here" only where the list is the reading in order: not while a
   // search or filter has thinned it out.
   const hereIndex = useMemo(
-    () => (filtering ? -1 : youAreHereIndex(shown.map(startOf), place.offset)),
+    () =>
+      filtering
+        ? -1
+        : youAreHereIndex(
+            shown.map((row) => row.start),
+            place.offset,
+          ),
     [filtering, shown, place.offset],
   );
-  const total = inScope.length + notesInScope.length;
+  const total = inScope.length + notesInScope.length + bookmarkCount;
 
   const copyRunRef = useRef(0);
   const copy = useCallback(
@@ -479,12 +568,18 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
   };
   // Entries are memoized on their own data; their actions always reach the
   // latest handlers (issue #103).
-  const actions: HighlightEntryActions = {
+  const actions: HighlightEntryActions & BookmarkEntryActions = {
     onGo: go,
     onOpen: (h) => onOpen(h.record.id),
     onDelete: (h) => onDelete(h.record.id),
     onCopy: (h, format) => void copy(h, format),
     onMenu: (highlight, at, opener) => setMenu({ highlight, at, opener }),
+    onGoToBookmark: ({ record }) =>
+      record.articleId === articleId || !book
+        ? onGoToBookmark?.(record.id)
+        : book.onOpenBookmark(record.articleId, record.id),
+    onEditBookmark: ({ record }) => onEditBookmark?.(record.id),
+    onDeleteBookmark: ({ record }) => onDeleteBookmark?.(record.id),
   };
   const actionsRef = useRef(actions);
   useLayoutEffect(() => {
@@ -662,6 +757,18 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     const entry = target.closest<HTMLElement>(".hn-entry");
     const h = entry && inScope.find((x) => x.record.id === entry.dataset.highlightId);
     const key = event.key.toLowerCase();
+    if (key === "s" && !event.repeat && onBookmarkHere && !choosingChapter) {
+      event.preventDefault();
+      onBookmarkHere();
+      return;
+    }
+    const bookmarkId = entry?.dataset.bookmarkId;
+    if (bookmarkId !== undefined && !event.repeat && (key === "d" || key === "delete")) {
+      if (event.shiftKey || !("local" in entry!.dataset)) return;
+      event.preventDefault();
+      onDeleteBookmark?.(bookmarkId);
+      return;
+    }
     if (h && !event.repeat) {
       if (key === "c") {
         event.preventDefault();
@@ -716,9 +823,11 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
     chosen?.scrollIntoView({ block: "center" });
   }, [choosingChapter]);
   const chapterCount = (id: string): number => {
-    if (id === articleId) return sorted.length + articleNotes.length;
+    if (id === articleId) return sorted.length + articleNotes.length + bookmarks.length;
     const chapter = elsewhere.byChapter.get(id);
-    return chapter ? chapter.highlights.length + chapter.articleNotes.length : 0;
+    return chapter
+      ? chapter.highlights.length + chapter.articleNotes.length + chapter.bookmarks.length
+      : 0;
   };
   const scopeTitle =
     scope.kind === "book"
@@ -737,6 +846,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
       count: notesInScope.length,
       icon: <ArticleNoteIcon />,
     },
+    { type: "bookmarks", label: "Bookmarks", count: bookmarkCount, icon: <BookmarkIcon /> },
   ] as const;
   const searchVisible = searchOpen || filters.query !== "";
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -985,7 +1095,8 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
             {shownGroups.map((g) => {
               // The open reading's group stays while it can take an article
               // note; the rest only while they have something to show.
-              const empty = g.highlights.length + g.articleNotes.length === 0;
+              const rows = rowsOf(g);
+              const empty = rows.length + g.articleNotes.length === 0;
               if (!g.open && empty) return null;
               if (g.open && g.title !== null && empty && !editingArticleNote) return null;
               return (
@@ -994,7 +1105,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
                     <h3 className="hn-group-title">
                       <span>{g.title}</span>
                       <span className="hn-count" aria-hidden="true">
-                        {countFormatter.format(g.highlights.length + g.articleNotes.length)}
+                        {countFormatter.format(rows.length + g.articleNotes.length)}
                       </span>
                     </h3>
                   )}
@@ -1026,26 +1137,38 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
                           ))}
                         </ol>
                       )}
-                  {g.highlights.length > 0 && (
+                  {rows.length > 0 && (
                     <ol className="hn-list drawer-list" inert={editingArticleNote}>
-                      {g.highlights.map((h, i) => {
+                      {rows.map((row, i) => {
+                        const last = i === rows.length - 1;
+                        const here = !g.open
+                          ? null
+                          : i === hereIndex
+                            ? "before"
+                            : last && hereIndex === rows.length
+                              ? "after"
+                              : null;
+                        if (row.kind === "bookmark") {
+                          return (
+                            <BookmarkEntry
+                              key={row.bookmark.record.id}
+                              bookmark={row.bookmark}
+                              local={g.open}
+                              here={here}
+                              query={filters.query}
+                              actionsRef={actionsRef}
+                            />
+                          );
+                        }
+                        const h = row.highlight;
                         const slotIndex = highlightSlotIndex(h.record, slots);
-                        const last = i === g.highlights.length - 1;
                         return (
                           <HighlightEntry
                             key={h.record.id}
                             highlight={h}
                             local={g.open}
                             slotNumber={slotIndex === -1 ? null : slotIndex + 1}
-                            here={
-                              !g.open
-                                ? null
-                                : i === hereIndex
-                                  ? "before"
-                                  : last && hereIndex === g.highlights.length
-                                    ? "after"
-                                    : null
-                            }
+                            here={here}
                             query={filters.query}
                             current={g.open && h.record.id === currentId}
                             onPage={g.open && place.onPage.has(h.record.id)}
@@ -1071,7 +1194,7 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
                 <p>
                   {scope.kind === "chapter"
                     ? "This chapter has no highlights or notes."
-                    : "Select any text in the reading to highlight it. Your highlights and their notes gather here, in reading order."}
+                    : "Select any text in the reading to highlight it. Your highlights and their notes gather here, in reading order. Press S to bookmark your place."}
                 </p>
               </StatusRegion>
             )}
@@ -1112,6 +1235,18 @@ export function HighlightsAndNotes(props: HighlightsAndNotesProps): React.ReactE
             icon={<ReviewListIcon />}
             className="hn-foot-action annotations-drawer-review"
             href={notebookHref}
+          />
+        )}
+        {onBookmarkHere !== undefined && (
+          <ActionButton
+            label="Bookmark this place"
+            text="Bookmark"
+            icon={<BookmarkIcon />}
+            // The footer has no room for a third caption at its narrowest.
+            compact
+            className="hn-foot-action hn-bookmark-here"
+            keyshortcuts="S"
+            onActivate={onBookmarkHere}
           />
         )}
         <ActionButton

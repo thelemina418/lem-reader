@@ -57,8 +57,7 @@ export function MenuIcon(props: IconProps) {
   );
 }
 
-/** Bookmark ribbon — Highlights and notes (the reader bar's drawer of this
- * reading's highlights and article notes). */
+/** Bookmark ribbon — bookmarks. */
 export function BookmarkIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>

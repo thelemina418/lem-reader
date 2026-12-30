@@ -16,6 +16,7 @@ import {
   graphemeClusters,
   normalizeRunText,
 } from "../../content/normalizeText";
+import { keptSpans, type Span } from "../../annotations/skips";
 import type { CanonicalArticle } from "../../content/types";
 
 // ── The page's own text ──────────────────────────────────────────────────
@@ -287,4 +288,34 @@ export function placeOnPage(
     return at === null ? null : { page, start: at, end: at + needle.length };
   }
   return null;
+}
+
+/**
+ * A placed highlight's kept stretches on its page, in the page's text. The
+ * page and the article agree on every character but the spaces, so a skipped
+ * section is found by counting the characters before it.
+ */
+export function keptOnPage(
+  page: PageText,
+  where: { readonly start: number; readonly end: number },
+  article: CanonicalArticle,
+  passage: Span,
+  skips: readonly Span[],
+): { start: number; end: number }[] {
+  if (skips.length === 0) return [{ start: where.start, end: where.end }];
+  const inked = (from: number, to: number) =>
+    textOfRange(article, from, to).replace(/\s/g, "").length;
+  // The page index just past the `count`th character of the placement.
+  const past = (count: number) => {
+    let i = where.start;
+    for (let seen = 0; i < where.end && seen < count; i++) {
+      if (!/\s/.test(page.text[i]!)) seen++;
+    }
+    return i;
+  };
+  return keptSpans(passage, skips).map((span) => {
+    let start = past(inked(passage.start, span.start));
+    while (start < where.end && /\s/.test(page.text[start]!)) start++;
+    return { start, end: past(inked(passage.start, span.end)) };
+  });
 }

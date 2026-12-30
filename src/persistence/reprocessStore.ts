@@ -45,6 +45,7 @@
 //     longer corresponds are disclosed and need explicit acceptance.
 //   - Image assets (embed card thumbnails included) are replaced together
 //     with the article.
+import { resolveQuoteSelectorExact } from "../annotations/resolution";
 import {
   ArticleSchema,
   BookSchema,
@@ -55,6 +56,7 @@ import {
   type ChapterChoice,
   type CollectionEntryTarget,
   type Correction,
+  type BookmarkRecord,
   type HighlightRecord,
   type LocationRecord,
   HighlightRecordSchema,
@@ -99,6 +101,8 @@ import {
   type ChapterConsequence,
 } from "./chapterConsequences";
 import { isSameText, textStamp, type TextStamp } from "../content/sameText";
+import { resolveStoredHighlight } from "../annotations/storedHighlight";
+import { loadBookmarks } from "./bookmarksStore";
 import { loadCorrections } from "./correctionsStore";
 import {
   ACCEPTANCE_REQUIRED,
@@ -394,7 +398,9 @@ async function planRevision(
   for (const row of await everyRevision(db.highlights, articleId).toArray()) {
     const parsed = HighlightRecordSchema.safeParse(row);
     if (!parsed.success) continue;
-    const resolved = resolveQuoteSelector(shownAfter, parsed.data.quote, parsed.data.position);
+    const resolved = parsed.data.skips
+      ? resolveQuoteSelectorExact(shownAfter, parsed.data.quote)
+      : resolveQuoteSelector(shownAfter, parsed.data.quote, parsed.data.position);
     highlights.push({
       highlightId: parsed.data.id,
       exact: parsed.data.quote.exact,
@@ -623,6 +629,14 @@ export interface HighlightMove {
   stamp: TextStamp;
 }
 
+/** A bookmark that moves with its words, as a highlight does. */
+export interface BookmarkMove {
+  bookmarkId: string;
+  articleId: string;
+  position: TextPositionSelector;
+  stamp: TextStamp;
+}
+
 /** Issue #237 — a reading position that moves with its text into another
  * chapter, replacing that chapter's own only because it is newer. */
 export interface PositionMove {
@@ -658,6 +672,8 @@ export interface BookReprocessPreview {
   highlights: (HighlightConsequence & { chapter: string })[];
   /** Highlights that move into the chapter now holding their text (#237). */
   highlightsMoved: HighlightMove[];
+  /** Bookmarks that move into the chapter now holding their words. */
+  bookmarksMoved: BookmarkMove[];
   /** Reading positions that move into the chapter now holding their text
    * (#237). */
   positionsMoved: PositionMove[];
@@ -696,7 +712,8 @@ const passagesOf = (article: CanonicalArticle): Set<string> =>
 /** Issue #237 — the one chapter, other than the highlight's own, that now
  * holds its text: among the chapters sharing a passage with the text the
  * highlight was made on (`fromPassages`), exactly one must find it
- * confidently (resolveQuoteSelector, the rule planRevision uses). Found in
+ * confidently (the rule planRevision uses; `exactOnly` for a highlight with
+ * skipped sections). Found in
  * none or in several, it does not move. */
 interface ReceivingChapter {
   chapter: ShownChapter;
@@ -709,13 +726,16 @@ function receivingChapter(
   fromPassages: ReadonlySet<string>,
   chapters: readonly ShownChapter[],
   quote: HighlightRecord["quote"],
+  exactOnly = false,
 ): ReceivingChapter | null {
   if (quote.exact === "") return null;
   let found: ReceivingChapter | null = null;
   for (const chapter of chapters) {
     if (chapter.articleId === fromId) continue;
     if (![...chapter.passages].some((text) => fromPassages.has(text))) continue;
-    const resolved = resolveQuoteSelector(chapter.shown, quote);
+    const resolved = exactOnly
+      ? resolveQuoteSelectorExact(chapter.shown, quote)
+      : resolveQuoteSelector(chapter.shown, quote);
     if (typeof resolved === "string") continue;
     if (found !== null) return null;
     found = { chapter, position: resolved };
@@ -760,6 +780,7 @@ async function bookSnapshotOf(bookId: string): Promise<string> {
       highlights: await everyRevision(db.highlights, id).toArray(),
       locations: await everyRevision(db.location, id).toArray(),
       notes: await db.articleNotes.where("articleId").equals(id).toArray(),
+      bookmarks: await loadBookmarks(id),
       corrections: await db.corrections.get(id),
     });
   }
@@ -935,7 +956,13 @@ export async function previewBookReprocess(
       // chapter, counted among the highlights a removed chapter takes.
       const parsed = HighlightRecordSchema.safeParse(row);
       if (!parsed.success) continue;
-      const home = receivingChapter(fromId, fromPassages, shownChapters, parsed.data.quote);
+      const home = receivingChapter(
+        fromId,
+        fromPassages,
+        shownChapters,
+        parsed.data.quote,
+        parsed.data.skips !== undefined,
+      );
       if (home === null) continue;
       highlightsMoved.push({
         highlightId: parsed.data.id,
@@ -950,6 +977,25 @@ export async function previewBookReprocess(
     }
     return moved;
   };
+  const bookmarksMoved: BookmarkMove[] = [];
+  /** The same for `rows` of a chapter's bookmarks: returns how many moved,
+   * by the receiving chapter's title. */
+  const moveBookmarks = (
+    fromId: string,
+    fromPassages: ReadonlySet<string>,
+    rows: readonly BookmarkRecord[],
+  ): string[] =>
+    rows.flatMap((row) => {
+      const home = receivingChapter(fromId, fromPassages, shownChapters, row.quote);
+      if (home === null) return [];
+      bookmarksMoved.push({
+        bookmarkId: row.id,
+        articleId: home.chapter.articleId,
+        position: home.position,
+        stamp: textStamp(home.chapter.shown),
+      });
+      return [home.chapter.title];
+    });
   /** Issue #237 — where a chapter's reading position goes with its text:
    * the one chapter now holding the text that follows it. A finished
    * chapter's end is not a place in another chapter, so it does not move. */
@@ -1015,6 +1061,14 @@ export async function previewBookReprocess(
       );
       plan.highlights = plan.highlights.filter((h) => !moved.has(h.highlightId));
     }
+    const shown = shownAfter.get(plan.articleId)!;
+    moveBookmarks(
+      plan.articleId,
+      passagesOf(shownBefore.get(plan.articleId)!),
+      (await loadBookmarks(plan.articleId)).filter(
+        (row) => resolveStoredHighlight(shown, row) === "orphan",
+      ),
+    );
     if (positionTo(plan.articleId) !== undefined) plan.position = { kind: "none" };
   }
   const removed: BookReprocessPreview["removed"] = [];
@@ -1031,11 +1085,23 @@ export async function previewBookReprocess(
     const moved = moveHighlights(chapter.id, passagesOf(shownBefore.get(chapter.id)!), rows);
     const positionGoesTo = positionTo(chapter.id);
     const highlightCount = rows.length - moved.size;
+    const bookmarks = await loadBookmarks(chapter.id);
+    const bookmarksTo = moveBookmarks(
+      chapter.id,
+      passagesOf(shownBefore.get(chapter.id)!),
+      bookmarks,
+    );
+    const bookmarkCount = bookmarks.length - bookmarksTo.length;
     removed.push({ articleId: chapter.id, title, highlightCount });
     const carried = [
       ...(moved.size > 0
         ? [
             `its ${plural(moved.size, "highlight")} ${moved.size === 1 ? "moves" : "move"} to ${listed([...new Set(moved.values())].map(boundTitle))}, with any notes`,
+          ]
+        : []),
+      ...(bookmarksTo.length > 0
+        ? [
+            `its ${plural(bookmarksTo.length, "bookmark")} ${bookmarksTo.length === 1 ? "moves" : "move"} to ${listed([...new Set(bookmarksTo)].map(boundTitle))}`,
           ]
         : []),
       ...(positionGoesTo !== undefined
@@ -1046,6 +1112,9 @@ export async function previewBookReprocess(
       ...(highlightCount > 0
         ? [`${moved.size > 0 ? "other " : ""}${plural(highlightCount, "highlight")}`]
         : []),
+      ...(bookmarkCount > 0
+        ? [`${bookmarksTo.length > 0 ? "other " : ""}${plural(bookmarkCount, "bookmark")}`]
+        : []),
       "chapter notes",
       ...(positionGoesTo === undefined ? ["reading position"] : []),
     ];
@@ -1055,7 +1124,7 @@ export async function previewBookReprocess(
       articleId: chapter.id,
       label:
         carried.length === 0
-          ? `Remove chapter ${boundTitle(title)} with its ${plural(highlightCount, "highlight")}, notes, and reading position; it is not in the reprocessed book.`
+          ? `Remove chapter ${boundTitle(title)} with its ${plural(highlightCount, "highlight")}, ${bookmarkCount > 0 ? `${plural(bookmarkCount, "bookmark")}, ` : ""}notes, and reading position; it is not in the reprocessed book.`
           : `Remove chapter ${boundTitle(title)}; it is not in the reprocessed book. ${sentence(carried.join("; "))} ${sentence(`its ${listed(gone)} go with it`)}`,
     });
     for (const completion of completions)
@@ -1111,6 +1180,7 @@ export async function previewBookReprocess(
       plan.highlights.map((h) => ({ ...h, chapter: titleOf(plan.articleId) })),
     ),
     highlightsMoved,
+    bookmarksMoved,
     positionsMoved,
     positionsUnmatched: kept
       .filter((plan) => plan.position.kind === "unmatched")
@@ -1148,6 +1218,7 @@ export async function applyBookReprocess(
       db.notes,
       db.noteDrafts,
       db.articleNotes,
+      db.bookmarks,
       db.articleNoteDrafts,
       db.location,
       db.readingSessions,
@@ -1180,6 +1251,17 @@ export async function applyBookReprocess(
           position: move.position,
         });
       }
+      for (const move of preview.bookmarksMoved) {
+        const row = await db.bookmarks.get(move.bookmarkId);
+        if (row === undefined) throw new ReprocessRefusal(STALE_PREVIEW);
+        const { fingerprint: _fingerprint, textId: _textId, ...rest } = row;
+        await db.bookmarks.put({
+          ...rest,
+          articleId: move.articleId,
+          ...move.stamp,
+          position: move.position,
+        });
+      }
       for (const { articleId } of preview.removed) {
         const highlightIds = (await everyRevision(db.highlights, articleId).primaryKeys()).map(
           (k) => (Array.isArray(k) ? String(k[0]) : String(k)),
@@ -1191,6 +1273,7 @@ export async function applyBookReprocess(
         await everyRevision(db.highlights, articleId).delete();
         await everyRevision(db.location, articleId).delete();
         await db.articleNotes.where("articleId").equals(articleId).delete();
+        await db.bookmarks.where("articleId").equals(articleId).delete();
         await db.articleNoteDrafts.where("articleId").equals(articleId).delete();
         await db.assets.where("articleId").equals(articleId).delete();
         await db.readingSessions.where("articleId").equals(articleId).delete();

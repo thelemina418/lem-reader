@@ -6,6 +6,7 @@
 // Pitfall 8: every quote, note and tag renders as React text. NEVER raw HTML.
 import { memo } from "react";
 import { hasNoteContent } from "../../annotations/noteText";
+import { quoteText } from "../../annotations/skips";
 import { customHighlightTint, type HighlightTintBases } from "../../settings/highlightTint";
 import { CheckIcon, CopyIcon, EditIcon, JumpToArticleIcon, TrashIcon } from "../../ui/icons";
 import type { ResolvedHighlight } from "./useAnnotationState";
@@ -89,7 +90,7 @@ export const HighlightEntry = memo(function HighlightEntry({
   tintBases,
   actionsRef,
 }: HighlightEntryProps) {
-  const quote = quoteDisplay(h.record.quote.exact);
+  const quote = quoteDisplay(quoteText(h.record));
   const noteText = (h.note?.text ?? "").trim();
   const hasNote = hasNoteContent(noteText);
   const tags = h.record.tags ?? [];
@@ -239,7 +240,7 @@ export const HighlightEntry = memo(function HighlightEntry({
   );
 });
 
-function HereDivider() {
+export function HereDivider() {
   return (
     <div className="hn-here" role="separator" aria-label="You are here">
       <span className="hn-here-label" aria-hidden="true">

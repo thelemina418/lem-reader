@@ -28,6 +28,7 @@ import { dexieLibrarySource } from "../ingestion/LibrarySource";
 import { loadAllHighlights } from "../persistence/highlightsStore";
 import { loadAllNotes } from "../persistence/notesStore";
 import { loadAllArticleNotes } from "../persistence/articleNotesStore";
+import { loadAllBookmarks } from "../persistence/bookmarksStore";
 import { loadAllLocations } from "../persistence/locationStore";
 import { loadAllReadingSessions } from "../persistence/readingSessionsStore";
 import { loadAllSubscriptions } from "../persistence/subscriptionsStore";
@@ -57,6 +58,7 @@ import {
 } from "../ingestion/library/effectiveMetadata";
 import type {
   ArticleNote,
+  BookmarkRecord,
   Book,
   CanonicalArticle,
   Collection,
@@ -308,6 +310,7 @@ export type ConflictKind =
   | "article-metadata-override" // same id, readerTitle/readerAuthor differ — incl. one-side-only (Phase 17 17-04 — D17-11)
   | "highlight-id" // incoming highlight id exists locally
   | "note-id" // incoming note id exists locally
+  | "bookmark-id" // incoming bookmark id exists locally (the article-note-id semantics)
   | "article-note-id" // incoming article-note id exists locally (issue #211 — the note-id semantics on the article-note namespace)
   | "location"; // incoming [articleId+revision] exists locally (savedAt LWW under overwrite)
 
@@ -399,6 +402,7 @@ export interface ImportPreviewData {
     highlights: number;
     notes: number;
     articleNotes: number;
+    bookmarks: number;
     locations: number;
     collections: number;
   };
@@ -408,6 +412,7 @@ export interface ImportPreviewData {
     highlights: number;
     notes: number;
     articleNotes: number;
+    bookmarks: number;
     locations: number;
     collections: number;
   };
@@ -422,6 +427,8 @@ export interface ImportPreviewData {
   applyPreferencesDefault: boolean;
   danglingAssetArticles: number;
   detachedArticleNotes: number;
+  /** Incoming bookmarks skipped the same way: their reading is nowhere. */
+  detachedBookmarks: number;
   /** Issue #248 — incoming collections the boundary gate will REFUSE
    * because an entry target is missing/invalid against the winning
    * post-import library, or the arrangement itself is corrupt (duplicate
@@ -490,6 +497,8 @@ export interface ResolvedImportPlan {
    * the row unchanged — never a synthesized highlight or passage
    * selector. */
   articleNotesToWrite: ArticleNote[];
+  /** Bookmarks, under the article notes' two gates. */
+  bookmarksToWrite: BookmarkRecord[];
   locationsToWrite: LocationRecord[];
   assetsToWrite: ValidatedImportAsset[];
   /** Issue #234 (ADR 0027) — the kept PDFs that follow their owner: the
@@ -587,6 +596,7 @@ export interface ResolvedImportPlan {
     highlights: number;
     notes: number;
     articleNotes: number;
+    bookmarks: number;
     locations: number;
     collections: number;
   };
@@ -822,6 +832,7 @@ export async function detectImportPreview(
     localHighlights,
     localNotes,
     localArticleNotes,
+    localBookmarks,
     localLocations,
     localBooksResult,
     localCollectionsResult,
@@ -830,6 +841,7 @@ export async function detectImportPreview(
     loadAllHighlights(),
     loadAllNotes(),
     loadAllArticleNotes(),
+    loadAllBookmarks(),
     loadAllLocations(),
     listBooks(),
     // Issue #248 — the Zod-validated collection seam (a !ok read classifies
@@ -846,6 +858,7 @@ export async function detectImportPreview(
   const localHighlightIds = new Set(localHighlights.map((h) => h.id));
   const localNoteIds = new Set(localNotes.map((n) => n.id));
   const localArticleNoteIds = new Set(localArticleNotes.map((n) => n.id));
+  const localBookmarkIds = new Set(localBookmarks.map((b) => b.id));
   const localLocationByKey = new Map(localLocations.map((l) => [locationKey(l), l]));
 
   // ── Conflict classification (PK comparisons only) ──
@@ -857,6 +870,7 @@ export async function detectImportPreview(
   const highlightIdConflicts: string[] = [];
   const noteIdConflicts: string[] = [];
   const articleNoteIdConflicts: string[] = [];
+  const bookmarkIdConflicts: string[] = [];
   const locationConflicts: string[] = [];
   const added = {
     books: 0,
@@ -864,6 +878,7 @@ export async function detectImportPreview(
     highlights: 0,
     notes: 0,
     articleNotes: 0,
+    bookmarks: 0,
     locations: 0,
     collections: 0,
   };
@@ -969,6 +984,12 @@ export async function detectImportPreview(
     if (!resolvableInPreview.has(n.articleId)) continue; // detached — the warning owns it
     if (localArticleNoteIds.has(n.id)) articleNoteIdConflicts.push(n.id);
     else added.articleNotes++;
+  }
+  let detachedBookmarks = 0;
+  for (const b of bundle.bookmarks ?? []) {
+    if (!resolvableInPreview.has(b.articleId)) detachedBookmarks++;
+    else if (localBookmarkIds.has(b.id)) bookmarkIdConflicts.push(b.id);
+    else added.bookmarks++;
   }
   const detachedArticleNotes = (bundle.articleNotes ?? []).filter(
     (n) => !resolvableInPreview.has(n.articleId),
@@ -1090,6 +1111,7 @@ export async function detectImportPreview(
     summarize("highlight-id", highlightIdConflicts),
     summarize("note-id", noteIdConflicts),
     summarize("article-note-id", articleNoteIdConflicts),
+    summarize("bookmark-id", bookmarkIdConflicts),
     summarize("location", locationConflicts),
   ]) {
     if (summary) conflicts.push(summary);
@@ -1141,6 +1163,7 @@ export async function detectImportPreview(
       highlights: bundle.highlights.length,
       notes: bundle.notes.length,
       articleNotes: (bundle.articleNotes ?? []).length,
+      bookmarks: (bundle.bookmarks ?? []).length,
       locations: bundle.locations.length,
       collections: (bundle.collections ?? []).length,
     },
@@ -1152,6 +1175,7 @@ export async function detectImportPreview(
     applyPreferencesDefault,
     danglingAssetArticles: dangling.size,
     detachedArticleNotes,
+    detachedBookmarks,
     unresolvedCollections,
     conflictingCollections,
     collectionConflicts,
@@ -1373,6 +1397,7 @@ export async function resolveImportPlan(
     localHighlights,
     localNotes,
     localArticleNotes,
+    localBookmarks,
     localLocations,
     localBooksResult,
     localSessions,
@@ -1384,6 +1409,7 @@ export async function resolveImportPlan(
     loadAllHighlights(),
     loadAllNotes(),
     loadAllArticleNotes(),
+    loadAllBookmarks(),
     loadAllLocations(),
     listBooks(),
     loadAllReadingSessions(),
@@ -1404,6 +1430,7 @@ export async function resolveImportPlan(
   const localHighlightIds = new Set(localHighlights.map((h) => h.id));
   const localNoteIds = new Set(localNotes.map((n) => n.id));
   const localArticleNoteIds = new Set(localArticleNotes.map((n) => n.id));
+  const localBookmarkIds = new Set(localBookmarks.map((b) => b.id));
   const localLocationByKey = new Map(localLocations.map((l) => [locationKey(l), l]));
   const localSessionIds = new Set(localSessions.map((s) => s.id));
   // Issue #121 — local subscriptions keyed by normalized feedUrl (defensive
@@ -1424,6 +1451,7 @@ export async function resolveImportPlan(
     highlightsToWrite: [],
     notesToWrite: [],
     articleNotesToWrite: [],
+    bookmarksToWrite: [],
     locationsToWrite: [],
     assetsToWrite: [],
     keptFilesToWrite: [],
@@ -1447,6 +1475,7 @@ export async function resolveImportPlan(
       highlights: 0,
       notes: 0,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 0,
       collections: 0,
     },
@@ -1650,6 +1679,19 @@ export async function resolveImportPlan(
       plan.articleNotesToWrite.push(n); // same id — a put over the local row
     } else {
       plan.skipped.articleNotes++;
+    }
+  }
+
+  // ── Bookmarks: the article notes' two gates on their own id namespace ──
+  for (const b of bundle.bookmarks ?? []) {
+    if (!resolvableAfterImport.has(b.articleId)) {
+      plan.skipped.bookmarks++;
+    } else if (!localBookmarkIds.has(b.id) || overrides["bookmark-id"] === "overwrite") {
+      plan.bookmarksToWrite.push(b);
+    } else if (overrides["bookmark-id"] === "keep-both") {
+      plan.bookmarksToWrite.push({ ...b, id: crypto.randomUUID() });
+    } else {
+      plan.skipped.bookmarks++;
     }
   }
 

@@ -57,7 +57,7 @@ import {
   stopModel,
   surfaceBlocks,
 } from "./blockStepping";
-import type { BlockStepTarget, RenderedStop, StepDirection } from "./blockStepping";
+import type { BlockStepTarget, BlockStop, RenderedStop, StepDirection } from "./blockStepping";
 
 /** The attribute the block marker paints from (app.css). */
 export const CURRENT_BLOCK_ATTR = "data-block-current";
@@ -100,6 +100,10 @@ export interface UseBlockStepping {
    * block, whichever way the page turned. False when stepping is off or the
    * page has no block to land on. */
   landOnPageTop: () => boolean;
+  /** The block a bookmark goes on, whether or not stepping is on: the current
+   * block while it shows, else the first in view (in pages, the first that
+   * starts on the page). Null when the surface shows no text. */
+  stopInView: () => BlockStop | null;
 }
 
 /** Elements a step key must not be taken from (they own arrows). */
@@ -574,7 +578,17 @@ export function useBlockStepping(options: UseBlockSteppingOptions): UseBlockStep
     return true;
   }, [steppable, land]);
 
-  return { targetRef, playStartOffset, landOnPageTop };
+  const stopInView = useCallback((): BlockStop | null => {
+    const o = optionsRef.current;
+    if (!o.article || !o.articleEl) return null;
+    const current = targetRef.current?.current();
+    if (current) return current;
+    const list = renderedStops(o.articleEl, stopModel(o.article));
+    const starting = isPaginated() ? list.filter((r) => !r.continuation) : [];
+    return pickUp(starting.length > 0 ? starting : list, o.articleEl)?.stop ?? null;
+  }, [isPaginated, pickUp]);
+
+  return { targetRef, playStartOffset, landOnPageTop, stopInView };
 }
 
 /** Select an element's visible text, first text node to last (endpoints in

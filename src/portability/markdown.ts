@@ -26,6 +26,8 @@
 // contract re-export site of src/annotations/resolution.ts) —
 // REUSE-DO-NOT-FORK. Any divergence would shift every anchor.
 import { BLOCK_SEPARATOR, resolveQuoteSelector } from "../content/normalizeText";
+import { resolveQuoteSelectorExact } from "../annotations/resolution";
+import { quoteText } from "../annotations/skips";
 import type { CanonicalArticle } from "../content/types";
 import type { HighlightRecord, LocationRecord, NoteRecord } from "../content/schema";
 // Plan 17-03 (META-02/D17-09) — export presentation consumes the ONE
@@ -123,7 +125,9 @@ export function collectHighlightEntries(
     if (!article) {
       status = "orphan";
     } else {
-      const resolved = resolveQuoteSelector(article, highlight.quote, highlight.position);
+      const resolved = highlight.skips
+        ? resolveQuoteSelectorExact(article, highlight.quote)
+        : resolveQuoteSelector(article, highlight.quote, highlight.position);
       status = resolved === "ambiguous" || resolved === "orphan" ? resolved : "confident";
     }
     entries.push(note ? { highlight, note, status } : { highlight, status });
@@ -174,7 +178,7 @@ function citationLine(article: CanonicalArticle): string {
  * (the full span exports; the ellipsis is a review-surface behavior
  * only). */
 function blockLines(article: CanonicalArticle | null, e: HighlightEntry): string[] {
-  const quoteLines = e.highlight.quote.exact
+  const quoteLines = quoteText(e.highlight)
     .split(BLOCK_SEPARATOR)
     .map(
       (fragment, index) =>
@@ -200,7 +204,7 @@ export function quoteMarkdown(
   highlight: HighlightRecord,
   noteText = "",
 ): string {
-  const quoted = highlight.quote.exact
+  const quoted = quoteText(highlight)
     .split(BLOCK_SEPARATOR)
     .map((fragment) => `> ${escapeMarkdownLine(fragment)}`)
     .join("\n>\n");

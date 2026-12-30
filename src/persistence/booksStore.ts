@@ -313,6 +313,7 @@ export async function removeBook(id: string): Promise<void> {
       db.notes,
       db.noteDrafts,
       db.articleNotes,
+      db.bookmarks,
       db.articleNoteDrafts,
       db.location,
       db.assets,
@@ -375,6 +376,7 @@ export async function removeBook(id: string): Promise<void> {
       // the same loop — D20-15 / issue #34).
       for (const chapterId of chapterIds) {
         await db.articleNotes.where("articleId").equals(chapterId).delete();
+        await db.bookmarks.where("articleId").equals(chapterId).delete();
         await db.articleNoteDrafts.where("articleId").equals(chapterId).delete();
         await db.highlights
           .where("[articleId+revision]")
