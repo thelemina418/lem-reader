@@ -104,7 +104,11 @@ import {
   type ChapterAssignment,
 } from "../content/chapterTargets";
 import { assignmentWindows } from "../pagination/assignmentWindows";
-import { PageTurnControls, isFormField } from "../reader/PageTurnControls";
+import { PageTurnControls } from "../reader/PageTurnControls";
+import { COPY_FAILED_COPY, COPY_OK_COPY } from "../reader/annotations/NotePopover";
+import { holdReadingInView } from "../reader/modeSwitchHold";
+import { keyIsTaken, shortcutIsTaken } from "../reader/readerKeys";
+import { passagePlainText } from "../annotations/excerpt";
 import type { PageTurnResult } from "../reader/PaginatedSurface";
 // Issue #211 — Block stepping (CONTEXT.md "Block stepping").
 import { useBlockStepping } from "../reader/useBlockStepping";
@@ -1179,6 +1183,7 @@ export function ArticleView({
     highlightSlots: settings.highlightSlots,
     defaultHighlightSlotIndex: defaultSlotPosition,
     blockTargetRef,
+    announce: setAnnotationAnnouncement,
   });
   // Issue #198 — the toolbar's New slot ("+"): the highlight is saved first
   // (with the new slot, no undo grace), then Settings opens on the slot; the
@@ -1998,6 +2003,9 @@ export function ArticleView({
   // re-anchor to the same passage. Registered on the App-provided ref so the
   // header ModeToggle button (and the M shortcut via PageTurnControls) share
   // ONE toggle path with ONE anchor capture.
+  // The text held in view while pages prepare (modeSwitchHold.ts).
+  const releaseHoldRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => releaseHoldRef.current?.(), []);
   const handleToggleMode = useCallback(() => {
     // Issue #70 — the Correction view is not a reading mode: the toggle is
     // inert while it is up (leaving returns to the mode the reader came from).
@@ -2021,6 +2029,8 @@ export function ArticleView({
         offset = target;
         currentAnchorOffsetRef.current = target;
       }
+      releaseHoldRef.current?.();
+      releaseHoldRef.current = articleRef.current ? holdReadingInView(articleRef.current) : null;
     }
     // The swap's own scrolls (the surface change, then the anchor landing)
     // are not reader scrolls: they must neither read as a reading move nor
@@ -2102,7 +2112,7 @@ export function ArticleView({
   useEffect(() => {
     if (!article || !articleEl) return;
     const onKey = (event: KeyboardEvent) => {
-      if (isFormField(event.target)) return;
+      if (shortcutIsTaken(event)) return;
       if (event.key === "m" || event.key === "M") {
         handleToggleModeRef.current();
       }
@@ -2418,7 +2428,7 @@ export function ArticleView({
     if (!article) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isFormField(event.target)) return;
+      if (shortcutIsTaken(event)) return;
       if (event.key === "c" || event.key === "C") {
         handleToggleCorrectionViewRef.current();
       }
@@ -2442,7 +2452,7 @@ export function ArticleView({
     if (!article) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isFormField(event.target)) return;
+      if (shortcutIsTaken(event)) return;
       if (event.key === "d" || event.key === "D") flipAppearanceRef.current();
     };
     window.addEventListener("keydown", onKey);
@@ -2799,6 +2809,14 @@ export function ArticleView({
       setSurfacePrepared(false);
     }
   }, [paginatedActive]);
+
+  // The held text goes in the commit that shows the page, before it paints,
+  // or at once when the switch ends up anywhere but on pages.
+  useLayoutEffect(() => {
+    if (effectiveMode === "paginated" && !surfacePrepared) return;
+    releaseHoldRef.current?.();
+    releaseHoldRef.current = null;
+  }, [effectiveMode, surfacePrepared, articleId]);
 
   // Issue #257 follow-up — into scrolling, the passage and the reader's line
   // land in the layout phase of the commit that mounts the scrolling body,
@@ -4186,6 +4204,21 @@ export function ArticleView({
     onToggleDrawer();
   }, [dockBandNow, drawerOpen, dockedSetting, update, onToggleDrawer]);
 
+  /** C on an entry in Highlights and notes: the passage as plain text, the
+   * same words the annotation panel's Copy gives. */
+  const copyHighlightPassage = async (id: string): Promise<void> => {
+    const h = highlightApiRef.current?.highlights.find((x) => x.record.id === id);
+    if (!h || !article) return;
+    try {
+      await navigator.clipboard.writeText(
+        passagePlainText(h.record.quote.exact, article, h.resolvedPosition),
+      );
+      setAnnotationAnnouncement(COPY_OK_COPY);
+    } catch {
+      setAnnotationAnnouncement(COPY_FAILED_COPY);
+    }
+  };
+
   const closeDockedPanel = useCallback(() => {
     const hadFocus = focusInDockedPanel();
     update({ highlightsAndNotesDocked: false });
@@ -4252,13 +4285,13 @@ export function ArticleView({
         }
         return;
       }
-      if (isFormField(event.target) || correctionActiveRef.current) return;
+      if (keyIsTaken(event) || correctionActiveRef.current) return;
       if (event.key === "]" || event.key === "[") {
         event.preventDefault();
         stepRef.current(event.key === "]" ? "next" : "previous", false);
         return;
       }
-      if (event.key === "a" || event.key === "A") {
+      if ((event.key === "a" || event.key === "A") && !event.repeat) {
         event.preventDefault();
         dockOpenerRef.current = document.activeElement as HTMLElement | null;
         if (keys.dockedVisible) {
@@ -5177,6 +5210,7 @@ export function ArticleView({
                             enabled={paginatedActive}
                             surfaceRef={surfaceRef}
                             turnRef={blockStepTurnRef}
+                            landOnPageTop={blockStepping.landOnPageTop}
                             articleEl={articleEl}
                             orientationText={orientationLabel}
                             progressPercent={orientationPercent}
@@ -5645,6 +5679,7 @@ export function ArticleView({
                   : handleOpenAnnotation
               }
               notShownOnPrintedPage={printedEntry !== null ? printedNotShown : null}
+              onCopy={(id) => void copyHighlightPassage(id)}
               onDelete={(id) => {
                 const api = highlightApiRef.current;
                 if (!api) return;

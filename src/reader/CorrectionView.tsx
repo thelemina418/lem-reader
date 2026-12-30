@@ -59,7 +59,7 @@ import {
   type CorrectionViewBlock,
   type CorrectionViewModel,
 } from "../content/correctionView";
-import { isFormField } from "./PageTurnControls";
+import { keyIsTaken } from "./readerKeys";
 import { captureSelection, domPointToIntraBlockGraphemeOffset } from "../annotations/capture";
 import {
   blockNormalizedText,
@@ -514,7 +514,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
       if (!commandsFor && !selectionCommandsFor) return;
       const onKey = (event: KeyboardEvent) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (isFormField(event.target)) return;
+        if (keyIsTaken(event)) return;
         const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
         if (selectionCommandsFor) {
           const kind = (Object.keys(SELECTION_COMMAND_KEYS) as SelectionCommandKind[]).find(
@@ -578,7 +578,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
       if (!typeChoicesFor) return;
       const onKey = (event: KeyboardEvent) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (isFormField(event.target)) return;
+        if (keyIsTaken(event)) return;
         if (event.key !== "t" && event.key !== "T") return;
         event.preventDefault();
         openTypeMenuRef.current();

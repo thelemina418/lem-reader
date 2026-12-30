@@ -112,6 +112,12 @@ interface PageTurnControlsProps {
   turnRef?: React.MutableRefObject<
     ((direction: "next" | "previous") => Promise<PageTurnResult | null>) | null
   >;
+  /**
+   * Block stepping's landing after a page-turn KEY: marks and focuses the new
+   * page's first block in either direction. Returns false when stepping is off
+   * (the ordinary page-start handoff then runs).
+   */
+  landOnPageTop?: () => boolean;
   // NOTE: The M shortcut (D4-09) is NO LONGER handled here. Plan 04-09 moved
   // the M listener to ArticleView so it survives the paginated↔scrolling mode
   // swap (PageTurnControls unmounts when paginated mode is off, which broke
@@ -138,6 +144,7 @@ export function PageTurnControls({
   progressPercent,
   progressScopeLabel,
   turnRef,
+  landOnPageTop,
 }: PageTurnControlsProps): React.ReactElement {
   const [announce, setAnnounce] = useState("");
   // Latest-orientation ref: the debounced announce reads the orientation of
@@ -153,6 +160,8 @@ export function PageTurnControls({
   // Debounce timer ref — cleared on cleanup so it cannot fire after unmount.
   const timerRef = useRef<number | null>(null);
   const turnGeneration = useRef(0);
+  const landOnPageTopRef = useRef(landOnPageTop);
+  landOnPageTopRef.current = landOnPageTop;
 
   /**
    * Shared turn path for keyboard + swipe. Reads focus BEFORE the turn (D4-07
@@ -160,7 +169,7 @@ export function PageTurnControls({
    * turn moved the page — schedules the debounced announce and (when focus
    * was in content) moves focus to the new page's top.
    */
-  function handleTurn(direction: "next" | "previous"): void {
+  function handleTurn(direction: "next" | "previous", byKey = false): void {
     const activeBefore = document.activeElement;
     const fromContent = isFocusInContent(activeBefore, articleEl);
     const surface = surfaceRef.current;
@@ -178,8 +187,9 @@ export function PageTurnControls({
       // its page commits, never the old page while the replacement loads.
       if (fromContent)
         requestAnimationFrame(() => {
-          if (generation === turnGeneration.current && surfaceRef.current === surface)
-            focusNewPageTop(articleEl);
+          if (generation !== turnGeneration.current || surfaceRef.current !== surface) return;
+          if (byKey && landOnPageTopRef.current?.()) return;
+          focusNewPageTop(articleEl);
         });
     };
     if (surface.turnAsync) void surface.turnAsync(direction).then(onCommitted);
@@ -249,7 +259,8 @@ export function PageTurnControls({
     const onKey = (event: KeyboardEvent) => {
       // Bail when the key landed inside a form field, dialog, or contenteditable
       // (T-04-10 / A11Y-01 — never hijack Space inside an input).
-      if (isFormField(event.target)) return;
+      // Nor when another surface already answered it (readerKeys.ts).
+      if (event.defaultPrevented || isFormField(event.target)) return;
       const key = event.key;
       // Issue #206 — Space on the focused page indicator presses it (the
       // browser's own button activation), never turns the page.
@@ -257,10 +268,10 @@ export function PageTurnControls({
       if (key === "PageDown" || key === "ArrowRight" || (key === " " && !event.shiftKey)) {
         // preventDefault ONLY on handled keys so the key does not also scroll.
         event.preventDefault();
-        handleTurn("next");
+        handleTurn("next", true);
       } else if (key === "PageUp" || key === "ArrowLeft" || (key === " " && event.shiftKey)) {
         event.preventDefault();
-        handleTurn("previous");
+        handleTurn("previous", true);
       }
       // NOTE: The M shortcut (D4-09) was handled here prior to Plan 04-09. It
       // moved to ArticleView (global listener in BOTH modes) so the round-trip

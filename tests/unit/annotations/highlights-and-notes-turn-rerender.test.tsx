@@ -55,6 +55,7 @@ function props() {
     onClose: vi.fn(),
     onLocate: vi.fn(),
     onOpen: vi.fn(),
+    onCopy: vi.fn(),
     onDelete: vi.fn(),
     onStep: vi.fn(),
     onExportHighlights: vi.fn(),

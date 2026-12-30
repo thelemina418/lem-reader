@@ -151,7 +151,7 @@ import {
 // additive tag union (the ONE tag vocabulary) + the ONE color seam, gated on
 // the slot's ACTIVE hex (the dormancy gate).
 import { setHighlightTags } from "../../ingestion/library/tagsStore";
-import { activeCustomColor, applySlotWrites } from "../../annotations/highlightSlots";
+import { activeCustomColor, applySlotWrites, swapSlotTags } from "../../annotations/highlightSlots";
 import type { HighlightColor } from "../../content/schema";
 import { highlightStateLabel } from "../../annotations/highlightColors";
 // Issue #196 — the active-theme tint derivation for the review stripe + the
@@ -1563,7 +1563,11 @@ export function ReviewView({
             if (!record) throw new Error("Highlight is no longer available.");
             await applySlotWrites({
               existingTags: record.tags ?? [],
-              slot,
+              nextTags: swapSlotTags(
+                { tags: record.tags ?? [], color: record.color, customColor: record.customColor },
+                slot,
+                settings.highlightSlots,
+              ),
               writeTags: (tags) => setHighlightTags(id, tags),
               writeColor: () => setHighlightColor(id, slot.color, activeCustomColor(slot)),
             });

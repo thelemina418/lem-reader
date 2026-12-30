@@ -76,14 +76,22 @@ test.describe("annotation panel keys", () => {
     await page.keyboard.press("a");
     await expect(highlightControls(page)).toBeHidden();
     await expect(page.getByRole("group", { name: "Adjusting highlight" })).toBeVisible();
+    // The same press never reaches the page's own A (Highlights and notes).
+    await expect(
+      page.locator(".hn-panel[data-placement='docked'], .annotations-drawer[open]"),
+    ).toHaveCount(0);
   });
 
   test("D deletes a highlight without a note", async ({ page }) => {
     await openPanelOnNewHighlight(page);
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const before = await background();
     await highlightControls(page).getByRole("button", { name: "Done" }).focus();
     await page.keyboard.press("d");
     await expect.poll(() => countHighlightsInDexie(page, FIXTURE)).toBe(0);
     await expect(highlightControls(page)).toBeHidden();
+    // Nor the page's own D (light or dark).
+    expect(await background()).toBe(before);
   });
 
   test("the slot name paints above the tag chips it floats over", async ({ page }) => {

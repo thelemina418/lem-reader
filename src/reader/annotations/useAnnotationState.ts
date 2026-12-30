@@ -79,7 +79,7 @@ import { setHighlightColor } from "../../persistence/highlightsStore";
 // the explicit default slot; a slot activation passes that slot). The
 // additive apply-to-existing union lives here too — ONE seam, ONE write
 // order, ONE compensating rollback.
-import { activeCustomColor, applySlotWrites } from "../../annotations/highlightSlots";
+import { activeCustomColor, applySlotWrites, swapSlotTags } from "../../annotations/highlightSlots";
 import type { HighlightSlotPreset } from "../../annotations/highlightSlots";
 import type { HighlightSlot } from "../../content/schema";
 import { normalizeTags } from "../../ingestion/library/tagText";
@@ -156,6 +156,8 @@ export interface UseAnnotationStateCallbacks {
    * one announcement per creation, naming the grace) / "Highlight deleted."
    */
   onStatusAnnounce?: (message: string) => void;
+  /** The reader's slots: applying one takes the old slot's tags away. */
+  highlightSlots?: readonly HighlightSlot[];
   /**
    * Storage-error classification callback (STATE-05). The caller routes the
    * reason to the EXISTING StorageBanner — no new surface. Reading continues
@@ -312,8 +314,9 @@ export interface UseAnnotationStateResult {
   updateHighlightColor: (id: string, color: HighlightColor, customColor?: string) => Promise<void>;
   /**
    * Issue #195 — the ONE slot-application seam for an EXISTING highlight:
-   * the slot's color replaces the record's color and the slot's tags JOIN
-   * the existing ones (never remove — the mergeSlotTags union). Both the
+   * the slot's color replaces the record's color, the old slot's tags leave
+   * when the highlight clearly carried one, and the slot's tags join the rest
+   * (swapSlotTags). The slot tap on a highlighted block, the
    * selection toolbar's saved-state apply and the annotation panel's
    * "Apply slot" route through here, so the write order (tags, then color)
    * and the failure contract live in exactly one place: each write rolls
@@ -1122,11 +1125,20 @@ export function useAnnotationState(
   const applyHighlightSlot = useCallback(
     async (id: string, slot: HighlightSlot): Promise<void> => {
       // The two writes each retire the creation's undo grace themselves.
-      const previousTags = highlightsRef.current.find((h) => h.record.id === id)?.record.tags ?? [];
+      const record = highlightsRef.current.find((h) => h.record.id === id)?.record;
+      const previousTags = record?.tags ?? [];
       let tagEdit = latestTagEdits.current.get(id);
       await applySlotWrites({
         existingTags: previousTags,
-        slot,
+        nextTags: swapSlotTags(
+          {
+            tags: previousTags,
+            color: record?.color ?? "default",
+            customColor: record?.customColor,
+          },
+          slot,
+          callbacksRef.current.highlightSlots ?? [],
+        ),
         writeTags: (tags) => {
           const write = updateHighlightTags(id, tags);
           // Capture the edit-generation the moment the write STARTS (the

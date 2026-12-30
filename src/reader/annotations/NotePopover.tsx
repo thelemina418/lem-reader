@@ -49,7 +49,15 @@ import { effectiveZoom } from "./anchorPosition";
 import { marginNoteTopFor } from "./MarginNotes";
 import { dockedEntryRectFor } from "./HighlightsAndNotes";
 import { ActionButton } from "../../ui/ActionButton";
-import { AdjustIcon, CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/icons";
+import {
+  AdjustIcon,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  EditIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../../ui/icons";
 
 /** Issue #176 — the ONE measure-and-choose step shared by the open path and
  *  the viewport-change reposition (they must never drift): read the open
@@ -143,6 +151,7 @@ export const NOTE_RECOVERED_DRAFT_COPY = "Recovered draft";
  *  WITH the next step (native selection + copy stays available — passage
  *  metadata is never claimed copied when the clipboard failed). */
 export const COPY_OK_COPY = "Copied.";
+const COPIED_TIP_MS = 4000;
 export const COPY_FAILED_COPY = "Couldn't copy. Select the highlighted text and copy it manually.";
 
 /** A rejected pill removal: the tag stays (the write rolled back), and the
@@ -1094,6 +1103,16 @@ export function NotePopover(): React.ReactElement | null {
     }
   };
 
+  // "Copied" floats over the Copy button for a moment, then its name returns.
+  useEffect(() => {
+    if (copyStatus.phase !== "copied") return;
+    const timer = window.setTimeout(
+      () => setCopyStatus((s) => (s === copyStatus ? { ...s, phase: "idle" } : s)),
+      COPIED_TIP_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
+
   // The <dialog> is always mounted (showModal requires the element to be in
   // the DOM). Until showModal() runs it is display:none (native dialog UA
   // stylesheet) and therefore absent from the accessibility tree — no SR
@@ -1389,7 +1408,8 @@ export function NotePopover(): React.ReactElement | null {
                 <ActionButton
                   label="Copy highlight"
                   text="Copy"
-                  icon={<CopyIcon />}
+                  icon={copyStatus.phase === "copied" ? <CheckIcon /> : <CopyIcon />}
+                  tip={copyStatus.phase === "copied" ? "Copied" : undefined}
                   compact
                   className="annotation-panel-copy"
                   shortcut="C"
@@ -1443,7 +1463,7 @@ export function NotePopover(): React.ReactElement | null {
               {noteSavePhase === "error" && <p>{NOTE_SAVE_FAILED_COPY}</p>}
               {!isConfirm && working && <p className="highlight-popover-saved">Saving…</p>}
               {!isConfirm && copyStatus.phase === "copied" && (
-                <p key={copyStatus.attempt} className="highlight-popover-saved">
+                <p key={copyStatus.attempt} className="visually-hidden">
                   {COPY_OK_COPY}
                 </p>
               )}

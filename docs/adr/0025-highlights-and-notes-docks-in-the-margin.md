@@ -16,3 +16,7 @@ We chose this because stable spatial orientation is Keepbook's core value: a pag
 - The annotation panel's note editor also lives in the margin band, so while Highlights and notes is docked the annotation panel opens inside the entry instead — still one editing session.
 - Deleting a highlight happens in the annotation panel again (with the in-place confirmation for noted highlights), not from a list button — reversing #175's Delete in the list: rows keep one secondary action, and the panel is reachable from the row.
 - Being non-modal, it is a labelled region with its own focus route (a key into it, F6 between it and the reading, Escape out), not a focus-trapping dialog.
+
+## Addendum: the column may slide to make room (decided 2026-12, not yet built)
+
+At the default reading width the band is wide enough only from about 1,350px of window, so on a laptop the panel usually opened as the dimming sheet. The owner decided the text column may **slide toward the inline start** when the panel opens, down to about 1,100px of window. The column's width never changes, so nothing repaginates and no line breaks differently; only its position moves. This replaces "the reading column never moves" above. Narrowing the column stays rejected for the reason given there. See [Study and review](../specs/study-and-review.md).

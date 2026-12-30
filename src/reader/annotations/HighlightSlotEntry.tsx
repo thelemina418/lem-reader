@@ -10,7 +10,7 @@
 // record's color may match no slot), no inert Custom pill. Activating one
 // applies the slot through the ONE applyHighlightSlot seam — the highlight's
 // color changes to the slot's ACTIVE source (a dormant hex never paints) and
-// the slot's tags JOIN the existing ones, never remove (the additive union).
+// the slot's tags replace the old slot's, keeping the reader's own (swapSlotTags).
 //
 // Success is the visible color + tag change itself — there is no "Slot
 // applied." status card (the field-feedback round: the panel was too tall).

@@ -15,8 +15,8 @@
 //      still uses slot 2).
 //   C. Applying a slot to an EXISTING highlight (the annotation panel's
 //      Apply slot — issue #220 retired the toolbar's saved-state apply)
-//      changes color and ADDS the slot's tags without removing existing
-//      ones; direct color editing changes ONLY color; an edit retires the
+//      changes color and swaps the old slot's tags for the new slot's,
+//      keeping the reader's own; direct color editing changes ONLY color; an edit retires the
 //      undo grace — Escape never deletes the edited highlight.
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -333,7 +333,7 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     }
   });
 
-  test("applying a slot to an existing highlight adds tags without removing; direct color edits only color; editing retires the undo grace", async ({
+  test("applying a slot to an existing highlight swaps the old slot's tags and keeps the reader's own; editing retires the undo grace", async ({
     page,
   }) => {
     await openArticle(page, FIXTURE);
@@ -391,12 +391,12 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     let rowTags = ((await readHighlightRows(page))[0]?.tags ?? []).map((t) => t.toLowerCase());
     expect(rowTags.sort()).toEqual(["key-idea", "manual"]);
 
-    // Applying another slot changes ONLY the color — tags untouched (the
-    // named pills row is gone; the pills are the only color control).
+    // Changing to another slot swaps: slot 2's tag leaves with it, the
+    // hand-added tag stays.
     await slotEntry.getByRole("button", { name: "Apply slot 5: Pink" }).click();
     await expect.poll(async () => (await readHighlightRows(page))[0]?.color).toBe("pink");
     rowTags = ((await readHighlightRows(page))[0]?.tags ?? []).map((t) => t.toLowerCase());
-    expect(rowTags.sort()).toEqual(["key-idea", "manual"]);
+    expect(rowTags).toEqual(["manual"]);
   });
 
   test("compact actions and labels remain inside the viewport after narrow/short resizing", async ({

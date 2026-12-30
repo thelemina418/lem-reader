@@ -28,7 +28,7 @@ import { getKeptFile } from "../../persistence/keptFilesStore";
 import { turnOnPrintedPages, type PrintedPagesOwner } from "../../persistence/printedPagesStore";
 import { StatusRegion } from "../../ui/StatusRegion";
 import { useHighlightOverlay } from "../annotations/HighlightOverlay";
-import { isFormField } from "../PageTurnControls";
+import { keyIsTaken } from "../readerKeys";
 import {
   blockAtOffset,
   blocksForPage,
@@ -389,7 +389,7 @@ export const PrintedPagesView = forwardRef<PrintedPagesHandle, PrintedPagesViewP
     useEffect(() => {
       const onKey = (event: KeyboardEvent) => {
         if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
-        if (isFormField(event.target)) return;
+        if (keyIsTaken(event)) return;
         if (document.querySelector("dialog[open]")) return;
         const key = event.key;
         if (key === "ArrowRight" || key === "PageDown") {

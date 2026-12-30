@@ -395,6 +395,7 @@ export function HighlightOverlayProvider({
     onStatusAnnounce,
     onStorageError,
     onHighlightEdited,
+    highlightSlots,
   });
 
   // openPopoverFor is owned HERE (not in useAnnotationState) because it's UI
