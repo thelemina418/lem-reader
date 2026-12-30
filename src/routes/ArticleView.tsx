@@ -134,6 +134,7 @@ import type { TransportState } from "../readaloud/types";
 import { transportIsActive } from "../readaloud/types";
 // Issue #2 — the end-pin policy stays imported for the mark-read gesture;
 // the restore/mode-swap end-LANDING decision moved behind jumpToOffset.
+import { fragmentContainingOffset } from "../pagination/anchor";
 import { endPinOffset, atScrollBottom, mainTextEndInView } from "../reader/readingPosition";
 // Issue #246 — the shared-completion seam (records + transition writer) and
 // the crossing algebra (which forward reading move completes which chapter).
@@ -477,6 +478,19 @@ interface ModeSwap {
   readonly offset: number;
   readonly line?: ReadingLine | null;
   readonly selection?: CarriedSelection | null;
+}
+
+/** Whether the page on screen holds `offset` (issue #310). */
+function surfaceShows(
+  surface: PaginatedSurfaceHandle | null,
+  offset: number,
+  article: CanonicalArticle,
+): boolean {
+  const pages = surface?.getPages() ?? null;
+  const page = surface?.getState()?.page;
+  if (!surface || !pages || page === undefined) return false;
+  if (surface.containsOffset?.(offset) === false) return false; // another window
+  return fragmentContainingOffset(pages, offset, article) === page - 1;
 }
 
 /** A switch waiting for the other surface, and what its scrolling landing
@@ -1443,8 +1457,14 @@ export function ArticleView({
     (offset: number, cause: AnchorChangeCause) => {
       // Issue #310 — the restore asks for the saved place before showing it;
       // any other navigation is the reader going somewhere else.
-      if (cause === "navigation" && offset !== pendingRestoreOffsetRef.current) {
-        pendingRestoreOffsetRef.current = null;
+      // And once the page shown holds the saved place, it has been shown: from
+      // here the page's own report counts (the last page finishes the work).
+      const held = pendingRestoreOffsetRef.current;
+      if (held !== null) {
+        const leaving = cause === "navigation" && offset !== held;
+        if (leaving || (article && surfaceShows(surfaceRef.current, held, article))) {
+          pendingRestoreOffsetRef.current = null;
+        }
       }
       // Issue #246 — capture the move's origin BEFORE the ref update: the
       // reading-move classifier needs the (prev → next) pair.
