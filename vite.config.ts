@@ -57,6 +57,8 @@ export default defineConfig({
     {
       name: "lem-ingest-dev-middleware",
       configureServer: viteIngestMiddleware(),
+      // Browser tests are served a bundle by `vite preview` (issue #319).
+      configurePreviewServer: viteIngestMiddleware(),
     } as PluginOption,
   ],
   define: {

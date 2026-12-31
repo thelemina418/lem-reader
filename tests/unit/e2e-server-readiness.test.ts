@@ -32,9 +32,13 @@ async function runManagedServer(
   const base = `http://${baseHost}:${port}`;
   const playwright = join(repoRoot, "node_modules/@playwright/test/index.mjs");
   const marker = join(dir, "test-started");
-  writeFileSync(join(dir, "bin/npm"), `#!/bin/sh\nexec node '${join(dir, "server.mjs")}' "$@"\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    join(dir, "bin/npm"),
+    `#!/bin/sh\n[ "$2" = build:e2e ] && exit 0\nexec node '${join(dir, "server.mjs")}' "$@"\n`,
+    {
+      mode: 0o755,
+    },
+  );
   writeFileSync(
     join(dir, "server.mjs"),
     `import { createServer } from 'node:http';

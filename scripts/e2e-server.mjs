@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/e2e-server.mjs — the managed e2e dev server launcher (issue #253).
+// scripts/e2e-server.mjs — the managed e2e server launcher (issue #253).
 //
 // Playwright's webServer entry runs THIS script instead of raw `vite`. The
 // launcher makes server identity and isolation explicit:
@@ -8,7 +8,14 @@
 //      (assertPortAvailable) — Playwright never silently reuses whatever
 //      already answers on the port (the prior "unknowingly tested FlowSynth"
 //      class of failure).
-//   2. It spawns Vite with --strictPort on the configured base URL's port.
+//   2. It bundles the app and serves the bundle with `vite preview
+//      --strictPort` on the configured base URL's port (issue #319). The dev
+//      server sends every source file separately, about 373 requests per page
+//      load, which took Firefox five seconds under three workers. The bundle is
+//      a DEVELOPMENT build: import.meta.env.DEV and React's development checks
+//      stay on, so the test hooks and what the specs exercise are unchanged.
+//      LEM_E2E_SERVER=dev serves the dev server instead, for the measurement
+//      harnesses, which import source modules and compare recorded thresholds.
 //   3. It verifies the identity endpoint echoes THIS run's token before the
 //      run proceeds, so the URL under test is provably the server we spawned.
 //   4. It proxies the child's exit code and lifecycle signals.
@@ -23,9 +30,9 @@ import {
   isIdentityMatch,
 } from "../dev-server/e2e-identity.mjs";
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
-const IDENTITY_TIMEOUT_MS = 25_000; // inside the webServer's 30s budget
+const IDENTITY_TIMEOUT_MS = 25_000; // inside the webServer's budget, after the build
 const IDENTITY_POLL_MS = 250;
 
 function fail(message) {
@@ -57,17 +64,31 @@ try {
   fail(err instanceof Error ? err.message : String(err));
 }
 
-const child = spawn(
-  process.platform === "win32" ? "npm.cmd" : "npm",
-  ["run", "dev", "--silent", "--", "--host", host, "--port", String(port), "--strictPort"],
-  { stdio: "inherit", env: process.env },
-);
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const serveArgs = ["--host", host, "--port", String(port), "--strictPort"];
+const bundled = process.env.LEM_E2E_SERVER !== "dev";
+if (bundled) {
+  // One directory per port, so concurrent runs in one checkout never share it.
+  const outDir = `.e2e-build/${port}`;
+  const build = spawnSync(npm, ["run", "build:e2e", "--silent", "--", "--outDir", outDir], {
+    stdio: "inherit",
+    // Vite reads import.meta.env.DEV from NODE_ENV, not from --mode.
+    env: { ...process.env, NODE_ENV: "development" },
+  });
+  if (build.status !== 0) {
+    fail(`✗ The e2e bundle did not build (code=${build.status} signal=${build.signal}).`);
+  }
+  serveArgs.push("--outDir", outDir);
+}
+
+const child = spawn(npm, ["run", bundled ? "preview" : "dev", "--silent", "--", ...serveArgs], {
+  stdio: "inherit",
+  env: process.env,
+});
 
 child.on("exit", (code, signal) => {
   if (!serverVerified) {
-    fail(
-      `✗ The e2e dev server exited before identity verification (code=${code} signal=${signal}).`,
-    );
+    fail(`✗ The e2e server exited before identity verification (code=${code} signal=${signal}).`);
   }
 });
 

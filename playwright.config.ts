@@ -114,8 +114,10 @@ export default defineConfig({
       // Issue #253 — the managed launcher, not raw vite: scripts/e2e-server.mjs
       // (1) refuses an occupied port explicitly instead of letting Playwright
       // reuse whatever already answers on it (a prior session unknowingly
-      // tested a different app this way), (2) spawns `vite --strictPort` on
-      // the resolved base's port, and (3) verifies the server's identity
+      // tested a different app this way), (2) bundles the app and serves it
+      // with `vite preview --strictPort` on the resolved base's port (issue
+      // #319: the dev server's per-file requests made page loads the main cost
+      // of the suite), and (3) verifies the server's identity
       // endpoint echoes THIS run's token before any test starts. The default
       // base resolves to a stable per-worktree port (_server-port.mjs), so
       // concurrent worktrees never contend; an explicit LEM_E2E_BASE (CI:
@@ -127,7 +129,8 @@ export default defineConfig({
       command: "node scripts/e2e-server.mjs",
       wait: { stdout: new RegExp(E2E_READY_MESSAGE) },
       reuseExistingServer: false,
-      timeout: 30_000,
+      // Covers the bundle as well as the server start.
+      timeout: 60_000,
       env: { ...process.env, LEM_E2E_BASE: BASE, LEM_E2E_TOKEN: randomUUID() },
     },
   ],
