@@ -54,10 +54,10 @@
     "@mozilla/readability": "0.6.0",
     "@vercel/blob": "2.9.0",
     "dexie": "4.4.4",
-    "fast-xml-parser": "5.10.1",
+    "fast-xml-parser": "5.12.2",
     "fflate": "0.8.3",
-    "image-size": "2.0.2",
-    "ip-address": "10.5.0",
+    "image-size": "2.4.0",
+    "ip-address": "10.7.8",
     "is-animated": "2.0.2",
     "isomorphic-dompurify": "3.22.0",
     "jsdom": "30.0.1",
@@ -70,7 +70,7 @@
     "unified": "11.0.5",
     "unpdf": "1.8.1",
     "yaml": "2.9.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",
