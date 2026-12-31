@@ -276,12 +276,19 @@ test("TA-04 a retired Bi pride reader lands on Reading Room Dark with a one-time
 test("TA-05 the pre-paint hint resolves theme × appearance before React mounts", async ({
   page,
 }) => {
-  // Block the app bundle so ONLY the index.html script runs.
-  await page.route(/\/src\/main\.tsx/, (route) => route.abort());
+  // Block every script file so ONLY the inline index.html script runs. The
+  // count proves the app was blocked, whatever its files are called.
+  let blocked = 0;
+  await page.route("**/*", (route) => {
+    if (route.request().resourceType() !== "script") return route.fallback();
+    blocked++;
+    return route.abort();
+  });
   // Leave the app beforeEach started: it is still running, and when its
   // settings load finishes it rewrites the mirror over the one planted below
   // (issue #296).
   await page.goto(`${BASE}/`);
+  expect(blocked, "the app's scripts must be blocked").toBeGreaterThan(0);
   const cases = [
     { mirror: { theme: "marxism", appearance: "system" }, scheme: "dark", palette: "marxism-dark" },
     {
