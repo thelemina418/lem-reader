@@ -164,20 +164,23 @@ export async function installNoteSaveSabotage(page: Page): Promise<void> {
 }
 
 /**
- * Issue #309 — hold up highlight saves: a real transaction keeps the
- * `highlights` store busy, so the app's own writes to it queue behind it, as
- * on a slow device. Returns the function that lets them through.
+ * Keep a store busy with a real transaction, so the app's own reads and writes
+ * of it queue behind that one, as on a slow device. Hold one store at a time.
+ * Returns the function that lets them through.
  */
-export async function holdHighlightSaves(page: Page): Promise<() => Promise<void>> {
-  await page.evaluate(async () => {
+export async function holdStore(
+  page: Page,
+  name: "highlights" | "location",
+): Promise<() => Promise<void>> {
+  await page.evaluate(async (name) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open("lem-reader");
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
     });
-    const store = db.transaction("highlights", "readwrite").objectStore("highlights");
+    const store = db.transaction(name, "readwrite").objectStore(name);
     let held = true;
-    (window as unknown as Record<string, unknown>).__releaseHighlightSaves = () => {
+    (window as unknown as Record<string, unknown>).__releaseHeldStore = () => {
       held = false;
     };
     await new Promise<void>((resolve) => {
@@ -191,12 +194,15 @@ export async function holdHighlightSaves(page: Page): Promise<() => Promise<void
       };
       keepOpen();
     });
-  });
+  }, name);
   return () =>
     page.evaluate(() => {
-      (window as unknown as { __releaseHighlightSaves: () => void }).__releaseHighlightSaves();
+      (window as unknown as { __releaseHeldStore: () => void }).__releaseHeldStore();
     });
 }
+
+/** Issue #309 — hold up highlight saves. */
+export const holdHighlightSaves = (page: Page) => holdStore(page, "highlights");
 
 /** Arm the installed sabotage: the NEXT IndexedDB put on the notes store aborts its transaction (once). */
 export async function failNextNoteSave(page: Page): Promise<void> {

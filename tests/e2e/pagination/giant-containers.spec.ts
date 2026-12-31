@@ -26,8 +26,14 @@ import {
 import { blockWindowForOffset, readingWindows } from "../../../src/pagination/blockWindow";
 import { HighlightRecordSchema, LocationRecordSchema } from "../../../src/content/schema";
 import { prepareFreshPage, seedRows } from "../portability/_portability";
-import { BASE, seedNoteRecord } from "../annotations/_fixtures";
-import { waitForPaginationSettled, waitForRepagination, markPaginationEpoch } from "./_harness";
+import { BASE, holdStore, seedNoteRecord } from "../annotations/_fixtures";
+import { fragmentContainingOffset, pageStartGlobalOffset } from "../../../src/pagination/anchor";
+import {
+  markPaginationEpoch,
+  readPublishedPages,
+  waitForPaginationSettled,
+  waitForRepagination,
+} from "./_harness";
 
 // Above whole-publication admission: these tests specifically exercise seams.
 const article = giantListArticle(7000);
@@ -81,6 +87,30 @@ async function open(
   await page.setViewportSize(viewport);
   await page.goto(`${BASE}/#/article/${work.id}`);
   await expect(page.getByRole("heading", { level: 1, name: work.provenance.title })).toBeVisible();
+  await waitForPaginationSettled(page);
+}
+
+/**
+ * The page on screen holds `offset`, in a section that starts inside the list.
+ * Where that section starts is not fixed: when the first section is laid out
+ * before the saved place arrives, its end moves back to a page start (issues
+ * #213, #315).
+ */
+async function expectOnPassage(page: Page, offset: number): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const pages = await readPublishedPages(page);
+        const { startBlock, currentPageIdx } = await scope(page);
+        const holdsPassage =
+          pages.length > 0 &&
+          offset >= pageStartGlobalOffset(article, pages[0]!) &&
+          fragmentContainingOffset(pages, offset, article) === currentPageIdx;
+        return { startBlock, holdsPassage };
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual({ startBlock: 1, holdsPassage: true });
   await waitForPaginationSettled(page);
 }
 
@@ -416,13 +446,7 @@ test("highlights span a list seam and a fresh highlight stores original coordina
   });
   await open(page);
   // Restore lands in the AFTER-seam continuation; its highlight slice shows.
-  const expected = blockWindowForOffset(article, seam + 200);
-  await expect
-    .poll(async () => scope(page), { timeout: 20_000 })
-    .toMatchObject({
-      startBlock: expected.startBlock,
-      startGrapheme: expected.startGrapheme ?? 0,
-    });
+  await expectOnPassage(page, seam + 200);
   await expect(
     page.locator('mark[data-highlight-id="list-cross-seam-highlight"]').first(),
   ).toBeVisible();
@@ -562,14 +586,7 @@ test("a saved mid-list position and close/resume keep the original continuation"
     ],
   });
   await open(page);
-  const expected = blockWindowForOffset(article, offset);
-  await expect
-    .poll(async () => scope(page), { timeout: 20_000 })
-    .toMatchObject({
-      startBlock: expected.startBlock,
-      startGrapheme: expected.startGrapheme ?? 0,
-    });
-  const restored = await scope(page);
+  await expectOnPassage(page, offset);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(2);
   // The restored page contains the item the offset addresses (the page
   // holding the passage; slice amputation may hide its label, never the
@@ -577,11 +594,37 @@ test("a saved mid-list position and close/resume keep the original continuation"
   const labels = (await renderedList(page)).labels;
   expect(labels.at(-1)!).toBeGreaterThanOrEqual(expectedItem);
   expect(labels[0]!).toBeLessThanOrEqual(expectedItem + 1);
-  // Close/resume: a reload restores the same continuation.
+  // Close/resume: a reload restores the same passage.
   await page.reload();
-  await expect
-    .poll(async () => scope(page), { timeout: 20_000 })
-    .toMatchObject({ startGrapheme: restored.startGrapheme ?? 0 });
+  await expectOnPassage(page, offset);
+  await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
+});
+
+test("a saved place that arrives after the first section is laid out still lands on its passage", async ({
+  page,
+}) => {
+  const offset = LIST_START + 9000;
+  await seedRows(page, {
+    locations: [
+      LocationRecordSchema.parse({
+        schemaVersion: 1,
+        articleId: article.id,
+        revision: article.revision,
+        graphemeOffset: offset,
+        savedAt: "2026-01-01T00:00:00Z",
+      }),
+    ],
+  });
+  const releasePlace = await holdStore(page, "location");
+  await open(page); // the first section, laid out and settled
+  expect((await scope(page)).startBlock).toBe(0);
+  await releasePlace();
+  await expectOnPassage(page, offset);
+  // This order is the one that moves the section's start (issue #315).
+  expect((await scope(page)).startGrapheme).toBeLessThan(
+    blockWindowForOffset(article, offset).startGrapheme!,
+  );
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(2);
   await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
 });
 
@@ -601,10 +644,7 @@ test("text-size reflow re-anchors inside the same list continuation without fall
     ],
   });
   await open(page);
-  const expected = blockWindowForOffset(article, offset);
-  await expect
-    .poll(async () => scope(page), { timeout: 20_000 })
-    .toMatchObject({ startBlock: expected.startBlock, startGrapheme: expected.startGrapheme ?? 0 });
+  await expectOnPassage(page, offset);
   const before = await scope(page);
   await markPaginationEpoch(page);
   // Hold the font gate so the reflow is observable through readiness.
@@ -643,11 +683,11 @@ test("text-size reflow re-anchors inside the same list continuation without fall
   );
   await waitForRepagination(page);
   await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
-  // Continuation seams are CONTENT-derived (window capacity), so the same
-  // list continuation holds the reader's passage through the reflow.
+  // The same list continuation holds the reader's passage through the reflow.
   const after = await scope(page);
   expect(after.startBlock).toBe(before.startBlock);
   expect(after.startGrapheme ?? 0).toBe(before.startGrapheme ?? 0);
+  await expectOnPassage(page, offset);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(2);
 });
 
