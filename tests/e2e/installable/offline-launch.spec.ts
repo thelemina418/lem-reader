@@ -6,7 +6,7 @@
 // for production and serves the out dir itself: a small static server with
 // no HTTP caching, so a rebuild into the same dir behaves like a deploy (the
 // old hashed files are gone, the same way they are after a Vercel deploy).
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -31,6 +31,8 @@ const TYPES: Record<string, string> = {
 let outDir = "";
 let server: Server;
 let base = "";
+/** The network is gone: the server drops every connection unanswered. */
+let serverDown = false;
 
 /** A production build into outDir, as a deploy would ship it. */
 function build(commit: string) {
@@ -63,6 +65,17 @@ async function runningEntry(page: Page): Promise<string> {
   );
 }
 
+/**
+ * Take the network away. The server stops answering in every engine, so only
+ * the service worker can supply the app. Chromium and Firefox also get
+ * Playwright's offline mode; its WebKit refuses every navigation in that mode
+ * ("WebKit encountered an internal error"), even one a service worker serves.
+ */
+async function loseNetwork(context: BrowserContext, browserName: string) {
+  serverDown = true;
+  if (browserName !== "webkit") await context.setOffline(true);
+}
+
 async function waitForOfflineReady(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
@@ -74,6 +87,10 @@ test.describe("offline launch (#159)", () => {
     outDir = mkdtempSync(join(tmpdir(), "keepbook-offline-"));
     build("aaaaaaa");
     server = createServer((req, res) => {
+      if (serverDown) {
+        req.socket.destroy();
+        return;
+      }
       const path = new URL(req.url ?? "/", "http://x").pathname;
       const file = join(outDir, normalize(path === "/" ? "/index.html" : path));
       try {
@@ -91,6 +108,10 @@ test.describe("offline launch (#159)", () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
 
+  test.beforeEach(() => {
+    serverDown = false;
+  });
+
   test.afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(outDir, { recursive: true, force: true });
@@ -99,14 +120,15 @@ test.describe("offline launch (#159)", () => {
   test("with the network off, a reload opens the library and a saved article", async ({
     page,
     context,
+    browserName,
   }) => {
     await page.goto(`${base}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "My library" })).toBeVisible();
     await waitForOfflineReady(page);
 
-    await context.setOffline(true);
+    await loseNetwork(context, browserName);
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "My library" })).toBeVisible();
 
     await page.goto(`${base}/#/article/essay-long-form`);
     await expect(
@@ -116,14 +138,17 @@ test.describe("offline launch (#159)", () => {
     expect(await page.evaluate(() => document.fonts.check('16px "Literata"'))).toBe(true);
   });
 
-  test("adding an article offline says so calmly", async ({ page, context }) => {
+  test("adding an article offline says so calmly", async ({ page, context, browserName }) => {
     await page.goto(`${base}/#/`);
     await waitForOfflineReady(page);
-    await context.setOffline(true);
+    await loseNetwork(context, browserName);
     await page.reload();
 
     await page.getByRole("button", { name: "Add to Library" }).click();
     await page.getByLabel("Add by URL").fill("https://example.com/an-article");
+    // Already offline except in WebKit, where only the navigation above had to
+    // come first: this is what sets navigator.onLine there.
+    await context.setOffline(true);
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.locator("dialog.add-dialog")).toContainText(OFFLINE_COPY);
   });

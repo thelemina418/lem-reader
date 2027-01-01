@@ -43,7 +43,7 @@ function reminder(page: Page) {
  * never exported: the reminder is due. */
 async function seedDueLibrary(page: Page): Promise<void> {
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "My library" })).toBeVisible();
   await seedStoreRows(page, "articles", [READER_ARTICLE]);
   await page.evaluate(
     ([key, firstSeenAt]) => localStorage.setItem(key, JSON.stringify({ firstSeenAt })),
@@ -59,6 +59,8 @@ test.beforeEach(async ({ page }) => {
 
 test("a new reader's library shows no reminder on their first day", async ({ page }) => {
   await page.goto(`${BASE}/`);
+  // The library on screen means its database exists, so the seed can land.
+  await expect(page.getByRole("heading", { level: 1, name: "My library" })).toBeVisible();
   await seedStoreRows(page, "articles", [READER_ARTICLE]);
   await page.reload();
   await expect(page.locator(".library-list")).toContainText(READER_ARTICLE.provenance.title);
@@ -128,7 +130,7 @@ test("keyboard: Not now hides the reminder, focuses the Library heading, and sta
   await expect(notNow).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(reminder(page)).toHaveCount(0);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "My library" })).toBeFocused();
   await page.reload();
   await expect(page.locator(".library-list")).toContainText(READER_ARTICLE.provenance.title);
   await expect(page.locator(".backup-reminder [role=status]")).toBeEmpty();

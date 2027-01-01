@@ -99,7 +99,7 @@ test("a phone reader opens an article, turns pages by tap and swipe, then reads 
 
   // ── OPEN (cold: the database was wiped, so nothing is cached) ──────────
   await openArticle(page, FIXTURE);
-  await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+  await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
   const opened = await pagination(page);
   expect(opened.currentPageIdx).toBe(0);
   // A long-form essay on a phone is many pages; the turns below need room.
@@ -126,7 +126,7 @@ test("a phone reader opens an article, turns pages by tap and swipe, then reads 
 
   // ── SWITCH to scrolling by tapping the mode toggle ─────────────────────
   await modeToggle(page).tap();
-  await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+  await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
   const scrollingBody = page.locator(
     ".article-body:not(.article-body-measurement):not(.paginated-surface)",
   );

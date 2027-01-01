@@ -76,7 +76,7 @@ test.describe("Web Share Target (#160)", () => {
     await mockIngest(page, requested);
     await page.goto(share({ "share-text": "just some words" }));
 
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "My library" })).toBeVisible();
     await expect(page.locator(".library-add-notice")).toContainText(
       "The shared item had no web address.",
     );

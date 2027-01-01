@@ -34,7 +34,7 @@ for (const target of PAGES) {
     browserName,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "My library" })).toBeVisible();
     await openSettingsByKeyboard(page);
 
     const link = page
