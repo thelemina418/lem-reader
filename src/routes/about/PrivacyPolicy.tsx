@@ -19,7 +19,12 @@
 //     its images (server/safeFetch.ts, server/assetStage.ts) and embed
 //     previews (server/embedStage.ts), returns the normalized article, and
 //     writes nothing to disk, a database, or its logs.
-//   - Discover feed checks go through the same endpoint (feedUrl requests).
+//   - A PDF or EPUB too big for one request (DIRECT_UPLOAD_MAX_BODY_CHARS,
+//     about 3 MB of file) goes first to a private Vercel Blob store
+//     (src/ingestion/stagedUpload.ts, api-src/ingest-upload.ts). The ingest
+//     server deletes it as it reads it (server/stagedUpload.ts), and a
+//     one-day TTL covers a file that never gets that far (ADR 0026).
+//   - Feed checks go through the same endpoint (feedUrl requests).
 //   - Read-aloud uses the browser's Web Speech voices
 //     (src/readaloud/webSpeech.ts).
 //   - Error reports: docs/error-reports.md (issue #164), quoted in the
@@ -38,8 +43,8 @@ export function PrivacyPolicy() {
       <p>
         Keepbook is made by Thelemina. This policy explains what happens to your information when
         you use the Keepbook app. The short version: your library stays on your device. We have no
-        accounts, no cookies and no analytics in the app, and our server keeps nothing from the
-        articles you add.
+        accounts, no cookies and no analytics in the app, and our server doesn&rsquo;t keep the
+        articles and files you add once it has processed them.
       </p>
       {/* TODO(maintainer): name the legal entity (the data controller) and
           its postal address, if the law that applies to you requires it. */}
@@ -52,9 +57,10 @@ export function PrivacyPolicy() {
         </p>
         <ul>
           <li>the articles, documents and books you add, with their images,</li>
-          <li>your highlights, notes and tags,</li>
+          <li>a copy of a PDF file itself, if you turn on its printed pages,</li>
+          <li>your highlights, notes, bookmarks and tags,</li>
           <li>your reading positions, finished marks and reading history,</li>
-          <li>your collections and Discover feed subscriptions,</li>
+          <li>your lists and feed subscriptions,</li>
           <li>your reading settings.</li>
         </ul>
         <p>
@@ -81,8 +87,8 @@ export function PrivacyPolicy() {
         </p>
         <ul>
           <li>
-            for a web address or a Discover feed, the address, and the languages your browser
-            prefers (used to pick a video transcript&rsquo;s language);
+            for a web address or a feed, the address, and the languages your browser prefers (used
+            to pick a video transcript&rsquo;s language);
           </li>
           <li>for pasted text, the text;</li>
           <li>for an uploaded Markdown, PDF or EPUB file, the file and its name.</li>
@@ -91,8 +97,14 @@ export function PrivacyPolicy() {
           The server fetches the page and its images from the site that publishes them, and short
           previews for any embedded videos or posts. Those sites see a request from our server, not
           from you. The server cleans the content into Keepbook&rsquo;s reading format, sends it
-          back to your browser, and forgets it. It does not keep the content, the address or the
-          file, and it does not write them to a database or to its logs.
+          back to your browser, and forgets it. It does not write the content, the address or the
+          file to a database or to its logs.
+        </p>
+        <p>
+          A PDF or EPUB larger than about 3 MB is too big to send in one step. Your browser first
+          uploads it to private storage at our hosting provider, and the server deletes it from
+          there as soon as it has read it. If something interrupts that, the file is set to be
+          deleted automatically after one day. Nobody else is given access to it.
         </p>
         <p>
           Our hosting provider (Vercel) runs the app and the ingest server. Like any web host, it

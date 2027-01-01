@@ -40,7 +40,9 @@ describe("AboutPage (#161)", () => {
     const device = sectionNamed(/on your device/i);
     expect(within(device).getByText(/IndexedDB/)).not.toBeNull();
     const server = sectionNamed(/when you add an article/i);
-    expect(within(server).getByText(/does not keep/i)).not.toBeNull();
+    expect(within(server).getByText(/does not write the content/i)).not.toBeNull();
+    // ADR 0026 — large files pass through storage; the policy must say so.
+    expect(within(server).getByText(/private storage/i)).not.toBeNull();
     sectionNamed(/error reports/i);
   });
 
