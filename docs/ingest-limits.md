@@ -31,9 +31,13 @@ Each client gets two separate allowances.
 - **120 requests a minute.** Opening Discover refreshes every subscribed feed, so this covers 120 subscriptions.
 - **1,200 requests an hour.**
 
+**Upload tokens** (`POST /api/ingest-upload`, needed only for a PDF or EPUB over about 3 MB, [ADR 0026](adr/0026-large-uploads-are-staged-in-private-blob-storage.md)):
+
+- **10 requests a minute** and **30 requests an hour.** Each token lets its holder store one file of up to 100 MB for up to a day, so this allowance is tighter. The route also runs the origin check. It has no bot check of its own, because the stored file can only be read through `/api/ingest`, which has one.
+
 Opening Discover never spends the reader's article adds. A feed lookup is one bounded fetch and parse, with no article extraction. Once the body is read, the function refuses a request that used the feed allowance but isn't a feed lookup (`403 request-unverified`), so the header can't buy extra adds. Discover refreshes four feeds at a time. If the server rate-limits a refresh, Discover sends nothing more in that run, and each feed that wasn't refreshed says when to try again. A reader with more than 120 subscriptions sees some feeds marked as not refreshed on opening, and Retry works after the wait.
 
-All four limits use a sliding window. A refused request doesn't count against the client, and the refusal says how many seconds remain until a slot frees up. The limits live in `INGEST_RATE_LIMITS` and `FEED_RATE_LIMITS` in [`server/ingestGuard.ts`](../server/ingestGuard.ts). Change this page whenever you change those limits.
+All these limits use a sliding window. A refused request doesn't count against the client, and the refusal says how many seconds remain until a slot frees up. The limits live in `INGEST_RATE_LIMITS`, `FEED_RATE_LIMITS` and `UPLOAD_RATE_LIMITS` in [`server/ingestGuard.ts`](../server/ingestGuard.ts). Change this page whenever you change those limits.
 
 The limiter keeps its counts in memory, separately on each function instance. Vercel reuses instances across requests, so it does bound a single client. Requests that land on several instances at once can still get past it, so the platform-wide limit is a Vercel WAF rule (step 2 below).
 
@@ -51,11 +55,11 @@ Agents do not change Vercel or GitHub settings. Do these by hand, in this order:
 
 1. **Check that OIDC federation is on** for the Vercel project: Settings → Security → Secure backend access with OIDC federation. New projects have it on by default. BotID's server check needs it.
 2. **Add a WAF rate-limit rule** as the platform-wide backstop: Vercel dashboard → the project → Firewall → Configure → New Rule.
-   - Condition: Request Path _equals_ `/api/ingest` **and** Method _equals_ `POST`.
+   - Condition: Request Path _starts with_ `/api/`. One rule covers `/api/ingest`, `/api/ingest-upload` and `/api/report`, because the Hobby plan allows [one rate-limit rule per project](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting).
    - Action: Rate Limit, fixed window of 60 seconds, 180 requests, keyed by IP, with the follow-up action Deny (429).
    - Publish the rule.
 
-   This rule counts adds and feed lookups together. 180 is above the code's two allowances combined (30 adds plus 120 feed lookups a minute), so the in-code limits, with their precise retry times, are normally the ones readers meet. Rate-limit rules depend on the plan; check what the project's plan allows.
+   This rule counts every API request together. 180 is above the code's allowances combined (30 adds, 120 feed lookups and 10 uploads a minute), so the in-code limits, with their precise retry times, are normally the ones readers meet. Rate-limit rules depend on the plan; check what the project's plan allows.
 
 3. **Turn on the bot check, on Next first:**
    1. In GitHub → Settings → Secrets and variables → Actions → Variables, add the repository variable `KEEPBOOK_BOT_CHECK` with the value `1`.

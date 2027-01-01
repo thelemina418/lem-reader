@@ -18,6 +18,7 @@ import {
 } from "../../../server/stagedUpload";
 import { EPUB_MAX_BYTES, PDF_MAX_BYTES } from "../../../src/ingestion/types";
 import uploadRoute from "../../../api-src/ingest-upload";
+import { UPLOAD_RATE_LIMITS } from "../../../server/ingestGuard";
 
 const ingestMock = vi.mocked(ingest);
 const PDF_PATH = "ingest-uploads/0b8f3c1e-1234-4abc-9def-001122334455-Xy7AbC.pdf";
@@ -226,9 +227,14 @@ describe("handleIngestBody — staged arm", () => {
 
 describe("api-src/ingest-upload — the token route", () => {
   const TOKEN = `vercel_blob_rw_teststore_${"a".repeat(30)}`;
-  const tokenRequest = (pathname: string, type = "blob.generate-client-token") =>
+  const tokenRequest = (
+    pathname: string,
+    type = "blob.generate-client-token",
+    headers: Record<string, string> = {},
+  ) =>
     new Request("https://reader.example/api/ingest-upload", {
       method: "POST",
+      headers: { origin: "https://reader.example", "x-real-ip": "203.0.113.7", ...headers },
       body: JSON.stringify({ type, payload: { pathname, multipart: false, clientPayload: null } }),
     });
 
@@ -253,6 +259,30 @@ describe("api-src/ingest-upload — the token route", () => {
     const body = (await post.json()) as { type: string; clientToken: string };
     expect(body.type).toBe("blob.generate-client-token");
     expect(body.clientToken).toMatch(/^vercel_blob_client_teststore_/);
+  });
+
+  it("signs nothing for another site or a script (issue #157)", async () => {
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", TOKEN);
+    const post = await uploadRoute.fetch(
+      tokenRequest(PDF_PATH, undefined, { origin: "https://evil.example" }),
+    );
+    expect(post.status).toBe(403);
+    expect(await post.json()).toEqual({ ok: false, reason: "request-unverified" });
+  });
+
+  it("stops signing for a client over the upload limit, and says when to retry", async () => {
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", TOKEN);
+    const ask = () =>
+      uploadRoute.fetch(tokenRequest(PDF_PATH, undefined, { "x-real-ip": "203.0.113.99" }));
+    for (let i = 0; i < UPLOAD_RATE_LIMITS[0]!.limit; i += 1) {
+      expect((await ask()).status).toBe(200);
+    }
+    const refused = await ask();
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await refused.json()).toMatchObject({ ok: false, reason: "rate-limited" });
+    // Another reader is unaffected.
+    expect((await uploadRoute.fetch(tokenRequest(PDF_PATH))).status).toBe(200);
   });
 
   it("refuses other pathnames and every non-token event", async () => {

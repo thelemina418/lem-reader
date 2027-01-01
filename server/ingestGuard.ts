@@ -58,6 +58,18 @@ export const FEED_RATE_LIMITS: readonly RateRule[] = [
   { limit: 1200, windowMs: 60 * 60_000 },
 ];
 
+/**
+ * UPLOAD_RATE_LIMITS — per client, for upload tokens (POST /api/ingest-upload,
+ * ADR 0026). Each token lets its holder store one file, up to 100 MB, for up
+ * to a day, so the allowance is tighter than for adds. Only a PDF or EPUB over
+ * about 3 MB needs one; 10 a minute and 30 an hour still fits adding a shelf
+ * of books. Keep docs/ingest-limits.md in step.
+ */
+export const UPLOAD_RATE_LIMITS: readonly RateRule[] = [
+  { limit: 10, windowMs: 60_000 },
+  { limit: 30, windowMs: 60 * 60_000 },
+];
+
 /** Which allowance a request counts against. */
 export type IngestBucket = "add" | "feed";
 
@@ -191,6 +203,34 @@ const unverified: IngestRefusal = {
   body: { ok: false, reason: "request-unverified" },
 };
 
+/** The origin check, then the client's allowance; null when both pass. */
+function checkOriginAndRate(
+  request: Request,
+  limiter: RateLimiter,
+  now: number,
+): IngestRefusal | null {
+  if (!isSameOrigin(request)) return unverified;
+  const decision = limiter.take(clientKey(request), now);
+  if (decision.ok) return null;
+  return {
+    status: 429,
+    headers: { "retry-after": String(decision.retryAfterSeconds) },
+    body: { ok: false, reason: "rate-limited", retryAfterSeconds: decision.retryAfterSeconds },
+  };
+}
+
+/**
+ * guardUploadRequest — the guard in front of the upload-token route: the
+ * origin check and UPLOAD_RATE_LIMITS. No bot check here: the file is only
+ * ever read through /api/ingest, which runs it.
+ */
+export function guardUploadRequest(
+  request: Request,
+  deps: { limiter: RateLimiter; now: () => number },
+): IngestRefusal | null {
+  return checkOriginAndRate(request, deps.limiter, deps.now());
+}
+
 /**
  * guardIngestRequest — null when the request may proceed to ingest, or the
  * typed refusal to send. Cheapest check first; a cross-site request never
@@ -200,17 +240,8 @@ export async function guardIngestRequest(
   request: Request,
   deps: IngestGuardDeps,
 ): Promise<IngestRefusal | null> {
-  if (!isSameOrigin(request)) return unverified;
-
-  const limiter = deps.limiters[ingestBucketOf(request)];
-  const decision = limiter.take(clientKey(request), deps.now());
-  if (!decision.ok) {
-    return {
-      status: 429,
-      headers: { "retry-after": String(decision.retryAfterSeconds) },
-      body: { ok: false, reason: "rate-limited", retryAfterSeconds: decision.retryAfterSeconds },
-    };
-  }
+  const refusal = checkOriginAndRate(request, deps.limiters[ingestBucketOf(request)], deps.now());
+  if (refusal) return refusal;
 
   let verdict: BotVerdict;
   try {

@@ -47,7 +47,7 @@ import type {
 } from "./types";
 import { base64ToBytes } from "./ingestCopy";
 import { botCheckClient } from "./botCheckClient";
-import { binaryIngestBody } from "./stagedUpload";
+import { StagedUploadRefusal, binaryIngestBody, type BinaryIngestBody } from "./stagedUpload";
 import type { StagedUploadRequest } from "./types";
 
 /**
@@ -273,7 +273,20 @@ export async function ingestMarkdown(
  */
 export async function ingestPdf(pdfBase64: string, filename?: string): Promise<IngestionSuccess> {
   // ADR 0026 — a body past the host's request cap is staged, not posted.
-  return ingest(await binaryIngestBody("pdf", pdfBase64, filename));
+  return ingest(await fileBody("pdf", pdfBase64, filename));
+}
+
+/** binaryIngestBody, with the upload route's refusal as an IngestionError. */
+async function fileBody(
+  format: "pdf" | "epub",
+  base64: string,
+  filename?: string,
+): Promise<BinaryIngestBody> {
+  try {
+    return await binaryIngestBody(format, base64, filename);
+  } catch (e) {
+    throw e instanceof StagedUploadRefusal ? refusalError(e) : e;
+  }
 }
 
 /**
@@ -406,7 +419,7 @@ export async function ingestEpub(
   // ADR 0026 — a body past the host's request cap is staged, not posted.
   const res = await postIngest(
     "/api/ingest?format=epub",
-    await binaryIngestBody("epub", epubBase64, filename),
+    await fileBody("epub", epubBase64, filename),
   );
   const json = await readIngestResponse(res);
 

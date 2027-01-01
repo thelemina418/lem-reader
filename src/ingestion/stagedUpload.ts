@@ -56,6 +56,48 @@ async function stagingAvailable(): Promise<boolean> {
   }
 }
 
+/** The token route refused the upload (issue #157); IngestionClient turns it
+ * into the same calm copy as a refusal from /api/ingest. */
+export class StagedUploadRefusal extends Error {
+  readonly reason: "rate-limited" | "request-unverified";
+  readonly retryAfterSeconds: unknown;
+
+  constructor(reason: "rate-limited" | "request-unverified", retryAfterSeconds?: unknown) {
+    super(reason);
+    this.name = "StagedUploadRefusal";
+    this.reason = reason;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/** Ask the token route for one upload token. The Blob client's own `upload`
+ * does this too, but drops a refusal's reason and wait, so the request is made
+ * here (the same `handleUpload` protocol) and the token is passed to `put`. */
+async function requestUploadToken(pathname: string): Promise<string> {
+  const res = await fetch("/api/ingest-upload", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "blob.generate-client-token",
+      payload: { pathname, clientPayload: null, multipart: false },
+    }),
+  });
+  const json: unknown = await res.json().catch(() => null);
+  const fields = (typeof json === "object" && json !== null ? json : {}) as {
+    clientToken?: unknown;
+    retryAfterSeconds?: unknown;
+  };
+  if (res.status === 429) {
+    const header = Number(res.headers.get("retry-after") ?? Number.NaN);
+    throw new StagedUploadRefusal("rate-limited", fields.retryAfterSeconds ?? header);
+  }
+  if (res.status === 403) throw new StagedUploadRefusal("request-unverified");
+  if (!res.ok || typeof fields.clientToken !== "string") {
+    throw new Error("No upload token was given.");
+  }
+  return fields.clientToken;
+}
+
 /** Upload the bytes to the staging store; resolves to the stored pathname
  * (the store appends a random suffix). The Blob client loads on demand —
  * only readers adding a large file pay for it. */
@@ -64,11 +106,12 @@ async function upload(
   bytes: Uint8Array<ArrayBuffer>,
   contentType: string,
 ): Promise<string> {
-  const { upload: blobUpload } = await import("@vercel/blob/client");
-  const result = await blobUpload(pathname, new Blob([bytes], { type: contentType }), {
+  const token = await requestUploadToken(pathname);
+  const { put } = await import("@vercel/blob/client");
+  const result = await put(pathname, new Blob([bytes], { type: contentType }), {
     access: "private",
     contentType,
-    handleUploadUrl: "/api/ingest-upload",
+    token,
   });
   return result.pathname;
 }
