@@ -18,6 +18,7 @@ coverage
 .calibration-tmp/
 .perf-tmp/
 .perf-build/
+.e2e-build/
 .perf-interaction-tmp/
 
 # Local real-PDF calibration corpus (D11-04) — licensing/size keep real PDFs

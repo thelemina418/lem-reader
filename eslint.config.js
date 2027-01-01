@@ -38,6 +38,7 @@ export default [
     ignores: [
       "dist",
       ".perf-build",
+      ".e2e-build",
       "node_modules",
       "playwright-report",
       ".fleet",

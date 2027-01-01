@@ -100,7 +100,15 @@ rest.
 
 ### Server isolation (no more "unknowingly tested FlowSynth")
 
-The managed e2e server never reuses another process's server:
+The managed e2e server never reuses another process's server.
+
+It bundles the app once when a run starts (about 3 s, into the gitignored
+`.e2e-build/<port>/`) and serves that, so edits made during a run aren't picked
+up. The bundle is a development build, so the test hooks behind
+`import.meta.env.DEV` still work. The dev server needs about 373 requests per
+page load, which made page loads the main cost of the suite (#319). Set
+`LEM_E2E_SERVER=dev` to run against the dev server; the calibration and
+measurement harnesses always do.
 
 - Default base URL is a **stable per-worktree port** (`tests/e2e/_server-port.mjs`,
   lane 5300–5699) — concurrent worktrees and sessions don't contend, and the

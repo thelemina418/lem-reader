@@ -18,6 +18,7 @@
   "homepage": "https://lem-reader.vercel.app/",
   "scripts": {
     "dev": "vite",
+    "build:e2e": "vite build --mode development --minify false --logLevel error --emptyOutDir",
     "build": "node scripts/preflight.mjs && npm run build:api && tsc && vite build",
     "build:api": "node scripts/build-api.mjs",
     "preview": "vite preview",

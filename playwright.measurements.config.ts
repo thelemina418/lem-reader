@@ -12,4 +12,11 @@ export default defineConfig({
   // changes calibration/perf conditions. Comparisons stay like-for-like
   // with the recorded thresholds.
   workers: 3,
+  // The dev server, not the functional suite's bundle (issue #319): the
+  // calibration harness imports source modules by URL, and the recorded
+  // thresholds were measured against it.
+  webServer: [functional.webServer!].flat().map((server) => ({
+    ...server,
+    env: { ...server.env, LEM_E2E_SERVER: "dev" },
+  })),
 });

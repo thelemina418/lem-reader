@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { articleGraphemeIndex } from "../../../src/content/normalizeText";
 import { prepareFreshPage, seedRows, BASE } from "../portability/_portability";
+import type * as RestoreLocation from "../../../src/reader/restoreLocation";
+import { addSourceModule } from "../_sourceModule";
 import { waitForPaginationSettled, waitForTurnAcknowledged } from "./_harness";
 
 for (const automatic of [true, false]) {
@@ -59,16 +61,16 @@ for (const automatic of [true, false]) {
     if (!automatic) await page.getByRole("button", { name: "Read in scrolling" }).click();
     await expect(page.locator("article.article-body")).not.toHaveClass(/paginated-surface/);
     // Read live scrolling geometry: the pagination publication is stale now.
+    await addSourceModule(page, "src/reader/restoreLocation.ts", "__restoreLocation");
     await expect
       .poll(async () =>
         page.evaluate(async (a) => {
-          const moduleUrl = "/src/reader/restoreLocation.ts";
-          const { computeTopVisibleOffset, queryBlocks } = await import(
-            /* @vite-ignore */ moduleUrl
-          );
+          const { computeTopVisibleOffset, queryBlocks } = (
+            window as unknown as { __restoreLocation: typeof RestoreLocation }
+          ).__restoreLocation;
           return computeTopVisibleOffset(
             a,
-            queryBlocks(document.querySelector("article.article-body")),
+            queryBlocks(document.querySelector<HTMLElement>("article.article-body")!),
           );
         }, article),
       )
