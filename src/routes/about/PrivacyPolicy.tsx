@@ -1,6 +1,6 @@
 // src/routes/about/PrivacyPolicy.tsx
-// Issue #161 — the privacy policy. DRAFT: the maintainer signs off the final
-// wording before merge.
+// Issue #161 — the privacy policy. The maintainer approved this
+// wording on 1 January 2027; changes to it need their approval again.
 //
 // Every claim here describes what the code does today; keep it that way
 // when the code changes (AGENTS.md "Honesty"). The sources:

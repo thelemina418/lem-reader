@@ -1,6 +1,6 @@
 // src/routes/about/TermsOfUse.tsx
-// Issue #161 — the terms of use. DRAFT: the maintainer signs off the final
-// wording before merge.
+// Issue #161 — the terms of use. The maintainer approved this
+// wording on 1 January 2027; changes to it need their approval again.
 //
 // Claims about stored copies rest on the same facts as the privacy policy
 // (PrivacyPolicy.tsx header): copies live only in the reader's IndexedDB,
