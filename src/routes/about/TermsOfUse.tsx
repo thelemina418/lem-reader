@@ -17,7 +17,8 @@ export function TermsOfUse() {
         These terms cover your use of Keepbook, made by Thelemina. By using Keepbook you agree to
         them. Keepbook is free to use and needs no account.
       </p>
-      {/* TODO(maintainer): name the legal entity offering Keepbook. */}
+      {/* The maintainer's choice (January 2027): the pages name Thelemina. When
+          a company is registered, name it here and in PrivacyPolicy.tsx. */}
 
       <section aria-labelledby="terms-copies">
         <h2 id="terms-copies">Saved copies of articles</h2>
@@ -57,8 +58,6 @@ export function TermsOfUse() {
           size limits, and it limits how often each visitor can add articles. We may block traffic
           that breaks these terms.
         </p>
-        {/* TODO(maintainer): once issue #157 (ingest abuse protection)
-            lands, check this paragraph against its documented limits. */}
       </section>
 
       <section aria-labelledby="terms-takedown">
@@ -103,8 +102,10 @@ export function TermsOfUse() {
           To the extent the law allows, Thelemina is not liable for lost data or for indirect or
           consequential losses from using Keepbook.
         </p>
-        {/* TODO(maintainer): review the warranty and liability wording, and
-            add the governing law and jurisdiction. */}
+        <p>
+          These terms are governed by the laws of the State of Wisconsin, United States. That does
+          not take away any consumer rights you have under the law where you live.
+        </p>
       </section>
 
       <section aria-labelledby="terms-changes">

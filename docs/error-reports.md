@@ -55,4 +55,4 @@ Positions are reported only by file name, never by full address. The file names 
 ## Human steps (not done by the code)
 
 - To be told about errors rather than reading the logs, set up a Vercel log drain or alert filtered on `keepbook-error-report`, in the Vercel dashboard. The tool that receives the drain becomes a recipient of the reports. Name it in the privacy policy.
-- `/api/report` has no rate limit of its own beyond the 5 reports per page load sent by the app. If it is abused, the firewall rate-limit rule in [`ingest-limits.md`](ingest-limits.md) covers it, along with the other API routes.
+- `/api/report` has no rate limit of its own beyond the 5 reports per page load sent by the app. The firewall rate-limit rule in [`ingest-limits.md`](ingest-limits.md) covers it, along with the other API routes.

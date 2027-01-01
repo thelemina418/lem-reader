@@ -46,8 +46,8 @@ export function PrivacyPolicy() {
         accounts, no cookies and no analytics in the app, and our server doesn&rsquo;t keep the
         articles and files you add once it has processed them.
       </p>
-      {/* TODO(maintainer): name the legal entity (the data controller) and
-          its postal address, if the law that applies to you requires it. */}
+      {/* The maintainer's choice (January 2027): the pages name Thelemina. When
+          a company is registered, name it here and in TermsOfUse.tsx. */}
 
       <section aria-labelledby="privacy-device">
         <h2 id="privacy-device">What stays on your device</h2>
@@ -163,14 +163,14 @@ export function PrivacyPolicy() {
           Reports never contain article addresses, titles, text, highlights, notes, tags, reading
           positions or settings, the error message, or the address of the page you were on or the
           article you were adding. They are sent without cookies or a referrer, only to
-          Keepbook&rsquo;s own server, which writes each one as a line in its log on Vercel. No
-          third-party error-tracking service or script is involved.
+          Keepbook&rsquo;s own server, which writes each one as a line in its log on Vercel. We can
+          read those log lines for up to one day, and we keep no other copy. No third-party
+          error-tracking service or script is involved.
         </p>
         {/* Source: docs/error-reports.md (issue #164), the page this section
-            quotes; update both together. TODO(maintainer): state how long
-            Vercel keeps function logs on the project's plan, and, if you
-            set up a log drain or alert for these reports, name the service
-            that receives them. */}
+            quotes; update both together. "Up to one day" covers Vercel's Hobby
+            (1 hour) and Pro (1 day) plans. Observability Plus keeps 30 days,
+            and a log drain adds a recipient: change this first. */}
       </section>
 
       <section aria-labelledby="privacy-read-aloud">
