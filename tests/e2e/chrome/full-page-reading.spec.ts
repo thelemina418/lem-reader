@@ -273,6 +273,101 @@ test.describe("Full-page reading (issue #195)", () => {
     await expect(chevron).toHaveCSS("opacity", "1");
   });
 
+  test("paged: selecting the top line never brings the chrome over it (issue #322)", async ({
+    page,
+  }) => {
+    await installFullscreen(page, "refuse");
+    await wipe(page);
+    await openPaginated(page, FIXTURE, { width: 1280, height: 800 });
+    await readOn(page, 1);
+    await markPaginationEpoch(page);
+    await page.keyboard.press("f");
+    await expect(header(page)).toBeHidden();
+    await waitForRepagination(page);
+    const revealed = () =>
+      page.evaluate(() => document.documentElement.hasAttribute("data-full-page-revealed"));
+
+    // The page's top line of text, and whether the floating bar's band
+    // covers it (the reported case: at rest the bar takes no pointer
+    // events, so hit-testing finds the text beneath it).
+    const line = await page.evaluate(() => {
+      const body = document.querySelector(".article-body:not(.article-body-measurement)")!;
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      let best: DOMRect | null = null;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent || node.textContent.trim().length < 20) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          if (r.width < 160 || r.top < 0 || r.bottom > window.innerHeight) continue;
+          if (r.left < 0 || r.right > window.innerWidth) continue;
+          const hit = document.elementFromPoint(r.left + 8, r.top + r.height / 2);
+          if (!hit || !node.parentElement || !node.parentElement.contains(hit)) continue;
+          if (!best || r.top < best.top) best = r;
+        }
+      }
+      const bar = document.querySelector(".reader-bar")!.getBoundingClientRect();
+      const r = best!;
+      const y = r.top + r.height / 2;
+      return { x1: r.left + 4, x2: r.left + 150, y, underBar: y >= bar.top && y <= bar.bottom };
+    });
+    expect(line.underBar).toBe(true);
+
+    // Moving over the text reveals the chrome, over the top line.
+    await page.mouse.move(line.x1 + 20, line.y + 4);
+    await page.mouse.move(line.x1, line.y);
+    await expect.poll(revealed).toBe(true);
+    await expect(readerBar(page)).toHaveCSS("opacity", "1");
+
+    // A press there reaches the text through the bar's empty band and hides
+    // the chrome; dragging along the line keeps it hidden.
+    await page.mouse.down();
+    // At once, not by the ~2s idle fade (a poll would wait that out).
+    expect(await revealed()).toBe(false);
+    await page.mouse.move(line.x1 + 60, line.y, { steps: 4 });
+    await page.mouse.move(line.x2, line.y, { steps: 4 });
+    expect(await revealed()).toBe(false);
+    await page.mouse.up();
+
+    // The drag chose text on the top line, and the selection toolbar shows
+    // with no chrome over it.
+    const chosen = await page.evaluate(() => {
+      const sel = document.getSelection()!;
+      return {
+        text: sel.toString(),
+        inText:
+          sel.anchorNode?.parentElement?.closest(".article-body:not(.article-body-measurement)") !=
+          null,
+      };
+    });
+    expect(chosen.text.trim().length).toBeGreaterThan(5);
+    expect(chosen.inText).toBe(true);
+    await expect(page.locator(".selection-toolbar")).toBeVisible();
+    await page.waitForTimeout(100);
+    expect(await revealed()).toBe(false);
+    await expect(readerBar(page)).toHaveCSS("opacity", "0");
+
+    // While the passage is chosen, pointer movement reveals nothing.
+    await page.mouse.move(640, 500);
+    await page.mouse.move(660, 520);
+    await page.waitForTimeout(100);
+    expect(await revealed()).toBe(false);
+
+    // Escape lets the selection go; movement reveals again, and a tap in
+    // the text (a press that chooses nothing) reveals on release.
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".selection-toolbar")).toHaveCount(0);
+    expect(await fullPageOn(page)).toBe(true);
+    await page.mouse.move(640, 500);
+    await page.mouse.move(650, 505);
+    await expect.poll(revealed).toBe(true);
+    await expect(page.getByRole("button", { name: "Previous page" })).toHaveCSS("opacity", "0", {
+      timeout: 5_000,
+    });
+    await page.mouse.click(line.x1 + 30, line.y + 200);
+    await expect.poll(revealed).toBe(true);
+  });
+
   test("scrolling: entering and leaving keep the passage at the reading line", async ({ page }) => {
     await wipe(page);
     await page.setViewportSize({ width: 1024, height: 600 });

@@ -11409,7 +11409,14 @@ dialog.reprocess-book {
   :is(.reader-bar, .full-page-exit, .page-turn, .page-indicator, .reading-orientation) {
   opacity: 1;
 }
-:root[data-full-page][data-full-page-revealed] .reader-bar,
+/* Issue #322 — the bar's own ground never takes a press: only its controls
+   do (the way back, Reading details, the tools and the panels they open).
+   A press on the title or the empty band reaches the text beneath, and
+   FullPageExit hides the chrome as that press begins, so a selection can
+   start on the page's top line while the bar is showing. */
+:root[data-full-page][data-full-page-revealed]
+  .reader-bar
+  :is(.back-to-library, .details-trigger, .reader-bar-tools),
 :root[data-full-page][data-full-page-revealed] .full-page-exit,
 :root[data-full-page][data-full-page-revealed] .page-turn,
 :root[data-full-page][data-full-page-revealed] .page-indicator-button,
@@ -11419,7 +11426,12 @@ dialog.reprocess-book {
     .page-turn:focus,
     .page-indicator:focus
   )
-  :is(.reader-bar, .full-page-exit, .page-turn, .page-indicator-button) {
+  :is(
+    .reader-bar :is(.back-to-library, .details-trigger, .reader-bar-tools),
+    .full-page-exit,
+    .page-turn,
+    .page-indicator-button
+  ) {
   pointer-events: auto;
 }
 /* A boundary chevron keeps its muted register when shown. */
