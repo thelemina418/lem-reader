@@ -311,6 +311,9 @@ import { useNoticeHide } from "../reader/useNoticeHide";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
 import { useFullPageReading } from "../reader/useFullPageReading";
 import { FullPageExit } from "../reader/FullPageExit";
+import { KeyboardShortcutsDialog } from "../reader/KeyboardShortcutsDialog";
+import { SHORTCUTS_KEY, type ShortcutContext } from "../reader/readerShortcuts";
+import { registerShortcutsOpener } from "../reader/shortcutsLauncher";
 // Issue #246 — Add to list from the reader bar.
 import { AddToListDialog, type AddToListReading } from "./collections/AddToListDialog";
 import { PrintedPagesView, type PrintedPagesHandle } from "../reader/printedPages/PrintedPagesView";
@@ -2228,6 +2231,11 @@ export function ArticleView({
     },
   });
   const fullPageActive = fullPage.active;
+  const shortcutContext: ShortcutContext = {
+    surface:
+      correctionEntry !== null ? "correction" : printedEntry !== null ? "printed-pages" : "reading",
+    paged: isPaginated,
+  };
   useEffect(() => {
     const offset = pendingFullPageAnchorRef.current;
     pendingFullPageAnchorRef.current = null;
@@ -2542,6 +2550,28 @@ export function ArticleView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [article]);
+  // Issue #323 — ? opens Keyboard shortcuts (CONTEXT.md), from the reading,
+  // the Correction view and Printed pages alike, never from a field or
+  // another dialog. event.key, not a code: ? sits on different keys on
+  // different layouts (Shift+/ on a US keyboard), so Shift is allowed.
+  // Settings → Keyboard opens it too, through the registered opener.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
+  useEffect(() => {
+    if (!article) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== SHORTCUTS_KEY || shortcutIsTaken(event)) return;
+      event.preventDefault();
+      setShortcutsOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    const unregister = registerShortcutsOpener(() => setShortcutsOpen(true));
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      unregister();
+    };
   }, [article]);
   // The leave landing, once the reading <article> is back. Paged reading
   // lands through PaginatedSurface's initialAnchorOffset (seeded from
@@ -5043,6 +5073,11 @@ export function ArticleView({
       {/* Issue #195 — the way out of Full-page reading, first in the
           reader's tab order. Fixed over the page: it never reflows text. */}
       {fullPageActive && <FullPageExit onExit={leaveFullPageFromExit} />}
+      <KeyboardShortcutsDialog
+        open={shortcutsOpen}
+        onClose={closeShortcuts}
+        context={shortcutContext}
+      />
       {/* Issue #212 — the reader bar (CONTEXT.md "Reader bar"): the way
           back, the title with Reading details beside it, and the reading
           tools. Sticky under the app header in both reading modes and in

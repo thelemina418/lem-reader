@@ -136,6 +136,7 @@ import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotB
 // Issue #198 — the ONE Settings-launch seam owns the focus-target vocabulary
 // (issue #46's "export-bundle" plus the highlight-slot targets).
 import { settingsFocusSelector, type SettingsFocusTarget } from "./settingsLaunch";
+import { useShortcutsOpener } from "./shortcutsLauncher";
 import {
   groupForFocus,
   groupForKey,
@@ -293,6 +294,10 @@ function SettingsPanelContent({ open, onClose, initialFocus, context }: Settings
 
   const { settings, resolvedAppearance, update, reset, flushPendingSave, reloadFromStorage } =
     context;
+  // Issue #323 — the reader's Keyboard shortcuts, offered while a reading is
+  // open (it lists the reader's keys). Settings closes first, so the list
+  // opens over the reading and focus returns to the gear after it.
+  const openShortcuts = useShortcutsOpener();
 
   // ── The groups and the search ───────────────────────────────────────────
   const [group, setGroup] = useState<SettingsGroupId>(lastSettingsGroup);
@@ -1135,6 +1140,30 @@ function SettingsPanelContent({ open, onClose, initialFocus, context }: Settings
               </fieldset>
             </SettingsGroup>
             <SettingsGroup id="keyboard" shown={groupShown("keyboard")} searching={searching}>
+              {openShortcuts && (
+                <fieldset className="settings-section">
+                  <legend>Keyboard shortcuts</legend>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-quiet"
+                      aria-keyshortcuts="?"
+                      onClick={() => {
+                        // The parent's open-prop flip owns every close; the
+                        // list opens once Settings has gone and focus is back
+                        // on its trigger (the list returns focus there).
+                        onClose();
+                        requestAnimationFrame(() => requestAnimationFrame(openShortcuts));
+                      }}
+                    >
+                      Show keyboard shortcuts
+                    </button>
+                  </div>
+                  <p className="settings-help">
+                    Every key the reader answers to. Press ? while reading to see them.
+                  </p>
+                </fieldset>
+              )}
               {/* Issue #211 — Block stepping (CONTEXT.md "Block stepping"), a
                 device setting; B toggles the same value while reading. */}
               <fieldset className="settings-section">

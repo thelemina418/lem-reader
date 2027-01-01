@@ -216,6 +216,10 @@ _Avoid_: selected highlight (a selection is text the reader chose), last highlig
 Escape acts on the topmost layer only: the open dialog dismisses (saving), then a highlight being adjusted returns to its original passage, then a refusal shown over a selection clears, then the undo grace fires, then the fresh selection toolbar clears its selection, then an armed slot hold cancels, and only then does full-page reading end. Escape is never a blanket delete.
 _Avoid_: Escape deletes the highlight (as an unqualified description)
 
+**Keyboard shortcuts**:
+One dialog listing every key the reader answers to on what is up now, grouped by what the keys act on: the page keys (in pages only), reading, highlighting, block stepping, Highlights and notes, an open highlight, and adjusting a highlight; in the Correction view it shows the view's own list instead, and in Printed pages only that view's keys. ? opens it from anywhere in the reader except a text field or another dialog, and "Show keyboard shortcuts" in Settings opens it without a keyboard while a reading is open. It sits over the reading as the topmost layer: the page's keys stand down while it is open, Escape closes it first (full-page reading stays on beneath it), and focus returns to where it was. The keys are named as the reader's platform names them (Cmd for Ctrl on a Mac).
+_Avoid_: help, cheat sheet, hotkeys
+
 **Footnote reference**:
 The publisher's marker inside the text (such as "1", "[2]", "*") that leads to its footnote. The marker keeps the publisher's own wording and stays part of the article's text, but it is never spoken by read-aloud.
 _Avoid_: citation (a footnote need not cite anything), superscript (a presentation, not the concept)

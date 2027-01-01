@@ -2218,6 +2218,80 @@ dialog.wipe-confirm {
    text; forced-colors safety — UI-SPEC §Color contrast contract line 290).
    The confirm-dialog gate stands. */
 
+/* ── Keyboard shortcuts (issue #323, CONTEXT.md) ─────────────────────────────
+   A centered modal over the reading, the .wipe-confirm geometry, taller and
+   scrolling within itself. Each group is a two-column list: the keys, then
+   what they do (the Correction view's in-view list, at reading size). */
+dialog.keyboard-shortcuts {
+  margin: auto;
+  padding: 0;
+  width: calc(100vw - var(--space-xl));
+  max-width: 600px;
+  max-height: calc(100dvh - var(--space-xl));
+  overflow: auto;
+}
+.keyboard-shortcuts-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+}
+.keyboard-shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.keyboard-shortcuts-group h3 {
+  margin: 0 0 var(--space-xs);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+}
+/* One key column for every group, so the descriptions line up down the
+   whole dialog; a long run of keys wraps within it. */
+.keyboard-shortcuts-list {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.keyboard-shortcut {
+  display: contents;
+}
+.keyboard-shortcuts-list dt,
+.keyboard-shortcuts-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.keyboard-shortcuts-list dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25em;
+}
+@media (max-width: 30rem) {
+  .keyboard-shortcuts-list {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+  }
+}
+.keyboard-shortcuts-list dd {
+  color: var(--ink-soft);
+}
+.keyboard-shortcuts-list kbd {
+  font: inherit;
+  padding-inline: 0.3em;
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .keyboard-shortcuts-list kbd {
+    border-color: CanvasText;
+  }
+}
+
 /* ── Correction consequences alertdialog (spec #68 / #72) ────────────────── */
 /* Structural clone of .wipe-confirm: centered native modal, Cancel first in
    focus. The lists are the Reprocessing preview's (shared checklist). */
