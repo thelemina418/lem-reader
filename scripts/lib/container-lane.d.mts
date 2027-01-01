@@ -41,10 +41,18 @@ export declare function depsCacheKey(inputs: {
 
 export declare function depsVolumeName(cacheKey: string): string;
 
+export type LaneRunner = "playwright" | "vitest";
+
+export declare const LANE_RUNNERS: Record<
+  LaneRunner,
+  { command: string[]; artifactDirs: string[] }
+>;
+
 export type WrapperArgs = {
   rebuildDeps: boolean;
   pruneDeps: boolean;
   shell: boolean;
+  runner: LaneRunner;
   passthrough: string[];
 };
 

@@ -7,7 +7,8 @@
 // volume is cached under a key over lockfile + Node pin + Playwright version
 // + image name, so any of those changing invalidates the cache. The volume
 // namespace is the lane's alone (lem-e2e-deps-*), so pruning can never touch
-// anything else on the machine. Pure logic; docker execution lives in
+// anything else on the machine. The lane's argument parsing and its table of
+// test runners (issue #295) live here too. Pure logic; docker execution lives in
 // scripts/container-test.mjs and scripts/bootstrap-machine.mjs.
 
 import { createHash } from "node:crypto";
@@ -110,12 +111,44 @@ export function depsVolumeName(cacheKey) {
 }
 
 /**
- * Split wrapper argv into lane flags and the playwright test passthrough.
+ * The test runners the lane can start, and the host-readable folders each one
+ * leaves behind. Vitest is `vitest --run`, not `vitest run`: the subcommand
+ * still enters watch mode when the caller passes --watch, the flag does not.
+ */
+export const LANE_RUNNERS = {
+  playwright: {
+    command: ["npx", "playwright", "test"],
+    artifactDirs: ["test-results/", "playwright-report/"],
+  },
+  vitest: { command: ["npx", "vitest", "--run"], artifactDirs: [] },
+};
+
+function parseRunner(value) {
+  const choices = Object.keys(LANE_RUNNERS)
+    .map((name) => `--runner=${name}`)
+    .join(" or ");
+  if (!value) throw new Error(`--runner needs a value: use ${choices}.`);
+  if (!Object.hasOwn(LANE_RUNNERS, value)) {
+    throw new Error(`unknown test runner "${value}": use ${choices}.`);
+  }
+  return value;
+}
+
+/**
+ * Split wrapper argv into lane flags and the test runner's passthrough.
  * A "--" in the argv also forces everything after it into the passthrough, so
  * a spec argument that happens to collide with a lane flag stays safe.
+ * Throws on a missing or unknown --runner value; the runner is never guessed
+ * from the spec paths.
  */
 export function parseWrapperArgs(argv) {
-  const parsed = { rebuildDeps: false, pruneDeps: false, shell: false, passthrough: [] };
+  const parsed = {
+    rebuildDeps: false,
+    pruneDeps: false,
+    shell: false,
+    runner: "playwright",
+    passthrough: [],
+  };
   let passthroughOnly = false;
   for (const arg of argv) {
     if (passthroughOnly) {
@@ -128,6 +161,8 @@ export function parseWrapperArgs(argv) {
       parsed.pruneDeps = true;
     } else if (arg === "--shell") {
       parsed.shell = true;
+    } else if (arg === "--runner" || arg.startsWith("--runner=")) {
+      parsed.runner = parseRunner(arg.slice("--runner=".length));
     } else {
       parsed.passthrough.push(arg);
     }

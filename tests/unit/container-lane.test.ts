@@ -102,6 +102,7 @@ describe("wrapper args — flags are separated from the spec passthrough", () =>
       rebuildDeps: false,
       pruneDeps: false,
       shell: false,
+      runner: "playwright",
       passthrough: ["--project=webkit", "tests/e2e/pagination/x.spec.ts", "--headed"],
     });
   });
@@ -118,6 +119,45 @@ describe("wrapper args — flags are separated from the spec passthrough", () =>
     expect(parsed.pruneDeps).toBe(true);
     expect(parsed.shell).toBe(true);
     expect(parsed.passthrough).toEqual(["--project=chromium"]);
+  });
+});
+
+describe("runner switch — chosen explicitly, never guessed (issue #295)", () => {
+  test("playwright is the default, even when the spec path is a unit spec", () => {
+    expect(parseWrapperArgs([]).runner).toBe("playwright");
+    expect(parseWrapperArgs(["tests/unit/container-lane.test.ts"]).runner).toBe("playwright");
+  });
+
+  test("each runner can be named, and the switch never reaches the runner's own args", () => {
+    for (const runner of ["playwright", "vitest"]) {
+      const parsed = parseWrapperArgs([`--runner=${runner}`, "some.spec.ts", "-t", "a name"]);
+      expect(parsed.runner).toBe(runner);
+      expect(parsed.passthrough).toEqual(["some.spec.ts", "-t", "a name"]);
+    }
+  });
+
+  test("an unknown runner is refused, naming the value and the choices", () => {
+    for (const value of ["jest", "Vitest", "toString"]) {
+      expect(() => parseWrapperArgs([`--runner=${value}`])).toThrow(
+        new RegExp(`"${value}".*playwright.*vitest`),
+      );
+    }
+  });
+
+  test("a missing runner value is refused rather than defaulted", () => {
+    for (const argv of [["--runner"], ["--runner="], ["--runner", "vitest"]]) {
+      expect(() => parseWrapperArgs(argv)).toThrow(/--runner needs a value.*--runner=vitest/);
+    }
+  });
+
+  test("lane-like flags after -- go to the test runner and change nothing in the lane", () => {
+    expect(parseWrapperArgs(["--runner=vitest", "--", "--runner=playwright", "--shell"])).toEqual({
+      rebuildDeps: false,
+      pruneDeps: false,
+      shell: false,
+      runner: "vitest",
+      passthrough: ["--runner=playwright", "--shell"],
+    });
   });
 });
 

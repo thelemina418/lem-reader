@@ -105,13 +105,7 @@ describe("shared-lease record evidence (issue #280)", () => {
     process.env.LEM_HEAVY_LEASE_SHARED_DIR = shared;
     try {
       expect(defaultLeaseFile()).toBe(join(shared, "heavy-test.lease.json"));
-      // A non-member of the shared group still gets an honest answer, not a
-      // wrong "free" verdict: the unreadable file is surfaced as such.
-      chmodSync(shared, 0o000);
-      const { unreadable } = readLeaseFile(join(shared, "heavy-test.lease.json"));
-      expect(unreadable).toBe(true);
     } finally {
-      chmodSync(shared, 0o755);
       if (previousFile === undefined) delete process.env.LEM_HEAVY_LEASE_FILE;
       else process.env.LEM_HEAVY_LEASE_FILE = previousFile;
       if (previousDir === undefined) delete process.env.LEM_HEAVY_LEASE_SHARED_DIR;
@@ -130,6 +124,25 @@ describe("shared-lease record evidence (issue #280)", () => {
       else process.env.LEM_HEAVY_LEASE_SHARED_DIR = previousDir;
     }
   });
+
+  // Root ignores directory modes, so the unreadable state cannot be made there
+  // (the container lane runs as root under rootless Docker, issue #295).
+  it.skipIf(process.getuid?.() === 0)(
+    "reports an unreadable shared dir as unreadable, not as a free lease",
+    () => {
+      // A non-member of the shared group still gets an honest answer, not a
+      // wrong "free" verdict: the unreadable file is surfaced as such.
+      const shared = mkdtempSync(join(tmpdir(), "heavy-lease-shared-dir-"));
+      tempDirs.push(shared);
+      try {
+        chmodSync(shared, 0o000);
+        const { unreadable } = readLeaseFile(join(shared, "heavy-test.lease.json"));
+        expect(unreadable).toBe(true);
+      } finally {
+        chmodSync(shared, 0o755);
+      }
+    },
+  );
 
   it("publishes the lease file group-writable even under a restrictive umask (UMask=0077 plane)", async () => {
     const file = tempLeaseFile();
