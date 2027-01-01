@@ -16,6 +16,6 @@ export const PRIVACY_EMAIL = KEEPBOOK_EMAIL;
 
 /**
  * The date the privacy policy and terms were last changed, shown on both.
- * TODO(maintainer): set to the sign-off date (and update on every change).
+ * Update it on every change to either page.
  */
-export const LEGAL_LAST_UPDATED = "5 December 2026";
+export const LEGAL_LAST_UPDATED = "1 January 2027";
