@@ -82,12 +82,13 @@ export function TermsOfUse() {
           begins <code>LemReader/</code> and links to these terms, so site owners can recognize
           them.
         </p>
-        {/* TODO(maintainer): decide what Keepbook does for a site that asks
-            not to be fetched. No per-site block list exists in the ingest
-            server today, so this draft promises none; add the promise here
-            only once the server can keep it. Set a response time if you
-            want to commit to one. If Keepbook will register a
-            DMCA agent, add the registered agent's details here. */}
+        <p>
+          If you own a site and don&rsquo;t want Keepbook to fetch its pages, write to us at the
+          same address. We&rsquo;ll consider each request.
+        </p>
+        {/* The maintainer's choice (January 2027): no promised reply time, and
+            no promised block, because the ingest server has no per-site block
+            list. If Keepbook registers a DMCA agent, add the details here. */}
       </section>
 
       <section aria-labelledby="terms-availability">

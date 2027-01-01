@@ -12,8 +12,7 @@ export function SupportPage() {
         For help with Keepbook, to report a bug, or to tell us about a barrier that makes Keepbook
         hard to use, write to <MailLink address={SUPPORT_EMAIL} />.
       </p>
-      {/* TODO(maintainer): set a reply-time expectation if you want to
-          commit to one. */}
+      {/* The maintainer's choice (January 2027): no promised reply time. */}
 
       <section aria-labelledby="support-include">
         <h2 id="support-include">What helps us help you</h2>

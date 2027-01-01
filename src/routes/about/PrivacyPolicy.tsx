@@ -110,12 +110,12 @@ export function PrivacyPolicy() {
           Our hosting provider (Vercel) runs the app and the ingest server. Like any web host, it
           handles your IP address and basic request details (such as the time, your browser type and
           which part of the app was requested) to deliver the app and keep the service running.
+          Vercel also keeps some of these records for its own purposes, as its{" "}
+          <a href="https://vercel.com/legal/privacy-notice">privacy notice</a> explains.
         </p>
-        {/* TODO(maintainer): confirm what Vercel records for this project
-            (request logs, their retention period, the region data is
-            processed in) and state the retention period here. Confirm
-            Vercel Web Analytics and Speed Insights stay disabled for the
-            app (the code loads neither). */}
+        {/* Vercel publishes no fixed period for the records it keeps itself
+            (checked January 2027). The app loads neither Vercel Web Analytics
+            nor Speed Insights; turning either on changes this page first. */}
         <p>
           To keep the ingest server available for everyone, it checks that requests come from the
           Keepbook app and limits how many requests each visitor can make in a short time. A visitor
@@ -129,11 +129,9 @@ export function PrivacyPolicy() {
           person from an automated script, and sends them to Vercel with your add requests. It stays
           loaded until you reload the page. None of these checks adds a challenge step for readers.
         </p>
-        {/* TODO(maintainer): the in-memory rate-limit counts last as long as
-            the server instance does (minutes to hours); state that if you
-            want a firmer number. Confirm from Vercel's BotID documentation
-            what it collects and how long Vercel keeps it, and add that
-            here. */}
+        {/* The BotID check is off until KEEPBOOK_BOT_CHECK=1 (ADR 0033).
+            Vercel publishes no retention period for its signals that we
+            could find (January 2027). Recheck before turning it on. */}
       </section>
 
       <section aria-labelledby="privacy-errors">
@@ -201,9 +199,52 @@ export function PrivacyPolicy() {
           delete. For any question or request about the information described here, write to{" "}
           <MailLink address={PRIVACY_EMAIL} />.
         </p>
-        {/* TODO(maintainer): add the legal basis for processing and the
-            right to complain to a data protection authority, if they apply
-            to where Keepbook is offered. */}
+      </section>
+
+      <section aria-labelledby="privacy-eu-uk">
+        <h2 id="privacy-eu-uk">If you are in the EU, the EEA or the UK</h2>
+        <p>
+          Data protection law where you live asks us to explain a few more things. Thelemina decides
+          how the information described on this page is used, and is its &ldquo;controller&rdquo; in
+          that law.
+        </p>
+        <p>Our legal reasons for using it are:</p>
+        <ul>
+          <li>
+            <strong>To do what you ask.</strong> When you add an article or check a feed, we process
+            what you send so we can provide the service described in our terms of use (performance
+            of a contract).
+          </li>
+          <li>
+            <strong>To keep Keepbook working and safe.</strong> We use your IP address, request
+            details, abuse checks and error reports to deliver the app, prevent misuse and fix
+            faults (our legitimate interests).
+          </li>
+        </ul>
+        <p>
+          You don&rsquo;t have to give us any of this by law, but the app can&rsquo;t load or add
+          articles without it. We don&rsquo;t sell it, use it for advertising, or use it to build a
+          profile of you. The abuse checks are automatic, and all they can do is refuse a request.
+        </p>
+        <p>
+          Thelemina is in the United States, and Vercel processes information mainly there. Vercel
+          says it follows the EU&ndash;US Data Privacy Framework and its UK extension. You can read
+          more in its <a href="https://vercel.com/legal/privacy-notice">privacy notice</a>.
+        </p>
+        <p>
+          You can ask us for a copy of the information we hold about you, or ask us to correct it,
+          delete it, limit how we use it, or send it to you in a form you can reuse. You can also
+          object to uses based on our legitimate interests. We hold very little, and usually
+          can&rsquo;t tell which records are yours, so we may not be able to find any.
+        </p>
+        <p>
+          To make a request or a complaint, write to <MailLink address={PRIVACY_EMAIL} />. You can
+          also complain to your data protection authority at any time: in the EU and EEA, the{" "}
+          <a href="https://www.edpb.europa.eu/about-edpb/about-edpb/members_en">
+            authority for your country
+          </a>
+          , and in the UK, the <a href="https://ico.org.uk/">Information Commissioner</a>.
+        </p>
       </section>
 
       <section aria-labelledby="privacy-changes">
