@@ -27,7 +27,7 @@
 //   - Abuse protection (issue #157, docs/ingest-limits.md): the rate limit
 //     is keyed on the platform-reported IP (server/ingestGuard.ts
 //     clientKey), held only in the function instance's memory. The BotID
-//     check runs only in builds with KEEPBOOK_BOT_CHECK=1 (ADR 0023).
+//     check runs only in builds with KEEPBOOK_BOT_CHECK=1 (ADR 0033).
 import { MailLink } from "./MailLink";
 import { LEGAL_LAST_UPDATED, PRIVACY_EMAIL } from "./contacts";
 

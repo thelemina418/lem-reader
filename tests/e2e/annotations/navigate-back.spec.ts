@@ -12,7 +12,10 @@ import {
   findFirstBlockWithText,
   drawerTrigger,
   switchMode,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
+
+test.use({ viewport: SHEET_VIEWPORT });
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 
@@ -103,9 +106,9 @@ test.describe("ANNO-04 navigate back (05-05)", () => {
       // Starved-runner budget — see the paginated twin above (#185 round 6).
     }).toPass({ timeout: 10_000 });
     // Navigating from scrolling mode did NOT force a mode switch.
-    await expect(page.getByRole("button", { name: /^Reading mode:/ })).toHaveAttribute(
-      "aria-label",
-      "Reading mode: scrolling",
+    await expect(page.getByRole("button", { name: "Paginated reading" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
   });
 

@@ -94,6 +94,10 @@ export async function getCompletion(
  * target and its article-shaped twin write the SAME row. Storage failures
  * propagate to the caller's honest save-error state (the collection
  * control's visible retry; the reader's calm announcement).
+ *
+ * Issue #259 — the row's Mark unread stamp (`markedUnreadAt`) is carried
+ * forward: marking a reading finished or unfinished later never revives the
+ * Time read the reader gave up when they marked it unread.
  */
 export async function recordCompletion(
   target: CollectionEntryTarget,
@@ -103,13 +107,16 @@ export async function recordCompletion(
    * transition stamps the record with the location save it carries over). */
   updatedAt: string = nowIso(),
 ): Promise<CompletionRecord> {
+  const targetKey = completionTargetKey(target);
+  const markedUnreadAt = (await getCompletion(target))?.markedUnreadAt;
   const record: CompletionRecord = {
     schemaVersion: 1,
-    targetKey: completionTargetKey(target),
+    targetKey,
     target,
     finished,
     source,
     updatedAt,
+    ...(markedUnreadAt === undefined ? {} : { markedUnreadAt }),
   };
   await db.completions.put(record);
   return record;

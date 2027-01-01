@@ -278,7 +278,7 @@ describe("HighlightSlotSettings — the dormant custom hex (issue #222)", () => 
     // Active: the literal custom anatomy with the derived tint.
     let preview = slotPreview(1);
     expect(preview.classList.contains("color-custom")).toBe(true);
-    const expected = customHighlightTint("#1234ab", highlightBases(DEFAULT_SETTINGS));
+    const expected = customHighlightTint("#1234ab", highlightBases(DEFAULT_SETTINGS, "light"));
     expect(preview.getAttribute("style")).toContain(`--highlight-custom: ${expected}`);
     // Dormant: the named fill owns the paint again — no custom anatomy.
     fireEvent.click(slotColorRadio(1, "green"));
@@ -318,7 +318,7 @@ describe("slot custom color drag settle (issue #219)", () => {
     const last = dragHexes[dragHexes.length - 1] as string;
     expect(input.value.toLowerCase()).toBe(last);
     const preview = slotPreview(1);
-    const draftTint = customHighlightTint(last, highlightBases(DEFAULT_SETTINGS));
+    const draftTint = customHighlightTint(last, highlightBases(DEFAULT_SETTINGS, "light"));
     expect(preview.getAttribute("style")).toContain(`--highlight-custom: ${draftTint}`);
 
     // Settle: exactly ONE update carrying the final hex.
@@ -448,9 +448,9 @@ function rowToggles(): HTMLElement[] {
 }
 
 describe("HighlightSlotSettings — add, remove, reorder (issue #41)", () => {
-  it("Add slot appends an unnamed Neutral slot, opens it, and focuses its name field", async () => {
+  it("Add slot appends an unnamed copy of the default slot, opens it, and focuses its name field", async () => {
     const latest = await mountWithLatest();
-    fireEvent.click(screen.getByRole("button", { name: "Add slot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
     const slots = latest.current!.highlightSlots;
     expect(slots).toHaveLength(6);
     expect(slots[5]).toMatchObject({ name: "", color: "default", tags: [] });
@@ -463,11 +463,11 @@ describe("HighlightSlotSettings — add, remove, reorder (issue #41)", () => {
 
   it("at ten slots Add slot is unavailable and says why", async () => {
     const latest = await mountWithLatest();
-    for (let i = 0; i < 5; i++) fireEvent.click(screen.getByRole("button", { name: "Add slot" }));
+    for (let i = 0; i < 5; i++) fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
     expect(latest.current!.highlightSlots).toHaveLength(10);
-    const add = screen.getByRole("button", { name: "Add slot" });
+    const add = screen.getByRole("button", { name: "Add preset" });
     expect(add.getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByText("Up to 10 slots")).toBeTruthy();
+    expect(screen.getByText("Up to 10 presets")).toBeTruthy();
     fireEvent.click(add);
     expect(latest.current!.highlightSlots).toHaveLength(10);
   });
@@ -478,13 +478,13 @@ describe("HighlightSlotSettings — add, remove, reorder (issue #41)", () => {
     fireEvent.click(within(slotGroup(3)).getByRole("button", { name: "Remove" }));
     expect(
       screen.getByText(
-        "Remove slot 4 ‘Blue’? Highlights you made with it keep their color and tags.",
+        "Remove preset 4 ‘Blue’? Highlights you made with it keep their color and tags.",
       ),
     ).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep slot" }));
-    fireEvent.click(screen.getByRole("button", { name: "Keep slot" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep preset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep preset" }));
     expect(latest.current!.highlightSlots).toHaveLength(5);
-    expect(screen.queryByRole("button", { name: "Remove slot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove preset" })).toBeNull();
   });
 
   it("confirming removes the slot; removing the default makes slot 1 the default with a visible note", async () => {
@@ -494,12 +494,12 @@ describe("HighlightSlotSettings — add, remove, reorder (issue #41)", () => {
     fireEvent.click(within(slotGroup(2)).getByLabelText("Default for new highlights"));
     expect(latest.current!.defaultHighlightSlotId).toBe("slot-3");
     fireEvent.click(within(slotGroup(2)).getByRole("button", { name: "Remove" }));
-    fireEvent.click(screen.getByRole("button", { name: "Remove slot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove preset" }));
     const after = latest.current!;
     expect(after.highlightSlots.map((s) => s.id)).toEqual(["slot-1", "slot-2", "slot-4", "slot-5"]);
     expect(after.defaultHighlightSlotId).toBe("slot-1");
     expect(
-      screen.getAllByText("Slot 1 is now the default for new highlights.").length,
+      screen.getAllByText("Preset 1 is now the default for new highlights.").length,
     ).toBeGreaterThan(0);
     // Focus lands on the row that took the removed slot's place.
     expect(document.activeElement).toBe(rowToggles()[2]);
@@ -510,7 +510,7 @@ describe("HighlightSlotSettings — add, remove, reorder (issue #41)", () => {
     for (let n = 0; n < 4; n++) {
       expandSlot(0);
       fireEvent.click(within(slotGroup(0)).getByRole("button", { name: "Remove" }));
-      fireEvent.click(screen.getByRole("button", { name: "Remove slot" }));
+      fireEvent.click(screen.getByRole("button", { name: "Remove preset" }));
     }
     expect(latest.current!.highlightSlots).toHaveLength(1);
     expandSlot(0);
@@ -518,7 +518,7 @@ describe("HighlightSlotSettings — add, remove, reorder (issue #41)", () => {
     expect(remove.getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByText(/the last one can.t be removed/)).toBeTruthy();
     fireEvent.click(remove);
-    expect(screen.queryByRole("button", { name: "Remove slot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove preset" })).toBeNull();
   });
 
   it("Move up / Move down reorder, announce the new number, keep focus, and the default travels", async () => {

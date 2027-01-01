@@ -61,7 +61,7 @@ describe("capture/peek round-trip (D15-12 — ONE session snapshot)", () => {
   it("a second capture OVERWRITES the first (one snapshot, never a log)", () => {
     captureLibraryContext(snap({ scrollTop: 100, lastArticleId: "a-first" }));
     const second = snap({
-      view: "unread",
+      view: "finished",
       query: "",
       activeTag: null,
       scrollTop: 480,
@@ -100,17 +100,16 @@ describe("capture/peek round-trip (D15-12 — ONE session snapshot)", () => {
 describe("viewMatches (D15-13 — scroll/row restore ONLY on exact view match)", () => {
   it("landing === captured → true (every view name)", () => {
     expect(viewMatches("all", "all")).toBe(true);
-    expect(viewMatches("unread", "unread")).toBe(true);
-    expect(viewMatches("in-progress", "in-progress")).toBe(true);
+    expect(viewMatches("unfinished", "unfinished")).toBe(true);
     expect(viewMatches("finished", "finished")).toBe(true);
   });
 
   it("any mismatch → false (never restore mismatched scroll — D15-14 honesty)", () => {
-    expect(viewMatches("all", "unread")).toBe(false);
-    expect(viewMatches("unread", "all")).toBe(false);
-    expect(viewMatches("all", "in-progress")).toBe(false);
-    expect(viewMatches("in-progress", "finished")).toBe(false);
-    expect(viewMatches("finished", "unread")).toBe(false);
+    expect(viewMatches("all", "unfinished")).toBe(false);
+    expect(viewMatches("unfinished", "all")).toBe(false);
+    expect(viewMatches("all", "finished")).toBe(false);
+    expect(viewMatches("unfinished", "finished")).toBe(false);
+    expect(viewMatches("finished", "unfinished")).toBe(false);
   });
 });
 

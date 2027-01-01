@@ -48,6 +48,7 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
       highlights: 6,
       notes: 2,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 3,
       collections: 1,
     },
@@ -57,6 +58,7 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
       highlights: 6,
       notes: 1,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 3,
       collections: 1,
     },
@@ -80,7 +82,8 @@ function samplePreview(applyPreferencesDefault: boolean): ImportPreviewData {
     unresolvedCollections: 0, // issue #248 — no refused collections in this base preview
     conflictingCollections: 0, // issue #248/#249 — no kept-local conflicts in this base preview
     collectionConflicts: [], // issue #249 — no per-collection choice rows in this base preview
-    detachedArticleNotes: 0, // issue #211 — no detached-note skips in this base preview
+    detachedArticleNotes: 0,
+    detachedBookmarks: 0, // issue #211 — no detached-note skips in this base preview
     unverifiedLocations: 0, // issue #144 — no unidentified positions in this base preview
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68 — none in this base preview
   };
@@ -94,6 +97,7 @@ const DEFAULTS: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 };
 
@@ -120,7 +124,7 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
     // added differs from incoming (articles 4→3 new, notes 2→1 new).
     expect(
       screen.getByText(
-        "This bundle contains 4 articles (3 new), 6 highlights, 2 notes (1 new), 0 article notes, 3 reading positions, and 1 collection.",
+        "This bundle contains 4 articles (3 new), 6 highlights, 2 notes (1 new), 0 article notes, 3 reading positions, and 1 list.",
       ),
     ).toBeTruthy();
   });
@@ -213,7 +217,7 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
     });
     expect(
       screen.getByText(
-        "1 collection will be skipped because one of its readings isn't available or its entries aren't valid.",
+        "1 list will be skipped because one of its readings isn't available or its entries aren't valid.",
       ),
     ).toBeTruthy();
   });
@@ -227,7 +231,7 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
     });
     expect(
       screen.getByText(
-        "2 collections will be skipped because their readings aren't available or their entries aren't valid.",
+        "2 lists will be skipped because their readings aren't available or their entries aren't valid.",
       ),
     ).toBeTruthy();
   });
@@ -241,7 +245,7 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
     });
     expect(
       screen.getByText(
-        "1 collection in the bundle differs from your matching collection — you'll choose for it.",
+        "1 list in the bundle differs from your matching list — you'll choose for it.",
       ),
     ).toBeTruthy();
   });
@@ -255,7 +259,7 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
     });
     expect(
       screen.getByText(
-        "4 collections in the bundle differ from your matching collections — you'll choose for each.",
+        "4 lists in the bundle differ from your matching lists — you'll choose for each.",
       ),
     ).toBeTruthy();
   });
@@ -290,8 +294,8 @@ describe("ImportPreviewDialog — preview copy + override plumbing (D9-11)", () 
 
   it("renders no collection warnings when the boundary refused and conflicted nothing", () => {
     renderDialog(); // samplePreview: both counts 0
-    expect(screen.queryByText(/collection will be skipped|collections will be skipped/)).toBeNull();
-    expect(screen.queryByText(/collection in the bundle diff/)).toBeNull();
+    expect(screen.queryByText(/list will be skipped|lists will be skipped/)).toBeNull();
+    expect(screen.queryByText(/list in the bundle diff/)).toBeNull();
   });
 
   it("defaults every override select to Skip and offers Keep both only for the id kinds", () => {
@@ -404,6 +408,7 @@ function sampleMetadataPreview(): ImportPreviewData {
       highlights: 0,
       notes: 0,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 0,
       collections: 0,
     },
@@ -413,6 +418,7 @@ function sampleMetadataPreview(): ImportPreviewData {
       highlights: 0,
       notes: 0,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 0,
       collections: 0,
     },
@@ -431,7 +437,8 @@ function sampleMetadataPreview(): ImportPreviewData {
     unresolvedCollections: 0, // issue #248
     conflictingCollections: 0, // issue #248
     collectionConflicts: [], // issue #249
-    detachedArticleNotes: 0, // issue #211 — no detached-note skips in this preview
+    detachedArticleNotes: 0,
+    detachedBookmarks: 0, // issue #211 — no detached-note skips in this preview
     unverifiedLocations: 0, // issue #144
     corrections: { incoming: 0, notApplied: 0, setAside: 0 }, // spec #68
   };
@@ -476,7 +483,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
     // Collapsed by default: no per-collection controls until disclosed.
     expect(screen.queryByLabelText("Import choice for My order")).toBeNull();
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Show collections" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show lists" }));
     });
     expect(screen.getByLabelText("Import choice for My order")).toBeTruthy();
     expect(screen.getByText("My order (1)"))!.toBeTruthy();
@@ -489,7 +496,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
   it("offers keep mine / use imported / keep both on every row, defaulting to keep mine", () => {
     renderDialog({ preview: sampleCollectionsPreview() });
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Show collections" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show lists" }));
     });
     const first = screen.getByLabelText("Import choice for My order") as HTMLSelectElement;
     expect(first.value).toBe("keep-mine");
@@ -503,7 +510,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
   it("renders the clear reason when keep-local is not safe", () => {
     renderDialog({ preview: sampleCollectionsPreview() });
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Show collections" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show lists" }));
     });
     expect(screen.getByText("Can't keep yours as is: a reading isn't available.")).toBeTruthy();
     // The valid row carries no reason.
@@ -514,7 +521,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
     const onProceed = vi.fn().mockResolvedValue(undefined);
     renderDialog({ preview: sampleCollectionsPreview(), onProceed });
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Show collections" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show lists" }));
     });
     act(() => {
       fireEvent.change(screen.getByLabelText("Import choice for My order"), {
@@ -543,7 +550,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
     const onProceed = vi.fn().mockResolvedValue(undefined);
     renderDialog({ preview: sampleCollectionsPreview(), onProceed });
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Show collections" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show lists" }));
     });
     const select = screen.getByLabelText("Import choice for My order");
     act(() => {
@@ -578,7 +585,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
       />,
     );
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Show collections" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show lists" }));
     });
     act(() => {
       fireEvent.change(screen.getByLabelText("Import choice for My order"), {
@@ -603,7 +610,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
     );
     expect(container.querySelector("dialog.import-preview")).not.toBeNull();
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Show collections" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show lists" }));
     });
     const first = screen.getByLabelText("Import choice for My order") as HTMLSelectElement;
     expect(first.value).toBe("keep-mine");
@@ -616,7 +623,7 @@ describe("ImportPreviewDialog — per-collection conflict choice (issue #249)", 
 
   it("renders no collection disclosure when nothing conflicts", () => {
     renderDialog(); // samplePreview: conflictingCollections 0, collectionConflicts []
-    expect(screen.queryByRole("button", { name: "Show collections" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show lists" })).toBeNull();
   });
 });
 
@@ -624,7 +631,7 @@ describe("ImportPreviewDialog — per-item metadata choice (17-04, D17-11)", () 
   it("renders the metadata conflict summary row with the pinned KIND_LABELS copy", () => {
     renderDialog({ preview: sampleMetadataPreview() });
     expect(
-      screen.getByText(/6 conflicting articles with a different title or author/),
+      screen.getByText(/6 conflicting articles or books with a different title or author/),
     ).toBeTruthy();
   });
 
@@ -697,7 +704,7 @@ describe("ImportPreviewDialog — per-item metadata choice (17-04, D17-11)", () 
   it("offers keep-both nowhere on the metadata kind select (skip/overwrite only — KEEP_BOTH_KINDS narrowing)", () => {
     renderDialog({ preview: sampleMetadataPreview() });
     const kindSelect = screen.getByLabelText(
-      "Import choice for articles with a different title or author",
+      "Import choice for articles or books with a different title or author",
     ) as HTMLSelectElement;
     expect(kindSelect.value).toBe("skip");
     expect(Array.from(kindSelect.options).map((o) => o.value)).toEqual(["skip", "overwrite"]);

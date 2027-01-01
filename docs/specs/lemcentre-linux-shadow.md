@@ -1,5 +1,10 @@
 # Lemcentre Linux shadow lane: the temporary second PR-browser-gate producer
 
+> **Retired 2026-12-22 (#3 cutover).** The lane became the required
+> `e2e-reference` check in `.github/workflows/ci.yml`, run as three shards, and
+> `e2e-linux-shadow.yml` was deleted. The launcher contract and exit codes below
+> still apply to that check. The rest is kept as the record of the shadow phase.
+
 Status: lem-reader integration implemented (issue #281); guest + launcher
 provisioning pending
 ([thelemina418/lemfleet#21](https://github.com/thelemina418/lemfleet/issues/21),

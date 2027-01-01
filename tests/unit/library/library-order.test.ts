@@ -29,7 +29,14 @@
 //     book's latest chapter location); offset-zero counts as opened; the
 //     never-opened tail rides the Recently-added order.
 import { describe, expect, it } from "vitest";
-import { orderLibraryEntries } from "../../../src/ingestion/library/libraryOrder";
+import {
+  articleGroups,
+  articleSource,
+  bookGroups,
+  orderArticles,
+  orderBooks,
+  orderLibraryEntries,
+} from "../../../src/ingestion/library/libraryOrder";
 import { ArticleSchema, BookSchema, LocationRecordSchema } from "../../../src/content/schema";
 import type { CanonicalArticle, Book, LocationRecord } from "../../../src/content/schema";
 import { filterBooks, filterLibrary } from "../../../src/ingestion/library/libraryFilter";
@@ -233,7 +240,7 @@ describe("variable-precision fractions compare chronologically (issue #114)", ()
 describe("orderLibraryEntries composes with the reading-state views (issue #114)", () => {
   // The LibraryView pipeline per view: articleReadingState/bookReadingState
   // membership → filterLibrary/filterBooks → orderLibraryEntries. This pins
-  // the spec row "All, Unread, In progress, and Finished each show matching
+  // the spec row "Unfinished, Finished, and All each show matching
   // articles and books in one descending added-date order" at the composition
   // level (the membership derivations themselves are the reading-state.test.ts
   // truth table).
@@ -284,18 +291,13 @@ describe("orderLibraryEntries composes with the reading-state views (issue #114)
   const allArticles = [finishedArticle, inProgressArticle, unreadArticle];
   const allBooks = [progressBook];
 
-  it("Unread shows only the never-opened article (the book is started → in-progress)", () => {
-    const viewArticles = allArticles.filter((a) => articleState(a) === "unread");
-    const viewBooks = allBooks.filter((b) => bookState(b) === "unread");
-    expect(labels(orderLibraryEntries(viewArticles, viewBooks))).toEqual(["a:vs-unread"]);
-  });
-
-  it("In progress shows the in-progress article + book in descending order", () => {
-    const viewArticles = allArticles.filter((a) => articleState(a) === "in-progress");
-    const viewBooks = allBooks.filter((b) => bookState(b) === "in-progress");
+  it("Unfinished shows the unread + in-progress article and the book in descending order", () => {
+    const viewArticles = allArticles.filter((a) => articleState(a) !== "finished");
+    const viewBooks = allBooks.filter((b) => bookState(b) !== "finished");
     expect(labels(orderLibraryEntries(viewArticles, viewBooks))).toEqual([
       "b:vs-book-progress",
       "a:vs-progress",
+      "a:vs-unread",
     ]);
   });
 
@@ -641,5 +643,171 @@ describe("orderLibraryEntries by recently-opened (issue #115)", () => {
       ),
     );
     expect(labels(entries)).toEqual(["a:fin-old", "a:fin-new"]);
+  });
+});
+
+// ── Issue #241 — the Author and Source orders, and their groups ────────────
+
+/** An article added from a file (no source URL anywhere). */
+function makeFileArticle(
+  id: string,
+  source: "pdf" | "epub-chapter" | "markdown" | "html-upload" | "paste",
+  title: string,
+): CanonicalArticle {
+  return ArticleSchema.parse({
+    id,
+    revision: 1,
+    lang: "en",
+    provenance: {
+      title,
+      retrievedAt: "2026-09-01T00:00:00.000Z",
+      originalHtmlHash: "sha256:" + "0".repeat(64),
+    },
+    blocks: [{ kind: "paragraph", content: [{ text: `Body of ${id}.`, marks: [] }] }],
+    footnotes: [],
+    ingestionMeta: {
+      source,
+      origin: source === "paste" ? "paste" : "upload",
+      originalHtmlHash: "sha256:" + "0".repeat(64),
+      extractionConfidence: "high",
+      extractionWarnings: [],
+    },
+  });
+}
+
+/** A URL article at `url`, titled `title`, by `author` (when given). */
+function siteArticle(id: string, url: string, title: string, author?: string): CanonicalArticle {
+  return makeArticle(id, undefined, {
+    provenance: {
+      sourceUrl: url,
+      title,
+      ...(author !== undefined ? { author } : {}),
+      retrievedAt: "2026-09-01T00:00:00.000Z",
+      originalHtmlHash: "sha256:" + "0".repeat(64),
+    },
+  });
+}
+
+const ids = (items: ReadonlyArray<{ id: string }>) => items.map((item) => item.id);
+
+describe("orderArticles by author (issue #241)", () => {
+  it("sorts by the author as shown, case-insensitively, authorless last, ties by title", () => {
+    const articles = [
+      siteArticle("none-b", "https://x.org/1", "Beta"),
+      siteArticle("zed", "https://x.org/2", "Any", "Zed Writer"),
+      siteArticle("amy-b", "https://x.org/3", "Second", "amy adams"),
+      siteArticle("none-a", "https://x.org/4", "Alpha"),
+      siteArticle("amy-a", "https://x.org/5", "First", "Amy Adams"),
+      // The reader's override is the author shown, so it is the one sorted.
+      makeArticle("override", undefined, { readerAuthor: "Bea Brown" }),
+    ];
+    expect(ids(orderArticles(articles, "author"))).toEqual([
+      "amy-a",
+      "amy-b",
+      "override",
+      "zed",
+      "none-a",
+      "none-b",
+    ]);
+  });
+
+  it("groups each author's run under the first spelling, authorless as No author", () => {
+    const ordered = orderArticles(
+      [
+        siteArticle("a2", "https://x.org/1", "Second", "amy adams"),
+        siteArticle("a1", "https://x.org/2", "First", "Amy Adams"),
+        siteArticle("n1", "https://x.org/3", "Untitled"),
+      ],
+      "author",
+    );
+    const groups = articleGroups(ordered, "author")!;
+    expect(groups.map((g) => [g.label, ids(g.items)])).toEqual([
+      ["Amy Adams", ["a1", "a2"]],
+      ["No author", ["n1"]],
+    ]);
+  });
+});
+
+describe("orderArticles by source (issue #241)", () => {
+  const articles = [
+    makeFileArticle("md", "markdown", "Notes"),
+    siteArticle("lrb-b", "https://www.lrb.co.uk/b", "Bravo"),
+    makeFileArticle("html", "html-upload", "Saved page"),
+    makeFileArticle("pdf-b", "pdf", "Zebra report"),
+    siteArticle("aeon", "https://aeon.co/essay", "Essay"),
+    makeFileArticle("pasted", "paste", "Clipping"),
+    siteArticle("lrb-a", "https://lrb.co.uk/a", "Alpha"),
+    makeFileArticle("epub", "epub-chapter", "Loose chapter"),
+    makeFileArticle("pdf-a", "pdf", "Annual report"),
+  ];
+
+  it("names a site by its hostname without www., and a file by its kind", () => {
+    expect(articleSource(articles[1]!).label).toBe("lrb.co.uk");
+    expect(articleSource(articles[3]!).label).toBe("PDF files");
+    // Issue #242 — one reading's line (a Continue reading card) is singular.
+    expect(articleSource(articles[1]!).name).toBe("lrb.co.uk");
+    expect(articleSource(articles[3]!).name).toBe("PDF file");
+    // The reader's corrected source URL is the site shown, so it is the one sorted.
+    const moved = siteArticle("moved", "https://old.example/x", "Moved");
+    expect(articleSource({ ...moved, readerSourceUrl: "https://www.new.example/x" }).label).toBe(
+      "new.example",
+    );
+  });
+
+  it("puts sites first in order, then files by kind (PDF, EPUB, Markdown, HTML), ties by title", () => {
+    expect(ids(orderArticles(articles, "source"))).toEqual([
+      "aeon",
+      "lrb-a",
+      "lrb-b",
+      "pdf-a",
+      "pdf-b",
+      "epub",
+      "md",
+      "html",
+      "pasted",
+    ]);
+  });
+
+  it("groups one heading per site and per file kind, www. and bare host together", () => {
+    const groups = articleGroups(orderArticles(articles, "source"), "source")!;
+    expect(groups.map((g) => [g.label, g.items.length])).toEqual([
+      ["aeon.co", 1],
+      ["lrb.co.uk", 2],
+      ["PDF files", 2],
+      ["EPUB files", 1],
+      ["Markdown files", 1],
+      ["HTML files", 1],
+      ["Pasted", 1],
+    ]);
+  });
+
+  it("shows no group headings under the other orders", () => {
+    for (const sort of ["recently-opened", "recently-added", "title"] as const) {
+      expect(articleGroups(orderArticles(articles, sort), sort)).toBeNull();
+    }
+  });
+});
+
+describe("orderBooks by author (issue #241)", () => {
+  it("sorts by the joined author line, authorless last, and groups each author", () => {
+    const named = (id: string, title: string, authors: string[]): Book => ({
+      ...makeBook(id, "2026-01-01T00:00:00.000Z"),
+      title,
+      authors,
+    });
+    const books = [
+      named("b-none", "Anonymous", []),
+      named("b-zed", "Z", ["Zora Neale"]),
+      named("b-ann2", "Later", ["ann smith"]),
+      named("b-ann1", "Earlier", ["Ann Smith"]),
+    ];
+    const ordered = orderBooks(books, "author");
+    expect(ids(ordered)).toEqual(["b-ann1", "b-ann2", "b-zed", "b-none"]);
+    expect(bookGroups(ordered, "author")!.map((g) => [g.label, g.items.length])).toEqual([
+      ["Ann Smith", 2],
+      ["Zora Neale", 1],
+      ["No author", 1],
+    ]);
+    expect(bookGroups(ordered, "title")).toBeNull();
   });
 });

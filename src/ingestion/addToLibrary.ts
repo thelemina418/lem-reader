@@ -18,12 +18,13 @@
 //     assets ride ONE save call (LibrarySource.save's atomic upsert /
 //     booksStore.saveBook's one transaction) — a saved item is always
 //     complete.
-//   - The outcome union (saved-article / saved-book / refused) is the
-//     whole policy surface: the service NEVER throws for policy reasons.
-//     An IngestionError passes its typed reason through; any other throw
-//     (file read, JSON parse, ZodError, unexpected client bug) surfaces
-//     as the server-error catch-all, exactly like the dialog's old
-//     catch blocks.
+//   - The outcome union (saved-article / saved-book / refused / failed) is
+//     the whole policy surface: the service NEVER throws for policy reasons.
+//     An IngestionError passes its typed reason through; the browser's
+//     storage failing is `failed` (issue #250 — an Error, not a Refusal);
+//     any other throw (file read, JSON parse, ZodError, unexpected client
+//     bug) surfaces as the server-error catch-all. outcomeOfThrow is the one
+//     home of that rule.
 //
 // Threat register:
 //   - T-16-04 (dedupe-refuse regression) → the single saveArticle/
@@ -44,13 +45,26 @@ import {
   type ValidatedAsset,
 } from "./IngestionClient";
 import { extractYouTubeVideoId } from "./youtube";
+import {
+  NO_EDITS,
+  buildReviewSave,
+  type ReviewDocument,
+  type ReviewEdits,
+} from "./contents/contentsReviewModel";
+import { pdfBookId } from "./contents/pdfBook";
+import { renderPdfCover } from "./pdfClient";
 import { dexieLibrarySource } from "./LibrarySource";
 import { hasBook, saveBook } from "../persistence/booksStore";
 import type { BookAsset } from "../persistence/booksStore";
+import type { KeptFileRecordRow } from "../persistence/db";
+import { isIndexedDbFailure } from "../persistence/errors";
+import { keptFileRow, pdfFingerprint, sourceFingerprintOf } from "../persistence/keptFilesStore";
 import { bytesToBase64 } from "./ingestCopy";
 import { normalizeTags } from "./library/tagText";
+import { effectiveBookTitle } from "./library/effectiveMetadata";
 import type { IngestionFailureReason } from "./types";
 import type { Block, CanonicalArticle } from "../content/types";
+import type { Correction } from "../content/schema";
 import { referencedAssetIds } from "../content/assets/referencedAssets";
 import { isAddressOf, preQueryHashId } from "../content/articleIdentity";
 import { requestPersistentStorageOnce } from "../persistence/persistentStorage";
@@ -76,7 +90,15 @@ import {
 export type AddToLibraryInput =
   | { kind: "url"; url: string }
   | { kind: "paste"; html: string }
-  | { kind: "file"; file: File }
+  // Issue #208 — `asBook`: a PDF the reader chose to add as a book (ADR
+  // 0023). Absent or false, a PDF is one article, exactly as before.
+  // Issue #234 (ADR 0027) — `printedPages`: the reader chose to open the PDF
+  // in Printed pages. Keepbook then keeps the file (one per book) in the
+  // same save. Absent, a PDF opens in the text, exactly as before.
+  | { kind: "file"; file: File; asBook?: boolean; printedPages?: boolean }
+  // Issue #208 — a file already read for Contents review (prepareFile),
+  // saved with the reader's edits (NO_EDITS = "Add now", the default save).
+  | { kind: "prepared"; prepared: PreparedFile; edits: ReviewEdits; printedPages?: boolean }
   // The youtube-bot-check fallback — the reader pasted the transcript text
   // from YouTube's transcript panel; `title` is the reader-provided name
   // (required — the dialog refuses an empty one, so ingest never fabricates
@@ -119,7 +141,8 @@ export type SavedArticleResult = {
 export type SavedBookResult = {
   outcome: "saved-book";
   bookId: string;
-  /** The saved book's canonical title (book.title). */
+  /** The saved book's display name (effectiveBookTitle — a fresh save has
+   * no override, so this is the ingested title). */
   title: string;
   /** The D12-11 skip-disclosure count (0 when every chapter admitted). */
   skippedChapterCount: number;
@@ -132,6 +155,9 @@ export type SavedBookResult = {
    */
   firstChapterArticleId?: string;
 };
+
+/** AddToLibraryFailure — a failed add: an Error, never a refusal reason. */
+export type AddToLibraryFailure = { outcome: "failed"; cause: "storage" };
 
 /**
  * AddToLibraryOutcome — the navigation-ready result of one submission.
@@ -153,10 +179,14 @@ export type SavedBookResult = {
  *   inline adder (Discover's + affordance) offer "Open" on the existing
  *   row; it never re-saves, never overwrites, and is absent for refusals
  *   where no id is known.
+ * - `failed` → the operation failed, though the content was fine (issue
+ *   #250). `cause: "storage"`: the browser's storage refused, and nothing was
+ *   added. The caller renders STORAGE_SAVE_FAILED_COPY.
  */
 export type AddToLibraryOutcome =
   | SavedArticleResult
   | SavedBookResult
+  | AddToLibraryFailure
   | {
       outcome: "refused";
       reason: IngestionFailureReason;
@@ -224,6 +254,21 @@ function withTags<T extends { tags?: string[] }>(record: T, tags: readonly strin
   return cleaned.length > 0 ? { ...record, tags: cleaned } : record;
 }
 
+/** outcomeOfThrow — what a throw anywhere in the add flow means to the reader. */
+function outcomeOfThrow(
+  e: unknown,
+):
+  | AddToLibraryFailure
+  | { outcome: "refused"; reason: IngestionFailureReason; retryAfterSeconds?: number } {
+  if (e instanceof IngestionError) {
+    return e.retryAfterSeconds === undefined
+      ? { outcome: "refused", reason: e.reason }
+      : { outcome: "refused", reason: e.reason, retryAfterSeconds: e.retryAfterSeconds };
+  }
+  if (isIndexedDbFailure(e)) return { outcome: "failed", cause: "storage" };
+  return { outcome: "refused", reason: "server-error" };
+}
+
 /**
  * addToLibrary — the ONE ingest-and-persist policy. One call per dialog
  * submission arm; never throws for policy reasons (see AddToLibraryOutcome).
@@ -237,20 +282,41 @@ export async function addToLibrary(
   tags: readonly string[] = [],
 ): Promise<AddToLibraryOutcome> {
   try {
-    const outcome =
-      input.kind === "file" && /\.epub$/i.test(input.file.name)
-        ? await addEpubBook(input.file, tags)
-        : await saveArticle(await ingestArticleInput(input), tags);
+    const outcome = await addInput(input, tags);
     // Issue #155 (review P6) — once something is saved, ask the browser to
     // keep the library. Firefox prompts here, in context, not at app start.
-    if (outcome.outcome !== "refused") void requestPersistentStorageOnce();
+    if (outcome.outcome === "saved-article" || outcome.outcome === "saved-book") {
+      void requestPersistentStorageOnce();
+    }
     return outcome;
   } catch (e) {
-    if (!(e instanceof IngestionError)) return { outcome: "refused", reason: "server-error" };
-    return e.retryAfterSeconds === undefined
-      ? { outcome: "refused", reason: e.reason }
-      : { outcome: "refused", reason: e.reason, retryAfterSeconds: e.retryAfterSeconds };
+    return outcomeOfThrow(e);
   }
+}
+
+/** addInput — the one dispatch over what the reader offered; throws on failure. */
+async function addInput(
+  input: AddToLibraryInput,
+  tags: readonly string[],
+): Promise<AddToLibraryOutcome> {
+  if (input.kind === "prepared") {
+    return await savePrepared(input.prepared, input.edits, tags, input.printedPages === true);
+  }
+  if (input.kind === "file" && /\.epub$/i.test(input.file.name)) {
+    return await addEpubBook(input.file, tags);
+  }
+  if (input.kind === "file" && input.asBook === true && /\.pdf$/i.test(input.file.name)) {
+    const prepared = await prepareFile(input.file, true);
+    if (prepared.outcome !== "prepared") return prepared;
+    return await savePrepared(prepared.prepared, NO_EDITS, tags, input.printedPages === true);
+  }
+  if (input.kind === "file" && input.printedPages === true && /\.pdf$/i.test(input.file.name)) {
+    const bytes = new Uint8Array(await input.file.arrayBuffer());
+    const result = await ingestPdf(bytesToBase64(bytes), input.file.name);
+    const kept = await printedPagesSave(result.article, bytes);
+    return await saveArticle({ ...result, article: kept.article }, tags, [], kept.row);
+  }
+  return await saveArticle(await ingestArticleInput(input), tags);
 }
 
 /**
@@ -259,7 +325,9 @@ export async function addToLibrary(
  * D8-17 title hint; `.pdf` → chunked base64 → ingestPdf; else →
  * ingestHtml, title derived from content metadata).
  */
-async function ingestArticleInput(input: AddToLibraryInput): Promise<IngestionSuccess> {
+async function ingestArticleInput(
+  input: Exclude<AddToLibraryInput, { kind: "prepared" }>,
+): Promise<IngestionSuccess> {
   if (input.kind === "url") {
     // Issue #59 (decisions #56/#57) — the reader's ordered browser languages
     // ride ONLY the YouTube-URL branch (the server's caption track
@@ -329,8 +397,10 @@ async function savedPreQueryHashId(article: CanonicalArticle): Promise<string | 
  * warnings [] — the dialog renders silence.
  */
 async function saveArticle(
-  result: IngestionSuccess,
+  result: Pick<IngestionSuccess, "article" | "assets">,
   tags: readonly string[],
+  corrections: readonly Correction[] = [],
+  keptFile?: KeptFileRecordRow,
 ): Promise<AddToLibraryOutcome> {
   const preQueryId = await savedPreQueryHashId(result.article);
   if (preQueryId !== null) {
@@ -347,10 +417,13 @@ async function saveArticle(
       existingArticleId: result.article.id,
     };
   }
-  const inserted = await dexieLibrarySource.saveIfAbsent(
-    withTags(result.article, tags),
-    result.assets,
-  );
+  const article = withTags(result.article, tags);
+  // Only a PDF read in printed pages carries a kept file: every other save
+  // stays exactly the call it was.
+  const inserted =
+    keptFile === undefined
+      ? await dexieLibrarySource.saveIfAbsent(article, result.assets, corrections)
+      : await dexieLibrarySource.saveIfAbsent(article, result.assets, corrections, keptFile);
   if (!inserted) {
     return {
       outcome: "refused",
@@ -367,6 +440,25 @@ async function saveArticle(
     warnings: partialContentWarnings(result.article),
     degraded: annotationsNote(result.article),
     readingOrder: readingOrderNote(result.article),
+  };
+}
+
+/**
+ * printedPagesSave — issue #234 (ADR 0027): a PDF the reader chose to open
+ * in Printed pages. The kept file must be the file the text came from: the
+ * server's source fingerprint is checked against the bytes (a mismatch is a
+ * server fault, refused calmly with nothing saved). The article opens in
+ * Printed pages (its remembered view).
+ */
+async function printedPagesSave(
+  article: CanonicalArticle,
+  bytes: Uint8Array,
+): Promise<{ article: CanonicalArticle; row: KeptFileRecordRow }> {
+  const fingerprint = sourceFingerprintOf(article);
+  if ((await pdfFingerprint(bytes)) !== fingerprint) throw new IngestionError("server-error");
+  return {
+    article: { ...article, printedPages: true, lastView: "printed-pages" },
+    row: keptFileRow(article.id, fingerprint, bytes),
   };
 }
 
@@ -398,14 +490,169 @@ async function addEpubBook(file: File, tags: readonly string[]): Promise<AddToLi
     withTags(result.book, tags),
     result.articles,
     bookAssetsForChapters(result.articles, result.assets),
+    result.cover,
   );
   const liveIds = new Set(result.articles.map((article) => article.id));
   return {
     outcome: "saved-book",
     bookId: result.book.id,
-    title: result.book.title,
+    title: effectiveBookTitle(result.book),
     skippedChapterCount: result.skippedCount,
     firstChapterArticleId:
       result.book.chapterArticleIds.find((id) => liveIds.has(id)) ?? result.articles[0]?.id,
+  };
+}
+
+// ── Contents review (issue #208) ───────────────────────────────────────────
+
+/**
+ * PreparedFile — a PDF or EPUB read and checked against the library, ready
+ * for Contents review. Nothing is saved yet.
+ */
+export interface PreparedFile {
+  readonly doc: ReviewDocument;
+  readonly assets: ValidatedAsset[];
+  /** EPUB: the cover it declares. */
+  readonly cover?: ValidatedAsset;
+  /** PDF: the file's bytes, kept to draw a book's cover from its first page. */
+  readonly bytes?: Uint8Array;
+  /** EPUB: the chapters it could not read (the D12-11 disclosure count). */
+  readonly skippedCount?: number;
+}
+
+export type PrepareOutcome =
+  | { outcome: "prepared"; prepared: PreparedFile }
+  | Extract<AddToLibraryOutcome, { outcome: "refused" | "failed" }>;
+
+/**
+ * prepareFile — read a PDF (as an article or a book) or an EPUB for
+ * Contents review, refusing a duplicate before the reader spends any time
+ * on it (D7-07: the same content-derived ids the save checks again).
+ * Never throws for policy reasons.
+ */
+export async function prepareFile(file: File, asBook: boolean): Promise<PrepareOutcome> {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (/\.epub$/i.test(file.name)) {
+      const result = await ingestEpub(bytesToBase64(bytes), file.name);
+      if (await hasBook(result.book.id)) {
+        return { outcome: "refused", reason: "already-in-library", existingBookId: result.book.id };
+      }
+      return {
+        outcome: "prepared",
+        prepared: {
+          doc: { kind: "epub", book: result.book, articles: result.articles },
+          assets: result.assets,
+          ...(result.cover !== undefined ? { cover: result.cover } : {}),
+          skippedCount: result.skippedCount,
+        },
+      };
+    }
+    const result = await ingestPdf(bytesToBase64(bytes), file.name);
+    if (asBook) {
+      const bookId = pdfBookId(result.article.id);
+      if (await hasBook(bookId)) {
+        return { outcome: "refused", reason: "already-in-library", existingBookId: bookId };
+      }
+    } else if (await dexieLibrarySource.has(result.article.id)) {
+      return {
+        outcome: "refused",
+        reason: "already-in-library",
+        existingArticleId: result.article.id,
+      };
+    }
+    return {
+      outcome: "prepared",
+      prepared: {
+        doc: {
+          kind: "pdf",
+          article: result.article,
+          ...(result.pdf !== undefined ? { evidence: result.pdf } : {}),
+          asBook,
+        },
+        assets: result.assets,
+        bytes,
+      },
+    };
+  } catch (e) {
+    return outcomeOfThrow(e);
+  }
+}
+
+/**
+ * savePrepared — save a prepared file with the reader's Contents edits:
+ * the article or book buildReviewSave describes, the corrections its
+ * heading edits became in the same transaction, and (a PDF book) the
+ * first page drawn as its cover — or no cover, so the shelf shows a
+ * typeset one, when the page can't be drawn here.
+ */
+async function savePrepared(
+  prepared: PreparedFile,
+  edits: ReviewEdits,
+  tags: readonly string[],
+  printedPages = false,
+): Promise<AddToLibraryOutcome> {
+  const { doc } = prepared;
+  const save = buildReviewSave(doc, edits, {
+    createdAt: new Date().toISOString(),
+    newId: () => globalThis.crypto.randomUUID(),
+  });
+  // Issue #234 — Printed pages apply to a PDF only (an EPUB has no pages to
+  // show), and need the bytes the file was read from.
+  const keepPdf = printedPages && doc.kind === "pdf" && prepared.bytes !== undefined;
+  if (save.kind === "article") {
+    if (keepPdf) {
+      const kept = await printedPagesSave(save.article, prepared.bytes!);
+      return saveArticle(
+        { article: kept.article, assets: prepared.assets },
+        tags,
+        save.corrections,
+        kept.row,
+      );
+    }
+    return saveArticle({ article: save.article, assets: prepared.assets }, tags, save.corrections);
+  }
+  if (await hasBook(save.book.id)) {
+    return { outcome: "refused", reason: "already-in-library", existingBookId: save.book.id };
+  }
+  // A PDF book always has a chapter (Contents review keeps one); an EPUB's
+  // chapters are what its envelope admitted, saved as before.
+  if (doc.kind === "pdf" && save.articles.length === 0) {
+    return { outcome: "refused", reason: "server-error" };
+  }
+  let cover = prepared.cover;
+  let book = save.book;
+  let chapters = save.articles;
+  let keptFile: KeptFileRecordRow | undefined;
+  if (doc.kind === "pdf" && prepared.bytes !== undefined) {
+    cover = (await renderPdfCover(prepared.bytes)) ?? undefined;
+    if (cover !== undefined) book = { ...book, coverAssetId: cover.assetId };
+  }
+  if (keepPdf) {
+    // One kept file for the whole book; every chapter opens in Printed
+    // pages, each showing the pages its text spans.
+    const fingerprint = book.originalFileHash;
+    if ((await pdfFingerprint(prepared.bytes!)) !== fingerprint) {
+      return { outcome: "refused", reason: "server-error" };
+    }
+    book = { ...book, printedPages: true };
+    chapters = chapters.map((chapter) => ({ ...chapter, lastView: "printed-pages" as const }));
+    keptFile = keptFileRow(book.id, fingerprint, prepared.bytes!);
+  }
+  await saveBook(
+    withTags(book, tags),
+    chapters,
+    bookAssetsForChapters(chapters, prepared.assets),
+    cover,
+    save.corrections,
+    keptFile,
+  );
+  const liveIds = new Set(chapters.map((article) => article.id));
+  return {
+    outcome: "saved-book",
+    bookId: book.id,
+    title: effectiveBookTitle(book),
+    skippedChapterCount: prepared.skippedCount ?? save.skippedCount,
+    firstChapterArticleId: book.chapterArticleIds.find((id) => liveIds.has(id)) ?? chapters[0]?.id,
   };
 }

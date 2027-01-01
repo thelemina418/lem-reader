@@ -32,7 +32,11 @@ import {
   modeToggle,
   drawerTrigger,
   announcementRegion,
+  SHEET_VIEWPORT,
 } from "../annotations/_fixtures";
+
+// The flow opens Highlights and notes as the sheet, which closes on a jump.
+test.use({ viewport: SHEET_VIEWPORT });
 
 /**
  * Wipe IndexedDB + stub remote images so each acceptance cell starts from a
@@ -112,12 +116,12 @@ test.describe("ACPT-01 core reading flow (06-02)", () => {
 
       // ── (3) SWITCH MODE ───────────────────────────────────────────────
       // M shortcut (D4-06 keyboard bundle) via the reusable switchMode
-      // helper; the mode-toggle aria-label flips to "Reading mode:
-      // scrolling" (PAGE-01 round-trip). Assert article + blocks survive
+      // helper; the mode-toggle aria-pressed flips to "false" (the
+      // scrolling mode; PAGE-01 round-trip). Assert article + blocks survive
       // the swap (D4-10 anchor — same logical passage; no content loss
       // across the mode boundary).
       await switchMode(page);
-      await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+      await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
       await expect(page.getByRole("article")).toBeVisible();
       const blocksAfterSwitch = await visibleBlocks.count();
       expect(blocksAfterSwitch, `${fixture}: blocks present in scrolling mode`).toBeGreaterThan(0);
@@ -149,6 +153,15 @@ test.describe("ACPT-01 core reading flow (06-02)", () => {
       // scrolling mode.
       const blockIdx = await findFirstBlockWithText(page, 24);
       expect(blockIdx, `${fixture}: must have a selectable block`).not.toBe(-1);
+      // The reload restores the place turned to before the switch, so the
+      // first block can sit above the viewport. Bring it to the middle of the
+      // screen first: a selection there puts its toolbar clear of the header.
+      await page.evaluate((idx) => {
+        const el = Array.from(document.querySelectorAll(`[data-block-index="${idx}"]`)).find(
+          (b) => b.closest(".article-body-measurement") === null,
+        );
+        el?.scrollIntoView({ block: "center" });
+      }, blockIdx);
       const ok = await selectRangeInBlock(page, blockIdx, 0, 18);
       expect(ok, `${fixture}: selection must be set on block ${blockIdx}`).toBeTruthy();
       const toolbar = page.locator(".selection-toolbar");

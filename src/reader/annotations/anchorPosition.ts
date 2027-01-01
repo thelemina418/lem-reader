@@ -4,8 +4,8 @@
 // controls share the identical geometry contract, UI-SPEC §Interaction 25):
 // centered on the anchor midpoint, placed --space-sm above the anchor top,
 // edge-clamped to --space-sm from the viewport, flipping BELOW the anchor
-// when there is no headroom. Pure — the callers measure their own rendered
-// size and feed it in.
+// when there is no headroom under the sticky chrome. The callers measure their
+// own rendered size and feed it in.
 
 /** Minimum room above the anchor for the surface to stay above (UI-SPEC §25). */
 export const FLIP_BELOW_THRESHOLD_PX = 60;
@@ -31,6 +31,22 @@ export function effectiveZoom(): number {
   return 1;
 }
 
+/** The app header's height: the chrome's floor where no layout is measured (a
+ * DOM emulator). */
+const HEADER_PX = 48;
+
+/**
+ * Where the sticky chrome ends: the app header and, while reading, the
+ * reader bar under it (issue #212), in viewport pixels.
+ */
+export function chromeBottomPx(): number {
+  let bottom = 0;
+  for (const el of document.querySelectorAll(".app-header, .reader-bar")) {
+    bottom = Math.max(bottom, el.getBoundingClientRect().bottom);
+  }
+  return bottom > 0 ? bottom : HEADER_PX;
+}
+
 /**
  * Compute a floating surface's position from the anchor rect + its measured
  * size. Returns { left, top } in viewport coordinates for position:fixed.
@@ -53,8 +69,10 @@ export function computeAnchoredPosition(
   if (left > maxLeft) left = maxLeft;
 
   // Vertical: place --space-sm above the anchor top, or flip below if too
-  // close to the viewport top.
-  const flipBelow = anchorRect.top < FLIP_BELOW_THRESHOLD_PX + surfaceHeight + GUTTER;
+  // close to the top: the chrome paints over the surface, so the room above
+  // starts under it.
+  const ceiling = Math.max(FLIP_BELOW_THRESHOLD_PX, chromeBottomPx() + GUTTER);
+  const flipBelow = anchorRect.top < ceiling + surfaceHeight + GUTTER;
   const top = flipBelow ? anchorRect.bottom + GUTTER : anchorRect.top - GUTTER - surfaceHeight;
 
   // CSS page-zoom compensation (see effectiveZoom).

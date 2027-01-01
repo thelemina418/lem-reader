@@ -40,11 +40,13 @@
 //     opens at the saved canonical reading position — never a fabricated
 //     passage destination), and editing never navigates at all.
 //   - D10-07: a tri-state badge renders ONLY on ambiguous/orphan rows
-//     ("Uncertain anchor" / "Article missing" — calm, distinct copy); the
-//     legend line under the filter row says "No badge means anchored
-//     confidently."
+//     ("Uncertain placement" / "Article missing" — calm, distinct copy); the
+//     legend line under the filter row says "Marks without a badge are
+//     exactly where you left them." (plain language — the filter is
+//     labeled "Placement", never "anchor confidence").
 //   - D10-08: filter row = TagFilter chips (reused as-is) + article select
-//     + confidence select (All/Confident/Ambiguous/Orphan), AND-composed;
+//     + Placement select (All/Exact/Uncertain/Article missing — internal
+//     values confident/ambiguous/orphan), AND-composed;
 //     sort select defaults to Date.
 //   - D10-10: honest, distinct empty states — "No annotations yet…" when
 //     the library has zero highlights AND zero article notes vs "No
@@ -98,6 +100,7 @@ import { useLibrarySnapshot } from "../../ingestion/library/useLibrarySnapshot";
 // first fragment + a calm ellipsis, never a truncated multi-block blob. The
 // row's center-stage quote renders through the twin full-span derivation.
 import { firstFragmentExcerpt, fullQuoteDisplay } from "../../annotations/excerpt";
+import { quoteText } from "../../annotations/skips";
 // Issue #174 — the ONE "does this note carry written content?" predicate
 // (empty OR whitespace-only commentary counts as no note; never trims
 // stored content). Gates both the immediate-remove routing and the row's
@@ -105,6 +108,8 @@ import { firstFragmentExcerpt, fullQuoteDisplay } from "../../annotations/excerp
 import { hasNoteContent } from "../../annotations/noteText";
 import {
   derivationRowCount,
+  leadingHighlightIds,
+  limitDerivation,
   LONG_REVIEW_LIST_ROWS,
   selectReviewSections,
   type ArticleNoteReviewEntry,
@@ -118,6 +123,10 @@ import {
   type ReviewSort,
   type ReviewTypeFilter,
 } from "./reviewFilter";
+import { LIST_BATCH, ShowMoreButton, useListBatch, useRevealFocus } from "../../ui/listBatch";
+import { LoadingAnnouncement } from "../../ui/loading/LoadingAnnouncement";
+import { LoadingCard } from "../../ui/loading/LoadingCard";
+import { useLoadingCard } from "../../ui/loading/useLoadingCard";
 import { formatIsoDate } from "../../ingestion/library/formatDate";
 import { useClassifiedReview } from "./useClassifiedReview";
 import { revealFocusedRow } from "./revealFocusedRow";
@@ -130,6 +139,7 @@ import { DeleteHighlightConfirm, HIGHLIGHT_REMOVE_FAILED_COPY } from "./DeleteHi
 // Issue #119 — the in-place highlight-color editor: the SAME picker component
 // the reader's NotePopover hosts, wrapped in this surface's dialog grammar.
 import { ReviewColorDialog } from "./ReviewColorDialog";
+import { useSlotEditing } from "../../reader/annotations/useSlotEditing";
 // Issue #119 — the ONE color write seam (the same seam the reader's picker
 // commits through) + the shared named-color labels (A11Y-05 — the review row
 // and dialog carry the visible text label, never color alone).
@@ -142,7 +152,7 @@ import {
 // additive tag union (the ONE tag vocabulary) + the ONE color seam, gated on
 // the slot's ACTIVE hex (the dormancy gate).
 import { setHighlightTags } from "../../ingestion/library/tagsStore";
-import { activeCustomColor, applySlotWrites } from "../../annotations/highlightSlots";
+import { activeCustomColor, applySlotWrites, swapSlotTags } from "../../annotations/highlightSlots";
 import type { HighlightColor } from "../../content/schema";
 import { highlightStateLabel } from "../../annotations/highlightColors";
 // Issue #196 — the active-theme tint derivation for the review stripe + the
@@ -156,6 +166,7 @@ import { useSettings } from "../../settings/SettingsContext";
 // color editor; JumpToArticleIcon is the row's jump affordance, whose
 // stretched overlay makes the whole card navigable.
 import { DropletIcon, EditIcon, JumpToArticleIcon, TagIcon, TrashIcon } from "../../ui/icons";
+import { ActionButton } from "../../ui/ActionButton";
 // Issue #98 (decision #96) — the ONE polite status-region primitive; this
 // page's load/error/empty/announcement region renders through it.
 import { StatusRegion } from "../../ui/StatusRegion";
@@ -193,11 +204,12 @@ function truncate(text: string, max: number): string {
 }
 
 /**
- * Short-date formatter — the ONE date voice (formatIsoDate) with dateStyle
- * "short" per the plan's row-vocabulary.
+ * Row date — the ONE date voice (formatIsoDate) at dateStyle "medium": a
+ * named short month ("7 Dec 2026" / "Dec 7, 2026"), never the all-numeric
+ * "12/7/26" that reads differently on either side of the Atlantic.
  */
 function formatDate(iso: string): string {
-  return formatIsoDate(iso, "short");
+  return formatIsoDate(iso, "medium");
 }
 
 /**
@@ -315,12 +327,8 @@ const ReviewRow = memo(function ReviewRow({
   // boundaries verified against the current article, no cap. The capped
   // first-fragment derivation (60 chars) remains the ONE voice for every
   // accessible name below.
-  const quoteText = fullQuoteDisplay(
-    entry.highlight.quote.exact,
-    entry.article,
-    entry.resolvedPosition,
-  );
-  const ariaExcerpt = firstFragmentExcerpt(entry.highlight.quote.exact, ARIA_MAX_CHARS);
+  const quoteShown = fullQuoteDisplay(entry.highlight, entry.article, entry.resolvedPosition);
+  const ariaExcerpt = firstFragmentExcerpt(quoteText(entry.highlight), ARIA_MAX_CHARS);
   const footnoteLabel = noteHighlightLabel(entry);
   const noteText = entry.note?.text ?? "";
   const jumpable = entry.status === "confident" && entry.article !== undefined;
@@ -332,7 +340,7 @@ const ReviewRow = memo(function ReviewRow({
   // orphan, and it opens where it belongs again once the block is unhidden.
   const badgeText =
     entry.status === "ambiguous"
-      ? "Uncertain anchor"
+      ? "Uncertain placement"
       : entry.status === "orphan"
         ? "Article missing"
         : entry.status === "hidden"
@@ -341,7 +349,7 @@ const ReviewRow = memo(function ReviewRow({
 
   const content = (
     <div className="review-row">
-      <blockquote className="review-quote">{quoteText}</blockquote>
+      <blockquote className="review-quote">{quoteShown}</blockquote>
       {/* Issue #174 — the preview gate rides the ONE hasNoteContent
           predicate: whitespace-only commentary is treated as absent here
           exactly as it is in the delete routing (the stored text itself is
@@ -357,30 +365,29 @@ const ReviewRow = memo(function ReviewRow({
   // card); ambiguous rows render the disabled placeholder with the honest
   // copy; orphan-tail rows render nothing (D10-03/D10-05).
   const jump = jumpable ? (
-    <a
-      className="btn btn-icon review-jump"
+    // D21-06 — the layout hook rides the shared module's className prop
+    // (the card-hover tint selector in app.css). T-10-02c: the href is
+    // template-built from validated record ids only — the hashchange
+    // consumer re-parses through the same App.tsx grammar.
+    <ActionButton
+      label={`Go to highlight: ${ariaExcerpt}`}
+      text="Go to"
+      icon={<JumpToArticleIcon className="review-jump-glyph" />}
+      className="review-jump"
       href={`#/article/${entry.highlight.articleId}/h/${entry.highlight.id}`}
-      aria-label={`Go to highlight: ${ariaExcerpt}`}
-    >
-      {/* D21-06 — the layout hook rides the shared module's className prop
-          (the card-hover tint selector in app.css). T-10-02c: the href is
-          template-built from validated record ids only — the hashchange
-          consumer re-parses through the same App.tsx grammar. */}
-      <JumpToArticleIcon className="review-jump-glyph" />
-    </a>
+    />
   ) : entry.article !== undefined ? (
-    <button
-      type="button"
-      className="btn btn-icon review-jump"
-      disabled
-      aria-label={
+    <ActionButton
+      label={
         entry.status === "hidden"
           ? `Go to highlight: ${ariaExcerpt}. Its block is hidden by your corrections, so jumping is disabled until you unhide it.`
           : `Go to highlight: ${ariaExcerpt}. This highlight can't be located, so jumping is disabled.`
       }
-    >
-      <JumpToArticleIcon className="review-jump-glyph" />
-    </button>
+      text="Go to"
+      icon={<JumpToArticleIcon className="review-jump-glyph" />}
+      className="review-jump"
+      disabled
+    />
   ) : null;
 
   // The curation cluster — right-aligned icon buttons (the LibraryRow
@@ -393,41 +400,38 @@ const ReviewRow = memo(function ReviewRow({
   const actions = (
     <div className="review-row-actions">
       {jump}
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-note"
-        aria-label={`Edit note: ${ariaExcerpt}`}
-        onClick={() => onEditNote(entry)}
-      >
-        <EditIcon />
-      </button>
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-color"
-        aria-label={`Change color, currently ${highlightStateLabel(
+      <ActionButton
+        label={`Edit note: ${ariaExcerpt}`}
+        text="Edit note"
+        icon={<EditIcon />}
+        className="review-row-action review-row-action-note"
+        onActivate={() => onEditNote(entry)}
+      />
+      <ActionButton
+        label={`Change color, currently ${highlightStateLabel(
           entry.highlight.color,
           entry.highlight.customColor,
         )}: ${ariaExcerpt}`}
-        onClick={() => onChangeColor(entry)}
-      >
-        <DropletIcon />
-      </button>
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-tags"
-        aria-label={`Edit tags: ${ariaExcerpt}`}
-        onClick={() => onEditTags(entry)}
-      >
-        <TagIcon />
-      </button>
-      <button
-        type="button"
-        className="btn btn-icon review-row-action review-row-action-remove"
-        aria-label={`Remove highlight: ${ariaExcerpt}`}
-        onClick={(e) => onRemove(entry, e.currentTarget)}
-      >
-        <TrashIcon />
-      </button>
+        text="Color"
+        icon={<DropletIcon />}
+        className="review-row-action review-row-action-color"
+        onActivate={() => onChangeColor(entry)}
+      />
+      <ActionButton
+        label={`Edit tags: ${ariaExcerpt}`}
+        text="Tags"
+        icon={<TagIcon />}
+        className="review-row-action review-row-action-tags"
+        onActivate={() => onEditTags(entry)}
+      />
+      <ActionButton
+        label={`Remove highlight: ${ariaExcerpt}`}
+        text="Remove"
+        icon={<TrashIcon />}
+        align="end"
+        className="review-row-action review-row-action-remove"
+        onActivate={(e) => onRemove(entry, e.currentTarget)}
+      />
     </div>
   );
 
@@ -531,22 +535,22 @@ const ArticleNoteReviewRow = memo(function ArticleNoteReviewRow({
               orphan rows have nothing to open. T-10-02c: the href is
               template-built from the validated record id. */}
             {entry.article !== undefined && (
-              <a
-                className="btn btn-icon review-open"
+              <ActionButton
+                label={`Open article: ${ariaExcerpt}${title !== null ? ` (${title})` : ""}`}
+                text="Open"
+                icon={<JumpToArticleIcon className="review-jump-glyph" />}
+                className="review-open"
                 href={`#/article/${entry.note.articleId}`}
-                aria-label={`Open article: ${ariaExcerpt}${title !== null ? ` (${title})` : ""}`}
-              >
-                <JumpToArticleIcon className="review-jump-glyph" />
-              </a>
+              />
             )}
-            <button
-              type="button"
-              className="btn btn-icon review-row-action review-row-action-note"
-              aria-label={`Edit article note: ${ariaExcerpt}`}
-              onClick={(e) => onEdit(entry, e.currentTarget)}
-            >
-              <EditIcon />
-            </button>
+            <ActionButton
+              label={`Edit article note: ${ariaExcerpt}`}
+              text="Edit"
+              icon={<EditIcon />}
+              align="end"
+              className="review-row-action review-row-action-note"
+              onActivate={(e) => onEdit(entry, e.currentTarget)}
+            />
           </div>
         )}
       </div>
@@ -683,8 +687,11 @@ export function ReviewView({
   // Issue #196 — the active theme's surface + ink pair for every custom
   // tint on this surface (stripe + color dialog): the ONE highlightBases
   // resolver, memoized on the settings record like the reader route does.
-  const { settings } = useSettings();
-  const reviewBases = useMemo(() => highlightBases(settings), [settings]);
+  const { settings, resolvedAppearance } = useSettings();
+  const reviewBases = useMemo(
+    () => highlightBases(settings, resolvedAppearance),
+    [settings, resolvedAppearance],
+  );
   // Render-body aliases over the snapshot (the LibraryView discipline):
   // the old per-field article/highlight/note/tag states are deleted.
   // Spec #68 / #71 — highlights resolve against the article AS READ.
@@ -741,6 +748,8 @@ export function ReviewView({
   // Like notes, color is keyed to highlightId alone, so the dialog opens for
   // ANY row — ambiguous and orphan-tail rows included.
   const [colorTarget, setColorTarget] = useState<HighlightReviewEntry | null>(null);
+  // Issue #198 — the color dialog's Edit slots… (the ONE Settings-launch seam).
+  const slotEditing = useSlotEditing();
   // Issue #210 — the article-note row whose editor session is open, plus
   // the clicked Edit trigger (focus returns to it on a safe close). The
   // session is INLINE in the row: no navigation, no reading-position
@@ -770,7 +779,7 @@ export function ReviewView({
   // announcement). Overlays in this view (none today; dialogs are
   // ArticleView/global) touch neither the title nor this focus.
   useEffect(() => {
-    setDocumentTitle("Annotations");
+    setDocumentTitle("Notebook");
     if (hasAppHistory) h1Ref.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
@@ -891,7 +900,36 @@ export function ReviewView({
   // (useClassifiedReview; null until it settles — the loading copy shows;
   // `pending` while a reload's spill-over completes). The cheap
   // filter/group/sort reruns per filter, sort or keystroke.
-  const { classified, pending } = useClassifiedReview(articles, highlights, notes, articleNotes);
+  //
+  // A first open resolves the rows the reader will see first — the first
+  // batch under the filters and sort it opens with — and shows them as soon
+  // as they are, fully classified. The sort never reads a resolution (only
+  // stored dates and positions), so those rows are already in their final
+  // order. A confidence filter does read it, so with one active nothing
+  // shows before the whole classification settles.
+  const resolveFirst = useCallback(
+    (provisional: ClassifiedReview) =>
+      effectiveFilters.confidence !== "all"
+        ? null
+        : leadingHighlightIds(
+            selectReviewSections(provisional, effectiveFilters, effectiveSort),
+            LIST_BATCH,
+          ),
+    [effectiveFilters, effectiveSort],
+  );
+  const { classified: classifiedNow, pending } = useClassifiedReview(
+    articles,
+    highlights,
+    notes,
+    articleNotes,
+    { resolveFirst },
+  );
+  // The loading card (CONTEXT.md) while the Notebook opens: only an open
+  // slow enough to notice shows it, and once up it stays its minimum time —
+  // the rows wait under it rather than flicker in beside it.
+  const opening = status === "loading" || (status === "ready" && classifiedNow === null);
+  const loadingCardShown = useLoadingCard(opening, "notebook", true) !== null;
+  const classified = loadingCardShown ? null : classifiedNow;
   const derivation = useMemo(
     () =>
       classified === null
@@ -940,6 +978,30 @@ export function ReviewView({
   // current one agrees (so the copy holds steady across keystrokes that
   // keep matching nothing), with no classification still in flight.
   const derivedEmpty = !pending && isEmpty(shownDerivation) && isEmpty(derivation);
+  // Long notebooks draw in batches ("Show more"): the first rows of the
+  // shown derivation, the rest one button press away. Any filter, search,
+  // sort or scope change is a new list and starts at one batch. Counts and
+  // status copy read the full derivation above.
+  const batch = useListBatch(
+    [
+      effectiveFilters.articleTag,
+      effectiveFilters.annotationTag,
+      effectiveFilters.articleId,
+      effectiveFilters.confidence,
+      effectiveFilters.type,
+      effectiveFilters.query,
+      effectiveSort,
+    ].join("|"),
+  );
+  const drawnDerivation = useMemo(
+    () => limitDerivation(shownDerivation, batch.limit),
+    [shownDerivation, batch.limit],
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+  useRevealFocus(batch.revealFrom, batch.revealHandled, (index) => {
+    const row = listRef.current?.querySelectorAll<HTMLElement>("li.review-item")[index];
+    return row?.querySelector<HTMLElement>("a, button") ?? null;
+  });
 
   // Serialize complete slot applications, including their fresh tag read.
   // Snapshot refresh is asynchronous; it cannot supply the next union's base.
@@ -1131,7 +1193,7 @@ export function ReviewView({
             issue #210: text renamed to "Annotations" (the surface reviews
             both annotation kinds), level byte-stable. */}
         <h1 ref={h1Ref} tabIndex={-1}>
-          Annotations
+          Notebook
         </h1>
         {/* Issue #210 — the combined review count, labeled annotations (the
             reader header's count stays highlight-only; THIS is the combined
@@ -1152,9 +1214,6 @@ export function ReviewView({
           library/drawer empties' anatomy. */}
       <StatusRegion>
         {announcement !== null && <p>{announcement}</p>}
-        {(status === "loading" || (status === "ready" && classified === null)) && (
-          <p>Opening your annotations…</p>
-        )}
         {status === "ready" && classified !== null && pending && <p>Updating your annotations…</p>}
         {status === "error" && (
           <>
@@ -1184,7 +1243,7 @@ export function ReviewView({
               {/* the calm back-to-all affordance for a vanished scope: a
                   real link to the unscoped review (a history push, so Back
                   returns to the scoped URL). */}
-              <a className="btn btn-quiet review-scope-back" href="#/annotations">
+              <a className="btn btn-quiet review-scope-back" href="#/notebook">
                 Show all annotations
               </a>
             </div>
@@ -1192,6 +1251,9 @@ export function ReviewView({
             <p>No annotations match these filters.</p>
           ))}
       </StatusRegion>
+      {/* The open's one announcement, made when the loading card appears
+          (a quick open announces nothing — the rows are the news). */}
+      <LoadingAnnouncement text={loadingCardShown ? "Opening your annotations…" : null} />
       {/* D10-08 filter row — the issue #210 search box + type select, the
           two clearly named single-select tag dimensions (issue #117) +
           article select + confidence select + sort select, AND-composed.
@@ -1218,7 +1280,7 @@ export function ReviewView({
             id="review-search"
             name="q"
             type="search"
-            placeholder="Search quotes, notes, and tags"
+            placeholder="Search annotations"
             autoComplete="off"
             value={filters.query}
             onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
@@ -1287,7 +1349,7 @@ export function ReviewView({
                 className="tag-chip-remove review-scope-chip-remove"
                 aria-label="Show annotations from all articles"
                 onClick={() => {
-                  window.location.hash = "#/annotations";
+                  window.location.hash = "#/notebook";
                 }}
               >
                 ×
@@ -1309,14 +1371,14 @@ export function ReviewView({
               counts={annotationCountByArticleId}
               inputId="review-article-filter"
               onPick={(articleId) => {
-                window.location.hash = `#/annotations?article=${articleId}`;
+                window.location.hash = `#/notebook?article=${articleId}`;
               }}
             />
           </div>
         )}
         <div className="review-filter-group">
           <label className="review-filter-label" htmlFor="review-confidence-filter">
-            Anchor confidence
+            Placement
           </label>
           <select
             id="review-confidence-filter"
@@ -1330,9 +1392,9 @@ export function ReviewView({
             }
           >
             <option value="all">All</option>
-            <option value="confident">Confident</option>
-            <option value="ambiguous">Ambiguous</option>
-            <option value="orphan">Orphan</option>
+            <option value="confident">Exact</option>
+            <option value="ambiguous">Uncertain</option>
+            <option value="orphan">Article missing</option>
             <option value="hidden">Hidden by corrections</option>
           </select>
         </div>
@@ -1366,14 +1428,14 @@ export function ReviewView({
               query: "",
             });
             setSearchReset((n) => n + 1);
-            window.location.hash = "#/annotations";
+            window.location.hash = "#/notebook";
           }}
         >
           Clear filters
         </button>
       </div>
       {/* D10-07 legend — explains the badge vocabulary quietly. */}
-      <p className="review-legend">No badge means anchored confidently.</p>
+      <p className="review-legend">Marks without a badge are exactly where you left them.</p>
       {/* D10-04/D10-06 — grouped-by-article sections. Section key is the
           article id (the 10-01 derivation contract). Issue #210 — entries
           render through ONE kind-aware row renderer: highlights keep the
@@ -1390,17 +1452,28 @@ export function ReviewView({
           the reveal guarantee that goes with it — a focused row is always
           brought on screen (WebKit does not do it for a skipped card above
           the viewport; see revealFocusedRow). */}
+      {loadingCardShown && <LoadingCard text="Opening your annotations…" />}
       <div
+        ref={listRef}
         className={
-          derivationRowCount(shownDerivation) >= LONG_REVIEW_LIST_ROWS
+          derivationRowCount(drawnDerivation) >= LONG_REVIEW_LIST_ROWS
             ? "review-list review-list-long"
             : "review-list"
         }
         aria-busy={listBusy || undefined}
         onFocus={revealFocusedRow}
       >
-        <ReviewSections derivation={shownDerivation} renderEntry={renderEntry} />
+        <ReviewSections derivation={drawnDerivation} renderEntry={renderEntry} />
       </div>
+      <ShowMoreButton
+        className="review-show-more"
+        remaining={
+          // While rows are still being checked the count would be short —
+          // the button waits until it can name the real remainder.
+          pending ? 0 : derivationRowCount(shownDerivation) - derivationRowCount(drawnDerivation)
+        }
+        onShowMore={batch.showMore}
+      />
       {/* Plan 10-05 curation wiring (+ issue #117's tags editor). All three
           dialogs are always mounted
           (showModal requires DOM presence). The commit handlers share ONE
@@ -1450,7 +1523,7 @@ export function ReviewView({
         highlightId={removeTarget?.highlight.id ?? ""}
         excerpt={
           removeTarget
-            ? firstFragmentExcerpt(removeTarget.highlight.quote.exact, CONFIRM_EXCERPT_MAX_CHARS)
+            ? firstFragmentExcerpt(quoteText(removeTarget.highlight), CONFIRM_EXCERPT_MAX_CHARS)
             : ""
         }
         onConfirm={() => {
@@ -1487,7 +1560,11 @@ export function ReviewView({
             if (!record) throw new Error("Highlight is no longer available.");
             await applySlotWrites({
               existingTags: record.tags ?? [],
-              slot,
+              nextTags: swapSlotTags(
+                { tags: record.tags ?? [], color: record.color, customColor: record.customColor },
+                slot,
+                settings.highlightSlots,
+              ),
               writeTags: (tags) => setHighlightTags(id, tags),
               writeColor: () => setHighlightColor(id, slot.color, activeCustomColor(slot)),
             });
@@ -1500,10 +1577,11 @@ export function ReviewView({
         }}
         excerpt={
           colorTarget
-            ? firstFragmentExcerpt(colorTarget.highlight.quote.exact, CONFIRM_EXCERPT_MAX_CHARS)
+            ? firstFragmentExcerpt(quoteText(colorTarget.highlight), CONFIRM_EXCERPT_MAX_CHARS)
             : ""
         }
         onClose={() => setColorTarget(null)}
+        onEditSlots={slotEditing?.editSlots}
       />
     </main>
   );

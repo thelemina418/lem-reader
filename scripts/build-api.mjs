@@ -1,7 +1,10 @@
 // scripts/build-api.mjs — esbuild driver for the Vercel /api functions.
 //
-// Bundles api-src/ingest.ts → api/ingest.js and api-src/report.ts →
-// api/report.js (gitignored), each ONE self-contained ESM file. Debug session vercel-ingest-500 (2026-08-21, fix 2):
+// Bundles each api-src entry → api/<name>.js (gitignored) as ONE
+// self-contained ESM file: api-src/ingest.ts → api/ingest.js, the
+// staged-upload token route api-src/ingest-upload.ts → api/ingest-upload.js
+// (ADR 0026), and the first-party error-report endpoint api-src/report.ts →
+// api/report.js (issue #164). Debug session vercel-ingest-500 (2026-08-21, fix 2):
 //   - fix 1 (--packages=external) crashed in prod with ERR_REQUIRE_ESM:
 //     @vercel/nft's traced node_modules subset let CJS html-encoding-sniffer
 //     require() the ESM-only @exodus/bytes/encoding-lite.js subpath. Bundling
@@ -158,13 +161,10 @@ function assertSelfContained(outfile) {
   }
 }
 
-// Each entry bundles to its own self-contained api/<name>.js (no code
-// splitting): ingest.js serves /api/ingest, report.js serves /api/report
-// (issue #164, the first-party error-report endpoint).
-const FUNCTIONS = ["ingest", "report"];
+const ENTRIES = ["ingest", "ingest-upload", "report"];
 
 await build({
-  entryPoints: Object.fromEntries(FUNCTIONS.map((name) => [name, `api-src/${name}.ts`])),
+  entryPoints: Object.fromEntries(ENTRIES.map((name) => [name, `api-src/${name}.ts`])),
   bundle: true,
   platform: "node",
   format: "esm",
@@ -185,7 +185,7 @@ await build({
   logLevel: "info",
 });
 
-for (const name of FUNCTIONS) {
+for (const name of ENTRIES) {
   assertSelfContained(fileURLToPath(new URL(`../api/${name}.js`, import.meta.url)));
 }
 console.log("build-api: self-containment assertions passed");

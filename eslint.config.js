@@ -33,8 +33,19 @@ export default [
     // vite build output; playwright-report is test output. `.github/skills`
     // is VENDORED agent tooling (third-party skill scripts, including a
     // minified UMD bundle) — never product source; linting it would fail on
-    // upstream formatting and reformatting would break upstream diffs.
-    ignores: ["dist", "node_modules", "playwright-report", "api", ".vercel", ".github/skills"],
+    // upstream formatting and reformatting would break upstream diffs. `.fleet`
+    // holds `fleet run` results, which include Playwright's bundled report.
+    ignores: [
+      "dist",
+      ".perf-build",
+      ".e2e-build",
+      "node_modules",
+      "playwright-report",
+      ".fleet",
+      "api",
+      ".vercel",
+      ".github/skills",
+    ],
   },
   js.configs.recommended,
   {
@@ -92,6 +103,22 @@ export default [
       // recommended config disables no-undef for the same reason). We keep it
       // off project-wide since all source is .ts/.tsx and tsc covers it.
       "no-undef": "off",
+    },
+  },
+  {
+    // Issue #281: in Firefox, a reload straight after a hash-only goto could
+    // open the previous address. gotoThenReload waits out that gap.
+    files: ["tests/e2e/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ExpressionStatement[expression.argument.callee.property.name='goto'] + ExpressionStatement[expression.argument.callee.property.name='reload']",
+          message:
+            "Use gotoThenReload() from tests/e2e/_navigation.ts: a reload directly after goto can open the previous address in Firefox (#281).",
+        },
+      ],
     },
   },
 ];

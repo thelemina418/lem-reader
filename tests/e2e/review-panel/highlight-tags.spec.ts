@@ -44,6 +44,8 @@ import {
   type SeedRows,
 } from "../portability/_portability";
 import { resolveQuoteSelector } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const A_ID = "review-tags-a";
 const B_ID = "review-tags-b";
@@ -117,15 +119,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** The listing.spec.ts seed shape: schema-declaring reload after the wipe,
- * seed the corpus, then hash-navigate to #/annotations and wait for the h1. */
+ * seed the corpus, then hash-navigate to #/notebook and wait for the h1. */
 async function seedAndOpenReview(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, CORPUS_ROWS);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 /** The orphan tail section ("Annotations without an article"). */
@@ -226,15 +227,15 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     await seedAndOpenReview(page);
 
     await page.getByRole("button", { name: `Filter by Annotation tag: ${HL_TAG}` }).click();
-    const confidence = page.getByLabel("Anchor confidence", { exact: true });
+    const confidence = page.getByLabel("Placement", { exact: true });
 
     // "margin" ∧ Ambiguous → only the ambiguous row, still badged.
-    await confidence.selectOption({ label: "Ambiguous" });
+    await confidence.selectOption({ label: "Uncertain" });
     await expect(page.locator(".review-row")).toHaveCount(1);
-    await expect(page.locator("li.review-item").first()).toContainText("Uncertain anchor");
+    await expect(page.locator("li.review-item").first()).toContainText("Uncertain placement");
 
     // "margin" ∧ Orphan → only the orphan tail row ("Article missing").
-    await confidence.selectOption({ label: "Orphan" });
+    await confidence.selectOption({ label: "Article missing" });
     await expect(page.locator(".review-row")).toHaveCount(1);
     await expect(page.locator("li.review-item").first()).toContainText("Article missing");
   });
@@ -274,7 +275,7 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
 
     // Persistence: the tag survives a full reload (Dexie truth).
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await page.getByRole("button", { name: "Filter by Annotation tag: revisit" }).click();
     await expect(page.locator(".review-row")).toHaveCount(1);
   });
@@ -305,7 +306,7 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     const ambiguousRow = page.locator("li.review-item", {
       hasText: AMBIG_SENTENCE,
     });
-    await expect(ambiguousRow).toContainText("Uncertain anchor");
+    await expect(ambiguousRow).toContainText("Uncertain placement");
     await expect(
       page.locator("li.review-item", { hasText: AMBIG_SENTENCE }).locator("button.review-jump"),
     ).toBeDisabled();
@@ -313,8 +314,8 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     // Composition after the edit: highlight tag "revisit" ∧ Ambiguous →
     // exactly this row.
     await page.getByRole("button", { name: "Filter by Annotation tag: revisit" }).click();
-    await page.getByLabel("Anchor confidence", { exact: true }).selectOption({
-      label: "Ambiguous",
+    await page.getByLabel("Placement", { exact: true }).selectOption({
+      label: "Uncertain",
     });
     await expect(page.locator(".review-row")).toHaveCount(1);
     await expect(page.locator(".review-row").first()).toContainText(AMBIG_SENTENCE);
@@ -329,7 +330,7 @@ test.describe("annotation tags in Highlights review (issue #117)", () => {
     await input.click();
     await input.fill(TITLE_A);
     await input.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=${A_ID}`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=${A_ID}`));
 
     await page.getByRole("button", { name: `Filter by Annotation tag: ${HL_TAG}` }).click();
     // A's section still carries BOTH tagged rows (the scope did not

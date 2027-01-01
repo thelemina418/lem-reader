@@ -39,10 +39,10 @@
 // visibleFigureImgs) are reused, never forked.
 //
 // FIGURE-RUN GEOMETRY (probe-verified 420x470, webkit): page-viewport P ≈
-// 320px → atomic-oversize ceiling 0.75×P ≈ 240px; a jpeg figure renders ≈
+// 320px → atomic-oversize ceiling 0.85×P ≈ 272px; a jpeg figure renders ≈
 // 193–208px (163px capped img + 1–2 caption lines). A SINGLE figure
-// followed by text can only be figure-only inside the ~2-line window
-// (P − 48 − 24 − 57.6, 0.75P] ≈ (190, 240] — one caption-line of engine
+// followed by text can only be figure-only inside the narrow window
+// (P − 48 − 24 − 57.6, 0.85P] ≈ (190, 272] — one caption-line of engine
 // drift on either end breaks it (4 caption lines → oversize fallback that
 // fails the ALL-ENGINE cells; 2 lines → widow slice joins the page). The
 // debug session's own figure-only page came from a FIGURE RUN: a second

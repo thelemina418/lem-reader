@@ -18,7 +18,7 @@ describe("parseHash — about pages (#161)", () => {
   it("does not treat near-misses as about pages", () => {
     for (const hash of ["#/privacy/", "#/terms?x=1", "#/Support", "#/about"]) {
       window.location.hash = hash;
-      expect(parseHash()).toEqual({ name: "list", view: "all" });
+      expect(parseHash()).toEqual({ name: "list", view: "unfinished" });
     }
   });
 });

@@ -4,7 +4,7 @@
 // Verification-map rows owned by this file (10-VALIDATION.md):
 //   - RECV-01.c — jump bidirectional (both reading modes) + deep-link no re-jump
 //   - RECV-01.i — regression rows (forced-colors / reduced-motion / keyboard /
-//     a11y on #/annotations) extend this spec's route forms
+//     a11y on #/notebook) extend this spec's route forms
 //
 // Strengthens the 10-01 Wave-0 sentinel in place (file + describe base name
 // kept; content rewritten per the Phase-10-native strengthen-only rule).
@@ -17,14 +17,14 @@
 //      saved-location restore may run, never a jump),
 //   4. calm no-op for an unresolvable id — normal article open, stripped
 //      URL, no error surface (research Pitfall 4),
-//   5. browser Back from the deep-linked article returns to #/annotations (the
+//   5. browser Back from the deep-linked article returns to #/notebook (the
 //      SC#2 arrival half; the click-from-row loop closes in 10-06).
 //
 // Plan 10-06 Task 1 — the CLOSING half of RECV-01.c: two loop tests (one
 // per reading mode) that drive the jump from the panel row button itself
 // (a real reader click by role + accessible name — the assertion 10-03
 // could not make because the panel surface did not exist yet) and return
-// via page.goBack() to the #/annotations h1. After Back, panel OPERABILITY is
+// via page.goBack() to the #/notebook h1. After Back, panel OPERABILITY is
 // asserted (filter combobox visible/enabled + the row button focusable) —
 // NEVER origin-row focus, which is engine-variable (the manual-only feel
 // check lives in 10-VALIDATION.md). Pitfall 9: the panel remounts scrolled
@@ -65,6 +65,8 @@ import {
   seedRows,
 } from "../portability/_portability";
 import { graphemeLength, resolveQuoteSelector } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const ARTICLE_ID = "deep-link-jump-corpus";
 const HIGHLIGHT_ID = "hl-deep-link-jump-1";
@@ -169,7 +171,6 @@ async function seedCorpus(
   page: Page,
   extra: { settings?: Record<string, unknown>[] } = {},
 ): Promise<void> {
-  await page.goto(`${BASE}/#/`);
   // FULL reload, not a hash-only navigation: wipeDatabase leaves the page
   // live against a deleted database (its own goto happens BEFORE the
   // delete), and BASE/ → BASE/#/ is same-document — the app never re-boots,
@@ -178,8 +179,8 @@ async function seedCorpus(
   // connection then blocks Dexie's v4 upgrade forever (article loads hang).
   // The reload re-boots the app so Dexie creates the full v4 schema before
   // any seeding happens.
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once the composite repository's listArticles()
   // read has completed — the deterministic "Dexie is open + schema declared"
   // signal (the library is a fixtures ∪ ingested union, so it is never empty
@@ -231,14 +232,14 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-03 deep-link arriva
     // persistence.spec.ts seed-then-reload discipline (the provider reads
     // the reader-prefs row once at boot, before the seed above wrote it).
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await page.goto(`${BASE}/#/article/${ARTICLE_ID}/h/${HIGHLIGHT_ID}`);
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
     // The seeded preference actually hydrated (the arrival below would be
     // geometrically different otherwise, but pin the mode explicitly).
-    await expect(page.getByRole("button", { name: /^Reading mode:/ })).toHaveAttribute(
-      "aria-label",
-      "Reading mode: scrolling",
+    await expect(page.getByRole("button", { name: "Paginated reading" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
     await expectFocusedArrival(page);
   });
@@ -280,40 +281,40 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-03 deep-link arriva
     }).toPass({ timeout: 10_000 });
   });
 
-  test("browser Back from the deep-linked article returns to #/annotations", async ({ page }) => {
+  test("browser Back from the deep-linked article returns to #/notebook", async ({ page }) => {
     await seedCorpus(page);
     // Start at the panel (what a reader who followed a review row would
     // have behind them), then push the deep link exactly the way the
     // panel row will in 10-06: a plain location.hash assignment (a
     // history PUSH, not a replace).
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await page.evaluate((hash) => {
       window.location.hash = hash;
     }, `#/article/${ARTICLE_ID}/h/${HIGHLIGHT_ID}`);
     await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
     await expectFocusedArrival(page);
-    // Back lands on #/annotations — the deep link was a history push.
+    // Back lands on #/notebook — the deep link was a history push.
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
-    await expect(page).toHaveURL(/#\/annotations$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
+    await expect(page).toHaveURL(/#\/notebook$/);
   });
 });
 
 test.describe("RECV-01.c review-panel jump bidirectional (10-06 click-from-row loop)", () => {
-  /** The shared loop body: from a seeded #/annotations, click the confident
+  /** The shared loop body: from a seeded #/notebook, click the confident
    * row's jump button (role + accessible name — a real reader click),
    * assert focused arrival + stripped URL, then browser Back returns to
-   * the #/annotations h1 with an operable panel.
+   * the #/notebook h1 with an operable panel.
    *
    * Plan 15-04: expectScrollingRenderer proves the seeded readingMode
    * preference hydrated by asserting the LIVE renderer on the article
    * surface (main#main without paginated-main) DURING the loop — strictly
    * stronger than the pre-15-02 post-hoc ModeToggle label pin (D15-15 made
-   * the toggle reader-gated, so it no longer renders on #/annotations). */
+   * the toggle reader-gated, so it no longer renders on #/notebook). */
   async function exerciseRowClickLoop(page: Page, expectScrollingRenderer = false): Promise<void> {
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     // The confident row's jump link — enabled (D10-03: only confident
     // rows are jumpable; ambiguous renders the disabled placeholder,
     // orphan-tail none). Review-row redesign: the jump is a real <a> in
@@ -335,11 +336,11 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-06 click-from-row l
       // rewrite of the old ModeToggle-label pin (D15-15 reader gating).
       await expect(page.locator("main#main")).not.toHaveClass(/paginated-main/);
     }
-    // Back returned to #/annotations — SC#2 bidirectional, now proven through
+    // Back returned to #/notebook — SC#2 bidirectional, now proven through
     // the real UI path (row click → jump → Back).
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
-    await expect(page).toHaveURL(/#\/annotations$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
+    await expect(page).toHaveURL(/#\/notebook$/);
     // Focus-restore observation — panel OPERABILITY only, never
     // origin-row focus (engine-variable; 10-VALIDATION.md owns the feel
     // check). Pitfall 9: the remount-scrolled-to-top behavior is the
@@ -351,7 +352,7 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-06 click-from-row l
     await expect(rowButton).toBeFocused();
   }
 
-  test("paginated loop: row-button click jumps to the focused mark; Back returns to #/annotations", async ({
+  test("paginated loop: row-button click jumps to the focused mark; Back returns to #/notebook", async ({
     page,
   }) => {
     await seedCorpus(page);
@@ -365,12 +366,12 @@ test.describe("RECV-01.c review-panel jump bidirectional (10-06 click-from-row l
     // Reload so SettingsProvider hydrates the seeded preference (the
     // persistence.spec.ts seed-then-reload discipline).
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     // 15-04 (D15-15 citation): the loop asserts the LIVE renderer on the
     // article surface (main#main without paginated-main) — the pre-15-02
     // pin read the ModeToggle's aria-label from THIS panel surface, but
     // 15-02 gated the toggle behind articleMounted so it no longer renders
-    // on #/annotations. The in-loop proof is strictly stronger: it pins the
+    // on #/notebook. The in-loop proof is strictly stronger: it pins the
     // renderer the loop actually ran under, not a chrome label copy.
     await exerciseRowClickLoop(page, true);
   });
@@ -381,8 +382,8 @@ test.describe("POLISH-10 (D21-06) glyph visibility — jump affordance on exactl
     page,
   }) => {
     await seedCorpus(page);
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
     // The CONFIDENT row: still located by role + the Go-to-highlight name
     // template (the glyph is decorative — aria-hidden — so the accessible

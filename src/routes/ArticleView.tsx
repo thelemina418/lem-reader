@@ -28,15 +28,28 @@ import {
   invalidateLibrarySnapshot,
   onLibrarySnapshotInvalidated,
 } from "../ingestion/library/librarySnapshotBus";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { openArticle } from "../content/repository";
 import type { CanonicalArticle } from "../content/types";
 import type { Book } from "../content/schema";
 import { ArticleBody } from "../content/render/BlockRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
 import { loadLocation } from "../persistence/locationStore";
-import { computeTopVisibleOffset, notesRegionTop, queryBlocks } from "../reader/restoreLocation";
+import {
+  computeTopVisibleOffset,
+  notesRegionTop,
+  queryBlocks,
+  readingLinePx,
+  visibleGraphemeCount,
+} from "../reader/restoreLocation";
+import type { ReadingMode } from "../reader/ModeToggle";
+import {
+  captureCarriedSelection,
+  lineTopAt,
+  readingLineAt,
+  restoreCarriedSelection,
+} from "../reader/readingModeSwitch";
+import type { CarriedSelection, ReadingLine } from "../reader/readingModeSwitch";
 // Issue #98 (decision #96) — the ONE polite status-region primitive: this
 // route's load/error card and its three visually-hidden announcers render
 // through it (no raw aria-live trio outside the primitive). One disclosed
@@ -47,10 +60,14 @@ import { computeTopVisibleOffset, notesRegionTop, queryBlocks } from "../reader/
 // register; moving it under the primitive would perturb the measured
 // surface the repagination budget protects.
 import { StatusRegion } from "../ui/StatusRegion";
+import { loadingLabel, type LoadingLabel } from "../reader/loading/loadingLabel";
+import { useLoadingCard } from "../ui/loading/useLoadingCard";
+import { LoadingCard } from "../ui/loading/LoadingCard";
+import { createNavigationScrollGate } from "../reader/navigationScrollGate";
 // Issue #5 — the ONE mode-aware passage-jump tail (deep-link, restore,
-// back-nav, TOC, and the D4-10 mode-swap re-anchor all call it) + the D4-07
-// settleFocus discipline.
-import { jumpToOffset, settleFocus } from "../reader/jumpToOffset";
+// back-nav, TOC — its Top entry included (#181) — and the D4-10 mode-swap
+// re-anchor all call it).
+import { jumpToOffset } from "../reader/jumpToOffset";
 import type { JumpToOffsetInput } from "../reader/jumpToOffset";
 import { useScrollSave } from "../reader/useScrollSave";
 import {
@@ -70,9 +87,11 @@ import { PaginatedSurface } from "../reader/PaginatedSurface";
 import type {
   AnchorChangeCause,
   PaginatedSurfaceHandle,
+  PageIndicatorMeasure,
   PageState,
 } from "../reader/PaginatedSurface";
 import { WindowedPaginatedSurface } from "../reader/WindowedPaginatedSurface";
+import { useProgressMeasureChoice } from "../reader/useProgressMeasureChoice";
 import { useWorkStructure, orientationLabelFor } from "../reader/useWorkStructure";
 import { canUseBlockWindows } from "../pagination/blockWindow";
 // Issue #244 — the chapter assignment: the route scope → reading bounds
@@ -85,11 +104,26 @@ import {
   type ChapterAssignment,
 } from "../content/chapterTargets";
 import { assignmentWindows } from "../pagination/assignmentWindows";
-import { PageTurnControls, isFormField } from "../reader/PageTurnControls";
+import { PageTurnControls } from "../reader/PageTurnControls";
+import { COPY_FAILED_COPY, COPY_OK_COPY } from "../reader/annotations/NotePopover";
+import { holdReadingInView } from "../reader/modeSwitchHold";
+import { keyIsTaken, shortcutIsTaken } from "../reader/readerKeys";
+import { passagePlainText } from "../annotations/excerpt";
+import type { PageTurnResult } from "../reader/PaginatedSurface";
+// Issue #211 — Block stepping (CONTEXT.md "Block stepping").
+import { useBlockStepping } from "../reader/useBlockStepping";
+import { blockStepScroll } from "../reader/blockStepScroll";
+import { renderedStops, stopAtOffset, stopModel } from "../reader/blockStepping";
+import type { BlockStepTarget } from "../reader/blockStepping";
 // Issue #238 — the cancellation-safe whole-book chapter handoff (intent,
 // deferred route assignment, supersession, once-per-generation arrival).
 import { useBookHandoff, type ReadAloudStopScope } from "../reader/useBookHandoff";
-import { navigateToChapter, type CollectionRouteContext } from "../reader/readerHistory";
+import {
+  navigateToBookmark,
+  navigateToChapter,
+  navigateToHighlight,
+  type CollectionRouteContext,
+} from "../reader/readerHistory";
 // Issue #247 — the collection reading context (the /col/ route params →
 // orientation + the explicit Next reading action) and its end-of-entry
 // card. The active-entry write is NAVIGATION CONTEXT (ADR 0011 — never a
@@ -110,10 +144,12 @@ import type { TransportState } from "../readaloud/types";
 import { transportIsActive } from "../readaloud/types";
 // Issue #2 — the end-pin policy stays imported for the mark-read gesture;
 // the restore/mode-swap end-LANDING decision moved behind jumpToOffset.
+import { fragmentContainingOffset } from "../pagination/anchor";
 import { endPinOffset, atScrollBottom, mainTextEndInView } from "../reader/readingPosition";
 // Issue #246 — the shared-completion seam (records + transition writer) and
 // the crossing algebra (which forward reading move completes which chapter).
 import { useChapterCompletion } from "../reader/useChapterCompletion";
+import { swallowGesture } from "../reader/swallowGesture";
 import { chapterCompletedByMove } from "../content/completion";
 import { BLOCK_SEPARATOR } from "../content/normalizeText";
 import { offsetProgressRatio } from "../pagination/progress";
@@ -141,9 +177,11 @@ import type { HighlightOverlayValue } from "../reader/annotations/HighlightOverl
 // dismissal) lives behind the useSelectionToolbar hook; this route renders
 // the toolbar purely from the returned controller state.
 import { useSelectionToolbar } from "../reader/annotations/useSelectionToolbar";
+import { useSlotEditing } from "../reader/annotations/useSlotEditing";
 // Issue #196 — the active-theme base pair for the custom highlight tints
 // (one resolver; the provider + toolbar + editor preview all share it).
 import { highlightBases } from "../settings/highlightTint";
+import { flippedAppearance } from "../settings/themeResolution";
 // Phase 20 Plan 20-04 (IMG-03/IMG-06): per-article figure-asset resolution.
 // The provider wraps the <article> element so BOTH the visible body
 // (scrolling ArticleBody / paginated page fragments) and the hidden
@@ -153,6 +191,8 @@ import { highlightBases } from "../settings/highlightTint";
 // pages will (decode is paint, never layout — D20-13).
 import { AssetProvider } from "../content/assets/AssetProvider";
 import { applyCorrections } from "../content/corrections/engine";
+import { useChapterPrefetch } from "../reader/prefetch/useChapterPrefetch";
+import { nearChapterEnd } from "../reader/prefetch/preparedChapters";
 import { storedOffsetInShown } from "../content/corrections/positions";
 import type { Correction } from "../content/schema";
 import { loadCorrections } from "../persistence/correctionsStore";
@@ -160,23 +200,38 @@ import { CorrectionConsequencesDialog } from "../reader/CorrectionConsequencesDi
 import { CorrectionsList } from "../reader/CorrectionsList";
 import { useCorrectionCommands } from "../reader/useCorrectionCommands";
 import { CorrectionView, type CorrectionViewHandle } from "../reader/CorrectionView";
-import { SelectionToolbar } from "../reader/annotations/SelectionToolbar";
+import { SelectionToolbarHost } from "../reader/annotations/SelectionToolbarHost";
 // Shared annotation panel for passage and drawer entry.
 import { HighlightControls } from "../reader/annotations/HighlightControls";
-import { AnnotationsDrawer } from "../reader/annotations/AnnotationsDrawer";
+// Issue #258 — Highlight adjusting's handles + bar.
+import { AdjustHandles } from "../reader/annotations/AdjustHandles";
+// ADR 0025 — Highlights and notes: docked in the margin band where there is
+// room (a device setting), the modal sheet otherwise.
+import {
+  HighlightsAndNotes,
+  NOT_SHOWN_ON_PRINTED_PAGE,
+  focusDockedPanel,
+  focusInDockedPanel,
+} from "../reader/annotations/HighlightsAndNotes";
+import type { ResolvedHighlight } from "../reader/annotations/useAnnotationState";
+import { useDockBand } from "../reader/annotations/useDockBand";
+import { stepHighlight } from "../reader/annotations/highlightsAndNotesModel";
+import { visibleHighlightRect } from "../reader/annotations/notePlacement";
 import { MarginNotes } from "../reader/annotations/MarginNotes";
+import { BookmarkEditor } from "../reader/annotations/BookmarkEditor";
+import { BookmarkMarks, bookmarkMarkFor } from "../reader/annotations/BookmarkMarks";
+import { useBookmarks } from "../reader/annotations/useBookmarks";
 // Issue #175 — the proportional drawer delete (issue #174 rules at the
 // drawer's Delete button) reads note presence + resolves the post-delete
 // focus target through the ONE shared helpers.
 import { hasNoteContent } from "../annotations/noteText";
 import { defaultSlotIndex } from "../annotations/highlightSlots";
-import { deleteHighlightNearPassage } from "../reader/annotations/highlightMarks";
-// Plan 08-04 (LIB-04 + D8-05) — TagEntry edits tags WHILE reading. Plan
-// 13-10 (G5) mounts it inside the top-bar tag popover (see the .tag-popover
-// surface below). Inert at mount (Pitfall 8-5 — does NOT steal focus from
-// the article body).
-import { TagEntry } from "../reader/TagEntry";
-import { BackToLibrary } from "../reader/BackToLibrary";
+import { deleteHighlightNearPassage, visibleMarkForId } from "../reader/annotations/highlightMarks";
+// Reading details — tags and display details edited WHILE reading, in the
+// same dialog the library row opens.
+import { ReadingDetailsDialog } from "../ingestion/library/ReadingDetailsDialog";
+import { ReaderBar } from "../reader/ReaderBar";
+import { JUMP_DESTINATION_ATTRIBUTE } from "../reader/sectionSpy";
 import { MarkReadAndClose } from "../reader/MarkReadAndClose";
 // Phase 18 Plan 18-02 (ORNT-01/03/04/05): the non-modal TOC panel + the
 // derived-entry type consumed by the mode-aware jump handler (the D5-11
@@ -188,7 +243,11 @@ import type { TocEntry } from "../content/toc";
 // Entries re-resolves the honest tri-state through the SHIPPED resolver —
 // no forked resolution logic), a sanitizeFilename-derived download name, and
 // a calm visually-hidden live-region announcement.
-import { collectHighlightEntries, renderArticleHighlights } from "../portability/markdown";
+import {
+  collectHighlightEntries,
+  quoteMarkdown,
+  renderArticleHighlights,
+} from "../portability/markdown";
 import { sanitizeFilename } from "../portability/zipSlip";
 import { downloadBlob } from "../portability/download";
 import { loadAllHighlights } from "../persistence/highlightsStore";
@@ -201,8 +260,9 @@ import { loadAllNotes } from "../persistence/notesStore";
 // line nor the nav (calm no-chrome read, never an error state). The
 // "Chapter N" ordinal derives from the book's own TOC via chapterOrdinal
 // (D12-06 — publisher intent is the unit of truth). Ordinary articles never
-// reach the derivation (it gates on source "epub-chapter").
-import { chapterOrdinal } from "../ingestion/library/bookProgress";
+// reach the derivation (it gates on a book id: EPUB and, since #208, PDF
+// book chapters).
+import { bookTextProgress, chapterOrdinal } from "../ingestion/library/bookProgress";
 // Issue #8 — the ONE library read model (book/neighbor context) + its ONE
 // loading/status machine.
 import { useLibrarySnapshot } from "../ingestion/library/useLibrarySnapshot";
@@ -214,9 +274,11 @@ import { setDocumentTitle } from "../ingestion/library/pageMeta";
 // derivation feeds every article-owned reader display site: document.title
 // (standalone + the ARTICLE half of the chapter combo), byline, h1, and the
 // per-article export filename (OQ5 pinned effective). The chapter-nav
-// NEIGHBOR titles and the chapter-combo's BOOK half stay canonical
-// (D17-06/D17-05 — chapters and books are not overridable this phase).
+// NEIGHBOR titles stay canonical (D17-06); the BOOK name (the chapter
+// combo's book half, the book line, the assignment work name) reads the
+// book's own derivation (issue #220).
 import {
+  effectiveBookTitle,
   effectiveTitle,
   effectiveAuthor,
   effectivePublishedAt,
@@ -247,9 +309,13 @@ import { isSameText, textStamp } from "../content/sameText";
 import { ReadingActionsProvider } from "../content/render/ReadingActionsProvider";
 import { useNoticeHide } from "../reader/useNoticeHide";
 import { EmbedTranscriptNotice, useEmbedTranscriptAction } from "../reader/EmbedTranscriptNotice";
-
-/** The D4-10 mode-toggle handler signature (App threads a ref of this shape). */
-type ModeToggleHandler = () => void;
+import { useFullPageReading } from "../reader/useFullPageReading";
+import { FullPageExit } from "../reader/FullPageExit";
+// Issue #246 — Add to list from the reader bar.
+import { AddToListDialog, type AddToListReading } from "./collections/AddToListDialog";
+import { PrintedPagesView, type PrintedPagesHandle } from "../reader/printedPages/PrintedPagesView";
+import { shownBlockPages } from "../reader/printedPages/placement";
+import { saveLastView, type PrintedPagesOwner } from "../persistence/printedPagesStore";
 
 /**
  * 260820 giant-article freeze: the referentially-stable empty highlights
@@ -288,6 +354,8 @@ export interface ArticleViewProps {
    * run and behavior is byte-identical to pre-10-03.
    */
   jumpHighlightId?: string;
+  /** The same for a bookmark (the /b/<bookmarkId> route). */
+  jumpBookmarkId?: string;
   /**
    * Issue #244 — the /c/<scope> chapter-assignment param captured by
    * parseHash: the literal "chapter" (a whole-article EPUB book chapter)
@@ -314,43 +382,28 @@ export interface ArticleViewProps {
   collectionId?: string;
   collectionEntryId?: string;
   /**
-   * D4-10 bridge: App passes a ref here. ArticleView registers its anchor-
-   * capturing toggle handler on mount so the header ModeToggle button (and
-   * the M shortcut via PageTurnControls) preserve the reader's passage across
-   * the mode swap. On unmount the ref clears and App falls back to a plain
-   * preference flip.
-   */
-  modeToggleHandlerRef: React.RefObject<ModeToggleHandler | null>;
-  /**
-   * Spec #68 / issue #70 — the Correction view bridge (the modeToggle-
-   * HandlerRef pattern): ArticleView registers its enter/leave handler so
-   * the header button shares the C shortcut's ONE path (with its position
-   * capture); cleared on unmount.
-   */
-  correctionToggleHandlerRef?: React.RefObject<(() => void) | null>;
-  /** Issue #70 — reports the Correction view state up so the header reflects it. */
-  onCorrectionViewChange?: (active: boolean) => void;
-  /**
    * Phase 5 Plan 05-03 (D5-09): annotations drawer open state — owned by App
    * (same lifting pattern as settingsOpen) so Header (the trigger) and this
    * component (which mounts the drawer + handles navigate-back close) share
    * one source of truth.
    */
   drawerOpen: boolean;
+  /** Issue #212 — the reader bar's Highlights and notes trigger (App's toggle). */
+  onToggleDrawer: () => void;
   /** Phase 5 Plan 05-03: close the drawer (App's setter). */
   onCloseDrawer: () => void;
   /**
-   * Plan 13-10 (G5 — the drawerOpen pattern): tag-popover open state, owned
-   * by App so Header (the tags-trigger) and this component (which mounts the
-   * popover surface wrapping the byte-unchanged TagEntry) share one source
-   * of truth. The popover's native light-dismiss/Esc close routes back
-   * through onCloseTags (the toggle-event close seam below).
+   * Reading details open state, owned by App so Header (the details
+   * trigger) and this component (which mounts the dialog) share one source
+   * of truth. Save, Cancel, and Esc route back through onCloseDetails.
    */
-  tagsOpen: boolean;
-  /** Plan 13-10: close the tag popover (App's setter). */
-  onCloseTags: () => void;
+  detailsOpen: boolean;
+  /** Issue #212 — the reader bar's pencil (App's toggle). */
+  onToggleDetails: () => void;
+  /** Close Reading details (App's setter). */
+  onCloseDetails: () => void;
   /**
-   * Phase 18 Plan 18-02 (D18-02 — the tagsOpen pattern): TOC panel open
+   * Phase 18 Plan 18-02 (D18-02 — the detailsOpen pattern): TOC panel open
    * state, owned by App so Header (the toc-trigger) and this component
    * (which mounts the TocPanel + owns the controlled popover seam) share one
    * source of truth. Every close path routes through the ONE toggle-event
@@ -358,13 +411,13 @@ export interface ArticleViewProps {
    * the same seam via App's [view] reset).
    */
   tocOpen: boolean;
+  /** Issue #212 — the reader bar's Contents trigger (App's toggle). */
+  onToggleToc: () => void;
   /** Plan 18-02: close the TOC panel (App's setter). */
   onCloseToc: () => void;
-  /**
-   * Phase 5 Plan 05-03: push the resolved-highlight count up to App so the
-   * Header badge stays in sync.
-   */
-  onAnnotationCountChange: (count: number) => void;
+  /** Issue #212 — Settings is App's panel; the reader bar's gear opens it. */
+  settingsOpen: boolean;
+  onOpenSettings: () => void;
   /**
    * Plan 13-04 (D13-15): App's in-app navigation flag — true once an in-app
    * hashchange routed AFTER initial mount. Drives the BackToLibrary
@@ -372,6 +425,60 @@ export interface ArticleViewProps {
    * fresh deep-link tab must never exit the app on back).
    */
   hasAppHistory: boolean;
+}
+
+/** The article with `saved`'s reader-owned details (display overrides and
+ * tags) in place of its own — absent keys stay absent (a cleared override
+ * shows the canonical value). Blocks and everything else come from `base`. */
+function withReaderDetails(base: CanonicalArticle, saved: CanonicalArticle): CanonicalArticle {
+  const {
+    readerTitle: _title,
+    readerAuthor: _author,
+    readerPublishedAt: _published,
+    readerSourceUrl: _source,
+    tags: _tags,
+    ...rest
+  } = base;
+  return {
+    ...rest,
+    ...(saved.readerTitle !== undefined ? { readerTitle: saved.readerTitle } : {}),
+    ...(saved.readerAuthor !== undefined ? { readerAuthor: saved.readerAuthor } : {}),
+    ...(saved.readerPublishedAt !== undefined
+      ? { readerPublishedAt: saved.readerPublishedAt }
+      : {}),
+    ...(saved.readerSourceUrl !== undefined ? { readerSourceUrl: saved.readerSourceUrl } : {}),
+    ...(saved.tags !== undefined ? { tags: saved.tags } : {}),
+  };
+}
+
+/**
+ * Return focus to a reader bar control. On narrow bars the folding tools sit
+ * in the "More reading tools" panel; when the control is folded away (no
+ * layout box), focus the disclosure that holds it instead — never <body>.
+ */
+function focusBandControl(selector: string): void {
+  const target = document.querySelector<HTMLElement>(selector);
+  if (target && target.getClientRects().length > 0) {
+    target.focus({ preventScroll: true });
+    return;
+  }
+  document
+    .querySelector<HTMLElement>(".reader-bar-overflow-toggle")
+    ?.focus({ preventScroll: true });
+}
+
+/**
+ * Issue #215 — the destination mark (CONTEXT.md **Contents entry**): a
+ * Contents heading jump marks its heading so, in pages, the reader sees which
+ * heading on the page they jumped to (app.css paints it on the paginated
+ * surface only). The mark lasts while the heading holds the jump's focus and
+ * leaves with it. Idempotent across the settle guard's double call: a marked
+ * heading already has its blur listener.
+ */
+function markDestination(el: HTMLElement): void {
+  if (el.classList.contains("destination-mark")) return;
+  el.classList.add("destination-mark");
+  el.addEventListener("blur", () => el.classList.remove("destination-mark"), { once: true });
 }
 
 function formatDate(iso: string): string {
@@ -382,6 +489,38 @@ function formatDate(iso: string): string {
 // queryBlocks moved to reader/restoreLocation.ts (issue #42 review): every
 // offset↔DOM consumer — this route, useScrollSave, the read-aloud follower —
 // shares ONE selector with ONE history note (the PAGE-01 double-count fix).
+
+/** A pending Reading mode switch (D4-10 + issue #257): the passage offset
+ * the other surface opens at, plus the reader's line and selection when the
+ * toggle could read them. */
+interface ModeSwap {
+  readonly from: ReadingMode;
+  readonly offset: number;
+  readonly line?: ReadingLine | null;
+  readonly selection?: CarriedSelection | null;
+}
+
+/** Whether the page on screen holds `offset` (issue #310). */
+function surfaceShows(
+  surface: PaginatedSurfaceHandle | null,
+  offset: number,
+  article: CanonicalArticle,
+): boolean {
+  const pages = surface?.getPages() ?? null;
+  const page = surface?.getState()?.page;
+  if (!surface || !pages || page === undefined) return false;
+  if (surface.containsOffset?.(offset) === false) return false; // another window
+  return fragmentContainingOffset(pages, offset, article) === page - 1;
+}
+
+/** A switch waiting for the other surface, and what its scrolling landing
+ * recorded. `landedLine` is where the passage landed when no line came along
+ * (issue #310), so switching back returns to it. */
+interface SwapArrival extends ModeSwap {
+  readonly to: ReadingMode;
+  landedScrollY?: number;
+  landedLine?: ReadingLine;
+}
 
 /**
  * Plan 04-09 (PAGE-01 round-trip fix): check if two article-global grapheme
@@ -438,27 +577,47 @@ function AssignmentEndNav({
 }
 
 /** Issue #57 — keys that scroll the page (reading on from the notes). */
+/** What a bookmark's editor opens beside: the entry it was opened from, else
+ *  the mark by the text. */
+function bookmarkAnchorRect(bookmarkId: string): DOMRect | null {
+  const entry = document.activeElement?.closest<HTMLElement>(".hn-entry");
+  const el = entry?.dataset.bookmarkId === bookmarkId ? entry : bookmarkMarkFor(bookmarkId);
+  return el?.getBoundingClientRect() ?? null;
+}
+
 const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "Home", "End"]);
 
 /** Spec #68 / #71 — a stable empty corrections list (the pass-through). */
 const NO_CORRECTIONS: readonly Correction[] = Object.freeze([]);
 
+/** Issue #257 — how long a Reading mode switch holds scroll saves while the
+ * other surface mounts and lands (the landing then holds them while the
+ * window stays where it put it). A bound, so a switch that never arrives
+ * cannot silence saving. */
+const SWAP_SAVE_HOLD_MS = 2000;
+/** Issue #257 — how far the window may sit from a scrolling landing and
+ * still count as "where the switch put it" (WebKit settles a fractional
+ * landing up to a pixel off a frame later). Any reader scroll moves further. */
+const SWAP_LANDING_SLACK_PX = 2;
+
 export function ArticleView({
   articleId,
   jumpHighlightId,
+  jumpBookmarkId,
   chapterScope,
   collectionId,
   collectionEntryId,
-  modeToggleHandlerRef,
-  correctionToggleHandlerRef,
-  onCorrectionViewChange,
   drawerOpen,
+  onToggleDrawer,
   onCloseDrawer,
-  tagsOpen,
-  onCloseTags,
+  detailsOpen,
+  onToggleDetails,
+  onCloseDetails,
   tocOpen,
+  onToggleToc,
   onCloseToc,
-  onAnnotationCountChange,
+  settingsOpen,
+  onOpenSettings,
   hasAppHistory,
 }: ArticleViewProps) {
   const [starterRemoved, setStarterRemoved] = useState(false);
@@ -479,6 +638,27 @@ export function ArticleView({
     [originalArticle, corrections],
   );
   const article = correctionsResult?.article ?? null;
+  // Reading details saved while reading: the reader-owned display fields
+  // and tags, layered over the article for DISPLAY only. The loaded
+  // original keeps its identity — every arrival-keyed effect (the restore
+  // above all) keys on it, and a details save is not a new arrival — so the
+  // title, byline, and source link update in place without moving the
+  // reader or their focus. A fresh load reads the saved row itself.
+  const [savedDetails, setSavedDetails] = useState<CanonicalArticle | null>(null);
+  const shown = useMemo(
+    () =>
+      article && savedDetails?.id === article.id
+        ? withReaderDetails(article, savedDetails)
+        : article,
+    [article, savedDetails],
+  );
+  const detailsArticle = useMemo(
+    () =>
+      originalArticle && savedDetails?.id === originalArticle.id
+        ? withReaderDetails(originalArticle, savedDetails)
+        : originalArticle,
+    [originalArticle, savedDetails],
+  );
   const correctionsResultRef = useRef(correctionsResult);
   correctionsResultRef.current = correctionsResult;
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -529,10 +709,12 @@ export function ArticleView({
     nextId: string | undefined;
     prevTitle: string | null;
     nextTitle: string | null;
+    /** The book's existing chapters in book order — Contents' chapter rows. */
+    chapters: { id: string; title: string }[];
   } | null>(() => {
     if (libraryStatus !== "ready") return null;
     const meta = article?.ingestionMeta;
-    if (!article || meta?.source !== "epub-chapter" || !meta.bookId) return null;
+    if (!article || !meta?.bookId) return null;
     // Tolerant book lookup over the snapshot's fail-quiet books list: a
     // missing/corrupt row is simply absent → no line, no nav.
     const book = snapshot.books.find((b) => b.id === meta.bookId);
@@ -563,6 +745,7 @@ export function ArticleView({
       nextId,
       prevTitle: titleOf(prevId),
       nextTitle: titleOf(nextId),
+      chapters: existingIds.map((id) => ({ id, title: titleOf(id) ?? "Untitled chapter" })),
     };
   }, [article, libraryStatus, snapshot]);
 
@@ -616,6 +799,32 @@ export function ArticleView({
     if (article === null || chapterScope === undefined) return null;
     return resolveChapterAssignment(article, workStructure.structure, chapterScope);
   }, [article, workStructure.structure, chapterScope]);
+  // Issue #246 — Add to list (the reader bar's button): the reading being
+  // read is what joins the list — the chapter, when one is being read (an
+  // EPUB chapter, or a work chapter the route assigns), else the whole
+  // article (ADR 0011: the entry references it, nothing is copied).
+  const [addToListOpen, setAddToListOpen] = useState(false);
+  const addToListReading: AddToListReading | null = useMemo(() => {
+    if (article === null) return null;
+    const bookId = article.ingestionMeta?.bookId;
+    if (bookId !== undefined) {
+      return {
+        target: { kind: "book-chapter", bookId, articleId: article.id },
+        title: effectiveTitle(article),
+      };
+    }
+    if (assignment?.kind === "destination" && assignment.destination !== undefined) {
+      return {
+        target: {
+          kind: "work-chapter",
+          articleId: article.id,
+          destinationId: assignment.destination.id,
+        },
+        title: assignment.title,
+      };
+    }
+    return { target: { kind: "article", articleId: article.id }, title: effectiveTitle(article) };
+  }, [article, assignment]);
   // Issue #246 — the shared-completion seam: the chapter-transition
   // writer (issue #17 — the reader shows no chapter status). The ALGEBRA —
   // which reading move completes which chapter — is noteReadingMove below;
@@ -670,14 +879,14 @@ export function ArticleView({
   // Issue #246 — programmatic-scroll suppression for the SCROLLING capture:
   // jumpToOffset's instant scrollIntoView/scrollTo fires one scroll event
   // whose prev→next leap is a JUMP, not reading. Every programmatic scroll
-  // marks this timestamp; suppressed scrolls extend it until 250ms of
-  // quiet. A fresh wheel, touch, pointer or step-key input releases the
-  // gate immediately, so a long native navigation glide cannot fabricate
-  // completion and a reader can interrupt it with real reading.
-  const programmaticScrollUntilRef = useRef(0);
-  const markProgrammaticScroll = useCallback(() => {
-    programmaticScrollUntilRef.current = performance.now() + 250;
-  }, []);
+  // arms this gate; suppressed scrolls extend it until 250ms of drawn
+  // quiet (issue #296 — a stalled page is not a quiet one). A fresh wheel,
+  // touch, pointer or step-key input releases the gate immediately, so a
+  // long native navigation glide cannot fabricate completion and a reader
+  // can interrupt it with real reading.
+  const [navigationScrollGate] = useState(createNavigationScrollGate);
+  const markProgrammaticScroll = navigationScrollGate.arm;
+  useEffect(() => () => navigationScrollGate.release(), [navigationScrollGate]);
   /** Issue #246 — the ONE programmatic-jump seam: EVERY reader jump routes
    * through here so the scrolling capture's suppression is armed by
    * construction — a future jump caller cannot forget the gate (a bare
@@ -744,6 +953,14 @@ export function ArticleView({
   // copy: "Highlight saved." / "Highlight deleted." Rendered as a visually-
   // hidden role=status region so it announces to AT without visual clutter.
   const [annotationAnnouncement, setAnnotationAnnouncement] = useState<string | null>(null);
+  const bookmarksApi = useBookmarks(article);
+  const bookmarksRef = useRef(bookmarksApi);
+  bookmarksRef.current = bookmarksApi;
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [locatedBookmarkId, setLocatedBookmarkId] = useState<string | null>(null);
+  const locatedTimerRef = useRef<number | undefined>(undefined);
+  const addingBookmarkRef = useRef(false);
+  const arriveAtBookmarkRef = useRef<(bookmarkId: string, focusBlock: boolean) => void>(() => {});
 
   // Plan 09-05 (D9-06, PORT-03): per-article highlights export state. The
   // busy flag disables the header button while a download is in flight; the
@@ -793,56 +1010,12 @@ export function ArticleView({
     ? COMPLETION_SAVE_FAILURE
     : null;
 
-  // Plan 13-10 (G5 — the AnnotationsDrawer ownership pattern): the tag
-  // popover surface (a native popover="auto" panel wrapping the
-  // byte-unchanged TagEntry). App lifts tagsOpen; this component owns the
-  // surface + its focus discipline. The trigger captured on open (Pitfall 1)
-  // is the header tags-trigger button — restored on every close path.
-  const tagPopoverRef = useRef<HTMLDivElement>(null);
-  const tagsTriggerRef = useRef<HTMLElement | null>(null);
-
-  // Sync the tagsOpen prop with the underlying popover's shown state
-  // (mirrors the AnnotationsDrawer open/close effect). When opening,
-  // capture document.activeElement as the trigger BEFORE showPopover() so
-  // the close seam can restore it. When the prop closes programmatically
-  // (view-swap reset), hide the surface; the hidePopover() call fires the
-  // same toggle event the native paths use — one close seam for everything.
-  useEffect(() => {
-    const el = tagPopoverRef.current;
-    if (!el) return;
-    if (tagsOpen && !el.matches(":popover-open")) {
-      tagsTriggerRef.current = document.activeElement as HTMLElement | null;
-      el.showPopover();
-    } else if (!tagsOpen && el.matches(":popover-open")) {
-      el.hidePopover();
-    }
-  }, [tagsOpen]);
-
-  // The popover toggle event: fires after every state change (open or
-  // closed) — from showPopover()/hidePopover() AND the native light-dismiss
-  // + Esc paths popover="auto" provides for free. On close, route through
-  // onCloseTags (so App state stays in sync) and restore focus to the
-  // captured trigger (Pitfall 1 — the same discipline as AnnotationsDrawer
-  // and SettingsPanel).
-  useEffect(() => {
-    const el = tagPopoverRef.current;
-    if (!el) return;
-    const handleToggle = (event: Event) => {
-      if ((event as ToggleEvent).newState === "closed") {
-        onCloseTags();
-        tagsTriggerRef.current?.focus();
-      }
-    };
-    el.addEventListener("toggle", handleToggle);
-    return () => el.removeEventListener("toggle", handleToggle);
-  }, [onCloseTags]);
-
   // ── Phase 18 Plan 18-02: the TOC controlled seam (Pattern 1, adapted
   // from the tag popover above for popover="manual" — the first non-dialog
   // overlay; D18-01). Three coordinated pieces, and only these:
   //   (a) prop ↔ shown-state sync (captures the trigger BEFORE showPopover),
   //   (b) the ONE toggle-event close seam (state reset + focus restore),
-  //   (c) the width-scoped outside-pointerdown policy (sheet mode only).
+  //   (c) the outside-pointerdown dismissal (every width).
   // TocPanel owns its own manual-Esc keydown (routes into hidePopover, so
   // Esc lands in the same seam) and the entry-activation onActivate below.
   const tocPanelRef = useRef<HTMLDivElement>(null);
@@ -856,7 +1029,13 @@ export function ArticleView({
     const el = tocPanelRef.current;
     if (!el) return;
     if (tocOpen && !el.matches(":popover-open")) {
-      tocTriggerRef.current = document.activeElement as HTMLElement | null;
+      // WebKit does not focus a clicked button, so a pointer open leaves
+      // focus on <body>: fall back to the header trigger itself.
+      const active = document.activeElement as HTMLElement | null;
+      tocTriggerRef.current =
+        active && active !== document.body
+          ? active
+          : document.querySelector<HTMLElement>(".toc-trigger");
       el.showPopover();
     } else if (!tocOpen && el.matches(":popover-open")) {
       el.hidePopover(); // fires the same toggle event as every other path
@@ -864,7 +1043,7 @@ export function ArticleView({
   }, [tocOpen]);
 
   // (b) The ONE close seam: trigger toggle, Esc (via TocPanel's keydown),
-  // entry activation (handleTocJump), the sheet-mode outside pointerdown
+  // entry activation (handleTocJump), the outside pointerdown
   // below, and view swaps (App's [view] reset → prop false → (a)'s
   // hidePopover) ALL funnel through this single toggle listener — state
   // reset + focus-restore-to-trigger fire exactly once per close. There is
@@ -882,24 +1061,30 @@ export function ArticleView({
     return () => el.removeEventListener("toggle", handleToggle);
   }, [onCloseToc]);
 
-  // (c) Width-scoped outside dismissal (UI-SPEC rule 4): at ≥640px the rail
-  // is a persistent reading companion — outside clicks NEVER dismiss; at
-  // ≤639px the full-width sheet covers the page, so a pointerdown outside
-  // the panel (and outside the trigger) closes it through the seam. The
-  // width check runs at EVENT time (a resized viewport needs no re-render).
+  // (c) Outside dismissal at every width: the panel is a dropdown, not a
+  // persistent rail. A pointerdown outside the panel (and outside the
+  // trigger) closes it through the seam. On the page, that gesture ONLY
+  // closes — swallowGesture eats it, so it never turns a page, follows a
+  // link, starts a selection, or moves focus. In the app header or the
+  // reader bar the gesture closes AND reaches its control: the reader asked
+  // for another tool, not merely to put this one away. Capture phase on window, so the
+  // page's own pointer handlers never see a swallowed gesture.
   useEffect(() => {
     if (!tocOpen) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!window.matchMedia("(max-width: 639px)").matches) return;
       const el = tocPanelRef.current;
       const target = event.target;
-      if (!el || !(target instanceof Node)) return;
+      if (!el || !(target instanceof Element)) return;
       if (el.contains(target)) return;
-      if (tocTriggerRef.current?.contains(target)) return;
+      // The trigger toggles the panel itself. Match it by element, never by
+      // the captured focus target (in WebKit that can be <body>, which
+      // would contain every click).
+      if (target.closest(".toc-trigger")) return;
+      if (!target.closest(".app-header, .reader-bar")) swallowGesture(event);
       el.hidePopover(); // routes through the one toggle seam
     };
-    window.addEventListener("pointerdown", onPointerDown, { passive: true });
-    return () => window.removeEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
   }, [tocOpen]);
 
   // (d) Manual Esc, the trigger half (UI-SPEC rule 3: "a keydown handler on
@@ -927,13 +1112,16 @@ export function ArticleView({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [tocOpen]);
 
-  // Phase 5 Plan 05-03: push the resolved-highlight count up to App so the
-  // Header badge stays in sync. Runs whenever the apiRef bridge updates (which
-  // happens on every render of the provider — highlights, CRUD, etc.).
-  const highlightCount = highlightApiRef.current?.highlights.length ?? 0;
-  useEffect(() => {
-    onAnnotationCountChange(highlightCount);
-  }, [highlightCount, onAnnotationCountChange]);
+  // The highlight counts behind the reader bar's Highlights and notes badge
+  // and the open-announce below. The provider reports them (onHighlightCounts)
+  // because highlights resolve asynchronously, after this route may have
+  // rendered for the last time.
+  const [annotationCount, setAnnotationCount] = useState(0);
+  const [unresolvedHighlightsCount, setUnresolvedHighlightsCount] = useState(0);
+  const handleHighlightCounts = useCallback((total: number, unresolved: number) => {
+    setAnnotationCount(total);
+    setUnresolvedHighlightsCount(unresolved);
+  }, []);
 
   // Phase 5 Plan 05-04 (D5-04 / ANNO-07 — one-time open-announce): after the
   // eager batch-resolve completes on article open, count highlights that
@@ -942,19 +1130,14 @@ export function ArticleView({
   // `.status` announce: "{N} highlight(s) couldn't be relocated." The guard
   // ref prevents re-announcing on every provider re-render (CRUD, debounced
   // note save, etc.) — the announce fires ONCE per article-open and is reset
-  // on article swap (the load effect below clears highlightApiRef.current).
+  // on article swap (by the load effect below).
   // The reader is NOT interrupted (the drawer does not auto-open); the
   // announce directs them to it (UI-SPEC §Interaction 30 / §Copywriting).
   const unresolvedAnnouncedRef = useRef(false);
-  const unresolvedHighlightsCount =
-    highlightApiRef.current?.highlights.filter((h) => h.status !== "confident").length ?? 0;
   useEffect(() => {
     if (unresolvedAnnouncedRef.current) return;
-    // Wait until the apiRef is populated AND has at least one unresolved
-    // highlight. The apiRef is null during loading + immediately after an
-    // article swap (the load effect clears it); the eager batch-resolve
-    // then populates it with the resolved set.
-    if (!highlightApiRef.current) return;
+    // Zero while loading and after an article swap (the load effect resets
+    // it); the eager batch-resolve then reports the resolved set.
     if (unresolvedHighlightsCount < 1) return;
     unresolvedAnnouncedRef.current = true;
     const formatter = new Intl.NumberFormat(navigator.language);
@@ -1005,13 +1188,16 @@ export function ArticleView({
   // event, so ordinary routes follow the saved default and the visible slot
   // row offers the numbered presets. (Hoisted above the selection-
   // toolbar controller so the hook args can read them.)
-  const { settings, update } = useSettings();
+  const { settings, resolvedAppearance, update } = useSettings();
 
   // Issue #196 — the active theme's surface + ink pair (the ONE
   // highlightBases resolver), fed to the overlay provider + the selection
   // toolbar so every custom-color paint site derives against the SAME bases
   // the settings editor's preview derives against (preview = render).
-  const highlightBasesMemo = useMemo(() => highlightBases(settings), [settings]);
+  const highlightBasesMemo = useMemo(
+    () => highlightBases(settings, resolvedAppearance),
+    [settings, resolvedAppearance],
+  );
   // Issue #41 — the default slot is stored as an IDENTITY; the toolbar and
   // the creation routes speak positions, resolved here per render.
   const defaultSlotPosition = defaultSlotIndex(
@@ -1023,14 +1209,27 @@ export function ArticleView({
   // selection lifecycle (selectionchange tracking, focus-containment hold,
   // saved-range restore, keyboard routing, focus-exit dismissal, article-
   // swap reset); its return values are the ONLY surface this route needs.
+  // Issue #177: the toolbar's render state rides `toolbarView`, an external
+  // store only SelectionToolbarHost subscribes to — a toolbar mounting or
+  // unmounting (every new selection while one is up) and the armed hold's
+  // paint never re-render this route.
+  // Issue #211 — Block stepping's current block, for the nothing-selected
+  // highlight keys (populated by useBlockStepping below; read at event
+  // time), and PageTurnControls' announced turn the page-edge step drives.
+  const blockTargetRef = useRef<BlockStepTarget | null>(null);
+  const blockStepTurnRef = useRef<
+    ((direction: "next" | "previous") => Promise<PageTurnResult | null>) | null
+  >(null);
+  const blockStepPlayStartRef = useRef<() => number | null>(() => null);
   const {
-    selectionRect,
-    captureResult,
-    heldSlotTint,
+    view: toolbarView,
     handleActivateSlot,
     retireGraceFor,
     handleHighlightAndNote,
+    createWithNewSlot,
     dismissFromFocusExit: dismissToolbarFromFocusExit,
+    setCurrentHighlight,
+    endCurrentHighlight,
   } = useSelectionToolbar({
     article,
     readingRootRef: articleRef,
@@ -1039,8 +1238,23 @@ export function ArticleView({
     surfaceKey: pageState ? `${pageState.windowStart ?? 0}:${pageState.page}` : "scrolling",
     highlightSlots: settings.highlightSlots,
     defaultHighlightSlotIndex: defaultSlotPosition,
-    highlightBases: highlightBasesMemo,
+    blockTargetRef,
+    announce: setAnnotationAnnouncement,
   });
+  // Issue #198 — the toolbar's New slot ("+"): the highlight is saved first
+  // (with the new slot, no undo grace), then Settings opens on the slot; the
+  // edited slot applies once to that highlight when Settings closes.
+  const slotEditing = useSlotEditing();
+  const handleToolbarNewSlot = useMemo(
+    () =>
+      slotEditing
+        ? () =>
+            void slotEditing.newSlot(createWithNewSlot, async (id, slot) => {
+              await highlightApiRef.current?.applyHighlightSlot(id, slot);
+            })
+        : undefined,
+    [slotEditing, createWithNewSlot],
+  );
 
   // useScrollSave must be called unconditionally (rules of hooks). It no-ops
   // while article is null (the hook early-returns its scroll listener when
@@ -1063,6 +1277,19 @@ export function ArticleView({
   // written by entering or leaving. While it is up the reading <article> is
   // unmounted, so every reading-surface listener (scroll save, anchor
   // capture, selection toolbar, mark activation, page turns, M) goes inert.
+  // Issue #234 (ADR 0027) — Printed pages: a PDF's own pages beside its
+  // text. Like the Correction view it replaces the reading surface while it
+  // is up and is not a reading mode; `from` is the mode to return to and
+  // `offset` the reading position carried in.
+  const [printedEntry, setPrintedEntry] = useState<{
+    from: "paginated" | "scrolling";
+    offset: number;
+  } | null>(null);
+  const printedActiveRef = useRef(false);
+  printedActiveRef.current = printedEntry !== null;
+  const printedViewRef = useRef<PrintedPagesHandle | null>(null);
+  const [printedNotShown, setPrintedNotShown] = useState<ReadonlySet<string> | null>(null);
+  const [printedAnnouncement, setPrintedAnnouncement] = useState("");
   const [correctionEntry, setCorrectionEntry] = useState<{
     from: "paginated" | "scrolling";
     offset: number;
@@ -1079,10 +1306,34 @@ export function ArticleView({
   // The landing after a correction changes the article: leaving the
   // Correction view, or (issue #124) a change made while reading — "Hide
   // this notice" and its Undo.
-  const pendingCorrectionExitRef = useRef<{ offset: number; refocus: boolean } | null>(null);
+  const pendingCorrectionExitRef = useRef<{
+    offset: number;
+    refocus: boolean;
+    /** The control focus returns to (default: the Correction toggle). */
+    focus?: string;
+  } | null>(null);
+  // Issue #257 — the Reading mode switch's own scrolls (the surface change,
+  // then the landing) are not the reader's: while `until` runs, and while
+  // the window still sits where the landing put it, no scroll saves a
+  // position. The reader's place was saved before the switch. "Where it
+  // landed" allows SWAP_LANDING_SLACK_PX: WebKit can settle a fractional
+  // landing a pixel off on the next frame, and that is not the reader.
+  const swapSaveHoldRef = useRef<{ until: number; landedScrollY: number | null }>({
+    until: 0,
+    landedScrollY: null,
+  });
+  const holdSwapScrollSave = useCallback(() => {
+    const hold = swapSaveHoldRef.current;
+    if (performance.now() < hold.until) return true;
+    if (hold.landedScrollY === null) return false;
+    if (Math.abs(window.scrollY - hold.landedScrollY) <= SWAP_LANDING_SLACK_PX) return true;
+    hold.landedScrollY = null; // the reader moved on: saves resume
+    return false;
+  }, []);
   const { scheduleLocationSave, saveLocationNow } = useScrollSave(article, articleRef, {
     readingEndOffset: assignment?.endOffset,
     heldOffset: () => excursionRef.current?.offset ?? null,
+    holdScrollSave: holdSwapScrollSave,
   });
 
   // Phase 3 (PAGE-06 + PAGE-07): mount the staleness-safe measurement
@@ -1159,10 +1410,42 @@ export function ArticleView({
   // offset of the topmost-visible block (scrolling) / the current page's
   // first block (paginated) — both in the SAME D-05 coordinate system.
   const currentAnchorOffsetRef = useRef(0);
+  // Issue #310 — the saved place while paged reading is still on its way to
+  // it: loaded, but not shown yet. Until then the anchor above still reads
+  // "the top", so whatever captures or saves the place uses this instead.
+  // Null once a place has been shown.
+  const pendingRestoreOffsetRef = useRef<number | null>(null);
   // D4-10 pending mode-swap: {from, offset} captured synchronously in the
   // toggle handler, consumed by the post-commit apply effect. Cleared on
   // consumption so a stale swap cannot re-apply.
-  const pendingModeSwapRef = useRef<{ from: string; offset: number } | null>(null);
+  // Issue #257 — `line` (the reader's line and its viewport top) and
+  // `selection` (a selection in progress) ride the swap when the toggle
+  // could read them; without them the passage-only landing applies.
+  const pendingModeSwapRef = useRef<ModeSwap | null>(null);
+  // Issue #257 — a swap whose arrival (the line's landing, the selection's
+  // return) waits for the other surface to be ready.
+  // `landedScrollY` marks a scrolling arrival whose line already landed
+  // before paint (the layout pass below), and where: the round-trip memory
+  // records THAT, not wherever the window is a frame later (the reader may
+  // already have scrolled on). The later pass only restores selection.
+  const swapArrivalRef = useRef<SwapArrival | null>(null);
+  // Issue #257 — the line the last switch carried, and where it landed
+  // (window scrollY in scrolling, the committed page anchor in pages). While
+  // the reader has not moved since, switching back carries the SAME line at
+  // its original height, so a round trip returns exactly where it began.
+  const swapLineMemoryRef = useRef<{
+    articleId: string;
+    to: ReadingMode;
+    line: ReadingLine;
+    landedAt: number;
+  } | null>(null);
+  // Issue #257 — the selection the last switch carried and the part of it
+  // the arrival could select (a page shows only its own text). While the
+  // reader leaves that selection alone, the next switch carries the whole.
+  const carriedSelectionRef = useRef<{
+    carried: CarriedSelection;
+    restored: CarriedSelection;
+  } | null>(null);
   // Plan 04-09 (PAGE-01 round-trip fix): the last known PRECISE paginated-mode
   // anchor offset (from PaginatedSurface's onAnchorChange, which carries
   // sub-block grapheme precision via pageStartGlobalOffset). The scrolling-mode
@@ -1181,10 +1464,20 @@ export function ArticleView({
   // records nothing; the hook registers its own scroll/presence/visibility
   // listeners and reads the continuously-fresh D4-10 anchor (below) for
   // pulse offsets. noteActivity is stable — callbacks below depend on it
-  // without churn.
-  const { noteActivity } = useReadingSession(
+  // without churn. Issue #210: the quiet-stretch cap scales with the text
+  // in view (both modes — the visible page's fragments / the blocks the
+  // window shows), measured only when a quiet stretch outlives the floor;
+  // setListening (wired after useReadAloud below) keeps time counting
+  // while the voice plays.
+  const { noteActivity, setListening: setSessionListening } = useReadingSession(
     article?.id ?? null,
     () => currentAnchorOffsetRef.current,
+    {
+      visibleGraphemes: () =>
+        article && articleRef.current
+          ? visibleGraphemeCount(article, queryBlocks(articleRef.current))
+          : 0,
+    },
   );
   // The ONE shared progress-recording step (issue #40 — listening is
   // reading): every position source (page turn, scroll anchor, listened
@@ -1200,6 +1493,17 @@ export function ArticleView({
   );
   const handleAnchorChange = useCallback(
     (offset: number, cause: AnchorChangeCause) => {
+      // Issue #310 — the restore asks for the saved place before showing it;
+      // any other navigation is the reader going somewhere else.
+      // And once the page shown holds the saved place, it has been shown: from
+      // here the page's own report counts (the last page finishes the work).
+      const held = pendingRestoreOffsetRef.current;
+      if (held !== null) {
+        const leaving = cause === "navigation" && offset !== held;
+        if (leaving || (article && surfaceShows(surfaceRef.current, held, article))) {
+          pendingRestoreOffsetRef.current = null;
+        }
+      }
       // Issue #246 — capture the move's origin BEFORE the ref update: the
       // reading-move classifier needs the (prev → next) pair.
       const prevAnchorOffset = currentAnchorOffsetRef.current;
@@ -1210,7 +1514,12 @@ export function ArticleView({
         cause === "layout" &&
         article !== null &&
         currentAnchorOffsetRef.current === endPinOffset(article);
-      if (!preserveCompletion) {
+      // Issue #279 — the failure bar resizes the page, and that reflow would
+      // replace the listened position with the page's start, in the anchor
+      // and in the saved location. The bar says "Your place is saved".
+      const preserveFailedPlace = cause === "layout" && readAloudStateRef.current === "failed";
+      const preservePosition = preserveCompletion || preserveFailedPlace;
+      if (!preservePosition) {
         currentAnchorOffsetRef.current = offset;
         lastPreciseAnchorRef.current = offset;
       }
@@ -1263,8 +1572,10 @@ export function ArticleView({
       // turns save normally again. Issue #167 — a FAILED session has ended
       // (the bar keeps showing Retry), so manual navigation saves again
       // exactly as when stopped.
-      if (!preserveCompletion && !transportIsActive(readAloudStateRef.current)) {
-        recordProgress(offset);
+      if (!preservePosition && !transportIsActive(readAloudStateRef.current)) {
+        // Issue #310 — the first page shown on the way to the saved place is
+        // not where the reader is.
+        recordProgress(pendingRestoreOffsetRef.current ?? offset);
       }
       // Plan 12-06 (D12-05): mirror the committed page state (the handle reads
       // from refs, so by the time this effect-scoped callback runs the values
@@ -1331,7 +1642,9 @@ export function ArticleView({
   // (focus + boundary landing) is the effect just before the location
   // restore below.
   const flushChapterDeparture = useCallback(
-    (direction: "next" | "previous") => {
+    // "jump" (a Contents chapter choice) leaves mid-chapter: like a backward
+    // exit it flushes the real position — only a forward exit finishes.
+    (direction: "next" | "previous" | "jump") => {
       if (!article) return;
       // A deliberate forward exit finishes even a one-page chapter, whose
       // initial anchor deliberately stays 0 (opening alone is not reading).
@@ -1403,6 +1716,8 @@ export function ArticleView({
   // route's standard latest-ref pattern: the engine always calls the
   // freshest setter through the indirection ref.
   const spokenSetterRef = useRef<(range: GraphemeRange) => void>(() => {});
+  // Issue #197 — the spoken-sentence setter, through the same indirection.
+  const spokenSentenceSetterRef = useRef<(range: GraphemeRange) => void>(() => {});
 
   // Issue #40 (ADR 0001 — listening is reading): the read-aloud session.
   //   - Play starts at the reader's current canonical position (the live
@@ -1454,7 +1769,8 @@ export function ArticleView({
   } = useReadAloud(
     article,
     {
-      getStartOffset: () => currentAnchorOffsetRef.current,
+      // Issue #211 — with Block stepping on, Play starts at the current block.
+      getStartOffset: () => blockStepPlayStartRef.current() ?? currentAnchorOffsetRef.current,
       onListenProgress: (offset) => {
         // Issue #246 — the voice IS a reading move (ADR 0001): listened
         // traversal completes exactly the chapters its offset crosses. The
@@ -1467,6 +1783,7 @@ export function ArticleView({
         noteReadingMove(prevListened, offset);
       },
       onListenSpoken: (range) => spokenSetterRef.current(range),
+      onListenSpokenSentence: (range) => spokenSentenceSetterRef.current(range),
       onListenFinished: (info) => {
         if (!article) return;
         // Issue #58 — a session started inside a note read that note only:
@@ -1546,6 +1863,11 @@ export function ArticleView({
     },
   );
   readAloudStateRef.current = readAloudState;
+  // Issue #210 — listening is reading: while the voice plays, Time read
+  // counts regardless of input.
+  useEffect(() => {
+    setSessionListening(readAloudState === "playing");
+  }, [readAloudState, setSessionListening]);
   cancelReadAloudContinuationRef.current = cancelReadAloudContinuation;
   useEffect(() => {
     if (!settings.showReadAloud) stopReadAloud();
@@ -1560,9 +1882,31 @@ export function ArticleView({
     articleEl,
     surfaceRef,
     announcement: readAloudAnnouncement,
+    followLevel: readAloudFollowLevel,
+    showSpokenSentence: settings.spokenSentenceVisible ?? false,
   });
   spokenSetterRef.current = follow.updateSpokenRange;
-  const { spokenRange, reacquire: reacquireFollow } = follow;
+  spokenSentenceSetterRef.current = follow.updateSpokenSentence;
+  const { spokenMarkers, reacquire: reacquireFollow } = follow;
+
+  // Issue #211 — Block stepping (src/reader/useBlockStepping.ts): B, the
+  // step keys, the block marker, and its read-aloud coupling. A device
+  // setting; inert while the Correction view is up (articleEl is null then).
+  const blockStepping = useBlockStepping({
+    article,
+    articleEl,
+    enabled: settings.blockStepping ?? false,
+    scrollPlacement: blockStepScroll(settings.blockStepScroll),
+    setEnabled: (on) => update({ blockStepping: on }),
+    turnRef: blockStepTurnRef,
+    readAloudActive: transportIsActive(readAloudState),
+    spokenRange: follow.spokenRange,
+    seekReadAloud,
+    reacquireFollow,
+    announce: setAnnotationAnnouncement,
+  });
+  blockTargetRef.current = blockStepping.targetRef.current;
+  blockStepPlayStartRef.current = blockStepping.playStartOffset;
 
   // Issue #238 — the surface's manual-turn signal, wrapped: any real page
   // turn (keys, chevrons, swipe, an internal window crossing) supersedes
@@ -1575,9 +1919,11 @@ export function ArticleView({
     // Issue #57 — a page turn is reading on: the excursion ends and the
     // turn's commit saves normally.
     excursionRef.current = null;
+    // Issue #261 — a page turn ends the current highlight (CONTEXT.md).
+    endCurrentHighlight();
     follow.suspend();
     handoff.cancelPending();
-  }, [follow, handoff]);
+  }, [follow, handoff, endCurrentHighlight]);
 
   // Issue #239 — the transport's manual controls supersede an in-flight
   // whole-book handoff (the same newer-intent rule as the manual page turn
@@ -1631,6 +1977,12 @@ export function ArticleView({
   // prop receives the precise value.
   const captureModeSwapAnchor = useCallback(
     (preferPrecise: boolean): number => {
+      const restoring = pendingRestoreOffsetRef.current;
+      if (restoring !== null) {
+        currentAnchorOffsetRef.current = restoring;
+        lastPreciseAnchorRef.current = restoring;
+        return restoring;
+      }
       let offset = currentAnchorOffsetRef.current;
       if (preferPrecise && article && lastPreciseAnchorRef.current !== null) {
         const precise = lastPreciseAnchorRef.current;
@@ -1667,7 +2019,10 @@ export function ArticleView({
   // on anchor/article changes would replay an old buffered failure.
   const switchSessionToScrolling = useCallback(() => {
     if (!isPaginatedRef.current) return;
-    pendingModeSwapRef.current = { from: "paginated", offset: currentAnchorOffsetRef.current };
+    pendingModeSwapRef.current = {
+      from: "paginated",
+      offset: pendingRestoreOffsetRef.current ?? currentAnchorOffsetRef.current,
+    };
     setSessionModeOverride((prev) => prev ?? "scrolling");
   }, []);
   const handleContinueScrollingFromFailure = useCallback(() => {
@@ -1675,29 +2030,104 @@ export function ArticleView({
     switchSessionToScrolling();
   }, [switchSessionToScrolling]);
 
+  // Issue #257 — what the Reading mode switch carries out of the surface
+  // being left: the reader's line (the first line at the reading line
+  // under the sticky chrome in scrolling, the page's first line in pages)
+  // with its viewport top, and a selection in progress. While the reader
+  // has not moved since the last switch landed, that switch's line comes
+  // back unchanged (a round trip is exact); while the selection is the part
+  // the last switch could select, the whole carried selection goes on.
+  const captureSwitchCarry = useCallback(
+    (from: ReadingMode): { line: ReadingLine | null; selection: CarriedSelection | null } => {
+      const root = articleRef.current;
+      // Issue #310 — any line on screen before the saved place is shown is
+      // not the reader's.
+      if (!article || !root || pendingRestoreOffsetRef.current !== null) {
+        return { line: null, selection: null };
+      }
+      let selection = captureCarriedSelection(article, root);
+      const previous = carriedSelectionRef.current;
+      if (
+        selection !== null &&
+        previous !== null &&
+        selection.anchor === previous.restored.anchor &&
+        selection.focus === previous.restored.focus
+      ) {
+        selection = previous.carried;
+      }
+      const memory = swapLineMemoryRef.current;
+      const landedAt = from === "scrolling" ? window.scrollY : currentAnchorOffsetRef.current;
+      if (
+        memory !== null &&
+        memory.articleId === article.id &&
+        memory.to === from &&
+        (from === "scrolling"
+          ? Math.abs(memory.landedAt - landedAt) <= SWAP_LANDING_SLACK_PX
+          : memory.landedAt === landedAt)
+      ) {
+        return { line: memory.line, selection };
+      }
+      let lineY: number;
+      if (from === "paginated") {
+        const page = root.querySelector<HTMLElement>(".page-fragment");
+        if (!page) return { line: null, selection };
+        lineY = page.getBoundingClientRect().top;
+      } else {
+        const firstBlock = queryBlocks(root).find(
+          (el) => el.closest(".article-body-measurement") === null,
+        );
+        lineY = readingLinePx(firstBlock);
+      }
+      return { line: readingLineAt(article, root, lineY), selection };
+    },
+    [article],
+  );
+
   // Phase 4 Plan 04-04 (D4-09 + D4-10): the mode-toggle handler. Captures the
   // anchor SYNCHRONOUSLY before calling update() so the post-swap render can
   // re-anchor to the same passage. Registered on the App-provided ref so the
   // header ModeToggle button (and the M shortcut via PageTurnControls) share
   // ONE toggle path with ONE anchor capture.
+  // The text held in view while pages prepare (modeSwitchHold.ts).
+  const releaseHoldRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => releaseHoldRef.current?.(), []);
   const handleToggleMode = useCallback(() => {
     // Issue #70 — the Correction view is not a reading mode: the toggle is
     // inert while it is up (leaving returns to the mode the reader came from).
-    if (correctionActiveRef.current) return;
+    // Issue #234 — so are Printed pages.
+    if (correctionActiveRef.current || printedActiveRef.current) return;
     // A mode change supersedes the handoff even if arrival already consumed
     // its intent and is still waiting for pagination to become available.
     handoff.cancelPending();
     // Capture BEFORE the mode swap re-renders (Pitfall 7). currentAnchor
     // OffsetRef is kept fresh by the scroll listener / onAnchorChange above.
     const currentEffective = sessionModeOverride ?? settings.readingMode;
-    const offset = captureModeSwapAnchor(currentEffective === "scrolling");
+    let offset = captureModeSwapAnchor(currentEffective === "scrolling");
+    // Issue #257 — read the reader's line and any selection in progress
+    // from the surface being left, before it unmounts.
+    const { line, selection } = captureSwitchCarry(currentEffective);
+    if (currentEffective === "scrolling") {
+      // Pages open on the page holding the end the reader was last
+      // extending, else the page holding the reader's line.
+      const target = selection?.focus ?? line?.offset;
+      if (target !== undefined) {
+        offset = target;
+        currentAnchorOffsetRef.current = target;
+      }
+      releaseHoldRef.current?.();
+      releaseHoldRef.current = articleRef.current ? holdReadingInView(articleRef.current) : null;
+    }
     // The swap's own scrolls (the surface change, then the anchor landing)
     // are not reader scrolls: they must neither read as a reading move nor
-    // end a footnote excursion (issue #57 — the excursion survives a toggle).
+    // end a footnote excursion (issue #57 — the excursion survives a toggle)
+    // nor save a position (issue #257).
     markProgrammaticScroll();
+    swapSaveHoldRef.current = { until: performance.now() + SWAP_SAVE_HOLD_MS, landedScrollY: null };
     pendingModeSwapRef.current = {
       from: currentEffective,
       offset,
+      line,
+      selection,
     };
     if (sessionModeOverride !== null) {
       // Reader is in a session-overridden fallback mode and toggling back to
@@ -1727,18 +2157,9 @@ export function ArticleView({
     update,
     handoff,
     captureModeSwapAnchor,
+    captureSwitchCarry,
     markProgrammaticScroll,
   ]);
-
-  // Register the handler on the App-provided ref. Updated every render so the
-  // closure always sees the latest settings.readingMode; cleared on unmount
-  // so App falls back to the plain-preference-flip path.
-  useEffect(() => {
-    modeToggleHandlerRef.current = handleToggleMode;
-    return () => {
-      modeToggleHandlerRef.current = null;
-    };
-  }, [handleToggleMode, modeToggleHandlerRef]);
 
   // Plan 04-09 (PAGE-01 M-toggle round-trip fix): register the M shortcut
   // GLOBALLY on window in BOTH paginated and scrolling modes. Prior to this
@@ -1776,7 +2197,7 @@ export function ArticleView({
   useEffect(() => {
     if (!article || !articleEl) return;
     const onKey = (event: KeyboardEvent) => {
-      if (isFormField(event.target)) return;
+      if (shortcutIsTaken(event)) return;
       if (event.key === "m" || event.key === "M") {
         handleToggleModeRef.current();
       }
@@ -1786,6 +2207,61 @@ export function ArticleView({
       window.removeEventListener("keydown", onKey);
     };
   }, [article, articleEl]);
+
+  // Issue #195 — Full-page reading (src/reader/useFullPageReading.ts). The
+  // header leaving (and the fullscreen viewport) changes the page budget, so
+  // entering and leaving keep the passage like the reading-mode toggle
+  // (D4-10): the anchor is captured BEFORE the header changes. Paged
+  // reading repaginates on the viewport resize, and PaginatedSurface's
+  // D4-11 intent anchor keeps the passage; scrolling reading lands the
+  // captured passage after the commit (the paginated→scrolling apply).
+  const pendingFullPageAnchorRef = useRef<number | null>(null);
+  const fullPage = useFullPageReading({
+    enabled: article !== null,
+    onBeforeChange: (entering) => {
+      handoff.cancelPending();
+      // The Contents dropdown hangs from the header; it closes with it.
+      const toc = tocPanelRef.current;
+      if (entering && toc?.matches(":popover-open")) toc.hidePopover();
+      pendingFullPageAnchorRef.current = captureModeSwapAnchor(!isPaginatedRef.current);
+      markProgrammaticScroll();
+    },
+  });
+  const fullPageActive = fullPage.active;
+  useEffect(() => {
+    const offset = pendingFullPageAnchorRef.current;
+    pendingFullPageAnchorRef.current = null;
+    if (offset === null || isPaginatedRef.current || correctionActiveRef.current) return;
+    if (!article || !articleRef.current) return;
+    const rafId = requestAnimationFrame(() => {
+      if (!articleRef.current) return;
+      jumpProgrammatically(article, offset, {
+        mode: "scrolling",
+        surface: null,
+        blocks: queryBlocks(articleRef.current),
+        endLanding: true,
+      });
+    });
+    return () => cancelAnimationFrame(rafId);
+    // The flip alone drives the landing; article and the jump are read as
+    // they stand at that moment (an article swap ends the mode anyway).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullPageActive]);
+  // Leaving by the ✕ unmounts it: focus that sat on it returns to the
+  // reader bar's Full page button (on phones, the bar's overflow disclosure
+  // that holds it), never <body>.
+  // The button may return a beat later (after the fullscreen exit lands),
+  // so the focus move waits for the flip.
+  const refocusFullPageToggleRef = useRef(false);
+  const leaveFullPageFromExit = () => {
+    refocusFullPageToggleRef.current = document.activeElement?.closest(".full-page-exit") != null;
+    fullPage.leave();
+  };
+  useEffect(() => {
+    if (fullPageActive || !refocusFullPageToggleRef.current) return;
+    refocusFullPageToggleRef.current = false;
+    focusBandControl(".full-page-toggle");
+  }, [fullPageActive]);
 
   // Spec #68 / issues #70, #71 — the Correction view renders the correction
   // engine's view model (every block, hidden ones marked), whose offset maps
@@ -1845,7 +2321,7 @@ export function ArticleView({
   // leaving captures the focused or top-visible passage in the view and
   // makes it the reading position in the mode the reader came from.
   const handleToggleCorrectionView = useCallback(() => {
-    if (!article || !correctionModel) return;
+    if (!article || !correctionModel || printedActiveRef.current) return;
     if (correctionEntry === null) {
       handoff.cancelPending();
       const offset = captureModeSwapAnchor(effectiveMode === "scrolling");
@@ -1899,17 +2375,134 @@ export function ArticleView({
     setCorrectionLanding,
   ]);
 
+  // ── Printed pages (issue #234, ADR 0027) ─────────────────────────────
+  // Offered while printed pages are on: a standalone PDF article's own
+  // choice, or a PDF book's for every chapter. The kept file belongs to the
+  // article or to the book.
+  const printedOwner = useMemo<PrintedPagesOwner | null>(() => {
+    if (!originalArticle) return null;
+    const meta = originalArticle.ingestionMeta;
+    if (meta?.bookId !== undefined) {
+      return chapterContext?.book.printedPages === true &&
+        chapterContext.book.source === "pdf-upload"
+        ? { kind: "book", bookId: meta.bookId }
+        : null;
+    }
+    return originalArticle.printedPages === true && meta?.source === "pdf"
+      ? { kind: "article", articleId: originalArticle.id }
+      : null;
+  }, [originalArticle, chapterContext]);
+  // The page each block of the text being read starts on (null without
+  // page evidence: the article opens at the first page).
+  const printedPages = useMemo(
+    () =>
+      article && originalArticle
+        ? shownBlockPages(article, originalArticle, originalArticle.ingestionMeta?.blockPages)
+        : null,
+    [article, originalArticle],
+  );
+  // Enter / leave — the Correction view's discipline: entry carries the
+  // reading position in; leaving makes the printed page's place the
+  // reading position in the mode the reader came from. Each article
+  // remembers the view it was last read in.
+  const handleTogglePrintedPages = useCallback(
+    (entryOffset?: number) => {
+      if (!article || correctionActiveRef.current) return;
+      if (printedEntry === null) {
+        if (printedOwner === null) return;
+        handoff.cancelPending();
+        const offset = entryOffset ?? captureModeSwapAnchor(effectiveMode === "scrolling");
+        // Read-aloud stays in the reading modes: it pauses on entry.
+        if (readAloudState === "playing" || readAloudContinuationPending) {
+          pauseOrResumeReadAloud();
+        }
+        markProgrammaticScroll();
+        saveLocationNow(offset);
+        setPrintedEntry({ from: effectiveMode, offset });
+        setPrintedAnnouncement("Printed pages.");
+        void saveLastView(article.id, "printed-pages");
+        return;
+      }
+      const offset = printedViewRef.current?.captureOffset() ?? printedEntry.offset;
+      const active = document.activeElement;
+      const refocus =
+        active === null || active === document.body || active.closest(".printed-pages") !== null;
+      currentAnchorOffsetRef.current = offset;
+      lastPreciseAnchorRef.current = offset;
+      pendingCorrectionExitRef.current = { offset, refocus, focus: ".printed-pages-toggle" };
+      markProgrammaticScroll();
+      setPrintedEntry(null);
+      setPrintedNotShown(null);
+      setPrintedAnnouncement(
+        printedEntry.from === "paginated" ? "Back to paged reading." : "Back to scrolling reading.",
+      );
+      void saveLastView(article.id, "text");
+    },
+    [
+      article,
+      printedEntry,
+      printedOwner,
+      handoff,
+      captureModeSwapAnchor,
+      effectiveMode,
+      readAloudState,
+      readAloudContinuationPending,
+      pauseOrResumeReadAloud,
+      markProgrammaticScroll,
+      saveLocationNow,
+    ],
+  );
+  // An article last read in printed pages opens in them, once per arrival,
+  // at the saved reading position (read here: the reading surface's own
+  // restore may not have landed yet).
+  const printedOpenedForRef = useRef<string | null>(null);
+  const togglePrintedRef = useRef(handleTogglePrintedPages);
+  togglePrintedRef.current = handleTogglePrintedPages;
   useEffect(() => {
-    if (!correctionToggleHandlerRef) return;
-    correctionToggleHandlerRef.current = handleToggleCorrectionView;
+    if (status !== "ready" || !article || !originalArticle || printedOwner === null) return;
+    const id = originalArticle.id;
+    if (printedOpenedForRef.current === id) return;
+    if (originalArticle.lastView !== "printed-pages") {
+      printedOpenedForRef.current = id;
+      return;
+    }
+    let cancelled = false;
+    void loadLocation(article.id, textStamp(article).revision).then((stored) => {
+      if (cancelled || printedActiveRef.current || printedOpenedForRef.current === id) return;
+      printedOpenedForRef.current = id;
+      togglePrintedRef.current(
+        stored.ok && stored.location
+          ? storedOffsetInShown(stored.location, originalArticle, corrections)
+          : 0,
+      );
+    });
     return () => {
-      correctionToggleHandlerRef.current = null;
+      cancelled = true;
     };
-  }, [handleToggleCorrectionView, correctionToggleHandlerRef]);
-  useEffect(() => {
-    onCorrectionViewChange?.(correctionEntry !== null);
-  }, [correctionEntry, onCorrectionViewChange]);
-  useEffect(() => () => onCorrectionViewChange?.(false), [onCorrectionViewChange]);
+  }, [status, article, originalArticle, printedOwner, corrections]);
+  // A page turn is a reading move: the page's place is the saved position.
+  const handlePrintedPlaceChange = useCallback(
+    (offset: number) => {
+      currentAnchorOffsetRef.current = offset;
+      lastPreciseAnchorRef.current = offset;
+      saveLocationNow(offset);
+    },
+    [saveLocationNow],
+  );
+
+  // The reader bar's Read aloud tool: the entry the floating idle button used to
+  // be. It starts a session when none exists and stops the one that does;
+  // the transport bar mounts only while a session runs.
+  const readAloudSessionActive = readAloudState !== "stopped" || readAloudContinuationPending;
+  const readAloudEntry: "hidden" | "idle" | "active" =
+    settings.showReadAloud &&
+    speechSynthesisAvailable() &&
+    correctionEntry === null &&
+    printedEntry === null
+      ? readAloudSessionActive
+        ? "active"
+        : "idle"
+      : "hidden";
   // The C shortcut: registered whenever an article is open (the reading
   // <article> is unmounted while the view is up, so it cannot depend on
   // articleEl the way M does). Plain C only — Ctrl/Cmd+C stays copy — and
@@ -1920,7 +2513,7 @@ export function ArticleView({
     if (!article) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isFormField(event.target)) return;
+      if (shortcutIsTaken(event)) return;
       if (event.key === "c" || event.key === "C") {
         handleToggleCorrectionViewRef.current();
       }
@@ -1928,15 +2521,46 @@ export function ArticleView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [article]);
+  // Issue #169 — the D shortcut flips the appearance between Light and Dark
+  // (keeping the theme). From "Match system" it pins the opposite of what
+  // shows now — the reader asked for the other version. Plain D only, never
+  // from form fields or dialogs (the isFormField contract); colors swap,
+  // nothing reflows, so the reading position holds. Announced politely.
+  const [appearanceAnnouncement, setAppearanceAnnouncement] = useState("");
+  const flipAppearanceRef = useRef(() => {});
+  flipAppearanceRef.current = () => {
+    const next = flippedAppearance(resolvedAppearance);
+    update({ appearance: next });
+    setAppearanceAnnouncement(next === "dark" ? "Dark appearance." : "Light appearance.");
+  };
+  useEffect(() => {
+    if (!article) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (shortcutIsTaken(event)) return;
+      if (event.key === "d" || event.key === "D") flipAppearanceRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [article]);
   // The leave landing, once the reading <article> is back. Paged reading
   // lands through PaginatedSurface's initialAnchorOffset (seeded from
   // currentAnchorOffsetRef above); scrolling reading jumps here. Focus that
-  // was inside the view returns to the header toggle, never <body>.
+  // was inside the view returns to the header toggle, never <body> — and
+  // when the toggle is opt-out (hidden once the view is down: the reader
+  // came in by C), to the reading-mode toggle, the mode they returned to.
   useEffect(() => {
     const exit = pendingCorrectionExitRef.current;
-    if (!exit || correctionEntry !== null || !article || !articleEl) return;
+    if (!exit || correctionEntry !== null || printedEntry !== null || !article || !articleEl) {
+      return;
+    }
     if (exit.refocus) {
-      document.querySelector<HTMLElement>(".correction-toggle")?.focus({ preventScroll: true });
+      focusBandControl(
+        exit.focus ??
+          (document.querySelector(".reader-bar .correction-toggle")
+            ? ".correction-toggle"
+            : ".mode-toggle:not(.correction-toggle)"),
+      );
     }
     if (isPaginated) {
       pendingCorrectionExitRef.current = null;
@@ -1953,7 +2577,7 @@ export function ArticleView({
       });
     });
     return () => cancelAnimationFrame(rafId);
-  }, [correctionEntry, article, articleEl, isPaginated, jumpProgrammatically]);
+  }, [correctionEntry, printedEntry, article, articleEl, isPaginated, jumpProgrammatically]);
 
   // Delegated passage activation opens the unified annotation panel. Keep
   // InlineRenderer presentational and omit the hidden measurement surface.
@@ -1967,7 +2591,7 @@ export function ArticleView({
       const id = mark.getAttribute("data-highlight-id");
       const api = highlightApiRef.current;
       if (id && api) {
-        // Keyboard activation (Enter/Space — useSelectionToolbar) passes
+        // Keyboard activation (Enter — useSelectionToolbar) passes
         // focus:true so the controls take focus; the pointer path leaves
         // focus where the browser put it (the mark).
         api.setControlsFor({ id, rect: mark.getBoundingClientRect(), focus: false });
@@ -2003,7 +2627,7 @@ export function ArticleView({
         registered = true;
         return; // the registration sync — never a move
       }
-      if (performance.now() < programmaticScrollUntilRef.current) {
+      if (navigationScrollGate.isArmed()) {
         // A native Home/End glide can outlive the initial suppression
         // interval. Keep the entire navigation stream non-reading until
         // it is quiet, or a fresh reading input explicitly interrupts it.
@@ -2054,11 +2678,11 @@ export function ArticleView({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "End" || event.key === "Home") markProgrammaticScroll();
       else if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", " "].includes(event.key)) {
-        programmaticScrollUntilRef.current = 0;
+        navigationScrollGate.release();
       }
     };
     const onReadingInput = () => {
-      programmaticScrollUntilRef.current = 0;
+      navigationScrollGate.release();
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("wheel", onReadingInput, { passive: true });
@@ -2185,33 +2809,21 @@ export function ArticleView({
   // session-override fallback flip (which does NOT change settings.readingMode)
   // still triggers the paginated→scrolling re-anchor.
   const prevEffectiveModeRef = useRef(effectiveMode);
-  useEffect(() => {
+  // Layout phase (issue #257 follow-up): the arrival is handed over before
+  // the browser paints the other surface, so the scrolling landing below
+  // can run in the same frame — never a painted frame at the work's start.
+  useLayoutEffect(() => {
     const prev = prevEffectiveModeRef.current;
     prevEffectiveModeRef.current = effectiveMode;
     const swap = pendingModeSwapRef.current;
     if (!swap || prev === effectiveMode) return;
     pendingModeSwapRef.current = null;
-    // Only the paginated→scrolling path needs a post-commit apply here — the
-    // scrolling→paginated path is handled by PaginatedSurface's
-    // initialAnchorOffset prop (read at mount from currentAnchorOffsetRef).
-    if (swap.from === "paginated" && effectiveMode === "scrolling") {
-      if (swap.offset > 0 && article && articleRef.current) {
-        const rafId = requestAnimationFrame(() => {
-          if (!articleRef.current || !article) return;
-          // endLanding = the 260908-oht end-landing (Issue #2): a captured
-          // offset at the article total (the final-page pin) lands at the
-          // absolute document bottom so the first scroll-save re-pins total.
-          jumpProgrammatically(article, swap.offset, {
-            mode: "scrolling",
-            surface: null,
-            blocks: queryBlocks(articleRef.current),
-            endLanding: true,
-          });
-        });
-        return () => cancelAnimationFrame(rafId);
-      }
-    }
-  }, [effectiveMode, article, jumpProgrammatically]);
+    // Issue #257 — the arrival (below) waits until the other surface is
+    // ready. The scrolling→paginated passage itself is handled by
+    // PaginatedSurface's initialAnchorOffset prop (read at mount from
+    // currentAnchorOffsetRef).
+    swapArrivalRef.current = { ...swap, to: effectiveMode };
+  }, [effectiveMode]);
 
   // Issue #10 — the parent no longer measures paginated geometry. The
   // .page-viewport content-box height and the article-top metadata spot's
@@ -2232,9 +2844,215 @@ export function ArticleView({
   const paginatedActive =
     isPaginated && (windowedPagination || trustedView !== null) && articleEl !== null;
   const PaginationSurface = windowedPagination ? WindowedPaginatedSurface : PaginatedSurface;
+  // Issue #206 — the page indicator's progress measure: the per-device
+  // choice, the open chapter's place in its book, and the book progress at
+  // the committed page's anchor — the same algebra (bookTextProgress) the
+  // library's book progress runs over the saved locations, with the open
+  // chapter's live position standing in for its saved one.
+  const { measure: storedProgressMeasure, onMeasureChange: chooseProgressMeasure } =
+    useProgressMeasureChoice();
+  const indicatorBook = chapterContext?.book ?? null;
+  const indicatorArticleId = article?.id ?? null;
+  const latestLocations = snapshot.latestLocationByArticleId;
+  const chapterTotals = snapshot.totalsByArticleId;
+  const progressMeasure = useMemo<PageIndicatorMeasure>(() => {
+    if (indicatorBook === null || indicatorArticleId === null) {
+      return { measure: storedProgressMeasure, onMeasureChange: chooseProgressMeasure };
+    }
+    const chapterIds = indicatorBook.chapterArticleIds;
+    return {
+      measure: storedProgressMeasure,
+      onMeasureChange: chooseProgressMeasure,
+      chapter: {
+        ordinal: chapterOrdinal(indicatorBook, indicatorArticleId),
+        total: chapterIds.length,
+      },
+      bookProgressAt: (anchorOffset: number) =>
+        bookTextProgress(
+          chapterIds,
+          (id) =>
+            id === indicatorArticleId ? anchorOffset : latestLocations.get(id)?.graphemeOffset,
+          (id) => chapterTotals.get(id),
+          indicatorArticleId,
+        ),
+    };
+  }, [
+    indicatorBook,
+    indicatorArticleId,
+    storedProgressMeasure,
+    chooseProgressMeasure,
+    latestLocations,
+    chapterTotals,
+  ]);
+  // Issue #205 — the mounted surface reports when its chapter is prepared
+  // (pages laid out and checked up front, or the ceiling passed); until
+  // then the page stays covered by the loading state.
+  const [surfacePrepared, setSurfacePrepared] = useState(false);
   useEffect(() => {
-    if (!paginatedActive) setPageState(null);
+    if (!paginatedActive) {
+      setPageState(null);
+      setSurfacePrepared(false);
+    }
   }, [paginatedActive]);
+
+  // The held text goes in the commit that shows the page, before it paints,
+  // or at once when the switch ends up anywhere but on pages.
+  useLayoutEffect(() => {
+    if (effectiveMode === "paginated" && !surfacePrepared) return;
+    releaseHoldRef.current?.();
+    releaseHoldRef.current = null;
+  }, [effectiveMode, surfacePrepared, articleId]);
+
+  // Issue #257 follow-up — into scrolling, the passage and the reader's line
+  // land in the layout phase of the commit that mounts the scrolling body,
+  // before it is painted. Waiting for the page state's reset (a passive
+  // effect) and a frame painted the scrolling body at the work's start for
+  // a moment first — long works visibly jumped to the beginning.
+  const landScrollingArrival = useCallback(
+    (arrival: SwapArrival, root: HTMLElement): boolean => {
+      if (!article) return false;
+      const blocks = queryBlocks(root);
+      if (blocks.length === 0) return false;
+      const line = arrival.line ?? null;
+      if (line !== null || arrival.offset > 0) {
+        jumpProgrammatically(article, line?.offset ?? arrival.offset, {
+          mode: "scrolling",
+          surface: null,
+          blocks,
+          endLanding: line === null,
+        });
+      }
+      if (line !== null) {
+        const top = lineTopAt(article, root, line.offset);
+        if (top !== null && top !== line.y) {
+          window.scrollBy({ top: top - line.y, behavior: "instant" });
+        }
+      } else if (arrival.offset > 0) {
+        // Issue #310 — no line came along (nothing of the reader's was on
+        // screen yet): the passage just landed is the line to switch back to.
+        const top = lineTopAt(article, root, arrival.offset);
+        if (top !== null) arrival.landedLine = { offset: arrival.offset, y: top };
+      }
+      pendingRestoreOffsetRef.current = null; // shown, in scrolling
+      swapSaveHoldRef.current = { until: 0, landedScrollY: window.scrollY };
+      arrival.landedScrollY = window.scrollY;
+      return true;
+    },
+    [article, jumpProgrammatically],
+  );
+  useLayoutEffect(() => {
+    const arrival = swapArrivalRef.current;
+    if (!arrival || arrival.landedScrollY !== undefined || arrival.to !== "scrolling") return;
+    if (effectiveMode !== "scrolling" || paginatedActive) return;
+    const root = articleRef.current;
+    if (root) landScrollingArrival(arrival, root);
+  }, [effectiveMode, paginatedActive, landScrollingArrival]);
+
+  // The Reading mode switch's arrival (D4-10 + issue #257), once the other
+  // surface is ready: scrolling once the page state is gone (the selection
+  // toolbar's surface reset has run), pages once the surface has prepared
+  // its pages. rAF-deferred so the blocks are positioned before the query.
+  //   - into scrolling: land the passage through jumpToOffset (Issue #5 —
+  //     the ONE jump tail), then move the reader's line to the height it
+  //     had, as far as the document lets the window scroll. Without a line
+  //     the passage lands at the top (the 260908-oht end landing for an
+  //     offset at the article total).
+  //   - both: select the carried selection again; the selection toolbar
+  //     comes back on it through its own selectionchange path.
+  // Silent and instant either way (A11Y-06: never a smooth scroll).
+  useEffect(() => {
+    const arrival = swapArrivalRef.current;
+    if (!arrival || !article) return;
+    if (arrival.to !== effectiveMode) {
+      swapArrivalRef.current = null; // superseded by a later switch
+      return;
+    }
+    const ready =
+      arrival.to === "scrolling"
+        ? pageState === null
+        : paginatedActive && surfacePrepared && pageState !== null;
+    if (!ready) return;
+    const rafId = requestAnimationFrame(() => {
+      const root = articleRef.current;
+      if (swapArrivalRef.current !== arrival || !root) return;
+      swapArrivalRef.current = null;
+      if (arrival.to === "scrolling") {
+        // Normally landed already in the layout phase; this is the fallback
+        // for a body that had no blocks at that commit.
+        if (arrival.landedScrollY === undefined) landScrollingArrival(arrival, root);
+      } else {
+        swapSaveHoldRef.current = { until: 0, landedScrollY: null };
+      }
+      const line = arrival.line ?? arrival.landedLine ?? null;
+      swapLineMemoryRef.current =
+        line === null
+          ? null
+          : {
+              articleId: article.id,
+              to: arrival.to,
+              line,
+              landedAt:
+                arrival.to === "scrolling"
+                  ? (arrival.landedScrollY ?? window.scrollY)
+                  : currentAnchorOffsetRef.current,
+            };
+      const carried = arrival.selection ?? null;
+      const restored = carried === null ? null : restoreCarriedSelection(article, root, carried);
+      carriedSelectionRef.current =
+        carried !== null && restored !== null ? { carried, restored } : null;
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [article, effectiveMode, pageState, paginatedActive, surfacePrepared, landScrollingArrival]);
+  // Issue #205 — the next chapter is prepared ahead from the last pages of
+  // this one (read in idle time, its first pages measured offscreen), so the
+  // turn past the chapter's end usually shows no loading state.
+  const chapterPrefetch = useChapterPrefetch({
+    original: originalArticle,
+    corrections,
+    prevId: chapterContext?.prevId,
+    nextId: assignment === null ? chapterContext?.nextId : undefined,
+    nearEnd: nearChapterEnd(pageState),
+    enabled: paginatedActive && windowedPagination && assignment === null,
+    settings,
+  });
+  const takePreparedChapter = chapterPrefetch.take;
+  // Issue #205 — the loading card. The open is busy while the article loads
+  // and, in paginated mode, until the surface has prepared the chapter. The
+  // card appears only after a short delay and, once up, stays a minimum
+  // time (useLoadingCard); its wording and the place it was first drawn
+  // ("route" = the loading screen, "surface" = over the page) are captured
+  // when it appears, so the one polite announcement is never repeated when
+  // the loading screen hands over to the reading surface.
+  const loadingBusy =
+    status === "loading" ||
+    (status === "ready" &&
+      isPaginated &&
+      correctionEntry === null &&
+      printedEntry === null &&
+      !surfacePrepared);
+  const loadingContext = useMemo<{ label: LoadingLabel; where: "route" | "surface" }>(
+    () => ({
+      label: loadingLabel(articleId, libraryStatus === "ready" ? snapshot : null),
+      where: status === "loading" ? "route" : "surface",
+    }),
+    [articleId, libraryStatus, snapshot, status],
+  );
+  const loadingCard = useLoadingCard(loadingBusy, articleId, loadingContext);
+  // Issue #280 — ONE element for the whole open. The loading screen and the
+  // reading surface are separate trees, so a card drawn inside each was torn
+  // down at the handover and drawn again: it faded in from nothing a second
+  // time, at another height. Both returns below render this same keyed
+  // element beside their <main>, so React keeps it (and its animations)
+  // across the handover; .reader-loading-overlay keeps it in one place.
+  const loadingCardView =
+    loadingCard !== null &&
+    status !== "error" &&
+    correctionEntry === null &&
+    printedEntry === null ? (
+      <div key="loading-card" className="reader-loading-overlay">
+        <LoadingCard text={loadingCard.label.text} />
+      </div>
+    ) : null;
 
   // Phase 4 Plan 04-05 (PAGE-04 + PAGE-09 — DiagnosticBus subscription) +
   // issue #240: subscribe to the SAME DiagnosticBus instance threaded from
@@ -2287,6 +3105,7 @@ export function ArticleView({
     handoff.supersede(articleId);
     setStatus("loading");
     setArticle(null);
+    setSavedDetails(null);
     // Reset restore state on article swap so a stale marker from the
     // previous article doesn't flash before the new article's restore runs.
     setRestorationMarker(null);
@@ -2302,6 +3121,9 @@ export function ArticleView({
     // Issue #70 — the Correction view belongs to the article it was entered on.
     setCorrectionEntry(null);
     setCorrections(NO_CORRECTIONS);
+    // Issue #234 — so do Printed pages.
+    setPrintedEntry(null);
+    setPrintedNotShown(null);
     pendingCorrectionExitRef.current = null;
     // Phase 5 Plan 05-02: reset annotation state on article swap so a stale
     // announcement from the previous article doesn't flash. The selection-
@@ -2309,6 +3131,7 @@ export function ArticleView({
     // on the [article] transition (Issue #9).
     setAnnotationAnnouncement(null);
     highlightApiRef.current = null;
+    handleHighlightCounts(0, 0);
     // Phase 5 Plan 05-04: reset the one-time unresolved-announce guard so
     // the new article's eager batch-resolve can fire its own "{N} couldn't
     // be relocated." announce if it has unresolved highlights.
@@ -2318,6 +3141,7 @@ export function ArticleView({
     // chapter-context state resets are structurally impossible (a swap
     // recomputes from the new article; no stale book line / nav can flash).
     setPageState(null);
+    setSurfacePrepared(false);
     // Issue #10: the metadata-spot reserve is owned by PaginatedSurface now
     // (measured once per surface mount) — no parent-side reserve state to
     // reset on article swap.
@@ -2330,10 +3154,21 @@ export function ArticleView({
     // behavior every library open already gets.
     currentAnchorOffsetRef.current = 0;
     lastPreciseAnchorRef.current = null;
+    pendingRestoreOffsetRef.current = null;
     // Issue #244 — a pending continue-the-work landing belongs to the
     // article it was issued in: an article swap abandons it.
     pendingContinueOffsetRef.current = null;
     setStarterRemoved(false);
+    // Issue #205 — a chapter kept or prepared ahead opens without a read.
+    const prepared = articleId === STARTER_ARTICLE_ID ? undefined : takePreparedChapter(articleId);
+    if (prepared) {
+      setCorrections(prepared.corrections);
+      setArticle(prepared.original);
+      setStatus("ready");
+      return () => {
+        cancelled = true;
+      };
+    }
     Promise.all([
       openArticle(articleId),
       articleId === STARTER_ARTICLE_ID ? isStarterRemoved() : Promise.resolve(false),
@@ -2360,7 +3195,8 @@ export function ArticleView({
     return () => {
       cancelled = true;
     };
-  }, [articleId, articleReload, handoff]);
+    // takePreparedChapter is stable (one cache per reader).
+  }, [articleId, articleReload, handleHighlightCounts, handoff, takePreparedChapter]);
 
   // Plan 14-03 Task 2 (D14-02/D14-06/D14-07 — Pitfall 8) — the
   // per-destination title effect, keyed on ALL THREE truth inputs so
@@ -2387,17 +3223,18 @@ export function ArticleView({
       // D14-07 — the combined content portion; the helper truncates the
       // COMBINED chapter—book string at 64 chars and appends the suffix
       // (mirrors the D12-08 reader context line's shape). Plan 17-03: the
-      // ARTICLE half is the effective (reader-owned) title; the BOOK half
-      // stays chapterContext.book.title byte-identical (books are not
-      // overridable — D17-05).
-      setDocumentTitle(`${effectiveTitle(article)} — ${chapterContext.book.title}`);
+      // ARTICLE half is the effective (reader-owned) title; the BOOK half is
+      // the book's effective title (issue #220 — books gained overrides).
+      setDocumentTitle(
+        `${effectiveTitle(shown ?? article)} — ${effectiveBookTitle(chapterContext.book)}`,
+      );
     } else {
       // Standalone article OR missing/corrupt book row (the tolerant
       // lookup returned null) — the effective title (Plan 17-03: the
       // override is the one name; canonical is the fallback).
-      setDocumentTitle(effectiveTitle(article));
+      setDocumentTitle(effectiveTitle(shown ?? article));
     }
-  }, [article, chapterContext, status, starterRemoved]);
+  }, [article, shown, chapterContext, status, starterRemoved]);
 
   // Plan 14-03 Task 3 (D14-01/D14-06) — the two route-change h1 focus
   // targets (tabindex=-1 pattern; texts and levels byte-stable).
@@ -2437,14 +3274,15 @@ export function ArticleView({
   // cap (T-10-03c — a never-settling pagination/annotation load cannot
   // spin forever; calm no-op).
   useEffect(() => {
-    if (!jumpHighlightId) return; // normal open — no jump, restore runs
+    const jumpId = jumpHighlightId ?? jumpBookmarkId;
+    if (jumpId === undefined) return; // normal open — no jump, restore runs
     handoff.cancelPending();
     // Claim pending BEFORE the early returns so the restore effect
     // (declared below) can never start racing the jump while the article
     // is still loading.
     jumpPendingRef.current = true;
     if (!article) return; // settle (a) not reached yet
-    const jumpKey = `${article.id}::${jumpHighlightId}`;
+    const jumpKey = `${article.id}::${jumpId}`;
     if (jumpConsumedRef.current === jumpKey) {
       // Already consumed within this mount — release the restore
       // suppression; later real navigation restores normally.
@@ -2476,18 +3314,21 @@ export function ArticleView({
       // useAnnotationState). [] = not loaded yet (keep waiting); non-empty
       // means the load completed, so an absent entry is terminal (Pitfall
       // 4 — deleted in another tab / hand-typed garbage → calm no-op).
-      const api = highlightApiRef.current;
-      const highlights = api?.highlights ?? [];
-      const resolved = highlights.find((h) => h.record.id === jumpHighlightId);
-      const position = resolved?.resolvedPosition ?? null;
-      if (resolved && !position) {
-        // Loaded and unresolved — terminal calm no-op (Pitfall 4; the
-        // drawer precedent disables jumps for uncertain anchors).
-        finish();
-        return;
-      }
-      if (highlights.length > 0 && !resolved) {
-        // Loaded and the id is not among the rows — terminal calm no-op.
+      const target = (): { loaded: boolean; start: number | null } => {
+        if (jumpHighlightId === undefined) {
+          const { bookmarks, loadedFor } = bookmarksRef.current;
+          const marked = bookmarks.find((b) => b.record.id === jumpBookmarkId);
+          return { loaded: loadedFor === article.id, start: marked?.stop?.start ?? null };
+        }
+        const highlights = highlightApiRef.current?.highlights ?? [];
+        const resolved = highlights.find((h) => h.record.id === jumpHighlightId);
+        return { loaded: highlights.length > 0, start: resolved?.resolvedPosition?.start ?? null };
+      };
+      const { loaded, start } = target();
+      if (loaded && start === null) {
+        // Loaded, and either not among the rows or not found in the text —
+        // terminal calm no-op (Pitfall 4; the drawer precedent disables
+        // jumps for uncertain anchors).
         finish();
         return;
       }
@@ -2501,8 +3342,8 @@ export function ArticleView({
         requestAnimationFrame(attempt);
         return;
       }
-      if (!resolved || !position || !articleRef.current) {
-        // Highlight rows still loading (empty array), or the article DOM
+      if (start === null || !articleRef.current) {
+        // The rows still loading, or the article DOM
         // not yet committed — keep waiting under the same cap.
         if (performance.now() - startedAt >= RETRY_CAP_MS) {
           finish();
@@ -2516,13 +3357,18 @@ export function ArticleView({
       // branch, target resolution, and the D4-07 settle guard); highlight
       // jumps land the mark mid-viewport and focus it after settle. ──
       const articleEl = articleRef.current;
-      jumpProgrammatically(article, position.start, {
+      jumpProgrammatically(article, start, {
         mode: isPaginated ? "paginated" : "scrolling",
         surface: surfaceRef.current,
         blocks: articleEl ? queryBlocks(articleEl) : [],
         scrollAlignment: "center",
         onSettled: () => {
+          if (jumpHighlightId === undefined) {
+            arriveAtBookmarkRef.current(jumpId, true);
+            return;
+          }
           document.getElementById(`hl-${jumpHighlightId}`)?.focus();
+          setCurrentHighlightId(jumpHighlightId);
         },
       });
 
@@ -2534,7 +3380,7 @@ export function ArticleView({
     return () => {
       cancelled = true;
     };
-  }, [article, jumpHighlightId, isPaginated, handoff, jumpProgrammatically]);
+  }, [article, jumpHighlightId, jumpBookmarkId, isPaginated, handoff, jumpProgrammatically]);
 
   // ── Issue #238: the book-handoff ARRIVAL effect ──
   // Declared BEFORE the location-restore effect (same-commit ordering —
@@ -2780,9 +3626,11 @@ export function ArticleView({
     assignment === null
       ? null
       : assignment.kind === "whole"
-        ? (chapterContext?.book.title ?? null)
+        ? chapterContext !== null
+          ? effectiveBookTitle(chapterContext.book)
+          : null
         : article !== null
-          ? effectiveTitle(article)
+          ? effectiveTitle(shown ?? article)
           : null;
   const handleContinueWork = useCallback(() => {
     if (article === null) return;
@@ -3075,17 +3923,32 @@ export function ArticleView({
         if (isPaginatedRef.current) {
           const RETRY_CAP_MS = 5000; // the deep-link template's cap
           const startedAt = performance.now();
+          pendingRestoreOffsetRef.current = loc.graphemeOffset;
           const attemptPaginatedRestore = () => {
             if (cancelled) return;
-            // The mode flipped mid-retry (settings hydration landed on
-            // scrolling, or the reader toggled): stop — the D4-10 mode-swap
-            // anchor already owns the passage, and a marker here would
-            // claim a restore that did not land this way.
-            if (!isPaginatedRef.current) return;
+            // The mode flipped mid-retry: stop — a marker here would claim a
+            // restore that did not land this way. After a Reading mode switch
+            // the swap's own landing has the passage (pendingRestoreOffsetRef
+            // carried it over). Settings hydration landing on scrolling is no
+            // switch, so the passage lands here (issue #310).
+            if (!isPaginatedRef.current) {
+              const offset = pendingRestoreOffsetRef.current;
+              pendingRestoreOffsetRef.current = null;
+              if (offset !== null && swapArrivalRef.current === null && articleRef.current) {
+                jumpProgrammatically(article, offset, {
+                  mode: "scrolling",
+                  surface: null,
+                  blocks: queryBlocks(articleRef.current),
+                  endLanding: true,
+                });
+              }
+              return;
+            }
             const surface = surfaceRef.current;
             const pages = surface?.getPages() ?? null;
             if (!surface || (!surface.goToOffset && (!pages || pages.length === 0))) {
               if (performance.now() - startedAt >= RETRY_CAP_MS) {
+                pendingRestoreOffsetRef.current = null;
                 return; // bounded — never-committing surface degrades to page 1
               }
               requestAnimationFrame(attemptPaginatedRestore);
@@ -3098,6 +3961,7 @@ export function ArticleView({
               surface,
               blocks: [],
               onSettled: () => {
+                if (!cancelled) pendingRestoreOffsetRef.current = null;
                 // A windowed restore may still be measuring. Claim a
                 // restored passage only after it really committed.
                 if (
@@ -3280,40 +4144,414 @@ export function ArticleView({
     };
   }, [fallbackFailure]);
 
+  // ── Highlights and notes (CONTEXT.md; ADR 0025) ─────────────────────────
+  // Docked: sits open in the margin band while there is room (a device
+  // setting); the band leaving hides it without turning it into a sheet.
+  // Sheet: App's drawerOpen, opened only when the reader asks.
+  const dockedSetting = settings.highlightsAndNotesDocked ?? false;
+  const annotationsAvailable = article !== null && correctionEntry === null;
+  const dockBandNow = useDockBand(annotationsAvailable, dockedSetting);
+  const dockedVisible = annotationsAvailable && dockedSetting && dockBandNow !== null;
+  // The highlight the reader last moved to (a row, or highlight stepping).
+  const [currentHighlightId, setCurrentHighlightId] = useState<string | null>(null);
+  useEffect(() => {
+    setCurrentHighlightId(null);
+  }, [article?.id]);
+  // Where focus returns when the docked panel closes by Escape / ✕.
+  const dockOpenerRef = useRef<HTMLElement | null>(null);
+
+  /** Mark a just-located passage for a moment, without moving focus. */
+  const flashHighlight = useCallback((highlightId: string) => {
+    const marks = Array.from(
+      document.querySelectorAll<HTMLElement>("mark.highlight[data-highlight-id]"),
+    ).filter((m) => m.dataset.highlightId === highlightId);
+    for (const m of marks) m.setAttribute("data-located", "");
+    window.setTimeout(() => {
+      for (const m of marks) m.removeAttribute("data-located");
+    }, 1600);
+  }, []);
+
   /**
-   * Phase 5 Plan 05-03 (D5-11 navigate-back): drawer entry → passage.
-   *
-   * Closes the drawer, resolves the highlight's grapheme offset, then jumps
-   * through jumpToOffset (Issue #5 — the ONE mode-aware tail) and focuses
-   * the <mark> through its D4-07 settle guard (the reader navigated TO this
-   * highlight, so they expect to land on it).
-   *
-   * Ambiguous/orphan entries never call this (their jump button is disabled —
-   * the drawer component enforces ANNO-07's "never jump to an uncertain spot").
+   * Bring a highlight's passage into view through jumpToOffset (Issue #5 —
+   * the ONE mode-aware tail). `focusMark` lands keyboard focus on the
+   * <mark> (D4-07 settle guard); otherwise the passage is marked briefly
+   * and focus stays where it is (the docked list, ADR 0025).
    */
-  const handleNavigateBack = useCallback(
-    (highlightId: string) => {
+  const locateHighlight = useCallback(
+    (highlightId: string, focusMark: boolean, onLanded?: () => void) => {
       handoff.cancelPending();
       excursionRef.current = null; // issue #57 — a jump ends the excursion
-      onCloseDrawer();
       if (!article || !articleRef.current) return;
       const api = highlightApiRef.current;
       if (!api) return;
       const resolved = api.highlights.find((h) => h.record.id === highlightId);
       if (!resolved || !resolved.resolvedPosition) return;
-
+      setCurrentHighlightId(highlightId);
       jumpProgrammatically(article, resolved.resolvedPosition.start, {
         mode: isPaginated ? "paginated" : "scrolling",
         surface: surfaceRef.current,
         blocks: queryBlocks(articleRef.current),
         scrollAlignment: "center",
         onSettled: () => {
-          document.getElementById(`hl-${highlightId}`)?.focus();
+          if (focusMark) document.getElementById(`hl-${highlightId}`)?.focus();
+          else flashHighlight(highlightId);
+          onLanded?.();
         },
       });
     },
-    [article, isPaginated, onCloseDrawer, handoff, jumpProgrammatically],
+    [article, isPaginated, handoff, jumpProgrammatically, flashHighlight],
   );
+
+  // ── Bookmarks (CONTEXT.md) ──
+  const arriveAtBookmark = (bookmarkId: string, focusBlock: boolean) => {
+    window.clearTimeout(locatedTimerRef.current);
+    setLocatedBookmarkId(bookmarkId);
+    locatedTimerRef.current = window.setTimeout(() => setLocatedBookmarkId(null), 1600);
+    const stop = bookmarksRef.current.bookmarks.find((b) => b.record.id === bookmarkId)?.stop;
+    if (!focusBlock || !stop || !article || !articleRef.current) return;
+    const block = renderedStops(articleRef.current, stopModel(article)).find(
+      (r) => r.stop.key === stop.key,
+    )?.el;
+    if (!block) return;
+    if (!block.hasAttribute("tabindex")) block.tabIndex = -1;
+    block.focus({ preventScroll: true });
+  };
+  arriveAtBookmarkRef.current = arriveAtBookmark;
+
+  /** Take the reader to a bookmark: from the sheet focus lands on its block;
+   *  docked, the list keeps it (as for a highlight). */
+  const goToBookmark = (bookmarkId: string) => {
+    const stop = bookmarksApi.bookmarks.find((b) => b.record.id === bookmarkId)?.stop;
+    if (!stop || !article) return;
+    const fromSheet = drawerOpen;
+    if (fromSheet) onCloseDrawer();
+    if (printedEntry !== null) {
+      printedViewRef.current?.goToOffset(stop.start);
+      return;
+    }
+    if (!articleRef.current) return;
+    handoff.cancelPending();
+    excursionRef.current = null; // issue #57 — a jump ends the excursion
+    jumpProgrammatically(article, stop.start, {
+      mode: isPaginated ? "paginated" : "scrolling",
+      surface: surfaceRef.current,
+      blocks: queryBlocks(articleRef.current),
+      scrollAlignment: "center",
+      onSettled: () => arriveAtBookmarkRef.current(bookmarkId, fromSheet),
+    });
+  };
+
+  /** Bookmark the reader's place, or open the bookmark already there. */
+  const bookmarkHere = async () => {
+    if (!article || addingBookmarkRef.current) return;
+    const stop =
+      printedEntry !== null
+        ? stopAtOffset(stopModel(article), printedViewRef.current?.captureOffset() ?? 0)
+        : blockStepping.stopInView();
+    if (!stop) {
+      setAnnotationAnnouncement("There is no text here to bookmark.");
+      return;
+    }
+    const existing = bookmarksApi.bookmarks.find((b) => b.stop?.key === stop.key);
+    if (existing) {
+      setEditingBookmarkId(existing.record.id);
+      return;
+    }
+    addingBookmarkRef.current = true;
+    const added = await bookmarksApi.add(stop);
+    addingBookmarkRef.current = false;
+    setAnnotationAnnouncement(
+      added ? "Bookmark added. Press S again to add a note." : "Couldn't add the bookmark.",
+    );
+  };
+  const removeBookmark = async (bookmarkId: string): Promise<boolean> => {
+    const removed = await bookmarksApi.remove(bookmarkId);
+    setAnnotationAnnouncement(removed ? "Bookmark removed." : "Couldn't remove the bookmark.");
+    return removed;
+  };
+  const bookmarkHereRef = useRef(bookmarkHere);
+  useLayoutEffect(() => {
+    bookmarkHereRef.current = bookmarkHere;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "s" || shortcutIsTaken(event)) return;
+      if (correctionActiveRef.current || highlightApiRef.current?.adjusting) return;
+      event.preventDefault();
+      void bookmarkHereRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const editingBookmark = bookmarksApi.bookmarks.find((b) => b.record.id === editingBookmarkId);
+
+  /** Issue #258 — Highlight adjusting: bring an end's offset into view (in
+   *  pages, the page holding it) through the ONE mode-aware jump tail, and
+   *  turn the page while a handle is held against its edge. */
+  const revealAdjustOffset = useCallback(
+    (offset: number) => {
+      if (!article || !articleRef.current) return;
+      jumpProgrammatically(article, offset, {
+        mode: isPaginated ? "paginated" : "scrolling",
+        surface: surfaceRef.current,
+        blocks: queryBlocks(articleRef.current),
+        scrollAlignment: "center",
+      });
+    },
+    [article, isPaginated, jumpProgrammatically],
+  );
+  const turnPageWhileAdjusting = useCallback((direction: "next" | "previous") => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    if (surface.turnAsync) void surface.turnAsync(direction);
+    else surface.turn(direction);
+  }, []);
+
+  /**
+   * Phase 5 Plan 05-03 (D5-11 navigate-back): an entry → its passage. The
+   * sheet closes and focus lands on the highlight; docked, the list stays
+   * and keeps focus (study entry after entry). Unplaced entries never call
+   * this (their row is disabled — ANNO-07).
+   */
+  const handleNavigateBack = useCallback(
+    (highlightId: string) => {
+      const fromSheet = drawerOpen;
+      if (fromSheet) onCloseDrawer();
+      locateHighlight(highlightId, fromSheet);
+    },
+    [drawerOpen, onCloseDrawer, locateHighlight],
+  );
+
+  /** Open the annotation panel on a highlight. Docked, the passage is
+   *  brought into view first and the panel opens beside it, clear of the
+   *  list. */
+  const handleOpenAnnotation = useCallback(
+    (highlightId: string) => {
+      const api = highlightApiRef.current;
+      if (!api) return;
+      if (dockedVisible && visibleHighlightRect(highlightId) === null) {
+        locateHighlight(highlightId, false, () => api.setOpenPopoverFor(highlightId));
+        return;
+      }
+      if (dockedVisible) setCurrentHighlightId(highlightId);
+      api.setOpenPopoverFor(highlightId);
+    },
+    [dockedVisible, locateHighlight],
+  );
+
+  /** Highlight stepping (CONTEXT.md): ] next, [ previous, in reading order;
+   *  filters never narrow it. From the reading, focus lands on the mark;
+   *  from the docked list, the list's entry takes focus instead. */
+  const stepToHighlight = useCallback(
+    (direction: "next" | "previous", fromPanel: boolean) => {
+      const api = highlightApiRef.current;
+      if (!api) return;
+      const focusedId =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.matches("mark.highlight[data-highlight-id]")
+          ? (document.activeElement.dataset.highlightId ?? null)
+          : null;
+      // The last current highlight anchors the step only while it is still
+      // on the reader's page — reading on from it starts fresh.
+      const anchoredId =
+        focusedId ??
+        (currentHighlightId !== null && visibleHighlightRect(currentHighlightId) !== null
+          ? currentHighlightId
+          : null);
+      const nextId = stepHighlight(
+        api.highlights.map((h) => ({
+          id: h.record.id,
+          start:
+            h.status === "ambiguous" || h.status === "orphan"
+              ? null
+              : (h.resolvedPosition?.start ?? null),
+        })),
+        direction,
+        { currentId: anchoredId, readingOffset: currentAnchorOffsetRef.current },
+      );
+      if (nextId === null) {
+        setAnnotationAnnouncement(
+          direction === "next" ? "No more highlights after this." : "No highlights before this.",
+        );
+        return;
+      }
+      locateHighlight(nextId, !fromPanel, () => {
+        // Issue #261 — the highlight stepping landed on is the current
+        // highlight: N opens its note. Marked on landing, after any page
+        // turn the step made.
+        setCurrentHighlight(nextId);
+        if (!fromPanel) return;
+        const entry = Array.from(
+          document.querySelectorAll<HTMLElement>(".hn-panel .hn-entry"),
+        ).find((el) => el.dataset.highlightId === nextId);
+        entry?.querySelector<HTMLElement>(".hn-jump")?.focus();
+      });
+    },
+    [currentHighlightId, locateHighlight, setCurrentHighlight],
+  );
+  const stepRef = useRef(stepToHighlight);
+  stepRef.current = stepToHighlight;
+
+  /** The reader bar's Highlights and notes button (and the A key). */
+  const toggleAnnotations = useCallback(() => {
+    if (dockBandNow !== null && !drawerOpen) {
+      if (!dockedSetting) dockOpenerRef.current = document.activeElement as HTMLElement | null;
+      update({ highlightsAndNotesDocked: !dockedSetting });
+      return;
+    }
+    onToggleDrawer();
+  }, [dockBandNow, drawerOpen, dockedSetting, update, onToggleDrawer]);
+
+  /** C and Shift+C on an entry in Highlights and notes: the passage as plain
+   * text, or as a Markdown quotation with its source and note. The same
+   * words the annotation panel's Copy gives; another chapter's highlight
+   * copies from that chapter's stored text. */
+  const copyHighlight = async (
+    h: ResolvedHighlight,
+    format: "plain" | "markdown",
+  ): Promise<boolean> => {
+    const source =
+      h.record.articleId === article?.id
+        ? (shown ?? article)
+        : (snapshot.chaptersByBook
+            .get(article?.ingestionMeta?.bookId ?? "")
+            ?.find((c) => c.id === h.record.articleId) ?? null);
+    try {
+      await navigator.clipboard.writeText(
+        format === "markdown"
+          ? quoteMarkdown(source, h.record, h.note?.text)
+          : passagePlainText(h.record, source ?? undefined, h.resolvedPosition),
+      );
+      setAnnotationAnnouncement(format === "markdown" ? "Copied as Markdown." : COPY_OK_COPY);
+      return true;
+    } catch {
+      setAnnotationAnnouncement(COPY_FAILED_COPY);
+      return false;
+    }
+  };
+
+  const closeDockedPanel = useCallback(() => {
+    const hadFocus = focusInDockedPanel();
+    update({ highlightsAndNotesDocked: false });
+    if (!hadFocus) return;
+    requestAnimationFrame(() => {
+      const mark = currentHighlightId !== null ? visibleMarkForId(currentHighlightId) : null;
+      const opener = dockOpenerRef.current;
+      const target =
+        mark ??
+        (opener?.isConnected ? opener : null) ??
+        document.querySelector<HTMLElement>(".annotations-trigger");
+      target?.focus();
+    });
+  }, [update, currentHighlightId]);
+
+  // Clicking away closes the docked panel. "Away" is the empty page: the text
+  // is what the panel is read beside, so clicking or selecting in it, or using
+  // any control, leaves the panel open.
+  const closeDockedPanelRef = useRef(closeDockedPanel);
+  closeDockedPanelRef.current = closeDockedPanel;
+  useEffect(() => {
+    if (!dockedVisible) return;
+    const onEmptyPage = (target: EventTarget | null) =>
+      target instanceof Element &&
+      target.closest(
+        ".article-body, .hn-panel, dialog, [popover], [role], [tabindex], a, button, input, select, textarea, label, summary",
+      ) === null;
+    // A drag that began in the text can end out here (a selection).
+    let pressedAway = false;
+    const onPointerDown = (event: PointerEvent) => {
+      pressedAway = event.button === 0 && onEmptyPage(event.target);
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!pressedAway || event.defaultPrevented || !onEmptyPage(event.target)) return;
+      if (document.querySelector(".adjust-bar") !== null) return;
+      closeDockedPanelRef.current();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("click", onClick);
+    };
+  }, [dockedVisible]);
+
+  // Keys from the reading: ] / [ step between highlights; A opens and closes
+  // Highlights and notes; F6 moves between it and the reading.
+  const annotationKeysRef = useRef({
+    toggleAnnotations,
+    dockedVisible,
+    dockAvailable: dockBandNow !== null,
+    drawerOpen,
+    currentHighlightId,
+  });
+  annotationKeysRef.current = {
+    toggleAnnotations,
+    dockedVisible,
+    dockAvailable: dockBandNow !== null,
+    drawerOpen,
+    currentHighlightId,
+  };
+  useEffect(() => {
+    if (!article || !articleEl) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const keys = annotationKeysRef.current;
+      if (event.key === "F6" && keys.dockedVisible) {
+        event.preventDefault();
+        if (focusInDockedPanel()) {
+          // Back to the reading: the current highlight while it is in view,
+          // else the first block in view (focusable only programmatically).
+          const id = keys.currentHighlightId;
+          const mark =
+            id !== null && visibleHighlightRect(id) !== null ? visibleMarkForId(id) : null;
+          if (mark) {
+            mark.focus();
+          } else {
+            const top = articleRef.current?.getBoundingClientRect().top ?? 0;
+            const block = Array.from(
+              articleRef.current?.querySelectorAll<HTMLElement>("[data-block-index]") ?? [],
+            ).find((el) => {
+              if (el.closest(".article-body-measurement")) return false;
+              const r = el.getBoundingClientRect();
+              return r.height > 0 && r.top >= Math.max(top, 0) && r.top < window.innerHeight;
+            });
+            if (block) {
+              if (!block.hasAttribute("tabindex")) block.tabIndex = -1;
+              block.focus({ preventScroll: true });
+            }
+          }
+        } else {
+          dockOpenerRef.current = document.activeElement as HTMLElement | null;
+          focusDockedPanel();
+        }
+        return;
+      }
+      if (keyIsTaken(event) || correctionActiveRef.current) return;
+      if (event.key === "]" || event.key === "[") {
+        event.preventDefault();
+        stepRef.current(event.key === "]" ? "next" : "previous", false);
+        return;
+      }
+      if ((event.key === "a" || event.key === "A") && !event.repeat) {
+        event.preventDefault();
+        if (keys.dockedVisible) {
+          closeDockedPanelRef.current();
+          return;
+        }
+        dockOpenerRef.current = document.activeElement as HTMLElement | null;
+        if (keys.dockAvailable) {
+          keys.toggleAnnotations();
+          // Focus follows once the panel has rendered.
+          requestAnimationFrame(() => requestAnimationFrame(() => focusDockedPanel()));
+        } else if (!keys.drawerOpen) {
+          keys.toggleAnnotations();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [article, articleEl]);
 
   // ── Phase 18 Plan 18-02: TOC entry activation (ORNT-01/03, D18-03) ──
 
@@ -3345,12 +4583,16 @@ export function ArticleView({
    * [data-block-index] on the visible surface, tabIndex -1, focus). The same
    * entry lands on the same structural destination in BOTH modes because the
    * currency is the canonical offset — never a page number, never DOM
-   * identity (ORNT-03). The Top entry (blockIndex -1, offset 0) is the one
-   * pure focus-sink tail: scroll-to-top / page 1 with focus on the article
-   * h1 (the D14-03 articleH1Ref precedent) through the exported settleFocus
-   * discipline. The hash router is NEVER touched — activations were
-   * intercepted in the panel (preventDefault; Pitfall 4), and this handler
-   * never assigns the hash (no re-parse, no remount).
+   * identity (ORNT-03). Issue #181: the Top entry (blockIndex -1) is NOT a
+   * special case — it runs the same window-aware jump to the start of the
+   * OPEN article (offset 0; a chapter assignment's own start, so Top never
+   * leaves the chapter), then focuses the article h1 (the D14-03
+   * articleH1Ref precedent) — or, for a chapter inside a work, that
+   * chapter's opening heading (the boundary-landing precedent). The old
+   * turnToPage(0) only turned within the loaded reading window, so from a
+   * far window it stayed mid-book. The hash router is NEVER touched —
+   * activations were intercepted in the panel (preventDefault; Pitfall 4),
+   * and this handler never assigns the hash (no re-parse, no remount).
    */
   const handleTocJump = useCallback(
     (entry: TocEntry) => {
@@ -3363,38 +4605,108 @@ export function ArticleView({
       if (panel?.matches(":popover-open")) panel.hidePopover();
       if (!article) return;
 
-      if (entry.blockIndex === -1) {
-        // Top of article: offset 0 → scroll-to-top / page 1; focus the h1.
-        if (isPaginated) {
-          surfaceRef.current?.turnToPage(0);
-        } else {
-          markProgrammaticScroll();
-          window.scrollTo({ top: 0 });
-        }
-        settleFocus(() => articleH1Ref.current?.focus());
-        return;
-      }
-
-      jumpProgrammatically(article, entry.offset, {
+      const isTop = entry.blockIndex === -1;
+      // Top of a chapter inside a work: that chapter's start and heading.
+      const focusBlock = isTop ? (assignment?.destination?.startBlock ?? -1) : entry.blockIndex;
+      jumpProgrammatically(article, isTop ? (assignment?.startOffset ?? 0) : entry.offset, {
         mode: isPaginated ? "paginated" : "scrolling",
         surface: surfaceRef.current,
         blocks: articleRef.current ? queryBlocks(articleRef.current) : [],
+        startLanding: isTop,
         onSettled: () => {
-          const el = resolveTocDestination(entry.blockIndex);
+          if (focusBlock === -1) {
+            articleH1Ref.current?.focus();
+            return;
+          }
+          const el = resolveTocDestination(focusBlock);
           if (!el) return;
           el.tabIndex = -1;
           el.classList.add("toc-destination"); // the :focus-visible ring hook
+          markDestination(el);
+          // The reader's place on this page is where they jumped, even with
+          // an earlier section start above it (the section spy reads it in
+          // pages; it leaves with the page). One landing at a time.
+          for (const prior of document.querySelectorAll(`[${JUMP_DESTINATION_ATTRIBUTE}]`)) {
+            if (prior !== el) prior.removeAttribute(JUMP_DESTINATION_ATTRIBUTE);
+          }
+          el.setAttribute(JUMP_DESTINATION_ATTRIBUTE, "");
           el.focus();
         },
       });
     },
+    [article, isPaginated, assignment, resolveTocDestination, handoff, jumpProgrammatically],
+  );
+
+  // A book's Contents: choosing another chapter opens it at its START, never
+  // at the reader's saved place in it (CONTEXT.md **Contents entry** —
+  // Contents shows where things are; the Library's chapter rows resume). It
+  // rides the chapter-handoff machinery for exactly that landing: the
+  // departing chapter flushes its real position first (never the end-pin —
+  // a jump is not a finish), the forward landing puts the arriving chapter
+  // at its start with the h1 focused and the restore stood down, Back
+  // returns, and the collection context rides as on the Next chapter link.
+  const handleTocChapter = useCallback(
+    (chapterId: string) => {
+      const panel = tocPanelRef.current;
+      if (panel?.matches(":popover-open")) panel.hidePopover();
+      if (article === null || chapterId === article.id) return;
+      handoff.beginBoundaryTurn({
+        targetId: chapterId,
+        direction: "next",
+        hasAppHistory,
+        collectionContext: collectionRouteContext,
+        flushDeparting: () => flushChapterDeparture("jump"),
+      });
+    },
+    [article, handoff, hasAppHistory, collectionRouteContext, flushChapterDeparture],
+  );
+  // The open article is a chapter: of a book, or by a chapter assignment.
+  const tocIsChapter = assignment !== null || article?.ingestionMeta?.bookId !== undefined;
+  const tocBook = useMemo(
+    () =>
+      chapterContext !== null && article !== null
+        ? {
+            openId: article.id,
+            chapters: chapterContext.chapters,
+            onChooseChapter: handleTocChapter,
+          }
+        : undefined,
+    [chapterContext, article, handleTocChapter],
+  );
+
+  // Highlights and notes across a book's chapters: browsing there never moves
+  // the reading; choosing an entry leaves this chapter as a Contents jump
+  // does (its real position saved first) and lands on the passage.
+  const annotationsBook = useMemo(
+    () =>
+      chapterContext !== null && article !== null
+        ? {
+            openId: article.id,
+            chapters: chapterContext.chapters,
+            onOpenChapter: handleTocChapter,
+            onOpenHighlight: (chapterId: string, highlightId: string) => {
+              if (drawerOpen) onCloseDrawer();
+              handoff.cancelPending();
+              flushChapterDeparture("jump");
+              navigateToHighlight(chapterId, highlightId, hasAppHistory);
+            },
+            onOpenBookmark: (chapterId: string, bookmarkId: string) => {
+              if (drawerOpen) onCloseDrawer();
+              handoff.cancelPending();
+              flushChapterDeparture("jump");
+              navigateToBookmark(chapterId, bookmarkId, hasAppHistory);
+            },
+          }
+        : undefined,
     [
+      chapterContext,
       article,
-      isPaginated,
-      resolveTocDestination,
+      handleTocChapter,
+      drawerOpen,
+      onCloseDrawer,
       handoff,
-      jumpProgrammatically,
-      markProgrammaticScroll,
+      flushChapterDeparture,
+      hasAppHistory,
     ],
   );
 
@@ -3418,6 +4730,7 @@ export function ArticleView({
           : handlePlayReadAloud()
       }
       onStop={handleStopReadAloud}
+      onSessionEndFocus={() => focusBandControl(".readaloud-trigger")}
       progress={readAloudProgressOffset}
       totalGraphemes={articleTotal}
       onSeek={handleReadAloudSeek}
@@ -3435,39 +4748,49 @@ export function ArticleView({
 
   if (status !== "ready" || !article) {
     return (
-      <main id="main">
-        {/* The article route's load region — the ONE StatusRegion primitive
+      <>
+        <main key="opening" id="main">
+          {/* The article route's load region — the ONE StatusRegion primitive
             (issue #98); the copy stays byte-stable ("Opening article…" /
             the couldn't-open error pair, pinned by component + e2e specs).
             Issue #96 deliberately leaves the ARTICLE route's copy
             unchanged — the library view's rename does not extend here. */}
-        <StatusRegion>
-          {status === "loading" ? (
-            <p>Opening article…</p>
-          ) : (
-            <>
-              {/* Plan 14-03 Task 3 (D14-06): gains ONLY tabIndex={-1} + the
+          {/* Issue #205 — while loading, the region is the open's one polite
+            announcement (visually hidden; the card below is the visible,
+            delayed, minimum-duration loading state). */}
+          <StatusRegion className={status === "loading" ? "visually-hidden" : undefined}>
+            {status === "loading" ? (
+              loadingCard?.where === "route" ? (
+                loadingCard.label.announcement
+              ) : null
+            ) : (
+              <>
+                {/* Plan 14-03 Task 3 (D14-06): gains ONLY tabIndex={-1} + the
                   focus ref — text and level byte-stable (period kept). */}
-              <h1 ref={errorH1Ref} tabIndex={-1}>
-                {starterRemoved ? "Getting Started is unavailable." : "Couldn't open this article."}
-              </h1>
-              <p>
-                {starterRemoved
-                  ? "You removed Getting Started from your library. Restore it to read it again."
-                  : "The article could not be loaded. Select it again from the list, or try a different article."}
-              </p>
-            </>
+                <h1 ref={errorH1Ref} tabIndex={-1}>
+                  {starterRemoved
+                    ? "Getting Started is unavailable."
+                    : "Couldn't open this article."}
+                </h1>
+                <p>
+                  {starterRemoved
+                    ? "You removed Getting Started from your library. Restore it to read it again."
+                    : "The article could not be loaded. Select it again from the list, or try a different article."}
+                </p>
+              </>
+            )}
+          </StatusRegion>
+          {readAloudContinuationPending && readAloudBar}
+          {starterRemoved && (
+            <RestoreStarterButton
+              onRestored={() => {
+                starterRestoreFocusRef.current = true;
+              }}
+            />
           )}
-        </StatusRegion>
-        {readAloudContinuationPending && readAloudBar}
-        {starterRemoved && (
-          <RestoreStarterButton
-            onRestored={() => {
-              starterRestoreFocusRef.current = true;
-            }}
-          />
-        )}
-      </main>
+        </main>
+        {loadingCardView}
+      </>
     );
   }
 
@@ -3479,7 +4802,7 @@ export function ArticleView({
   // traceability for paste-sourced articles. The derivation reads the
   // effective value (Plan 17 META — readerSourceUrl override ?? canonical),
   // the same one-derivation-point discipline as the title/author byline.
-  const sourceUrl = effectiveSourceUrl(article);
+  const sourceUrl = effectiveSourceUrl(shown ?? article);
   const domain = sourceUrl !== undefined ? new URL(sourceUrl).hostname : undefined;
 
   /**
@@ -3507,7 +4830,7 @@ export function ArticleView({
       // Plan 17-03 (OQ5 pinned effective): the download filename carries the
       // effective title — the exported file is named what the reader calls
       // the article (id unchanged; sanitizeFilename still guards the text).
-      const filename = `highlights-${sanitizeFilename(effectiveTitle(article), article.id)}.md`;
+      const filename = `highlights-${sanitizeFilename(effectiveTitle(shown ?? article), article.id)}.md`;
       downloadBlob([md], filename, "text/markdown");
       const noun = articleHighlights.length === 1 ? "highlight" : "highlights";
       setExportAnnouncement(`Exported ${articleHighlights.length} ${noun} for this article.`);
@@ -3559,8 +4882,8 @@ export function ArticleView({
   // the guard + render + separator conditions through the SAME value (a
   // bare function call in each JSX expression would widen back to
   // string | undefined).
-  const effectiveByline = effectiveAuthor(article);
-  const effectiveDate = effectivePublishedAt(article);
+  const effectiveByline = effectiveAuthor(shown ?? article);
+  const effectiveDate = effectivePublishedAt(shown ?? article);
   // ADR-0003 notes — the same narrow-guard discipline as the byline consts
   // above: one derivation per signal, local consts so the guard, the rendered
   // text, and the map source narrow through the SAME value (bare calls per
@@ -3583,6 +4906,17 @@ export function ArticleView({
   );
   const articleTopMeta = (
     <div className="article-top-meta">
+      {/* Paginated page 1 is a title page: the spot (mounted only on page 1)
+          leads with the work's title in the reading voice, while the header
+          h1 steps back to the running head (CSS). aria-hidden — the header
+          h1 stays the one heading and the screen-reader landing; this is
+          its visual double on the page that needs it. Scrolling mode's
+          header h1 is already the full title, so nothing renders there. */}
+      {isPaginated && (
+        <p className="article-title-page" aria-hidden="true">
+          {effectiveTitle(shown ?? article)}
+        </p>
+      )}
       {/* Plan 17-03 (META-02/D17-09): the byline reads the effective author
           and effective date (override ?? canonical) at every expression so
           the guard, the rendered text, and the " · " separator condition
@@ -3641,6 +4975,22 @@ export function ArticleView({
           {seeOriginal}
         </p>
       )}
+      {/* The reader-menu consolidation: the Correction view's header button
+          is opt-in, so a FLAGGED article — the one moment corrections
+          plainly matter (low confidence, parts that fell, uncertain reading
+          order) — carries its own quiet way in. The same position-carrying
+          path as the button and the C shortcut. Unflagged articles: silence. */}
+      {correctionModel && (note || warnings.length > 0 || orderNote) && (
+        <p className="meta correction-entry">
+          <button
+            type="button"
+            className="correction-entry-action"
+            onClick={handleToggleCorrectionView}
+          >
+            Correct the layout
+          </button>
+        </p>
+      )}
       {/* Plan 12-06 (D12-08): epub-chapter context line — calm book
           provenance below the article provenance, epub-chapter only
           (chapterContext is non-null ONLY when the source is epub-chapter
@@ -3655,7 +5005,7 @@ export function ArticleView({
           row). */}
       {chapterContext && (
         <p className="meta book-context">
-          {chapterContext.book.title}
+          {effectiveBookTitle(chapterContext.book)}
           {chapterOrdinal(chapterContext.book, article.id) > 0 &&
             ` · Chapter ${chapterOrdinal(chapterContext.book, article.id)} of ${chapterContext.book.chapterArticleIds.length}`}
         </p>
@@ -3690,7 +5040,47 @@ export function ArticleView({
           never paint during the paginated pending window either (it would
           appear, then vanish at the swap — the exact first-load jump this
           plan closes). */}
-      {!isPaginated && correctionEntry === null && (
+      {/* Issue #195 — the way out of Full-page reading, first in the
+          reader's tab order. Fixed over the page: it never reflows text. */}
+      {fullPageActive && <FullPageExit onExit={leaveFullPageFromExit} />}
+      {/* Issue #212 — the reader bar (CONTEXT.md "Reader bar"): the way
+          back, the title with Reading details beside it, and the reading
+          tools. Sticky under the app header in both reading modes and in
+          the Correction view (its toggle is the view's way out); its 48px
+          is part of every reader budget (--top-chrome-h). */}
+      <ReaderBar
+        title={effectiveTitle(shown ?? article)}
+        hasAppHistory={hasAppHistory}
+        detailsOpen={detailsOpen}
+        onToggleDetails={onToggleDetails}
+        tocOpen={tocOpen}
+        onToggleToc={onToggleToc}
+        drawerOpen={drawerOpen || dockedVisible}
+        annotationsDock={dockBandNow !== null}
+        onToggleAnnotations={toggleAnnotations}
+        annotationCount={annotationCount}
+        onToggleMode={handleToggleMode}
+        correctionViewActive={correctionEntry !== null}
+        onToggleCorrectionView={handleToggleCorrectionView}
+        printedPages={
+          printedOwner !== null || printedEntry !== null
+            ? { active: printedEntry !== null, onToggle: handleTogglePrintedPages }
+            : undefined
+        }
+        readAloudEntry={readAloudEntry}
+        onToggleReadAloud={readAloudSessionActive ? handleStopReadAloud : handlePlayReadAloud}
+        onToggleFullPage={fullPage.toggle}
+        settingsOpen={settingsOpen}
+        onOpenSettings={onOpenSettings}
+        addToListOpen={addToListOpen}
+        onAddToList={() => setAddToListOpen(true)}
+      />
+      <AddToListDialog
+        open={addToListOpen}
+        reading={addToListOpen ? addToListReading : null}
+        onClose={() => setAddToListOpen(false)}
+      />
+      {!isPaginated && correctionEntry === null && printedEntry === null && (
         <ProgressHairline progress={progress} placement="viewport" />
       )}
       {/* A11Y-08: polite live region announcing section changes during scroll.
@@ -3706,7 +5096,13 @@ export function ArticleView({
       <main
         id="main"
         className={
-          correctionEntry !== null ? "correction-main" : isPaginated ? "paginated-main" : undefined
+          printedEntry !== null
+            ? "printed-main"
+            : correctionEntry !== null
+              ? "correction-main"
+              : isPaginated
+                ? "paginated-main"
+                : undefined
         }
       >
         {/*
@@ -3717,13 +5113,17 @@ export function ArticleView({
           readers. Mirrors the skip-link pattern.
         */}
         <p className="visually-hidden">
-          Keyboard shortcuts: M switches reading mode. PageUp and PageDown, ArrowLeft and
-          ArrowRight, and Space and Shift+Space turn pages. To highlight selected text, keyboard
-          users can press H, or N to highlight and open a note. Hold a slot number (1–9, or 0 for
-          slot 10) while selecting with the pointer to save a highlight; use Undo or Escape to
-          remove the new highlight. Screen-reader users: after selecting text, Tab to the
-          "Highlight" toolbar button and press Enter — screen readers reserve single-letter keys
-          like H and N for their own navigation.
+          Keyboard shortcuts: M switches reading mode. F enters and leaves full-page reading. D
+          switches between light and dark. PageUp and PageDown, ArrowLeft and ArrowRight, and Space
+          and Shift+Space turn pages. B turns block stepping on and off; then ArrowUp and ArrowDown,
+          or K and J, move from block to block, and with nothing selected a slot number, H, N, or
+          Enter acts on the current block. To highlight selected text, keyboard users can press H,
+          or N to highlight and open a note. With nothing selected, N opens the note of the
+          highlight you just made or stepped to, and in an open highlight N moves to its note. Hold
+          a slot number (1–9, or 0 for slot 10) while selecting with the pointer to save a
+          highlight; use Undo or Escape to remove the new highlight. Screen-reader users: after
+          selecting text, Tab to the "Highlight" toolbar button and press Enter — screen readers
+          reserve single-letter keys like H and N for their own navigation.
         </p>
         {/* Phase 5 Plan 05-02 (D5-12, A11Y-08): polite live region for
             annotation announces. Concise copy ("Highlight saved." / "Highlight
@@ -3733,6 +5133,16 @@ export function ArticleView({
             pattern). Both this and the two regions below are the ONE
             StatusRegion primitive (issue #98) in its visually-hidden variant. */}
         <StatusRegion className="visually-hidden">{annotationAnnouncement}</StatusRegion>
+        {/* Issue #205 — the open's announcement when the loading card first
+            appeared over the page (an announcement already made on the
+            loading screen is not repeated here). */}
+        <StatusRegion className="visually-hidden">
+          {loadingCard?.where === "surface" ? loadingCard.label.announcement : null}
+        </StatusRegion>
+        {loadingCard !== null &&
+          !isPaginated &&
+          correctionEntry === null &&
+          printedEntry === null && <div className="reader-cover reader-cover-fixed" />}
         {/* Plan 09-05 (D9-06, PORT-03): a SECOND visually-hidden polite
             region for the per-article highlights-export result ("Exported N
             highlights for this article." / "Export didn't complete."). Kept
@@ -3765,6 +5175,14 @@ export function ArticleView({
           notice={embedTranscript.notice}
           onDismiss={embedTranscript.dismiss}
         />
+        {/* Issue #169 — the D shortcut's Light/Dark announce, on its own
+            region (the issue #98 discipline), appended after the established
+            regions so their DOM order holds. */}
+        <StatusRegion className="visually-hidden">{appearanceAnnouncement}</StatusRegion>
+        {/* Issue #234 — Printed pages' enter/leave, page turns and
+            highlight refusals, on their own region (the issue #98
+            discipline), appended after the established regions. */}
+        <StatusRegion className="visually-hidden">{printedAnnouncement}</StatusRegion>
         {/* The consequences dialog for every correction change — from the
             Correction view, and (issue #124) from "Hide this notice" while
             reading. A modal: where it sits in the tree doesn't matter. */}
@@ -3811,6 +5229,7 @@ export function ArticleView({
         )}
         {settings.showReadAloud &&
           correctionEntry === null &&
+          printedEntry === null &&
           !speechSynthesisAvailable() &&
           !settings.speechNoticeDismissed && (
             <aside className="readaloud-bar speech-notice" aria-label="Read-aloud availability">
@@ -3839,6 +5258,7 @@ export function ArticleView({
         <HighlightOverlayProvider
           article={article}
           apiRef={highlightApiRef}
+          onHighlightCounts={handleHighlightCounts}
           onStatusAnnounce={setAnnotationAnnouncement}
           onStorageError={() => {
             /* STATE-05: annotation storage failure degrades gracefully —
@@ -3851,7 +5271,26 @@ export function ArticleView({
           highlightSlots={settings.highlightSlots}
           highlightBases={highlightBasesMemo}
         >
-          {correctionEntry !== null && correctionModel !== null ? (
+          {printedEntry !== null && printedOwner !== null ? (
+            // Issue #234 (ADR 0027) — Printed pages replace the reading
+            // surface: no reading <article>, read-aloud, block stepping or
+            // margin notes. Highlights and notes stay, through the
+            // annotation panel.
+            <>
+              <PrintedPagesView
+                ref={printedViewRef}
+                owner={printedOwner}
+                article={article}
+                pages={printedPages}
+                chapter={printedOwner.kind === "book"}
+                entryOffset={printedEntry.offset}
+                onPlaceChange={handlePrintedPlaceChange}
+                onNotShownChange={setPrintedNotShown}
+                announce={setPrintedAnnouncement}
+              />
+              <HighlightControls />
+            </>
+          ) : correctionEntry !== null && correctionModel !== null ? (
             // Spec #68 / issue #70 — the Correction view replaces the reading
             // surface: no reading <article>, no selection toolbar, no
             // annotation panel (highlights render as inert tints inside it).
@@ -3903,42 +5342,26 @@ export function ArticleView({
                   embedCard={embedTranscript.actions}
                   unsupportedNotice={noticeHide}
                 >
-                  {/* Issue #220 — heldSlotTint drives the armed hold's live selection
-            paint: the `held-slot-armed` root class switches on the ::selection
-            rule, and the slot's derived tint rides the inline
-            --held-slot-tint custom property (same derivation as the eventual
-            mark — seamless release). */}
+                  {/* Issue #220 — the armed hold's live selection paint (the
+            `held-slot-armed` root class + the inline --held-slot-tint custom
+            property) is applied to this element by SelectionToolbarHost
+            (issue #177: without re-rendering this route). */}
                   <article
                     ref={articleCallbackRef}
-                    className={
-                      (isPaginated ? "article-body paginated-surface" : "article-body") +
-                      (heldSlotTint !== null ? " held-slot-armed" : "")
-                    }
-                    style={
-                      heldSlotTint !== null
-                        ? ({ "--held-slot-tint": heldSlotTint } as CSSProperties)
-                        : undefined
-                    }
+                    className={isPaginated ? "article-body paginated-surface" : "article-body"}
                   >
-                    {/* Plan 13-04 (POLISH-03 / D13-13): the pinned per-page header is
-              SLIM — BackToLibrary + the title ONLY. Byline/source/book
-              context moved to the article-top metadata spot (13-10 G5:
-              provenance-only); tags live in the top-bar popover and export
-              in the annotations drawer. The header row's 09-07 geometry cap
-              stays byte-unchanged; the slimmer content keeps it far under
-              the cap (no internal scrolling at 360×640). */}
+                    {/* The article header is the title ONLY. Byline/source/book
+              context sit in the article-top metadata spot (13-10 G5:
+              provenance-only). Issue #212: the way back moved to the reader
+              bar, whose running head shows the title; scrolling mode keeps
+              this h1 as the page's full-size title, and paginated mode keeps
+              it visually hidden (the bar and page 1's title page show it). */}
                     <header>
-                      {/* Plan 13-04 (POLISH-05 / D13-15) — the standardized back
-                affordance at the article header start, BEFORE the title
-                cluster. Native button = keyboard-reachable by construction;
-                history.back() only when App's in-app flag is set, else the
-                "#/" fallback (Pitfall 7 — deep-link tabs never exit). */}
-                      <BackToLibrary hasAppHistory={hasAppHistory} />
                       {/* Plan 14-03 Task 3: gains ONLY tabIndex={-1} + the focus ref —
                 text and level byte-stable. Plan 17-03: the text VALUE source
                 is now the effective title (ref + tabIndex untouched). */}
                       <h1 ref={articleH1Ref} tabIndex={-1}>
-                        {effectiveTitle(article)}
+                        {effectiveTitle(shown ?? article)}
                       </h1>
                     </header>
                     {paginatedActive && (windowedPagination || trustedView) && articleEl ? (
@@ -4021,10 +5444,12 @@ export function ArticleView({
                             paginationRetryEpoch={paginationRetryEpoch}
                             articleStartChrome={articleTopMeta}
                             orientationLabel={orientationLabel}
+                            progressMeasure={progressMeasure}
                             initialAnchorOffset={currentAnchorOffsetRef.current}
                             onAnchorChange={handleAnchorChange}
                             routeFootnoteLink={routePagedFootnoteLink}
-                            spokenRange={follow.spokenRange}
+                            spokenRange={spokenMarkers.word}
+                            spokenSentenceRange={spokenMarkers.sentence}
                             onUserTurn={handleSurfaceUserTurn}
                             // Issue #238 — the whole-book turn seam: when the book
                             // has a neighboring existing chapter, the ordinary
@@ -4049,6 +5474,11 @@ export function ArticleView({
                             onBoundaryTurn={
                               chapterContext !== null ? handleBookBoundaryTurn : undefined
                             }
+                            onPreparedChange={setSurfacePrepared}
+                            preparedView={chapterPrefetch.preparedView(
+                              article,
+                              correctionsResult?.fingerprint,
+                            )}
                           />
                           {/*
                   PageTurnControls registers the keyboard bundle + swipe + the
@@ -4059,6 +5489,8 @@ export function ArticleView({
                           <PageTurnControls
                             enabled={paginatedActive}
                             surfaceRef={surfaceRef}
+                            turnRef={blockStepTurnRef}
+                            landOnPageTop={blockStepping.landOnPageTop}
                             articleEl={articleEl}
                             orientationText={orientationLabel}
                             progressPercent={orientationPercent}
@@ -4068,6 +5500,10 @@ export function ArticleView({
                               chapterContext !== null ? "this chapter" : undefined
                             }
                           />
+                          {(!surfacePrepared || loadingCard !== null) && (
+                            <div className="reader-cover" />
+                          )}
+                          {chapterPrefetch.preparation}
                         </div>
                         {/* Plan 12-06 (D12-05): paginated chapter nav — ArticleView-
                   owned chrome rendered AFTER the surface element (never
@@ -4240,18 +5676,17 @@ export function ArticleView({
                         {/*
                 Plan 13-09 (G4): a calm placeholder inside the REAL page
                 viewport — the frame rides the pinned .paginated-surface
-                geometry already applied to the <article>, and this paragraph
-                rides the existing .meta typography (zero new CSS). Polite
-                role=status announcement; no motion, no spinner. Placeholder
-                cannot wedge: a measurement failure/oversize emits
-                dom-fallback → the session override flips to scrolling →
-                this branch unmounts and the banner discloses the mode
-                change.
+                geometry already applied to the <article>. Issue #205: the
+                placeholder is the page's own paper (.reader-cover), under
+                the delayed loading card (loadingCardView); the open is
+                announced once by the route's loading region. Placeholder
+                cannot wedge: a
+                measurement failure/oversize emits dom-fallback → the session
+                override flips to scrolling → this branch unmounts and the
+                banner discloses the mode change.
               */}
                         <div className="page-viewport">
-                          <p className="meta" role="status" aria-live="polite">
-                            Preparing pages…
-                          </p>
+                          <div className="reader-cover" />
                         </div>
                       </>
                     ) : (
@@ -4289,7 +5724,8 @@ export function ArticleView({
                         )}
                         <ArticleBody
                           article={article}
-                          spokenRange={spokenRange}
+                          spokenRange={spokenMarkers.word}
+                          spokenSentenceRange={spokenMarkers.sentence}
                           contentRange={assignment?.destination}
                           {...(assignmentBoundarySlot !== undefined
                             ? { boundarySlot: assignmentBoundarySlot }
@@ -4390,7 +5826,9 @@ export function ArticleView({
                 </ReadingActionsProvider>
               </AssetProvider>
               {/* Issue #9: SelectionToolbar renders purely from the
-             useSelectionToolbar controller state. onHighlightAndNote reuses
+             useSelectionToolbar controller state (issue #177: through
+             SelectionToolbarHost, the one subscriber to its view store,
+             which also paints the armed hold onto the article). onHighlightAndNote reuses
              the SAME hook create path the N keyboard path uses (ONE capture
              → persist → clear-selection flow); onFocusExit wires the
              toolbar's focusout-driven dismissal (Tab-past / focus-exit) to
@@ -4401,47 +5839,65 @@ export function ArticleView({
              #220: every creation auto-dismisses the toolbar (undo is the
              Escape grace) and the toolbar mounts on pointer-up only — never
              mid-drag. */}
-              <SelectionToolbar
-                selectionRect={selectionRect}
-                captureResult={captureResult}
+              <SelectionToolbarHost
+                view={toolbarView}
+                paintRoot={articleEl}
                 onHighlightAndNote={handleHighlightAndNote}
                 slots={settings.highlightSlots}
                 defaultSlotIndex={defaultSlotPosition}
                 bases={highlightBasesMemo}
                 onActivateSlot={handleActivateSlot}
                 onFocusExit={dismissToolbarFromFocusExit}
+                onNewSlot={handleToolbarNewSlot}
+                slotsFull={slotEditing?.atMax}
               />
               {/* One annotation panel owns controls, note, tags, and confirmation.
               Native modal focus protects writing and reader shortcuts. */}
               <HighlightControls />
+              {/* Issue #258 — the adjusting highlight's handles (only on the
+                  reading surface: Printed pages and the Correction view have
+                  none, so Adjust is absent there). */}
+              <AdjustHandles
+                readingRootRef={articleRef}
+                paginated={isPaginated}
+                revealOffset={revealAdjustOffset}
+                turnPage={turnPageWhileAdjusting}
+              />
+              <BookmarkMarks
+                article={article}
+                articleEl={articleEl}
+                bookmarks={bookmarksApi.bookmarks}
+                locatedId={locatedBookmarkId}
+                onOpen={setEditingBookmarkId}
+              />
               {/* Issue #127 — margin notes: never in the Correction view
                   (this branch), and hidden while the annotations drawer is
                   open. Position:fixed, outside the <article> — the measured
                   column is never touched. */}
-              {settings.showMarginNotes && !drawerOpen && (
+              {settings.showMarginNotes && !drawerOpen && !dockedVisible && (
                 <MarginNotes mode={isPaginated ? "paginated" : "scrolling"} />
               )}
             </>
           )}
-          {/* Plan 13-10 (G5 — the AnnotationsDrawer ownership pattern): the
-            tag-editing popover. A native popover="auto" panel in the top
-            layer — free light-dismiss + Esc; the toggle-event close seam
-            above restores focus to the trigger and routes the state back to
-            App. Wraps the byte-unchanged TagEntry (only its mount point
-            moved); TagEntry stays inert at popover-show until the reader
-            activates it (Pitfall 8-5 carries verbatim — no focus-on-mount
-            call anywhere in this path). role="dialog" + aria-label give the
-            surface its accessible name; the closed panel is display:none
-            (UA popover styling) so it never leaks into the reading flow. */}
-          <div
-            ref={tagPopoverRef}
-            popover="auto"
-            role="dialog"
-            aria-label="Article tags"
-            className="tag-popover"
-          >
-            <TagEntry recordId={article.id} tags={article.tags ?? []} />
-          </div>
+          {/* Reading details (CONTEXT.md) — the one editor for this
+            article's tags and display details, the same dialog the library
+            row opens (minus its source tools). Opened from the band's
+            details trigger; App owns the open state. A save layers the
+            saved details over the article for display (savedDetails), so
+            the title and byline read the new values at once while the
+            reading position and focus stay put. */}
+          <ReadingDetailsDialog
+            open={detailsOpen}
+            article={detailsArticle}
+            // Focus returns to the header button even in WebKit, where a
+            // click leaves focus on <body>.
+            opener={detailsOpen ? document.querySelector<HTMLElement>(".details-trigger") : null}
+            onSaved={(saved) => {
+              if (saved) setSavedDetails(saved);
+              onCloseDetails();
+            }}
+            onCancel={onCloseDetails}
+          />
           {/* Phase 18 Plan 18-02: the TOC panel — popover="manual", NON-modal
             (no dialog role, no modal state, no popup hint — Pitfall 3; the
             first non-dialog overlay, D18-01). The controlled seam above owns
@@ -4456,51 +5912,106 @@ export function ArticleView({
             articleEl={articleEl}
             open={tocOpen}
             mode={isPaginated ? "paginated" : "scrolling"}
-            onActivate={handleTocJump}
+            isChapter={tocIsChapter}
+            book={tocBook}
+            // Issue #189: an article's own chapters. A book's chapter and a
+            // chapter assignment keep their own Contents.
+            structure={tocIsChapter ? null : workStructure.structure}
+            onActivate={
+              printedEntry !== null
+                ? (entry: TocEntry) => {
+                    // Issue #234 — Contents jumps to the page.
+                    const panel = tocPanelRef.current;
+                    if (panel?.matches(":popover-open")) panel.hidePopover();
+                    printedViewRef.current?.goToOffset(
+                      entry.blockIndex === -1 ? (assignment?.startOffset ?? 0) : entry.offset,
+                    );
+                  }
+                : handleTocJump
+            }
           />
-          {/* Phase 5 Plan 05-03 Task 2: AnnotationsDrawer — native <dialog>
-            reading-order list + empty-state + navigate-back. Reads highlights
-            from useHighlightOverlay(); the onNavigate handler runs D5-11
-            (fragmentContainingOffset/commitTurn paginated OR findScrollTarget/
-            scrollIntoView scrolling → focus the <mark>). onEditNote opens the
-            unified annotation panel. Issue #175: the drawer's Delete no longer
-            detours through the editor — it applies the SAME #174
-            proportionality as the controls: a noted highlight opens the
-            shared confirm view; a no-note highlight deletes immediately,
-            with focus restored near the passage (the shared mark helper). */}
-          <AnnotationsDrawer
-            articleId={article.id}
-            open={drawerOpen}
-            onClose={onCloseDrawer}
-            onNavigate={handleNavigateBack}
-            onEditNote={(id) => {
-              const api = highlightApiRef.current;
-              if (api) api.setOpenPopoverFor(id);
-            }}
-            onDelete={(id) => {
-              const api = highlightApiRef.current;
-              if (!api) return;
-              const target = api.highlights.find((h) => h.record.id === id);
-              if (hasNoteContent(target?.note?.text ?? "")) {
-                // Noted → the shared two-step confirm view (Keep keeps the
-                // default focus). The trigger capture lands on this drawer
-                // button, so Keep restores here.
-                api.setConfirmDeleteFor(id);
-                return;
+          {/* Highlights and notes (CONTEXT.md; ADR 0025): docked in the
+            margin band while it sits open and there is room, else the modal
+            sheet on request. Rows locate their passage; Open opens the
+            annotation panel (docked: clear of the list), which holds Delete.
+            An unplaced highlight keeps a direct Delete with the issue #174
+            proportionality (no passage to open a panel on). */}
+          {correctionEntry === null && (
+            <HighlightsAndNotes
+              key={article.id}
+              articleId={article.id}
+              placement={dockedVisible ? "docked" : "sheet"}
+              open={dockedVisible || drawerOpen}
+              band={dockBandNow}
+              currentId={currentHighlightId}
+              getReadingOffset={() => currentAnchorOffsetRef.current}
+              tintBases={highlightBasesMemo}
+              onClose={dockedVisible ? closeDockedPanel : onCloseDrawer}
+              onLocate={
+                printedEntry !== null
+                  ? (id: string) => {
+                      if (drawerOpen) onCloseDrawer();
+                      if (!printedViewRef.current?.goToHighlight(id)) {
+                        setPrintedAnnouncement(`${NOT_SHOWN_ON_PRINTED_PAGE}.`);
+                      }
+                    }
+                  : handleNavigateBack
               }
-              // No note (empty or whitespace-only) → delete immediately via
-              // the ONE shared routine (focus stays near the passage;
-              // best-effort behind the drawer modal — the block focus is
-              // honored once the drawer closes). The helper resolves false —
-              // never rejects — on a failed write (routed to StorageBanner +
-              // rolled back in memory; the row stays), so fire-and-forget is
-              // safe (the issue #174 undo-path discipline).
-              void deleteHighlightNearPassage(api.deleteHighlight, id);
-            }}
-            onExportHighlights={handleExportHighlights}
-            exportingHighlights={exportingHighlights}
-            reviewHref={`#/annotations?article=${article.id}`}
-          />
+              onOpen={
+                printedEntry !== null
+                  ? (id: string) => {
+                      printedViewRef.current?.goToHighlight(id);
+                      highlightApiRef.current?.setOpenPopoverFor(id);
+                    }
+                  : handleOpenAnnotation
+              }
+              notShownOnPrintedPage={printedEntry !== null ? printedNotShown : null}
+              onCopy={copyHighlight}
+              slots={settings.highlightSlots}
+              compact={settings.highlightsAndNotesCompact ?? false}
+              onCompactChange={(compact) => update({ highlightsAndNotesCompact: compact })}
+              book={annotationsBook}
+              onDelete={(id) => {
+                const api = highlightApiRef.current;
+                if (!api) return;
+                const target = api.highlights.find((h) => h.record.id === id);
+                if (hasNoteContent(target?.note?.text ?? "")) {
+                  // Noted → the panel opens on its inline delete
+                  // confirmation (Keep has the default focus).
+                  api.setConfirmDeleteFor(id);
+                  return;
+                }
+                // No note → delete at once via the ONE shared routine (it
+                // resolves false on a failed write, never rejects).
+                void deleteHighlightNearPassage(api.deleteHighlight, id);
+              }}
+              onStep={(direction) => stepRef.current(direction, true)}
+              bookmarks={bookmarksApi.bookmarks}
+              onBookmarkHere={() => void bookmarkHere()}
+              onGoToBookmark={goToBookmark}
+              onEditBookmark={setEditingBookmarkId}
+              onDeleteBookmark={(id) => {
+                // One with a note is removed in its editor, where the note is
+                // in front of the reader; an empty one goes at once.
+                const target = bookmarksApi.bookmarks.find((b) => b.record.id === id);
+                if (target && target.record.note.trim() !== "") setEditingBookmarkId(id);
+                else void removeBookmark(id);
+              }}
+              onExportHighlights={handleExportHighlights}
+              exportingHighlights={exportingHighlights}
+              notebookHref={`#/notebook?article=${article.id}`}
+            />
+          )}
+          {editingBookmark !== undefined && (
+            <BookmarkEditor
+              key={editingBookmark.record.id}
+              bookmark={editingBookmark.record}
+              anchor={() => bookmarkAnchorRect(editingBookmark.record.id)}
+              onSave={(note) => bookmarksApi.setNote(editingBookmark.record.id, note)}
+              onRemove={() => removeBookmark(editingBookmark.record.id)}
+              onClose={() => setEditingBookmarkId(null)}
+            />
+          )}
         </HighlightOverlayProvider>
         {/* Issue #40: the fixed compact transport bar — mounted in BOTH
             reading modes (manual turning/scrolling during playback is still
@@ -4519,8 +6030,9 @@ export function ArticleView({
             slider (the route owns percent→offset + the at-end finish seam)
             and the previous/next passage steps. */}
         {/* #98 — the Correction view is not a reading mode: no read-aloud. */}
-        {correctionEntry === null && readAloudBar}
+        {correctionEntry === null && printedEntry === null && readAloudBar}
       </main>
+      {loadingCardView}
     </>
   );
 }

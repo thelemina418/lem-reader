@@ -28,7 +28,9 @@ import type { CanonicalArticle } from "../../../src/content/types";
 import { graphemeLength } from "../../../src/content/normalizeText";
 // REUSE-DO-NOT-FORK: the shared controllable-fake speechSynthesis harness.
 import { installFakeSpeech, type SpeechMode } from "./_speech";
-import { BASE, clearAllRows, playAndAwaitProbe } from "./_harness";
+import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harness";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const ESSAY = bundledFixtures.find((f) => f.id === "essay-long-form")!;
 const CHUNKS: SpeechChunk[] = chunkArticleForSpeech(ESSAY);
@@ -60,7 +62,7 @@ const LAST_CHUNK_PERCENT = (() => {
 async function openArticle(page: Page, mode: SpeechMode = "word"): Promise<Page> {
   await installFakeSpeech(page, mode);
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);
@@ -71,7 +73,7 @@ async function openArticle(page: Page, mode: SpeechMode = "word"): Promise<Page>
 /** Flip the reader to scrolling mode through the shared header toggle (the
  * mode-switch-anchor.spec.ts precedent). */
 async function toggleToScrolling(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /Reading mode:/ }).click();
+  await page.getByRole("button", { name: "Paginated reading" }).click();
   await expect(page.locator("#main")).not.toHaveClass(/paginated-main/);
 }
 
@@ -285,8 +287,7 @@ for (const MODE of MODES) {
 
       // The seek IS the saved resume position: leave and reopen restores it.
       await page.goto(`${BASE}/`);
-      await page.goto(`${BASE}/#/article/${ESSAY.id}`);
-      await page.reload();
+      await gotoThenReload(page, `${BASE}/#/article/${ESSAY.id}`);
       await expect(page.getByText("Returned to where you left off.")).toBeVisible({
         timeout: 15_000,
       });
@@ -329,7 +330,7 @@ for (const MODE of MODES) {
         if (paused) await bar.getByRole("button", { name: "Pause" }).click();
         const count = await spokenCount(page);
         await seekViaSlider(page, 95); // beyond speech, short of the canonical end
-        await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+        await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
         await expect(
           page.getByRole("status").filter({ hasText: "Read aloud finished." }),
         ).toHaveCount(1);
@@ -344,7 +345,6 @@ for (const MODE of MODES) {
     }) => {
       await openArticle(page);
       if (MODE === "scrolling") await toggleToScrolling(page);
-      const bar = page.locator(".readaloud-bar");
       await playAndAwaitProbe(page);
 
       // Drain the first chunk so a live session is unambiguous, then seek
@@ -358,7 +358,7 @@ for (const MODE of MODES) {
       await expect(
         page.getByRole("status").filter({ hasText: "Read aloud finished." }),
       ).toHaveCount(1);
-      await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+      await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
       // The end-pin persisted (the same truth the Finished check reads).
       await expect.poll(async () => readLocationOffset(page), { timeout: 15_000 }).toBe(TOTAL);

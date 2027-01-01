@@ -88,7 +88,8 @@ function samplePrefs(overrides: Partial<ReaderSettings> = {}): ReaderSettings {
     size: 18,
     measure: 58,
     spacing: "comfortable",
-    theme: "sepia",
+    theme: "paper",
+    appearance: "light",
     readingMode: "paginated",
     ...overrides,
   });
@@ -260,7 +261,7 @@ async function seedExportSurface(withSettings: boolean) {
   });
   await db.location.put(location);
 
-  const prefs = samplePrefs({ theme: "dark", measure: 58 });
+  const prefs = samplePrefs({ appearance: "dark", measure: 58 });
   if (withSettings) {
     await db.settings.put({ key: "reader-prefs", value: prefs });
   }

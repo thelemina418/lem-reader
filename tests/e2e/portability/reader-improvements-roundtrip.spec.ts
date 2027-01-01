@@ -41,6 +41,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { LIBRARY_HEADING } from "../_library";
 
 const DATED_ARTICLE = ArticleSchema.parse({
   ...makeArticle({
@@ -104,6 +105,35 @@ const SEEDED_PREFS = {
   showReadAloud: false,
   speechNoticeDismissed: true,
 } as const;
+
+// Issues #169/#171 — the shape the current read boundary migrates
+// SEEDED_PREFS into: the flat "custom-light" splits into Custom / Light, and
+// the two legacy records merge into ONE named theme "Custom" (both versions
+// verbatim, duplicated from Reading Room). Issue #241 — the single
+// librarySort becomes the Articles order. The export carries this shape.
+const {
+  theme: _legacyTheme,
+  customLightTheme: _l,
+  customDarkTheme: _d,
+  librarySort,
+  ...SEEDED_REST
+} = SEEDED_PREFS;
+const MIGRATED_PREFS = {
+  ...SEEDED_REST,
+  articleSort: librarySort,
+  theme: "custom",
+  appearance: "light",
+  customThemes: [
+    {
+      id: "ct-custom",
+      name: "Custom",
+      duplicatedFrom: "reading-room",
+      light: CUSTOM_LIGHT,
+      dark: CUSTOM_DARK,
+    },
+  ],
+  customThemeId: "ct-custom",
+};
 
 const RSS_SUB = {
   schemaVersion: 1,
@@ -213,7 +243,7 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     // Issue #195 — the slot fields hydrate at the export's Zod read boundary
     // (the seeded v5 record predates them); everything else round-trips.
     expect(bundle.preferences).toEqual({
-      ...SEEDED_PREFS,
+      ...MIGRATED_PREFS,
       highlightSlots: defaultHighlightSlots(),
       defaultHighlightSlotId: "slot-1",
       showMarginNotes: true, // issue #127 — hydrated default
@@ -273,11 +303,11 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "This bundle contains 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
     );
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 2 articles, 2 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -300,15 +330,28 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     const atomRow = await readRow(pageB, "subscriptions", ATOM_SUB.id);
     expect(atomRow?.feedUrl).toBe(ATOM_SUB.feedUrl);
 
-    // Preferences re-applied: sort, speech choices, and BOTH custom slots verbatim.
+    // Preferences re-applied: sort, speech choices, and the custom theme —
+    // issue #171: the two pre-#171 records travel as ONE named theme
+    // "Custom" carrying both versions verbatim.
     const prefsRow = await readRow(pageB, "settings", "reader-prefs");
     expect(prefsRow?.value).toMatchObject({
-      librarySort: "title",
+      // Issue #241 — the export's single librarySort lands on articleSort.
+      articleSort: "title",
       showReadAloud: false,
       speechNoticeDismissed: true,
-      theme: "custom-light",
-      customLightTheme: CUSTOM_LIGHT,
-      customDarkTheme: CUSTOM_DARK,
+      // Issue #169 — the flat "custom-light" travels as Custom / Light.
+      theme: "custom",
+      appearance: "light",
+      customThemes: [
+        {
+          id: "ct-custom",
+          name: "Custom",
+          duplicatedFrom: "reading-room",
+          light: CUSTOM_LIGHT,
+          dark: CUSTOM_DARK,
+        },
+      ],
+      customThemeId: "ct-custom",
     });
 
     // Highlight metadata traveled; the plain row hydrated honestly.
@@ -326,11 +369,11 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
 
     // ── Machine B: the traveled state is FUNCTIONAL ────────────────────────
     // A fresh load is the settings hydration point (the running app booted
-    // before the import) — reload, then the sort control shows the traveled
-    // choice (issue #115).
+    // before the import) — reload, then the Articles sort shows the traveled
+    // choice (issues #115, #241).
     await pageB.reload();
-    await expect(pageB.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-    await expect(pageB.locator("#library-sort")).toHaveValue("title");
+    await expect(pageB.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
+    await expect(pageB.locator("#library-sort-articles")).toHaveValue("title");
     // The active custom-light slot re-applied (issue #120): the document
     // theme attribute and the traveled --surface token agree.
     const appliedTheme = await pageB.evaluate(() => ({
@@ -344,7 +387,7 @@ test("RI-RT — reader-improvements fields survive the real export → import jo
     // caches rode the bundle) — still zero off-origin requests, and the
     // ingest endpoint was never called by an import (only an explicit
     // surface refresh may call it, and even that stays on-origin).
-    await pageB.goto(`${BASE}/#/discover`);
+    await pageB.goto(`${BASE}/#/feed`);
     await expect(
       pageB.getByRole("heading", { level: 3, name: "The Calm Reader Journal" }),
     ).toBeVisible();
@@ -378,7 +421,10 @@ test("RI-RT — a pre-#121 (schemaVersion 5) bundle imports without touching loc
       ],
       notes: [],
       locations: [],
-      preferences: { ...SEEDED_PREFS },
+      // buildBundleZip self-checks against today's schema, so the fixture
+      // carries the current preference shape; legacy theme values on
+      // import are covered by tests/unit/settings/customThemes.test.ts.
+      preferences: { ...MIGRATED_PREFS },
       readingSessions: [],
       fixtureIds: [],
     });

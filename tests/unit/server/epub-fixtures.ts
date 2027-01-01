@@ -43,7 +43,7 @@
 //      would silently flatten the matrix),
 //   5. every counted TOC matches its builder's declared chapter-unit count.
 
-import { strToU8, zipSync } from "fflate";
+import { strToU8, zipSync, zlibSync } from "fflate";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -1202,6 +1202,175 @@ function coverMetaBookSpec(): FixtureSpec {
   return { entries, tocXml: nav, tocKind: "nav", topLevelCount: 1 };
 }
 
+// ── Issue #207 — declared covers ────────────────────────────────────────────
+
+/** CRC-32 (PNG chunk checksum), table-free — fixture-sized inputs only. */
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    c ^= bytes[i] as number;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  out.set(strToU8(type), 4);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
+  return out;
+}
+
+/** COVER_PNG_WIDTH × COVER_PNG_HEIGHT — taller than the stored cover cap
+ * (600 px, src/ingestion/coverImage.ts), so the e2e cell proves the
+ * ingest-time downscale. */
+export const COVER_PNG_WIDTH = 420;
+export const COVER_PNG_HEIGHT = 660;
+
+/**
+ * coverPng — a deterministic, real truecolor PNG standing in for a printed
+ * cover: a deep green board, an inset brass-coloured frame, and a pale
+ * title panel. Built in-process (zlibSync), never committed as a binary.
+ */
+export function coverPng(width = COVER_PNG_WIDTH, height = COVER_PNG_HEIGHT): Uint8Array {
+  const stride = width * 3 + 1;
+  const raw = new Uint8Array(stride * height);
+  const board = [28, 64, 52];
+  const frame = [196, 160, 84];
+  const panel = [240, 232, 213];
+  const ink = [44, 74, 59];
+  const inset = Math.round(width * 0.07);
+  for (let y = 0; y < height; y++) {
+    raw[y * stride] = 0; // filter: none
+    for (let x = 0; x < width; x++) {
+      const onFrame =
+        (Math.abs(x - inset) <= 1 || Math.abs(x - (width - 1 - inset)) <= 1) &&
+        y >= inset &&
+        y <= height - 1 - inset
+          ? true
+          : (Math.abs(y - inset) <= 1 || Math.abs(y - (height - 1 - inset)) <= 1) &&
+            x >= inset &&
+            x <= width - 1 - inset;
+      const inPanel =
+        x > inset * 2 && x < width - inset * 2 && y > height * 0.28 && y < height * 0.52;
+      const onRule =
+        inPanel &&
+        Math.abs(y - Math.round(height * 0.4)) <= 1 &&
+        x > width * 0.3 &&
+        x < width * 0.7;
+      const px = onFrame ? frame : onRule ? ink : inPanel ? panel : board;
+      raw.set(px, y * stride + 1 + x * 3);
+    }
+  }
+  const ihdr = new Uint8Array(13);
+  const v = new DataView(ihdr.buffer);
+  v.setUint32(0, width);
+  v.setUint32(4, height);
+  ihdr.set([8, 2, 0, 0, 0], 8); // 8-bit truecolor, deflate, no filter, no interlace
+  const parts = [
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", zlibSync(raw, { level: 9 })),
+    pngChunk("IEND", new Uint8Array(0)),
+  ];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+/** 23b. coverImageBook — an EPUB 3 book whose manifest declares its cover
+ * with properties="cover-image" (EPUB 3.3 §5.6.5): a real cover PNG taller
+ * than the stored cap, two readerable chapters, and a cover XHTML plate the
+ * admission gate skips. */
+function coverImageBookSpec(): FixtureSpec {
+  const toc: TocEntry[] = [
+    { label: "Chapter 1. The Lamp Room", href: "text/ch1.xhtml" },
+    { label: "Chapter 2. Fog Signals", href: "text/ch2.xhtml" },
+  ];
+  const manifest: ManifestItem[] = [
+    { id: "nav", href: "nav.xhtml", mediaType: "application/xhtml+xml", properties: "nav" },
+    { id: "cover-page", href: "text/cover.xhtml", mediaType: "application/xhtml+xml" },
+    { id: "c1", href: "text/ch1.xhtml", mediaType: "application/xhtml+xml" },
+    { id: "c2", href: "text/ch2.xhtml", mediaType: "application/xhtml+xml" },
+    {
+      id: "art",
+      href: "images/front.png",
+      mediaType: "image/png",
+      properties: "cover-image",
+    },
+  ];
+  const nav = navDocXml("Contents", toc);
+  const opf = opfXml({
+    version: "3.0",
+    title: "The Lighthouse Keeper",
+    authors: ["Mara Quill"],
+    language: "en",
+    identifier: "urn:uuid:synthetic-book-cover-image",
+    manifest,
+    spine: [
+      { idref: "cover-page" },
+      { idref: "nav", linear: "no" },
+      { idref: "c1" },
+      { idref: "c2" },
+    ],
+  });
+  const entries: EpubEntries = {
+    mimetype: mimetypeEntry(),
+    "META-INF/container.xml": deflated(containerXml("content.opf")),
+    // STORED: the OPF carries the cover-image marker for the self-check.
+    "content.opf": stored(opf),
+    "nav.xhtml": deflated(nav),
+    "text/cover.xhtml": deflated(imagePlateXhtml("Cover", "../images/front.png")),
+    "text/ch1.xhtml": deflated(chapterXhtml("Chapter 1. The Lamp Room", 0)),
+    "text/ch2.xhtml": deflated(chapterXhtml("Chapter 2. Fog Signals", 1)),
+    "images/front.png": binaryStored(coverPng()),
+  };
+  return { entries, tocXml: nav, tocKind: "nav", topLevelCount: 2 };
+}
+
+/** 23c. coverEpub2Book — the EPUB 2 shape (OPF 2.0, NCX, no nav): the
+ * cover is declared only by `<meta name="cover" content="<manifest id>">`. */
+function coverEpub2BookSpec(): FixtureSpec {
+  const toc: TocEntry[] = [
+    { label: "Chapter 1. Loomings", href: "ch1.xhtml" },
+    { label: "Chapter 2. The Carpet-Bag", href: "ch2.xhtml" },
+  ];
+  const ncx = ncxXml("The Synthetic Book", toc);
+  const opf = opfXml({
+    version: "2.0",
+    title: "The Synthetic Book",
+    authors: ["Ada Author"],
+    language: "en",
+    identifier: "urn:uuid:synthetic-book-cover-epub2",
+    manifest: [
+      { id: "ncx", href: "toc.ncx", mediaType: "application/x-dtbncx+xml" },
+      { id: "c1", href: "ch1.xhtml", mediaType: "application/xhtml+xml" },
+      { id: "c2", href: "ch2.xhtml", mediaType: "application/xhtml+xml" },
+      { id: "my-cover", href: "img/cover.png", mediaType: "image/png" },
+    ],
+    spine: [{ idref: "c1" }, { idref: "c2" }],
+    spineToc: "ncx",
+    metadataExtra: '<meta name="cover" content="my-cover"/>',
+  });
+  const entries: EpubEntries = {
+    mimetype: mimetypeEntry(),
+    "META-INF/container.xml": deflated(containerXml("content.opf")),
+    "content.opf": stored(opf),
+    "toc.ncx": deflated(ncx),
+    "ch1.xhtml": deflated(chapterXhtml("Chapter 1. Loomings", 0)),
+    "ch2.xhtml": deflated(chapterXhtml("Chapter 2. The Carpet-Bag", 1)),
+    "img/cover.png": binaryStored(coverPng(240, 360)),
+  };
+  return { entries, tocXml: ncx, tocKind: "ncx", topLevelCount: 2 };
+}
+
 /** 24. renderedFigureBook — one readerable chapter with exactly ONE
  * admissible PNG figure (the 20-06 e2e render cell's book: the figure must
  * render as a semantic figure element with a local blob img). */
@@ -1614,9 +1783,20 @@ export function figureChapterBook(): Uint8Array {
   return zipBook(figureChapterBookSpec());
 }
 
-/** 23. Cover meta + real unreferenced cover image → zero assets (D20-03). */
+/** 23. Cover meta + real unreferenced cover image → zero chapter assets
+ * (D20-03); the declared cover rides separately (issue #207). */
 export function coverMetaBook(): Uint8Array {
   return zipBook(coverMetaBookSpec());
+}
+
+/** 23b. EPUB 3 properties="cover-image" cover, taller than the stored cap. */
+export function coverImageBook(): Uint8Array {
+  return zipBook(coverImageBookSpec());
+}
+
+/** 23c. EPUB 2 (NCX) book declaring its cover by `<meta name="cover">`. */
+export function coverEpub2Book(): Uint8Array {
+  return zipBook(coverEpub2BookSpec());
 }
 
 /** 24. One admissible PNG figure (the e2e render cell's book). */
@@ -1732,6 +1912,8 @@ const FIXTURES: NamedFixture[] = [
   { name: "anchorGateFailBook", build: anchorGateFailBook, spec: anchorGateFailBookSpec },
   { name: "figureChapterBook", build: figureChapterBook, spec: figureChapterBookSpec },
   { name: "coverMetaBook", build: coverMetaBook, spec: coverMetaBookSpec },
+  { name: "coverImageBook", build: coverImageBook, spec: coverImageBookSpec },
+  { name: "coverEpub2Book", build: coverEpub2Book, spec: coverEpub2BookSpec },
   { name: "renderedFigureBook", build: renderedFigureBook, spec: renderedFigureBookSpec },
   { name: "refusedFigureBook", build: refusedFigureBook, spec: refusedFigureBookSpec },
   { name: "figureSpamBook", build: figureSpamBook, spec: figureSpamBookSpec },
@@ -1799,6 +1981,8 @@ function selfCheck(): void {
   disc("figureChapterBook", "https://attacker.example/track.png", true);
   disc("coverMetaBook", 'name="cover"', true);
   disc("coverMetaBook", "images/cover.png", true);
+  disc("coverImageBook", 'properties="cover-image"', true);
+  disc("coverEpub2Book", 'name="cover"', true);
   disc("renderedFigureBook", "images/render-ok.png", true);
   disc("refusedFigureBook", "images/still-anim.gif", true);
   disc("figureSpamBook", "images/spam-1.png", true);

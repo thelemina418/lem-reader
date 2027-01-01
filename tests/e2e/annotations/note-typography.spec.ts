@@ -1,7 +1,7 @@
 // tests/e2e/annotations/note-typography.spec.ts
 // Issue #193 — note typography is INDEPENDENT of article typography. The
 // note editor (reader annotation panel + review dialog share the
-// .highlight-popover-textarea rule) uses system sans-serif at 14px,
+// .highlight-popover-textarea rule) uses the chrome face (--font-ui) at 14px,
 // matching the sibling excerpt’s interface text size —
 // never the article stack (--font-body) and never a fixed oversized value.
 // Changing the article Font or Text size settings must leave the editor's
@@ -57,7 +57,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("issue #193 note typography independence", () => {
-  test("the note editor computes the interface register: system sans-serif at 14px, never the article stack", async ({
+  test("the note editor computes the interface register: the chrome face at 14px, never the article stack", async ({
     page,
   }) => {
     await openArticle(page, FIXTURE);
@@ -79,11 +79,15 @@ test.describe("issue #193 note typography independence", () => {
       return getComputedStyle(p).fontFamily;
     });
 
-    // Notes use system fonts, independently of the bundled chrome and article fonts.
+    // The note editor is a field: the chrome face (--font-ui, PT Sans),
+    // independent of the article's Font setting (DESIGN.md Inputs).
+    const uiStack = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--font-ui"),
+    );
     expect(
       normalize(noteType.fontFamily),
-      "note editor font-family uses the system sans-serif stack",
-    ).toBe("system-ui, -apple-system, Segoe UI, Roboto, Helvetica Neue, Arial, sans-serif");
+      "note editor font-family uses the chrome --font-ui stack",
+    ).toBe(normalize(uiStack));
     expect(
       normalize(noteType.fontFamily),
       "note editor font-family differs from the article body stack",

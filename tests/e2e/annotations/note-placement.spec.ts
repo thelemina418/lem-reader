@@ -18,8 +18,9 @@ import { annotationAction } from "./_fixtures";
 //     says (paginated AND scrolling, desktop + narrow viewports).
 //   - Placement is STABLE WHILE TYPING (no movement as the note grows).
 //   - A viewport change repositions (and keeps the box inside the viewport).
-//   - The delete-confirm view shares the editor's footprint (same
-//     placement mode, left edge, width).
+//   - The inline delete confirmation keeps the panel's footprint (same
+//     placement, size, and action-row height; nothing scrolls) with the
+//     note still in view (issue #176).
 //   - Opening, typing, confirming, and closing never shift article content
 //     or change pagination (the core invariant of the issue).
 //   - 400% body zoom leaves the editor usable (the no-content-lost
@@ -140,6 +141,12 @@ async function createHighlight(page: Page): Promise<void> {
   await noteTextarea(page).fill("Placement probe note.");
   await page.locator("#highlight-popover .highlight-popover-done").click();
   await expect(page.locator("dialog#highlight-popover")).not.toBeVisible();
+  // The dialog's close event arrives after it is hidden, and returns focus to
+  // the passage, scrolling it into view. A test that scrolls away first is
+  // pulled back (issue #281), so closing is over once focus has landed.
+  await expect(
+    page.locator("mark.highlight:not(.article-body-measurement mark)").first(),
+  ).toBeFocused();
 }
 
 test.describe("Issue #176 — note editor placement beside the passage", () => {
@@ -296,10 +303,13 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
 
   test("no room above or below: the editor docks as a bottom sheet", async ({ page }) => {
     // A short scrolling viewport: the passage centered in it leaves less
-    // room than the editor's bounded height on either vertical side.
-    await page.setViewportSize({ width: 375, height: 320 });
+    // room than the editor's bounded height on either vertical side. Switch
+    // to scrolling first: a 320px-tall paginated page (under the header and
+    // the reader bar, issue #212) is too short for the fixture's blocks and
+    // honestly falls back to scrolling on its own.
     await openArticle(page, FIXTURE);
     await switchMode(page);
+    await page.setViewportSize({ width: 375, height: 320 });
     await createHighlight(page);
     // Center the mark vertically so neither side can fit the editor.
     await page.evaluate(() => {
@@ -387,7 +397,9 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
     expect(restored.box!.y + restored.box!.height).toBeLessThanOrEqual(original.vh);
   });
 
-  test("the delete-confirm view shares the editor's footprint", async ({ page }) => {
+  test("the inline delete confirmation keeps the panel's footprint with the note in view", async ({
+    page,
+  }) => {
     await openArticle(page, FIXTURE);
     await createHighlight(page);
 
@@ -395,8 +407,7 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
     await openHighlightControls(page);
     await openNoteEditorViaControls(page);
     await expect(noteTextarea(page)).toBeVisible();
-    // Confirmation inherits the footprint at action invocation, including
-    // the disclosed actions menu, rather than the earlier closed-menu size.
+    await noteTextarea(page).fill("A note the confirmation must keep in view.");
     const beforeMenu = await readGeometry(page);
     const deleteAction = await annotationAction(page, "Delete");
     await expect
@@ -407,10 +418,29 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
       .toBe(Math.round(beforeMenu.box!.y + beforeMenu.box!.height));
     const editor = await readGeometry(page);
     expect(editor.mode).toBe("gutter");
-    await deleteAction.click();
     const dlg = page.locator("dialog#highlight-popover");
-    await expect(dlg.locator(".highlight-popover-confirm")).toBeVisible();
+    const footer = dlg.locator(".annotation-panel-footer");
+    const footerBefore = (await footer.boundingBox())!;
+    await deleteAction.click();
+    const confirmRow = dlg.getByRole("group", { name: "Delete highlight and note?" });
+    await expect(confirmRow).toBeVisible();
+    await expect(confirmRow.getByRole("button", { name: "Keep" })).toBeFocused();
     const confirm = await readGeometry(page);
+
+    // The note, color and tags stay in view; the action row asks in place.
+    await expect(noteTextarea(page)).toBeVisible();
+    await expect(noteTextarea(page)).toHaveValue("A note the confirmation must keep in view.");
+    await expect(dlg.getByRole("group", { name: "Color & tags" })).toBeVisible();
+    // The question speaks in the chrome (UI) face, never the reading face.
+    const promptFont = await dlg
+      .locator(".highlight-popover-confirm-prompt")
+      .evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(promptFont).toMatch(/PT Sans/);
+    // No scroll, and the action row keeps its height (no wrap).
+    expect(await dlg.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+    const footerAfter = (await footer.boundingBox())!;
+    expect(footerAfter.height).toBeCloseTo(footerBefore.height, 0);
+    expect(footerAfter.y).toBeCloseTo(footerBefore.y, 0);
 
     // Same placement decision, same left edge, same consistent width.
     expect(confirm.mode).toBe(editor.mode);
@@ -520,7 +550,9 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
     // only editor entry point once the lightweight controls are gone): the
     // ladder has no visible anchor, so the dialog keeps the pre-#176
     // UA-centered look — no data-placement, centered on both axes (the
-    // dialog-centering register, ±24px).
+    // dialog-centering register, ±24px). ADR 0025: 1000px is too
+    // narrow to dock Highlights and notes, so it opens as the sheet.
+    await page.setViewportSize({ width: 1000, height: 900 });
     await openArticle(page, FIXTURE);
     await switchMode(page);
     await createHighlight(page);
@@ -544,7 +576,14 @@ test.describe("Issue #176 — note editor placement beside the passage", () => {
     await drawerTrigger(page).click();
     const drawer = page.locator("dialog.annotations-drawer");
     await expect(drawer).toBeVisible();
-    await drawer.locator(".drawer-entry-action", { hasText: "Edit note" }).click();
+    await drawer.locator(".hn-open").first().click();
+    // The row's Open opens the annotation panel; its note editor is the
+    // existing note or Add note.
+    const controls = page.locator("dialog#highlight-popover");
+    await expect(controls).toBeVisible();
+    if (!(await noteTextarea(page).isVisible())) {
+      await controls.getByRole("button", { name: "Add note" }).click();
+    }
     await expect(noteTextarea(page)).toBeVisible();
 
     const geo = await readGeometry(page);

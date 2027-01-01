@@ -3,12 +3,15 @@
 // + D12-06 + D12-11 + T-12-15). The persistence seams are mocked per-test
 // (the AddDialog.test.tsx discipline) so the assertions exercise the
 // disclosure semantics, resume targeting, skip disclosure, heading order,
-// and the book TagEntry — never Dexie itself.
+// and the book's read-only tags + Reading details action — never Dexie
+// itself.
 //
 // Contracts pinned (12-05-PLAN Task 1 <action> item 7, as amended by the
 // issue #67 locked IA — the title IS the resume affordance):
-//   1. the chevron button toggles aria-expanded + the controlled region
+//   1. the toggle button toggles aria-expanded + the controlled region
 //      (whose id matches aria-controls) — native disclosure semantics;
+//      issue #201: that button is the metaline's labelled "Book · N
+//      chapters" text with the chevron alongside (no icon-only chevron);
 //   2. ROW-CLICK does NOT toggle (two gestures, two targets);
 //   3. the title link targets the D12-07 last-read chapter id (and the
 //      first declared chapter while unread);
@@ -16,25 +19,22 @@
 //      note — and ABSENT at 0;
 //   5. chapter sub-rows render h3 headings (the book title stays h2 —
 //      heading order preserved inside the group);
-//   6. the book TagEntry is present in the expanded region;
-//   7. the remove trigger is the row action cluster's trash icon (the
-//      .library-row-remove aria-label template), not an in-region text
+//   6. the book's tags show read-only (issue #221 — edited only in the
+//      book's Reading details, which the row's details action opens);
+//   7. the remove trigger is the ⋯ menu's Remove (issue #245; the
+//      "Remove <title> from library" name template), not an in-region text
 //      button (issue #67 — one arrangement for every row).
 //
 // Issue #3 — BookRow consumes the ONE LibrarySnapshot (locations + the
 // latest-location fold + the grapheme-total fold); the render helper builds
 // one directly from the same schema-validated rows (no Dexie here).
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // Mock the persistence seams — no Dexie in a component test.
-vi.mock("../../../src/persistence/booksStore", () => ({
-  setBookTags: vi.fn().mockResolvedValue(undefined),
-}));
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { BookRow } from "../../../src/ingestion/library/BookRow";
@@ -46,6 +46,10 @@ import { graphemeClusters, normalizeText } from "../../../src/content/normalizeT
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 
 const BOOK_ID = "epub-book000111";
+/** Issue #201 — the disclosure toggle IS the metaline's "Book · N chapters"
+ * text (visible label, carrying the count), named for its book so a list
+ * of books never reads as a run of identical buttons. */
+const TOGGLE_NAME = "Book · 3 chapters of The Synthetic Book";
 
 /** A minimal valid Book over three chapter ids. */
 function makeBook(overrides: Record<string, unknown> = {}): Book {
@@ -141,7 +145,7 @@ describe("BookRow — disclosure semantics (T-12-15 + D12-01)", () => {
       />,
     );
     const toggle = screen.getByRole("button", {
-      name: "Chapters of The Synthetic Book",
+      name: TOGGLE_NAME,
     });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const regionId = toggle.getAttribute("aria-controls");
@@ -163,7 +167,7 @@ describe("BookRow — disclosure semantics (T-12-15 + D12-01)", () => {
       />,
     );
     const toggle = screen.getByRole("button", {
-      name: "Chapters of The Synthetic Book",
+      name: TOGGLE_NAME,
     });
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -187,13 +191,56 @@ describe("BookRow — disclosure semantics (T-12-15 + D12-01)", () => {
       />,
     );
     const toggle = screen.getByRole("button", {
-      name: "Chapters of The Synthetic Book",
+      name: TOGGLE_NAME,
     });
     // Click the card body (the h2 title element inside article.book-card).
     await user.click(screen.getByRole("heading", { name: "The Synthetic Book" }));
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const region = document.getElementById(`chapters-${BOOK_ID}`);
     expect(region).toHaveAttribute("hidden", "");
+  });
+});
+
+describe("BookRow — the labelled chapter toggle (issue #201)", () => {
+  it("the toggle's visible label is the metaline's chapter count, chevron alongside", () => {
+    render(
+      <BookRow
+        book={makeBook()}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: TOGGLE_NAME });
+    // Label-in-name: the visible text (minus the aria-hidden chevron)
+    // is the metaline's count, and it starts the accessible name.
+    const visible = Array.from(toggle.querySelectorAll("span"))
+      .filter((s) => s.getAttribute("aria-hidden") !== "true")
+      .map((s) => s.textContent)
+      .join("");
+    expect(visible).toBe("Book · 3 chapters");
+    expect(TOGGLE_NAME.startsWith(visible)).toBe(true);
+    // The chevron rides inside the same button (one target, not two).
+    expect(toggle.querySelector('[aria-hidden="true"]')?.textContent).toBe("▸");
+    // No icon-only chevron button survives beside it.
+    expect(screen.queryByRole("button", { name: /^Chapters of/ })).toBeNull();
+    // The count is not ALSO repeated as a plain metaline paragraph.
+    expect(screen.queryByText("Book · 3 chapters", { selector: "p" })).toBeNull();
+  });
+
+  it("a one-chapter book reads in the singular", () => {
+    const only = [makeChapter(`${BOOK_ID}-c00`, "Chapter 1. Loomings", 0)];
+    render(
+      <BookRow
+        book={makeBook({ chapterArticleIds: [`${BOOK_ID}-c00`] })}
+        chapters={only}
+        snapshot={snapshotFor(only, [])}
+        onRemove={() => {}}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Book · 1 chapter of The Synthetic Book" }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 });
 
@@ -272,8 +319,8 @@ describe("BookRow — skip disclosure (D12-11)", () => {
   });
 });
 
-describe("BookRow — the icon action cluster (issue #67)", () => {
-  it("the remove trigger is the cluster trash icon with the shared aria-label template", async () => {
+describe("BookRow — the action cluster (issue #67; #245)", () => {
+  it("Remove sits in the book's ⋯ menu with the shared name template", async () => {
     const onRemove = vi.fn();
     const user = userEvent.setup();
     render(
@@ -284,12 +331,46 @@ describe("BookRow — the icon action cluster (issue #67)", () => {
         onRemove={onRemove}
       />,
     );
-    const remove = screen.getByRole("button", {
-      name: "Remove The Synthetic Book from library",
-    });
-    expect(remove.querySelector("svg")).not.toBeNull();
-    await user.click(remove);
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Book actions for The Synthetic Book" });
+    await user.click(trigger);
+    await user.click(
+      screen.getByRole("button", { name: "Remove The Synthetic Book from library" }),
+    );
     expect(onRemove).toHaveBeenCalledTimes(1);
+    // The menu put focus back on its button before the confirm opens.
+    expect(trigger).toHaveFocus();
+  });
+
+  it("shows the pencil and ⋯ on the row; the menu leaves Reading details out", async () => {
+    const user = userEvent.setup();
+    render(
+      <BookRow
+        book={makeBook()}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+        onReprocess={() => {}}
+        onEdit={() => {}}
+      />,
+    );
+    const cluster = document.querySelector(".book-card > .library-row-actions")!;
+    const names = Array.from(cluster.querySelectorAll("button")).map((button) =>
+      button.getAttribute("aria-label"),
+    );
+    expect(names).toEqual([
+      "Edit reading details for The Synthetic Book",
+      "Book actions for The Synthetic Book",
+    ]);
+    await user.click(screen.getByRole("button", { name: "Book actions for The Synthetic Book" }));
+    const items = Array.from(cluster.querySelectorAll(".overflow-menu-list > li")).map((li) =>
+      li.textContent?.trim(),
+    );
+    expect(items).toEqual([
+      "Chapters of The Synthetic Book",
+      "Reprocess The Synthetic Book",
+      "Remove The Synthetic Book from library",
+    ]);
   });
 });
 
@@ -305,14 +386,24 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         onRemove={() => {}}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
-    const link = screen.getByLabelText("Review 2 highlights for Chapter 2. The Carpet-Bag");
-    expect(link).toHaveAttribute("href", `#/annotations?article=${BOOK_ID}-c01`);
-    // Chapters without highlights stay gated off (the gate IS the zero state).
-    expect(screen.queryByLabelText("Review 1 highlight for Chapter 1. Loomings")).toBeNull();
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
+    // Issue #245 — the entry lives in each chapter's ⋯ menu.
+    await user.click(
+      screen.getByRole("button", { name: "More actions for Chapter 2. The Carpet-Bag" }),
+    );
+    const link = screen.getByRole("link", {
+      name: "Review 2 highlights for Chapter 2. The Carpet-Bag",
+    });
+    expect(link).toHaveAttribute("href", `#/notebook?article=${BOOK_ID}-c01`);
+    // Chapters without highlights offer no review link (a disabled item).
+    await user.click(screen.getByRole("button", { name: "More actions for Chapter 1. Loomings" }));
+    expect(screen.queryByRole("link", { name: /^Review .*Chapter 1\. Loomings/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "No highlights for Chapter 1. Loomings" }),
+    ).toBeDisabled();
   });
 
-  it("the book cluster stays trash-only — no review entry on the book row (issue #76)", () => {
+  it("no review entry on the book row itself (issue #76)", () => {
     const chapters = sampleChapters();
     render(
       <BookRow
@@ -324,6 +415,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
     );
     const cluster = document.querySelector(".book-card > .library-row-actions")!;
     expect(cluster.querySelectorAll(".library-row-highlights")).toHaveLength(0);
+    // Only the ⋯ button: no onEdit wired, so no pencil.
     expect(cluster.querySelectorAll("button")).toHaveLength(1);
   });
 
@@ -341,7 +433,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "The Synthetic Book" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
     for (const title of [
       "Chapter 1. Loomings",
       "Chapter 2. The Carpet-Bag",
@@ -351,7 +443,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
     }
   });
 
-  it("the book TagEntry is present in the expanded region", async () => {
+  it("book tags show read-only — no tag editor on the row, collapsed or expanded (issue #221)", async () => {
     const user = userEvent.setup();
     render(
       <BookRow
@@ -359,15 +451,35 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         chapters={sampleChapters()}
         snapshot={snapshotFor(sampleChapters(), [])}
         onRemove={() => {}}
+        onEdit={() => {}}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
-    // TagEntry renders the fieldset + legend + existing-tag chips. The chip
-    // is asserted WITHIN the fieldset — the collapsed row's readonly tag
-    // chips (issue #67 anatomy) also render the tag text outside it.
-    const fieldset = screen.getByRole("group", { name: /tags/i });
-    expect(fieldset).toBeInTheDocument();
-    expect(within(fieldset).getByText("essays")).toBeInTheDocument();
+    const chip = screen.getByText("essays");
+    expect(chip).toHaveClass("tag-chip-readonly");
+    expect(screen.queryByRole("group", { name: /tags/i })).toBeNull();
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
+    expect(screen.queryByRole("group", { name: /tags/i })).toBeNull();
+    expect(screen.queryByLabelText("Add or search a tag")).toBeNull();
+  });
+
+  it("the details action opens the book's Reading details, naming the book (issue #221)", async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    render(
+      <BookRow
+        book={makeBook({ readerTitle: "My Synthetic Book" })}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+        onEdit={onEdit}
+      />,
+    );
+    const button = screen.getByRole("button", {
+      name: "Edit reading details for My Synthetic Book",
+    });
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    await user.click(button);
+    expect(onEdit).toHaveBeenCalledWith(button);
   });
 
   it("chapters render in the book's declared TOC order", async () => {
@@ -385,7 +497,7 @@ describe("BookRow — chapter sub-rows + tags (D12-01 + D12-04)", () => {
         onRemove={() => {}}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Chapters of The Synthetic Book" }));
+    await user.click(screen.getByRole("button", { name: TOGGLE_NAME }));
     const list = document.querySelector(".book-chapter-list");
     expect(list).not.toBeNull();
     const headings = Array.from(list!.querySelectorAll("h3")).map((h) => h.textContent);
@@ -446,5 +558,45 @@ describe("BookRow — the estimated reading time (issue #40)", () => {
       />,
     );
     expect(screen.getByText("about 8 min read")).toBeInTheDocument();
+  });
+});
+
+describe("BookRow — reader-owned book details (issue #220)", () => {
+  it("names the book by its override in the heading, toggle, byline and actions", async () => {
+    const user = userEvent.setup();
+    render(
+      <BookRow
+        book={makeBook({ readerTitle: "My Synthetic Book", readerAuthor: "The Editors" })}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+        onReprocess={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("My Synthetic Book");
+    expect(
+      screen.getByRole("button", { name: "Book · 3 chapters of My Synthetic Book" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The Editors")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Book actions for My Synthetic Book" }));
+    expect(screen.getByRole("button", { name: "Reprocess My Synthetic Book" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove My Synthetic Book from library" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The Synthetic Book/)).toBeNull();
+    expect(screen.queryByText(/Bob Builder/)).toBeNull();
+  });
+
+  it("without overrides shows the ingested title and authors as one readable list", () => {
+    render(
+      <BookRow
+        book={makeBook()}
+        chapters={sampleChapters()}
+        snapshot={snapshotFor(sampleChapters(), [])}
+        onRemove={() => {}}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("The Synthetic Book");
+    expect(screen.getByText("Ada Author and Bob Builder")).toBeInTheDocument();
   });
 });

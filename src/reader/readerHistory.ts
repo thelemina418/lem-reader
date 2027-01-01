@@ -60,6 +60,33 @@ export function navigateToChapter(
   stampExitDepth(depth === 0 ? 0 : depth + 1);
 }
 
+/** Go to a highlight in another chapter (Highlights and notes in a book):
+ * the /h/ route, which lands on the passage, with the reader's origin kept
+ * as a chapter crossing keeps it. */
+export function navigateToHighlight(
+  targetId: string,
+  highlightId: string,
+  hasAppHistory: boolean,
+): void {
+  navigateToPlace(`#/article/${targetId}/h/${highlightId}`, hasAppHistory);
+}
+
+/** The same, to a bookmark in another chapter. */
+export function navigateToBookmark(
+  targetId: string,
+  bookmarkId: string,
+  hasAppHistory: boolean,
+): void {
+  navigateToPlace(`#/article/${targetId}/b/${bookmarkId}`, hasAppHistory);
+}
+
+function navigateToPlace(hash: string, hasAppHistory: boolean): void {
+  const depth = hasAppHistory ? (exitDepth() ?? 1) : 0;
+  stampExitDepth(depth);
+  window.location.hash = hash;
+  stampExitDepth(depth === 0 ? 0 : depth + 1);
+}
+
 /** Shared by Back to library and Mark read and close. */
 export function leaveArticleToLibrary(hasAppHistory: boolean): void {
   const depth = hasAppHistory ? (exitDepth() ?? 1) : 0;

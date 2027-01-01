@@ -20,9 +20,8 @@
 //   5. No location change on open/close at 320: scroll offset (scrolling)
 //      / current page (paginated) byte-stable, and NO repagination
 //      diagnostic fires on open (Pitfall 7's warning sign).
-//   6. The 5-button header at 320: single 48px row, no wrap, no overflow,
-//      no silent overlap (.header-start flex-shrink honesty), all five
-//      article-scoped buttons ≥44px.
+//   6. The reader bar at 320 (issue #212): single 48px row, no wrap, no
+//      overflow, no silent overlap, every button in the row ≥44px.
 //   7. Staged collapse (below 640px in Reader — the phone band contract):
 //      shell-nav
 //      links are clipped but
@@ -203,7 +202,7 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
   test("no trap: Tab from the panel's last entry never strands focus — rail geometry (D18-04)", async ({
     page,
   }) => {
-    // Default viewport (≥640px): the panel is the persistent rail.
+    // Default viewport (≥640px): the panel is the anchored dropdown.
     await openArticle(page, FIXTURE);
     await openToc(page);
     const outcome = await tabOutcomeFromPanel(page);
@@ -320,7 +319,7 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
     ).toBe(diagnosticsBefore);
 
     // ── Scrolling half: establish a scroll offset, then open/close/open.
-    await page.getByRole("button", { name: /^Reading mode:/ }).click();
+    await page.getByRole("button", { name: "Paginated reading" }).click();
     await page.waitForFunction(
       () =>
         !!document.querySelector(
@@ -352,16 +351,18 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   });
 
-  test("the 5-button header at 320: one 48px row, no wrap/overflow/overlap, all five buttons ≥44px", async ({
+  test("the reader bar at 320: one 48px row, no wrap/overflow/overlap, every button ≥44px", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await openArticle(page, FIXTURE);
 
+    // Issue #212 — the reading tools moved from the app header to the
+    // reader bar; the 320px row truths are pinned on the bar.
     const geometry = await page.evaluate(() => {
-      const header = document.querySelector(".app-header");
-      const start = document.querySelector(".header-start");
-      const controls = document.querySelector(".header-controls");
+      const header = document.querySelector(".reader-bar");
+      const start = document.querySelector(".reader-bar-start");
+      const controls = document.querySelector(".reader-bar-tools");
       const headerRect = header?.getBoundingClientRect();
       const startRect = start?.getBoundingClientRect();
       const controlsRect = controls?.getBoundingClientRect();
@@ -379,11 +380,16 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
         bodyScrollW: document.body.scrollWidth,
         bodyClientW: document.body.clientWidth,
         buttons: {
+          back: buttonBox(".reader-bar .back-to-library"),
+          details: buttonBox(".details-trigger"),
           contents: buttonBox(".toc-trigger"),
-          tags: buttonBox(".tags-trigger"),
           annotations: buttonBox(".annotations-trigger"),
-          mode: buttonBox(".mode-toggle"),
-          gear: buttonBox(".gear-button"),
+          // Below 640px read aloud, the correction view and Full page fold
+          // behind "More reading tools".
+          more: buttonBox(".reader-bar-overflow-toggle"),
+          mode: buttonBox(".reader-bar .mode-toggle:not(.correction-toggle)"),
+          // Settings stays in the app header on the Reader too.
+          gear: buttonBox(".app-header .gear-button"),
         },
       };
     });
@@ -400,7 +406,7 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
     // instead — caught by the body check above).
     expect(geometry.startRight!).toBeLessThanOrEqual(geometry.controlsLeft! + 1);
 
-    // All FIVE article-scoped buttons meet the 44×44 touch floor.
+    // Every button in the row meets the 44×44 touch floor.
     const failures: string[] = [];
     for (const [name, box] of Object.entries(geometry.buttons)) {
       if (!box) {
@@ -423,20 +429,23 @@ test.describe("TOC geometry (18-04 — ORNT-05 edge matrix)", () => {
 
     const nav = page.getByRole("navigation", { name: "Primary" });
     const menu = nav.getByRole("button", { name: "Menu" });
-    // Closed: the band holds the Menu + the reading tools; the destination
+    // Closed: the band holds the Menu (the reading tools sit in the reader
+    // bar under it); the destination
     // links are not rendered until the disclosure opens.
     await expect(menu).toBeVisible();
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(nav.getByRole("link", { name: "Library" })).toBeHidden();
 
-    // KEYBOARD-REACHABLE: the Menu is the DOM-order predecessor of the
-    // contents trigger, so one Shift+Tab from it lands on the Menu (WebKit's
+    // KEYBOARD-REACHABLE: the Menu is the DOM-order predecessor of the app
+    // header's Settings gear (the band's last control, before the reader
+    // bar's Back to library — issue #212), so one Shift+Tab from the gear
+    // lands on the Menu (WebKit's
     // sequential navigation is engine-divergent — the back-nav precedent:
     // programmatic focus carries the claim there).
     if (test.info().project.name === "webkit") {
       await menu.focus();
     } else {
-      await tocTrigger(page).focus();
+      await page.locator(".app-header .gear-button").focus();
       await page.keyboard.press("Shift+Tab");
     }
     await expect(menu).toBeFocused();

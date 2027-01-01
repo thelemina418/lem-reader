@@ -37,6 +37,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -50,6 +51,10 @@ import type { TextPositionSelector } from "../../content/normalizeText";
 import { captureSelection } from "../../annotations/capture";
 import type { CaptureResult } from "../../annotations/capture";
 import { rangesOverlap } from "../../annotations/overlap";
+// Issue #258 — Highlight adjusting's bounds (region + neighbors).
+import { adjustLimits, samePassage } from "../../annotations/adjust";
+import type { AdjustLimits, AdjustPassage } from "../../annotations/adjust";
+import { resolvedSkips } from "../../annotations/skips";
 // Issue #195 — the slot→creation-payload type threaded from the creation
 // routes (ordinary routes pass the explicit default slot; a slot activation
 // passes that slot).
@@ -111,7 +116,7 @@ export type CreateFromSelectionResult =
  * `rect` is the anchor mark's viewport rect captured at activation time (the
  * controls position from it once, like the selection toolbar's saved rect —
  * no live re-tracking); `focus` distinguishes the keyboard activation path
- * (Enter/Space on a focused <mark> moves focus INTO the controls) from the
+ * (Enter on a focused <mark> moves focus INTO the controls) from the
  * pointer path (click leaves focus where the browser put it — the mark).
  */
 export interface ControlsRequest {
@@ -119,6 +124,19 @@ export interface ControlsRequest {
   /** The anchor mark's viewport rect captured at activation time. */
   rect: DOMRect;
   focus: boolean;
+}
+
+/**
+ * Issue #258 — one Highlight adjusting session (CONTEXT.md). `original` is
+ * the passage when adjusting began (Escape restores it exactly); `passage`
+ * is the passage as the handles have it now, skipped sections included; `limits` bound every move
+ * (the highlight's region, narrowed to its neighbors — adjust.ts).
+ */
+export interface AdjustingSession {
+  id: string;
+  original: AdjustPassage;
+  passage: AdjustPassage;
+  limits: AdjustLimits;
 }
 
 export interface HighlightOverlayValue {
@@ -156,6 +174,10 @@ export interface HighlightOverlayValue {
   createHighlightFromSelection: (
     readingRoot: HTMLElement,
     preset?: HighlightSlotPreset,
+    /** Issue #198 — false: no undo grace follows (see createHighlight). */
+    undoable?: boolean,
+    /** Issue #309 — the highlight is on the page (see createHighlight). */
+    onShown?: (id: string) => void,
   ) => Promise<CreateFromSelectionResult>;
   /**
    * Check the current selection validity (capture + D5-13 overlap check)
@@ -164,6 +186,20 @@ export interface HighlightOverlayValue {
    * hints on every selection change without persisting anything.
    */
   captureCurrentSelection: (readingRoot: HTMLElement) => ToolbarCaptureResult;
+  /**
+   * Issue #211 — Block stepping's highlight keys with nothing selected:
+   * create a highlight over a known article-global range (the whole current
+   * block) through the SAME creation body as createHighlightFromSelection —
+   * the overlap refusal (announced), the in-flight guard, the slot preset
+   * and the undo-grace flag. Only the capture differs: the range comes from
+   * the stop model instead of the DOM selection.
+   */
+  createHighlightAt: (
+    target: { blockIndex: number; start: number; end: number },
+    preset?: HighlightSlotPreset,
+    undoable?: boolean,
+    onShown?: (id: string) => void,
+  ) => Promise<CreateFromSelectionResult>;
   /**
    * Delete a highlight + cascade-delete its note (D5-12). Issue #174 failure
    * contract: on a failed write the in-memory removal rolls back, the error
@@ -240,13 +276,36 @@ export interface HighlightOverlayValue {
   controlsFor: ControlsRequest | null;
   setControlsFor: (request: ControlsRequest | null) => void;
   /**
-   * Issue #175 — the highlight whose two-step delete confirm is open in the
-   * editor dialog, or null. The confirm step is reachable ONLY from
+   * Issue #175 — the highlight whose delete confirmation is open inline in
+   * the annotation panel's action row, or null. Reachable ONLY from
    * HighlightControls' Delete (and the drawer's Delete) for highlights with
    * a nonempty note — the no-note delete runs immediately at the call site.
    */
   confirmDeleteFor: string | null;
   setConfirmDeleteFor: (id: string | null) => void;
+  /**
+   * Issue #258 — the open Highlight adjusting session, or null. While one is
+   * open, `highlights` already shows the adjusted highlight at its live
+   * extent, so every reader of the list (the marks, margin notes,
+   * Highlights and notes) follows the handles.
+   */
+  adjusting: AdjustingSession | null;
+  /** Begin adjusting a placed highlight (Adjust in the annotation panel).
+   * Returns false when it has no confident passage to adjust. */
+  beginAdjusting: (id: string) => boolean;
+  /** Reshape the session's live passage (the handles; already rule-checked). */
+  setAdjustingPassage: (passage: AdjustPassage) => void;
+  /** Done: persist the live passage (no write when unchanged) and end the
+   * session. Resolves false when the write failed — the highlight is back
+   * at its original passage (the commitHighlightEdit rollback). */
+  finishAdjusting: () => Promise<boolean>;
+  /** Escape: end the session, restoring the original passage exactly. */
+  cancelAdjusting: () => void;
+  /** Whether a reading surface that can show adjusting handles is mounted
+   * (Printed pages and the Correction view have none — Adjust is absent). */
+  adjustAvailable: boolean;
+  /** The handles host registers itself while mounted; returns the release. */
+  registerAdjustHost: () => () => void;
   /** Storage health (STATE-05) — routes to the existing StorageBanner. */
   storageState: AnnotationStorageState;
 }
@@ -288,6 +347,15 @@ export interface HighlightOverlayProviderProps {
    * always the latest API). See header comment "PARENT ACCESS".
    */
   apiRef?: MutableRefObject<HighlightOverlayValue | null>;
+  /**
+   * Reports how many highlights the provider holds, and how many of them
+   * could not be confidently relocated, whenever the set changes. What the
+   * PARENT renders from highlights must come through here, not through
+   * apiRef: highlights load asynchronously and re-render only the provider,
+   * so a parent reading the ref during its own render can miss them. Pass a
+   * stable function.
+   */
+  onHighlightCounts?: (total: number, unresolved: number) => void;
 }
 
 /**
@@ -298,6 +366,12 @@ export interface HighlightOverlayProviderProps {
  * (/overlaps an existing highlight/i) pins both.
  */
 export const OVERLAP_REFUSAL_COPY = "This overlaps an existing highlight.";
+
+/** Issue #258 — how a Highlight adjusting session ends, announced politely. */
+export const ADJUST_SAVED_COPY = "Highlight adjusted.";
+export const ADJUST_UNCHANGED_COPY = "Highlight unchanged.";
+export const ADJUST_CANCELLED_COPY = "Adjusting cancelled. The highlight is unchanged.";
+export const ADJUST_FAILED_COPY = "Couldn't save the new passage. The highlight is unchanged.";
 
 /** A captured range awaiting its first optimistic state render. */
 interface PendingCreate {
@@ -316,11 +390,13 @@ export function HighlightOverlayProvider({
   highlightSlots,
   highlightBases,
   apiRef,
+  onHighlightCounts,
 }: HighlightOverlayProviderProps) {
   const state = useAnnotationState(article, {
     onStatusAnnounce,
     onStorageError,
     onHighlightEdited,
+    highlightSlots,
   });
 
   // openPopoverFor is owned HERE (not in useAnnotationState) because it's UI
@@ -337,11 +413,39 @@ export function HighlightOverlayProvider({
   // value (below) on every owner render.
   const resolvedSlots = useMemo(() => highlightSlots ?? defaultHighlightSlots(), [highlightSlots]);
 
+  // Issue #258 — the Highlight adjusting session (UI coordination state,
+  // like the panel requests above). Ended on article change.
+  const [adjustingState, setAdjusting] = useState<
+    (AdjustingSession & { article: CanonicalArticle }) | null
+  >(null);
+  const adjusting =
+    adjustingState !== null &&
+    adjustingState.article === article &&
+    state.highlights.some((h) => h.record.id === adjustingState.id && h.resolvedPosition !== null)
+      ? adjustingState
+      : null;
+  // The adjusted highlight shown at its live extent. Memoized on the session
+  // so an unrelated owner render keeps the list's identity (every memoized
+  // renderer keys on it — see useAnnotationState's referential note).
+  const shownHighlights = useMemo(() => {
+    if (adjusting === null) return state.highlights;
+    return state.highlights.map((h) =>
+      h.record.id === adjusting.id
+        ? {
+            ...h,
+            resolvedPosition: adjusting.passage.extent,
+            liveSkips: adjusting.passage.skips,
+          }
+        : h,
+    );
+  }, [state.highlights, adjusting]);
+
   // Latest-highlights ref so the captureCurrentSelection closure reads the
   // freshest resolved set without re-creating on every state change (mirrors
-  // ArticleView L307-308 handleToggleModeRef).
-  const highlightsRef = useRef(state.highlights);
-  highlightsRef.current = state.highlights;
+  // ArticleView L307-308 handleToggleModeRef). Issue #258: the SHOWN list,
+  // so a new selection is refused over an adjusting highlight's live extent.
+  const highlightsRef = useRef(shownHighlights);
+  highlightsRef.current = shownHighlights;
 
   // Issue #190 — the in-flight creation register (see PendingCreate). Every
   // overlap check consults it; pruning happens at render (below).
@@ -376,10 +480,11 @@ export function HighlightOverlayProvider({
    * creations, so a rapid repeated attempt is refused in the window before
    * the first attempt's prepend commits.
    */
-  const captureCurrentSelection = useCallback(
-    (readingRoot: HTMLElement): ToolbarCaptureResult => {
-      const capture = captureSelection(article, readingRoot);
-      if (!capture.ok) return capture;
+  /** D5-13 disjoint-range check shared by every capture source (the DOM
+   * selection, and issue #211's whole-block range): an ok capture that
+   * overlaps a highlight — committed or still in flight — refuses. */
+  const overlapChecked = useCallback(
+    (capture: CaptureResult & { ok: true }): ToolbarCaptureResult => {
       // D5-13 disjoint-range check: reject overlap with ANY existing highlight.
       const overlapsExisting = highlightsRef.current.some((h) => {
         const pos = h.resolvedPosition;
@@ -397,18 +502,28 @@ export function HighlightOverlayProvider({
       }
       return capture;
     },
+    [],
+  );
+
+  const captureCurrentSelection = useCallback(
+    (readingRoot: HTMLElement): ToolbarCaptureResult => {
+      const capture = captureSelection(article, readingRoot);
+      if (!capture.ok) return capture;
+      return overlapChecked(capture);
+    },
     // article is captured in the closure (used by captureSelection). The
     // callback must be recreated when the article changes so the capture
     // runs against the right article's block structure.
-    [article],
+    [article, overlapChecked],
   );
 
-  const createHighlightFromSelection = useCallback(
+  const createFromCapture = useCallback(
     async (
-      readingRoot: HTMLElement,
+      capture: ToolbarCaptureResult,
       preset?: HighlightSlotPreset,
+      undoable?: boolean,
+      onShown?: (id: string) => void,
     ): Promise<CreateFromSelectionResult> => {
-      const capture = captureCurrentSelection(readingRoot);
       if (!capture.ok) {
         if (capture.reason === "overlap") {
           // Issue #190 — the refusal must be EXPLAINED on every creation
@@ -434,7 +549,7 @@ export function HighlightOverlayProvider({
       try {
         // Issue #195 — the creating slot's color + tags ride the record; the
         // validated capture rides the RESULT (the toolbar's Undo flip).
-        const id = await state.createHighlight(capture.position, preset);
+        const id = await state.createHighlight(capture.position, preset, undoable, onShown);
         if (id === null) {
           // Contract-defensive: the current useAnnotationState honors D2-13
           // (a failed save keeps the in-memory highlight and still resolves
@@ -452,19 +567,114 @@ export function HighlightOverlayProvider({
         throw e;
       }
     },
-    // article is captured transitively via captureCurrentSelection (which
-    // depends on article). state provides createHighlight.
-    [article, state, captureCurrentSelection],
+    // state provides createHighlight; article tags the pending entry.
+    [article, state],
   );
+
+  const createHighlightFromSelection = useCallback(
+    (
+      readingRoot: HTMLElement,
+      preset?: HighlightSlotPreset,
+      undoable?: boolean,
+      onShown?: (id: string) => void,
+    ): Promise<CreateFromSelectionResult> =>
+      createFromCapture(captureCurrentSelection(readingRoot), preset, undoable, onShown),
+    [createFromCapture, captureCurrentSelection],
+  );
+
+  // Issue #211 — the whole-block range from Block stepping rides the same
+  // creation body; only the capture source differs (see the interface).
+  const createHighlightAt = useCallback(
+    (
+      target: { blockIndex: number; start: number; end: number },
+      preset?: HighlightSlotPreset,
+      undoable?: boolean,
+      onShown?: (id: string) => void,
+    ): Promise<CreateFromSelectionResult> =>
+      createFromCapture(
+        target.end > target.start
+          ? overlapChecked({
+              ok: true,
+              blockIndex: target.blockIndex,
+              position: { start: target.start, end: target.end },
+            })
+          : { ok: false, reason: "empty-span" },
+        preset,
+        undoable,
+        onShown,
+      ),
+    [createFromCapture, overlapChecked],
+  );
+
+  // Issue #258 — Highlight adjusting (see HighlightOverlayValue).
+  const adjustingRef = useRef(adjusting);
+  adjustingRef.current = adjusting;
+  const beginAdjusting = useCallback(
+    (id: string): boolean => {
+      const target = state.highlights.find((h) => h.record.id === id);
+      const position = target?.resolvedPosition;
+      if (!target || !position || target.status !== "confident") return false;
+      const others = state.highlights.flatMap((h) =>
+        h.record.id !== id && h.resolvedPosition !== null ? [h.resolvedPosition] : [],
+      );
+      setAdjusting({
+        article,
+        id,
+        original: { extent: position, skips: resolvedSkips(target) },
+        passage: { extent: position, skips: resolvedSkips(target) },
+        limits: adjustLimits(article, position, others),
+      });
+      return true;
+    },
+    [article, state.highlights],
+  );
+  const setAdjustingPassage = useCallback((passage: AdjustPassage): void => {
+    setAdjusting((prev) => (prev === null ? prev : { ...prev, passage }));
+  }, []);
+  const cancelAdjusting = useCallback((): void => {
+    if (adjustingRef.current === null) return;
+    setAdjusting(null);
+    onStatusAnnounceRef.current?.(ADJUST_CANCELLED_COPY);
+  }, []);
+  const [adjustHosts, setAdjustHosts] = useState(0);
+  const registerAdjustHost = useCallback((): (() => void) => {
+    setAdjustHosts((n) => n + 1);
+    return () => setAdjustHosts((n) => n - 1);
+  }, []);
+  const adjustAvailable = adjustHosts > 0;
+  const adjustHighlight = state.adjustHighlight;
+  const finishAdjusting = useCallback(async (): Promise<boolean> => {
+    const session = adjustingRef.current;
+    if (session === null) return true;
+    const changed = !samePassage(session.passage, session.original);
+    // Ending first keeps the shown list on the optimistic record (no frame
+    // where the draft and the saved passage disagree).
+    setAdjusting(null);
+    if (!changed) {
+      onStatusAnnounceRef.current?.(ADJUST_UNCHANGED_COPY);
+      return true;
+    }
+    try {
+      await adjustHighlight(session.id, session.passage.extent, session.passage.skips);
+      onStatusAnnounceRef.current?.(ADJUST_SAVED_COPY);
+      return true;
+    } catch {
+      // Rolled back in memory and routed to StorageBanner by the hook; the
+      // reader hears that the passage is back where it was.
+      onStatusAnnounceRef.current?.(ADJUST_FAILED_COPY);
+      return false;
+    }
+  }, [adjustHighlight]);
 
   const value = useMemo<HighlightOverlayValue>(
     () => ({
       article,
-      highlights: state.highlights,
+      highlights: shownHighlights,
       highlightSlots: resolvedSlots,
       bases: highlightBases,
       createHighlightFromSelection,
       captureCurrentSelection,
+      createHighlightAt,
       deleteHighlight: state.deleteHighlight,
       updateNote: state.updateNote,
       flushNoteSave: state.flushNoteSave,
@@ -481,13 +691,29 @@ export function HighlightOverlayProvider({
       setControlsFor,
       confirmDeleteFor,
       setConfirmDeleteFor,
+      adjusting,
+      beginAdjusting,
+      setAdjustingPassage,
+      finishAdjusting,
+      cancelAdjusting,
+      adjustAvailable,
+      registerAdjustHost,
       storageState: state.storageState,
     }),
     [
       article,
       state,
+      shownHighlights,
+      adjusting,
+      beginAdjusting,
+      setAdjustingPassage,
+      finishAdjusting,
+      cancelAdjusting,
+      adjustAvailable,
+      registerAdjustHost,
       createHighlightFromSelection,
       captureCurrentSelection,
+      createHighlightAt,
       resolvedSlots,
       highlightBases,
       openPopoverFor,
@@ -503,6 +729,14 @@ export function HighlightOverlayProvider({
   if (apiRef) {
     apiRef.current = value;
   }
+
+  const { highlights } = state;
+  useEffect(() => {
+    onHighlightCounts?.(
+      highlights.length,
+      highlights.filter((h) => h.status !== "confident").length,
+    );
+  }, [highlights, onHighlightCounts]);
 
   return (
     <HighlightOverlayContext.Provider value={value}>{children}</HighlightOverlayContext.Provider>

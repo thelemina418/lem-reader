@@ -16,7 +16,7 @@ import { useCallback, useEffect, useId, useRef } from "react";
 import type { Correction } from "../content/schema";
 import type { CorrectionOutcome } from "../content/corrections/engine";
 import { describeCorrection } from "../content/corrections/describe";
-import { isFormField } from "./PageTurnControls";
+import { keyIsTaken } from "./readerKeys";
 
 interface CorrectionsListProps {
   corrections: readonly Correction[];
@@ -75,7 +75,7 @@ export function CorrectionsList({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isFormField(event.target)) return;
+      if (keyIsTaken(event)) return;
       if (event.key !== "l" && event.key !== "L") return;
       event.preventDefault();
       if (openRef.current) close();

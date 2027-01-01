@@ -4,7 +4,6 @@
 // the body). The repository seam (openArticle) is mocked so the test asserts
 // COMPONENT behavior in isolation.
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { createRef } from "react";
 import { render, screen, waitFor, act } from "@testing-library/react";
 
 // vi.mock is hoisted above imports — the factory must not reference outer
@@ -43,42 +42,31 @@ const loadLocationMock = vi.mocked(loadLocation);
  * throws. DEFAULT_SETTINGS + an in-memory provider are sufficient: the
  * measurement engine runs but its commit lands in DEV-only debug state,
  * not in any element this test asserts on.
- *
- * Phase 4 Plan 04-04 cascade: ArticleView now requires a modeToggleHandlerRef
- * (the D4-10 bridge to the header ModeToggle). The test passes a fresh ref.
  */
 function renderWithProvider(ui: React.ReactElement) {
   return render(<SettingsProvider>{ui}</SettingsProvider>);
 }
 
-/** Build the required ArticleView props, including the D4-10 bridge ref +
- * Phase 5 Plan 05-03 drawer/annotation-count props + the Plan 13-04 back-
+/** Build the required ArticleView props: the reader bar's toggles (issue
+ * #212) + the Phase 5 Plan 05-03 drawer props + the Plan 13-04 back-
  * affordance flag (false = the "#/" fallback branch; the unit surface
  * doesn't exercise navigation) + the Plan 13-10 tag-popover props (closed —
  * the popover surface stays display:none in jsdom) + the Plan 18-02 TOC
  * props (closed — same jsdom popover-display discipline). */
-function withProps(articleId: string): {
-  articleId: string;
-  modeToggleHandlerRef: ArticleViewProps["modeToggleHandlerRef"];
-  drawerOpen: boolean;
-  onCloseDrawer: () => void;
-  tagsOpen: boolean;
-  onCloseTags: () => void;
-  tocOpen: boolean;
-  onCloseToc: () => void;
-  onAnnotationCountChange: (n: number) => void;
-  hasAppHistory: boolean;
-} {
+function withProps(articleId: string): ArticleViewProps {
   return {
     articleId,
-    modeToggleHandlerRef: createRef(),
     drawerOpen: false,
+    onToggleDrawer: () => {},
     onCloseDrawer: () => {},
-    tagsOpen: false,
-    onCloseTags: () => {},
+    detailsOpen: false,
+    onToggleDetails: () => {},
+    onCloseDetails: () => {},
     tocOpen: false,
+    onToggleToc: () => {},
     onCloseToc: () => {},
-    onAnnotationCountChange: () => {},
+    settingsOpen: false,
+    onOpenSettings: () => {},
     hasAppHistory: false,
   };
 }
@@ -159,10 +147,17 @@ describe("ArticleView (DOC-03)", () => {
     expect(screen.queryByRole("region", { name: "Footnotes" })).toBeNull();
   });
 
-  it("shows 'Opening article…' while loading", () => {
+  // Issue #205 — the loading card appears only after ~300 ms (a quick open
+  // never flashes it); a plain article keeps "Opening article…" exactly, on
+  // the card and in the one polite announcement.
+  it("shows 'Opening article…' after a short delay while loading", async () => {
     openArticleMock.mockReturnValue(new Promise<CanonicalArticle | null>(() => {}));
     renderWithProvider(<ArticleView {...withProps("stub-article")} />);
-    expect(screen.getByText("Opening article…")).not.toBeNull();
+    expect(screen.queryByText("Opening article…")).toBeNull();
+    expect(
+      await screen.findByText("Opening article…", { selector: ".reader-loading-label" }),
+    ).not.toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Opening article…");
   });
 
   it("shows the error copy when openArticle rejects", async () => {
@@ -225,7 +220,9 @@ describe("ArticleView document.title (Plan 14-03 Task 2)", () => {
     openArticleMock.mockReturnValue(new Promise<CanonicalArticle | null>(() => {}));
     document.title = "Unchanged sentinel";
     renderWithProvider(<ArticleView {...withProps("stub-article")} />);
-    expect(screen.getByText("Opening article…")).not.toBeNull();
+    expect(
+      await screen.findByText("Opening article…", { selector: ".reader-loading-label" }),
+    ).not.toBeNull();
     // Flush microtasks — a transient-state write would surface here; the
     // previous/static title must stand until real truth arrives.
     await act(async () => {});

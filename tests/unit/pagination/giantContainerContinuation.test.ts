@@ -40,7 +40,7 @@ import {
   giantQuoteArticle,
   shortListQuoteArticle,
 } from "../../fixtures/giantContainers";
-import { giantCodeArticle } from "../../fixtures/giantProse";
+import { giantAtomicArticle, giantCodeArticle } from "../../fixtures/giantProse";
 
 const LANG_EN = "en";
 
@@ -51,7 +51,10 @@ describe("giant-container continuations — window model", () => {
     expect(canUseBlockWindows(giantListItemArticle())).toBe(true);
     // Atomic kinds have no intra-block split semantic — the honest legacy
     // path stays theirs.
-    expect(canUseBlockWindows(giantCodeArticle())).toBe(false);
+    expect(canUseBlockWindows(giantAtomicArticle())).toBe(false);
+    // Issue #214 — a code block splits between source lines, so giant code
+    // continues like giant prose.
+    expect(canUseBlockWindows(giantCodeArticle())).toBe(true);
     // Issue #235 — footnote bodies participate in bounded traversal: the
     // footnote-carrying variant is admitted, its footnote rows covered by
     // the window sequence's footnote windows.

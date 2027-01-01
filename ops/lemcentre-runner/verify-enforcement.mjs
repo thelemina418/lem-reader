@@ -14,11 +14,11 @@
 // surprises, and maps every required check to the workflow job that
 // produces it plus its runs-on labels.
 //
-// Today `e2e-reference` is produced by the Mac reference runner
-// ([self-hosted, macOS, reference]). After the Lemcentre cutover the SAME
-// check name must be produced by the Linux guest job — assert that state
-// with --expect-linux (the script then requires lemcentre labels and
-// rejects macOS labels for e2e-reference). This script never edits
+// Since the #3 cutover `e2e-reference` must be produced by the Linux guest
+// job: the script requires the lemcentre label and rejects macOS labels.
+// --expect-linux is still accepted and is now the default. A deliberate
+// switch to hosted macOS during a Lemcentre outage fails this check on
+// purpose: it is not the canonical state. This script never edits
 // anything; the rollback runbook (docs/specs/lemcentre-runner-rollback.md)
 // owns the write commands.
 //
@@ -42,8 +42,8 @@ export const CANONICAL_RULESET_CONTEXTS = ["checks", "e2e-reference"];
 
 /**
  * Which workflow job must produce each required check, and on what runner.
- * `e2e-reference` has a producer expectation that flips at cutover; the
- * others are constant across the migration.
+ * `e2e-reference` flipped from the Mac to Linux at the #3 cutover; `mac`
+ * remains for reading pre-cutover revisions.
  */
 export const PRODUCER_EXPECTATIONS = {
   "e2e-reference": {
@@ -152,7 +152,7 @@ export function analyzeEnforcement({
   rulesetList,
   rulesetDetails,
   producers,
-  expectLinux = false,
+  expectLinux = true,
 }) {
   const findings = [];
   const fail = (code, message, extra = {}) =>
@@ -331,9 +331,8 @@ export function analyzeEnforcement({
 function usage(exitCode) {
   console.log(`usage: verify-enforcement.mjs [options]
 
-  --expect-linux      assert the POST-cutover producer for e2e-reference
-                      (lemcentre labels, no macOS); default asserts today's
-                      Mac producer [self-hosted, macOS, reference]
+  --expect-linux      the default since the #3 cutover: e2e-reference must
+                      be produced on lemcentre, with no macOS label
   --repo SLUG         repository (default thelemina418/lem-reader)
   --workflows DIR     workflows dir (default <repo checkout>/.github/workflows)
   --json PATH         also write the full report as JSON
@@ -368,7 +367,7 @@ export function defaultWorkflowsDir() {
 export function main(argv = process.argv.slice(2)) {
   let repo = "thelemina418/lem-reader";
   let workflowsDir = defaultWorkflowsDir();
-  let expectLinux = false;
+  let expectLinux = true;
   let jsonPath = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];

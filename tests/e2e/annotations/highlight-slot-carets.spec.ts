@@ -13,7 +13,7 @@
 import { test, expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { FIXTURES, openArticle, wipeDatabase } from "./_fixtures";
-import { expandSettingsGroup, openSettingsPanel } from "../settings";
+import { showSettingsGroup, openSettingsPanel } from "../settings";
 
 const FIXTURE = FIXTURES[0]!;
 
@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
 async function openHighlights(page: Page): Promise<Locator> {
   await openArticle(page, FIXTURE);
   const settings = await openSettingsPanel(page);
-  await expandSettingsGroup(page, "Highlights");
+  await showSettingsGroup(page, "Highlights");
   return settings;
 }
 
@@ -32,17 +32,12 @@ function slotToggle(settings: Locator, slot: number): Locator {
   return settings.getByRole("button", { name: new RegExp(`^Slot ${slot}: `) });
 }
 
-/** The caret's computed facts next to its row + the Highlights summary. */
+/** The caret's computed facts next to its row. */
 async function caretFacts(toggle: Locator) {
   return toggle.evaluate((btn) => {
     const caret = btn.querySelector<HTMLElement>(".highlight-slot-row-caret");
     if (!caret) throw new Error("no caret in the slot row");
-    const summary = [...document.querySelectorAll<HTMLElement>(".settings-group > summary")].find(
-      (s) => s.textContent?.trim() === "Highlights",
-    );
-    if (!summary) throw new Error("no Highlights summary");
     const cs = getComputedStyle(caret);
-    const ss = getComputedStyle(summary);
     const caretBox = caret.getBoundingClientRect();
     const nameBox = btn.querySelector(".highlight-slot-row-name")!.getBoundingClientRect();
     const leading = [...btn.children].every(
@@ -54,13 +49,10 @@ async function caretFacts(toggle: Locator) {
       fontSize: cs.fontSize,
       color: cs.color,
       rowColor: getComputedStyle(btn).color,
-      summaryFontSize: ss.fontSize,
-      summaryOpenType: ss.listStyleType,
       transitionDuration: cs.transitionDuration,
       animationName: cs.animationName,
       transform: cs.transform,
-      // A summary's inside marker paints at its content box's inline start.
-      summaryStartDelta: Math.abs(caretBox.left - summary.getBoundingClientRect().left),
+      startDelta: Math.abs(caretBox.left - btn.getBoundingClientRect().left),
       width: caretBox.width,
       left: caretBox.left,
       right: caretBox.right,
@@ -72,10 +64,11 @@ async function caretFacts(toggle: Locator) {
   });
 }
 
-/** The engine's native collapsed marker type (a closed <details> summary). */
-async function nativeClosedType(page: Page): Promise<string> {
-  return page.evaluate(() => {
+/** The engine's native marker type for a closed or open <details> summary. */
+async function nativeMarker(page: Page, open: boolean): Promise<string> {
+  return page.evaluate((open) => {
     const d = document.createElement("details");
+    d.open = open;
     const s = document.createElement("summary");
     s.textContent = "probe";
     d.append(s);
@@ -83,7 +76,7 @@ async function nativeClosedType(page: Page): Promise<string> {
     const t = getComputedStyle(s).listStyleType;
     d.remove();
     return t;
-  });
+  }, open);
 }
 
 test("collapsed rows point right, the expanded row points down — the native <details> marker, size + colour", async ({
@@ -91,23 +84,19 @@ test("collapsed rows point right, the expanded row points down — the native <d
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const settings = await openHighlights(page);
-  const closedType = await nativeClosedType(page);
-  // The open Highlights <details> summary IS the native expanded marker.
-  const { summaryOpenType } = await caretFacts(slotToggle(settings, 1));
-  expect(summaryOpenType).not.toBe(closedType);
+  const closedType = await nativeMarker(page, false);
+  const openType = await nativeMarker(page, true);
+  expect(openType).not.toBe(closedType);
 
   for (const slot of [1, 2, 3, 4, 5]) {
     const facts = await caretFacts(slotToggle(settings, slot));
     expect(facts.ariaHidden).toBe("true");
     expect(facts.listStyleType, `slot ${slot} collapsed glyph`).toBe(closedType);
-    expect(facts.fontSize).toBe(facts.summaryFontSize);
+    expect(facts.fontSize).toBe("16px");
     expect(facts.color).toBe(facts.rowColor);
     expect(facts.width).toBeGreaterThan(0);
     expect(facts.leading, `slot ${slot} caret leads the row`).toBe(true);
-    expect(
-      facts.summaryStartDelta,
-      `slot ${slot} caret aligns with the summary marker`,
-    ).toBeLessThanOrEqual(1);
+    expect(facts.startDelta, `slot ${slot} caret sits at the row's start`).toBeLessThanOrEqual(1);
     expect(facts.centerDelta).toBeLessThanOrEqual(3);
     // Swaps glyphs, never rotates.
     expect(facts.transform).toBe("none");
@@ -119,7 +108,7 @@ test("collapsed rows point right, the expanded row points down — the native <d
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const open = await caretFacts(toggle);
-  expect(open.listStyleType).toBe(open.summaryOpenType);
+  expect(open.listStyleType).toBe(openType);
   expect(open.transform).toBe("none");
   // The other rows stay closed.
   expect((await caretFacts(slotToggle(settings, 1))).listStyleType).toBe(closedType);
@@ -129,20 +118,32 @@ test("collapsed rows point right, the expanded row points down — the native <d
   expect((await caretFacts(toggle)).listStyleType).toBe(closedType);
 });
 
-test("the caret follows the row's ink in built-in, pride, and custom themes", async ({ page }) => {
+test("the caret follows the row's ink in built-in, Marxism, and custom themes", async ({
+  page,
+}) => {
   const settings = await openHighlights(page);
-  await expandSettingsGroup(page, "Appearance");
-  for (const { name, value } of [
-    { name: "Night", value: "dark" },
-    { name: "Bi pride", value: "bi-dark" },
-    { name: "Custom light", value: "custom-light" },
+  const themes = settings.getByRole("group", { name: /^Theme/ });
+  const versions = settings.getByRole("group", { name: /^Light or dark/ });
+  // Issue #169 — a theme is a family; Light/Dark picks the version.
+  // Issue #171 — a custom theme is a named copy: "Duplicate Marxism" makes
+  // and selects "Marxism copy".
+  for (const { theme, appearance, palette } of [
+    { theme: "Reading Room", appearance: "Dark", palette: "dark" },
+    { theme: "Marxism", appearance: "Dark", palette: "marxism-dark" },
+    { theme: "Marxism copy", appearance: "Light", palette: "custom-light" },
   ]) {
-    await settings.getByRole("radio", { name, exact: true }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", value);
+    await showSettingsGroup(page, "Theme");
+    if (theme === "Marxism copy") {
+      await settings.getByRole("button", { name: "Duplicate Marxism", exact: true }).click();
+    }
+    await themes.getByRole("radio", { name: theme, exact: true }).click();
+    await versions.getByRole("radio", { name: appearance, exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", palette);
+    await showSettingsGroup(page, "Highlights");
     const facts = await caretFacts(slotToggle(settings, 1));
-    expect(facts.color, `${name}: caret colour`).toBe(facts.rowColor);
+    expect(facts.color, `${palette}: caret colour`).toBe(facts.rowColor);
     expect(facts.color).not.toBe("rgba(0, 0, 0, 0)");
-    expect(facts.fontSize).toBe(facts.summaryFontSize);
+    expect(facts.fontSize).toBe("16px");
   }
 });
 

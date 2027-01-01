@@ -3,11 +3,10 @@
 How a fresh session (human or agent) runs this repo's tests on a shared
 development machine: a repo-local Node 22 pin, a fast runtime preflight, a
 one-shot environment doctor, and — for three-engine functional coverage on
-Linux — a version-matched Playwright container lane. The reference Mac's CI
-gates and measurement budgets are unchanged by any of this; this document
+Linux — a version-matched Playwright container lane. This document
 covers LOCAL execution only.
 
-For CI guest provisioning or reference-platform changes, follow the [approved Lemcentre migration plan](specs/lemcentre-ci-migration.md). That migration is pending; this local container lane is not itself the new authoritative CI environment.
+The authoritative CI environment is the browser guest on Lemcentre ([ADR 0029](adr/0029-linux-is-the-only-reference-platform.md)), not this container lane. On Lemcentre itself, agents run targeted specs only and leave container three-engine runs to CI or Lemarchy ([test discipline](agents/test-discipline.md)).
 
 ## Fresh session, 30 seconds
 
@@ -17,7 +16,7 @@ node --version           # → v22.23.4
 npm ci                   # dependencies (NOT machine bootstrap — see below)
 npm run doctor           # runtime + requested browsers, once, with verdicts
 npm run test:unit -- --run tests/unit/<area>          # targeted unit
-npx playwright test <spec> --project=chromium         # targeted functional
+fleet run e2e -- <spec> --project=chromium            # targeted functional (see "Targeted browser specs")
 ```
 
 `npm ci` installs project dependencies. It is **not** machine bootstrap:
@@ -71,13 +70,45 @@ never a complete verdict.
 ## Local lanes (host-native, fast)
 
 - Unit: `npm run test:unit -- --run tests/unit/<area>`
-- Quick functional: `npx playwright test <spec> --project=chromium` (or
-  `--project=firefox`). WebKit on Linux/Arch is expected launch-blocked —
-  use the container lane for it.
+- Quick functional: `fleet run e2e -- <spec> --project=chromium`, described
+  next. Without `fleet`, run `npx playwright test <spec> --project=chromium`
+  (or `--project=firefox`) directly. WebKit on Linux/Arch is expected
+  launch-blocked there — use a fleet member or the container lane for it.
+
+### Targeted browser specs: `fleet run e2e`
+
+```bash
+fleet run e2e -- <spec or dir> --project=chromium
+fleet status                                     # which machines are available
+```
+
+`fleet` sends your working tree, including uncommitted and untracked files but
+nothing gitignored, to a free machine in the fleet and runs the specs there in
+the [container lane](#container-lane-three-engines-including-webkit). If no
+machine is free it runs `npx playwright test` here instead, and says so.
+`.fleet.json` declares both commands. Install `fleet` by running
+`fleet/install.sh` from a lemfleet checkout; its `fleet/README.md` covers the
+rest.
+
+- Always name an engine. A request without `--project` counts as all three, and
+  this machine can't run WebKit, so with no fleet machine free it is refused.
+  So is `--project=webkit`.
+- Results land in `.fleet/results/<run>/` (gitignored): the full log,
+  `test-results/` and `playwright-report/`.
+- The results are for the person working. They are never check, acceptance or
+  performance evidence.
 
 ### Server isolation (no more "unknowingly tested FlowSynth")
 
-The managed e2e server never reuses another process's server:
+The managed e2e server never reuses another process's server.
+
+It bundles the app once when a run starts (about 3 s, into the gitignored
+`.e2e-build/<port>/`) and serves that, so edits made during a run aren't picked
+up. The bundle is a development build, so the test hooks behind
+`import.meta.env.DEV` still work. The dev server needs about 373 requests per
+page load, which made page loads the main cost of the suite (#319). Set
+`LEM_E2E_SERVER=dev` to run against the dev server; the calibration and
+measurement harnesses always do.
 
 - Default base URL is a **stable per-worktree port** (`tests/e2e/_server-port.mjs`,
   lane 5300–5699) — concurrent worktrees and sessions don't contend, and the
@@ -153,8 +184,8 @@ effective groups; newly added membership requires a new login session.
 
 ### Known Linux-WebKit engine divergences (record honestly, never exclude)
 
-The container's Linux WebKit is NOT behavior-identical to the macOS
-reference WebKit the functional specs were probed on. Known divergence
+Linux WebKit is NOT behavior-identical to the macOS WebKit the functional
+specs were first probed on. Known divergence
 (2026-11-04, issue #254 verification): `pagination/page-turn-focus-handoff`
 assumes WebKit "does NOT focus an activated button" (the macOS/Safari
 signature its handoff heals); Linux WebKit KEEPS focus on the button, so
@@ -194,7 +225,7 @@ installed test runner.
 
 ## Boundaries
 
-Linux WebKit evidence does not replace macOS Safari evidence; the reference
-Mac's CI gates (`e2e-reference`, nightly exhaustive, calibration/perf) remain
-authoritative. No dependency-version upgrades, global runtime changes, or
+Linux WebKit evidence does not replace macOS Safari evidence, which comes from
+the nightly `e2e-hosted-macos` job. CI's `e2e-reference` gate, in the
+Lemcentre browser guest, is authoritative over any local run. No dependency-version upgrades, global runtime changes, or
 system-library transplants are part of this setup.

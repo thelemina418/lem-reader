@@ -41,6 +41,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { openAddDialog, setOpenAfterAdding, awaitAutoOpened, awaitQuietClosed } from "./add-dialog";
 import type { CanonicalArticle } from "../../../src/content/types";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The route-mock payload union: a schema-valid article (ok variant) or a
  * typed refusal envelope (the IngestionResponse refusal shape). */
@@ -111,7 +112,7 @@ async function mockIngest(page: Page, payload: { current: IngestPayload }): Prom
 /** Open the library surface (the saved-articles list on #/). */
 async function openLibrary(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 /** Drive a URL add to its landing: `quiet` selects the UNCHECKED landing
@@ -198,13 +199,17 @@ test.describe("Article add landings (issue #163)", () => {
     expect(page.url(), "no navigation on the quiet landing").not.toContain("#/article");
     await expect(page.locator(".library-add-notice")).toHaveText("Saved to your library.");
 
-    // THE Unread transition: the never-opened article is in the Unread
-    // view (the snapshot invalidated before the close).
-    await page.goto(`${BASE}/#/unread`);
-    await expect(page.getByRole("link", { name: /^Unread \(\d+\)$/ })).toBeVisible();
+    // THE Unread transition: the never-opened article is in the Unfinished
+    // view (the snapshot invalidated before the close) and, being unread,
+    // not in Continue reading.
+    await page.goto(`${BASE}/#/`);
+    await expect(page.getByRole("link", { name: /^Unfinished \(\d+\)$/ })).toBeVisible();
     await expect(
       page.locator(".library-list > li").filter({ hasText: "A Quiet Add" }),
     ).toBeVisible();
+    await expect(page.locator(".continue-reading").filter({ hasText: "A Quiet Add" })).toHaveCount(
+      0,
+    );
   });
 
   test("the unchecked choice is REMEMBERED across a reload and a dialog reopen", async ({
@@ -228,7 +233,7 @@ test.describe("Article add landings (issue #163)", () => {
     // Session 2: a reload is a fresh app — the preference hydrates from
     // storage, so the reopened dialog comes back UNCHECKED.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await openAddDialog(page);
     const box = page.getByRole("checkbox", { name: "Open after adding" });
     await expect(box).not.toBeChecked();

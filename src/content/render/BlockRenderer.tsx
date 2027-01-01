@@ -29,6 +29,7 @@ import { createContext, Fragment, memo, useContext, useMemo, useState } from "re
 import { footnoteReferenceAnchorId, legacyReferenceAnchorIds } from "../footnoteReferences";
 import {
   InlineList,
+  SkippedSection,
   LegacyReferenceAnchorsContext,
   MeasurementProjectionContext,
   InertInteractionContext,
@@ -53,13 +54,14 @@ import {
 // reserved id that keeps the synthetic read-aloud highlight out of the a11y
 // tree, and the synthetic-entry builder the scrolling walk consumes. The
 // mark anatomy itself is the shared SpokenMark (one copy for both twins).
-import { isSpokenMarkerId, spokenMarkerEntry } from "../../annotations/spokenMarker";
+import { spokenMarkKind, spokenMarkerEntries } from "../../annotations/spokenMarker";
 import { SpokenMark } from "./SpokenMark";
 // Issue #118 — the ONE shared mark-trait helpers (className + aria-label),
 // used verbatim by the InlineRenderer prose twin.
 import { highlightAriaLabelForText, highlightClassName } from "../../annotations/highlightColors";
 // Issue #177 — the ONE has-note predicate (whitespace-only = no note).
 import { hasNoteContent } from "../../annotations/noteText";
+import { resolvedSkips, splitAtSkips } from "../../annotations/skips";
 // Issue #196 — the active-theme tint derivation (mapping-site seam), the
 // conditional snapshot spread, and the ONE --highlight-custom inline-style
 // spelling for both render twins.
@@ -129,6 +131,9 @@ export interface ArticleBodyHighlight {
    */
   customColor?: string;
   tint?: string;
+  /** Which stretch of a highlight with skipped sections this is (skips.ts). */
+  skip?: number;
+  continuation?: true;
 }
 
 /**
@@ -382,8 +387,20 @@ export function BlockView({
               // the SAME aria-hidden, non-focusable anatomy as the prose
               // path (the shared SpokenMark) — never in the accessibility
               // tree, never a popover target.
-              if (isSpokenMarkerId(seg.entry.id)) {
-                return <SpokenMark key={i}>{seg.text}</SpokenMark>;
+              const spokenKind = spokenMarkKind(seg.entry.id);
+              if (spokenKind !== null) {
+                return (
+                  <SpokenMark key={i} kind={spokenKind}>
+                    {seg.text}
+                  </SpokenMark>
+                );
+              }
+              if (seg.entry.skip !== undefined) {
+                return (
+                  <SkippedSection key={i} highlightId={seg.entry.id} index={seg.entry.skip}>
+                    {seg.text}
+                  </SkippedSection>
+                );
               }
               const status = seg.entry.status ?? "confident";
               // Issue #118 — the named-color modifier + the announced label
@@ -624,10 +641,21 @@ function EmbedCardView({
  * that won't decode leaves the empty box (same geometry), never a remote
  * retry. A card with no stored thumbnail renders nothing here.
  */
+/**
+ * Issue #205 — a hidden measurement projection loads its images eagerly: a
+ * lazy image in a visibility:hidden box far below the fold may never start
+ * loading, so the chapter could not decode its images before its first
+ * measurement pass. Visible reading surfaces stay lazy.
+ */
+function useImageLoading(): "eager" | "lazy" {
+  return useContext(MeasurementProjectionContext) ? "eager" : "lazy";
+}
+
 function EmbedCardThumbnail({ card }: { card: EmbedCard }) {
   const thumbnail = card.thumbnail;
   const objectUrl = useAssetUrl(thumbnail?.src);
   const [broken, setBroken] = useState(false);
+  const loading = useImageLoading();
   if (thumbnail?.src === undefined) return null;
   const { width, height } = thumbnail;
   const hasDims = width !== undefined && height !== undefined;
@@ -645,7 +673,7 @@ function EmbedCardThumbnail({ card }: { card: EmbedCard }) {
           alt={thumbnail.alt}
           width={width}
           height={height}
-          loading="lazy"
+          loading={loading}
           decoding="async"
           onError={() => setBroken(true)}
         />
@@ -763,6 +791,7 @@ export function FootnoteBodyContent({
 function FigureMedia({ block }: { block: Extract<Block, { kind: "figure" }> }) {
   const objectUrl = useAssetUrl(block.src);
   const [broken, setBroken] = useState(false);
+  const loading = useImageLoading();
   const hasDims = block.width !== undefined && block.height !== undefined;
   const aspectRatio = hasDims
     ? `${block.width} / ${block.height}`
@@ -775,7 +804,7 @@ function FigureMedia({ block }: { block: Extract<Block, { kind: "figure" }> }) {
         alt={block.alt}
         width={block.width}
         height={block.height}
-        loading="lazy"
+        loading={loading}
         decoding="async"
         style={{ aspectRatio }}
         onError={() => setBroken(true)}
@@ -866,6 +895,7 @@ export const ArticleBody = memo(
     article,
     highlights: explicitHighlights,
     spokenRange,
+    spokenSentenceRange,
     blockWindow,
     measurementProjection = false,
     contentRange,
@@ -917,6 +947,13 @@ export const ArticleBody = memo(
      * per-word re-render stays scoped to the marker channel.
      */
     spokenRange?: GraphemeRange | null;
+    /**
+     * Issue #197: the spoken sentence's range, drawn beneath the spoken word
+     * (mark.spoken-sentence, cut around the word and the annotations). Same
+     * contract as spokenRange: null/absent → no band; never on the hidden
+     * measurement body.
+     */
+    spokenSentenceRange?: GraphemeRange | null;
     /**
      * Issue #244 — a node rendered in-flow directly AFTER the block with
      * this data-block-index (scrolling whole-article bodies only — the
@@ -989,14 +1026,18 @@ export const ArticleBody = memo(
       const bases = ctx?.bases;
       effectiveHighlights = resolved
         .filter((h) => h.resolvedPosition !== null)
-        .map((h) => ({
+        .flatMap((h) =>
+          splitAtSkips(ctx!.article, { h, position: h.resolvedPosition! }, resolvedSkips(h)),
+        )
+        .map(({ h, position, ...piece }) => ({
+          ...piece,
           id: h.record.id,
           position: highlightOffsetMap
             ? {
-                start: highlightOffsetMap(h.resolvedPosition!.start),
-                end: highlightOffsetMap(h.resolvedPosition!.end),
+                start: highlightOffsetMap(position.start),
+                end: highlightOffsetMap(position.end),
               }
-            : h.resolvedPosition!,
+            : position,
           // Issue #177 — the has-note modifier rides the ONE shared
           // predicate: a persisted whitespace-only row (pre-#177 data)
           // renders as the no-note shape, consistent with every other gate.
@@ -1015,8 +1056,15 @@ export const ArticleBody = memo(
     // Issue #42: the synthetic spoken-word entry joins the SAME slicing
     // input — the slicer clips it per block like any highlight; the
     // renderers branch on the reserved id for the aria-hidden anatomy.
-    if (spokenRange != null) {
-      effectiveHighlights.push(spokenMarkerEntry(spokenRange));
+    // Issue #197 — the spoken sentence joins too, cut around the word and
+    // the annotations (the slicer draws disjoint ranges only).
+    if (spokenRange != null || spokenSentenceRange != null) {
+      effectiveHighlights.push(
+        ...spokenMarkerEntries(
+          { word: spokenRange ?? null, sentence: spokenSentenceRange ?? null },
+          effectiveHighlights,
+        ),
+      );
     }
 
     // 260820: the linear cumulative block-start index (see
@@ -1264,6 +1312,7 @@ export const ArticleBody = memo(
     prev.blockWindow === next.blockWindow &&
     prev.highlights === next.highlights &&
     prev.spokenRange === next.spokenRange &&
+    prev.spokenSentenceRange === next.spokenSentenceRange &&
     prev.measurementProjection === next.measurementProjection &&
     prev.contentRange === next.contentRange &&
     prev.boundarySlot?.afterBlockIndex === next.boundarySlot?.afterBlockIndex &&

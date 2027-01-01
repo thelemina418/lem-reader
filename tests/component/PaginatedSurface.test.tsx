@@ -623,3 +623,78 @@ describe("PaginatedSurface — committed-page anchor pin (onAnchorChange)", () =
     expect(onAnchorChange).not.toHaveBeenCalled();
   });
 });
+
+// Issue #206 — the page indicator as a progress-measure button inside the
+// surface: a press steps the measure and never turns the page, book
+// progress reads the committed page's anchor, and "Chapter 3 of 12" shows
+// once (the orientation label steps aside while the indicator says it).
+describe("PaginatedSurface — progress measure (issue #206)", () => {
+  function renderWithMeasure(
+    measure: Parameters<typeof PaginatedSurface>[0]["progressMeasure"],
+    handle = createRef<PaginatedSurfaceHandle>(),
+  ) {
+    return render(
+      <PaginatedSurface
+        ref={handle}
+        article={article}
+        trustedView={trustedView}
+        articleEl={makeArticleEl()}
+        diagnostics={new DiagnosticBus()}
+        orientationLabel="Chapter 3 of 12"
+        progressMeasure={measure}
+      />,
+    );
+  }
+
+  it("a press asks for the next measure and does not turn the page", () => {
+    paginateMock.mockReturnValue({ schemaVersion: 1, status: "ok", pages: makePages(3) });
+    const onMeasureChange = vi.fn();
+    const handle = createRef<PaginatedSurfaceHandle>();
+    renderWithMeasure(
+      { measure: undefined, onMeasureChange, chapter: { ordinal: 3, total: 12 } },
+      handle,
+    );
+    const button = screen.getByRole("button", { name: "Page 1 of 3. Show chapter number." });
+    fireEvent.click(button);
+    expect(onMeasureChange).toHaveBeenCalledWith("chapter-in-book");
+    expect(handle.current!.getState()!.page).toBe(1);
+  });
+
+  it("chapter in book shows once: the orientation label steps aside", () => {
+    paginateMock.mockReturnValue({ schemaVersion: 1, status: "ok", pages: makePages(3) });
+    renderWithMeasure({
+      measure: "chapter-in-book",
+      onMeasureChange: vi.fn(),
+      chapter: { ordinal: 3, total: 12 },
+    });
+    expect(document.querySelector(".page-indicator")?.textContent).toBe("Chapter 3 of 12");
+    expect(document.querySelector(".reading-orientation")).toBeNull();
+  });
+
+  it("other measures keep the orientation label (aria-hidden)", () => {
+    paginateMock.mockReturnValue({ schemaVersion: 1, status: "ok", pages: makePages(3) });
+    renderWithMeasure({
+      measure: "pages-left",
+      onMeasureChange: vi.fn(),
+      chapter: { ordinal: 3, total: 12 },
+    });
+    expect(document.querySelector(".page-indicator")?.textContent).toBe("2 pages left");
+    const label = document.querySelector(".reading-orientation");
+    expect(label?.textContent).toBe("Chapter 3 of 12");
+    expect(label?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("book progress reads the committed page's canonical anchor", () => {
+    paginateMock.mockReturnValue({ schemaVersion: 1, status: "ok", pages: makePages(3) });
+    const bookProgressAt = vi.fn((offset: number) => offset / 1000);
+    renderWithMeasure({
+      measure: "book-progress",
+      onMeasureChange: vi.fn(),
+      chapter: { ordinal: 3, total: 12 },
+      bookProgressAt,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    const expected = pageAnchorOffset(article, makePages(3), 1);
+    expect(bookProgressAt).toHaveBeenLastCalledWith(expected);
+  });
+});

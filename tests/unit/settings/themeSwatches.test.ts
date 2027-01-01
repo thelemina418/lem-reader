@@ -10,7 +10,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PRESET_SWATCHES, themeSwatch } from "../../../src/settings/themeSwatches";
+import {
+  PRESET_SWATCHES,
+  customThemeSwatch,
+  themeSwatch,
+} from "../../../src/settings/themeSwatches";
+import { presetPaletteBlocks } from "./presetPalette";
 
 /** Pull a `--token: <value>;` declaration out of a CSS block substring. */
 function cssToken(css: string, from: number, to: number, prop: string): string {
@@ -23,40 +28,15 @@ function cssToken(css: string, from: number, to: number, prop: string): string {
 describe("PRESET_SWATCHES byte-match src/app.css (drift guard)", () => {
   const css = readFileSync(resolve(process.cwd(), "src/app.css"), "utf-8");
 
-  // Block order in app.css: sepia → light → dark → trans-light → bi-dark →
-  // marxism-light → marxism-dark, then the combined .shell-nav selectors
-  // reuse [data-theme=…]. indexOf() lands on each BLOCK (the first
-  // occurrence of each literal selector); each block's end is the next
-  // block's start. Keep this map in sync with app.css.
-  const sepiaStart = css.indexOf('[data-theme="sepia"]');
-  const lightStart = css.indexOf('[data-theme="light"]');
-  const darkStart = css.indexOf('[data-theme="dark"]');
-  const transStart = css.indexOf('[data-theme="trans-light"]');
-  const biStart = css.indexOf('[data-theme="bi-dark"]');
-  const marxismLightStart = css.indexOf('[data-theme="marxism-light"]');
-  const marxismDarkStart = css.indexOf('[data-theme="marxism-dark"]');
-  // The next [data-theme= occurrence after the marxism-dark block is the
-  // combined rule set — safely past the block's own declarations.
-  const marxismDarkEnd = css.indexOf("[data-theme=", marxismDarkStart + 12);
+  // Every settings palette's own [data-theme] block (the :root block is
+  // the pre-hydration default, not a settings palette).
+  const blocks = Object.fromEntries(
+    Object.entries(presetPaletteBlocks(css)).filter(([theme]) => theme !== "daylight"),
+  );
 
-  expect(sepiaStart).toBeGreaterThan(-1);
-  expect(lightStart).toBeGreaterThan(sepiaStart);
-  expect(darkStart).toBeGreaterThan(lightStart);
-  expect(transStart).toBeGreaterThan(darkStart);
-  expect(biStart).toBeGreaterThan(transStart);
-  expect(marxismLightStart).toBeGreaterThan(biStart);
-  expect(marxismDarkStart).toBeGreaterThan(marxismLightStart);
-  expect(marxismDarkEnd).toBeGreaterThan(marxismDarkStart);
-
-  const blocks = {
-    sepia: [sepiaStart, lightStart] as const,
-    light: [lightStart, darkStart] as const,
-    dark: [darkStart, transStart] as const,
-    "trans-light": [transStart, biStart] as const,
-    "bi-dark": [biStart, marxismLightStart] as const,
-    "marxism-light": [marxismLightStart, marxismDarkStart] as const,
-    "marxism-dark": [marxismDarkStart, marxismDarkEnd] as const,
-  };
+  it("covers exactly the static palettes", () => {
+    expect(Object.keys(blocks).sort()).toEqual(Object.keys(PRESET_SWATCHES).sort());
+  });
 
   for (const [theme, [from, to]] of Object.entries(blocks)) {
     it(`swatch "${theme}" matches its app.css block for all 4 palette tokens`, () => {
@@ -76,29 +56,49 @@ describe("PRESET_SWATCHES byte-match src/app.css (drift guard)", () => {
 // shows in the swatch the moment it is stored (the chip paints the reader's
 // room, not the seed). Pins the resolver wiring, not the derivation itself
 // (that contract is customTheme.test.ts's).
-describe("themeSwatch — the custom slots resolve from the stored record", () => {
-  const baseSettings = {
-    theme: "custom-light" as const,
-    customLightTheme: {
-      baseTheme: "light" as const,
-      tokens: {
-        surface: "#123456",
-        surfaceRaised: "#234567",
-        ink: "#f0f0f0",
-        accent: "#345678",
-        hairline: "#456789",
-      },
+describe("customThemeSwatch — a custom theme resolves from its stored version (#171)", () => {
+  const version = {
+    baseTheme: "light" as const,
+    tokens: {
+      surface: "#123456",
+      surfaceRaised: "#234567",
+      ink: "#f0f0f0",
+      accent: "#345678",
+      hairline: "#456789",
     },
   };
+  const theme = {
+    id: "ct-mine",
+    name: "Mine",
+    duplicatedFrom: "reading-room" as const,
+    light: version,
+    dark: { baseTheme: "dark" as const, tokens: { ...version.tokens, surface: "#0a0b0c" } },
+  };
 
-  it("custom-light paints the STORED surface and accent tokens, not the seed", () => {
-    const swatch = themeSwatch("custom-light", baseSettings);
+  it("the Light chip paints the STORED surface and accent tokens, not the seed", () => {
+    const swatch = customThemeSwatch(theme, "light");
     expect(swatch.surface).toBe("#123456");
     expect(swatch.accent).toBe("#345678");
   });
 
-  it("an empty slot falls back to its seed base (defensive — unrepresentable through the schema)", () => {
-    const swatch = themeSwatch("custom-dark", { theme: "custom-dark" });
-    expect(swatch).toEqual(PRESET_SWATCHES.dark);
+  it("the Dark chip paints the Dark version", () => {
+    expect(customThemeSwatch(theme, "dark").surface).toBe("#0a0b0c");
+  });
+});
+
+// Issue #169 — a theme family's chip shows the version the appearance
+// paints (issue #170 adds Paper Dark and High Contrast).
+describe("themeSwatch — theme family × appearance", () => {
+  it.each([
+    ["reading-room", "light", "light"],
+    ["reading-room", "dark", "dark"],
+    ["paper", "light", "sepia"],
+    ["paper", "dark", "paper-dark"],
+    ["marxism", "light", "marxism-light"],
+    ["marxism", "dark", "marxism-dark"],
+    ["high-contrast", "light", "high-contrast-light"],
+    ["high-contrast", "dark", "high-contrast-dark"],
+  ] as const)("%s × %s shows the %s palette", (theme, appearance, palette) => {
+    expect(themeSwatch(theme, appearance)).toEqual(PRESET_SWATCHES[palette]);
   });
 });

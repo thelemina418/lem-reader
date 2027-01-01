@@ -1,7 +1,7 @@
 // tests/e2e/chrome/shell-nav.spec.ts
 // Plan 15-02 — the persistent application shell (D15-01/D15-02): a
 // nav.shell-nav[aria-label="Primary"] with up to four text links (Library →
-// #/, Discover → #/discover (issue #121), Highlights → #/annotations, and
+// #/, Discover → #/feed (issue #121), Highlights → #/notebook, and
 // the data-driven Read destination added by decision #68 / issue #82 —
 // D15-08 revised) inside the existing 48px app-header on ALL destinations,
 // the brand link home (D15-05), the ModeToggle joining the articleMounted
@@ -38,6 +38,7 @@
 // name IS its text — D15-10) plus its href, never a class hook.
 import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase, FIXTURES } from "../annotations/_fixtures";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The persistent shell destination nav (the a11y landmark contract). */
 function primaryNav(page: Page) {
@@ -47,7 +48,7 @@ function primaryNav(page: Page) {
 /** The shell Highlights link scoped inside the Primary nav (role + name +
  *  landmark scoping — unambiguous against any content link). */
 function shellHighlightsLink(page: Page) {
-  return primaryNav(page).getByRole("link", { name: "Annotations" });
+  return primaryNav(page).getByRole("link", { name: "Notebook" });
 }
 
 /**
@@ -102,7 +103,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
 
   test("sentinel: harness wires up (library h1 renders)", async ({ page }) => {
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   // (1) Persistent shell — D15-02: one shell, one rule. The Primary nav and
@@ -113,21 +114,21 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
   // three links (Library, Discover — issue #121, Highlights) on every
   // destination, and parking in the reader with no saved location does not
   // conjure one (destination links are text links at every width — D15-17).
-  test("(1) Primary nav renders Library + Discover + Highlights (exactly 3 links, no target) on all destinations", async ({
+  test("(1) Primary nav renders Library + Feed + Notebook (exactly 3 links, no target) on all destinations", async ({
     page,
   }) => {
     for (const url of [
       `${BASE}/`,
-      `${BASE}/#/discover`,
-      `${BASE}/#/annotations`,
+      `${BASE}/#/feed`,
+      `${BASE}/#/notebook`,
       `${BASE}/#/article/${FIXTURES[0]}`,
     ]) {
       await page.goto(url);
       const nav = primaryNav(page);
       await expect(nav).toBeVisible();
       await expect(nav.getByRole("link", { name: "Library" })).toBeVisible();
-      await expect(nav.getByRole("link", { name: "Discover" })).toBeVisible();
-      await expect(nav.getByRole("link", { name: "Annotations" })).toBeVisible();
+      await expect(nav.getByRole("link", { name: "Feed" })).toBeVisible();
+      await expect(nav.getByRole("link", { name: "Notebook" })).toBeVisible();
       // Issue #82 — no unfinished target on a wiped library: the Read
       // destination is absent, never disabled.
       await expect(nav.getByRole("link", { name: "Continue reading" })).toHaveCount(0);
@@ -140,34 +141,34 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
 
   // (2) aria-current discipline — D15-09: exactly one shell-nav link carries
   // aria-current="page", matching the ACTIVE destination. ANY list view is
-  // the Library destination (#/ AND #/unread); #/discover is the Discover
-  // destination (issue #121); #/annotations reverses the polarity; the
+  // the Library destination (#/ AND #/finished); #/feed is the Discover
+  // destination (issue #121); #/notebook reverses the polarity; the
   // Reader carries neither. The brand link NEVER carries the attribute —
   // its semantic role is app-home, not a destination.
   test("(2) aria-current follows the destination; the brand never carries it", async ({ page }) => {
     const library = primaryNav(page).getByRole("link", { name: "Library" });
-    const discover = primaryNav(page).getByRole("link", { name: "Discover" });
+    const discover = primaryNav(page).getByRole("link", { name: "Feed" });
     const highlights = shellHighlightsLink(page);
 
     // ANY list view = the Library destination.
-    for (const url of [`${BASE}/`, `${BASE}/#/unread`]) {
+    for (const url of [`${BASE}/`, `${BASE}/#/finished`]) {
       await page.goto(url);
-      await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
       await expect(library).toHaveAttribute("aria-current", "page");
       expect(await discover.getAttribute("aria-current")).toBeNull();
       expect(await highlights.getAttribute("aria-current")).toBeNull();
     }
 
     // The Discover destination (issue #121) carries its own polarity.
-    await page.goto(`${BASE}/#/discover`);
-    await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeVisible();
+    await page.goto(`${BASE}/#/feed`);
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     await expect(discover).toHaveAttribute("aria-current", "page");
     expect(await library.getAttribute("aria-current")).toBeNull();
     expect(await highlights.getAttribute("aria-current")).toBeNull();
 
     // The Highlights destination reverses the polarity.
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(highlights).toHaveAttribute("aria-current", "page");
     expect(await library.getAttribute("aria-current")).toBeNull();
     expect(await discover.getAttribute("aria-current")).toBeNull();
@@ -183,8 +184,8 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
     const brand = brandLink(page);
     for (const url of [
       `${BASE}/`,
-      `${BASE}/#/discover`,
-      `${BASE}/#/annotations`,
+      `${BASE}/#/feed`,
+      `${BASE}/#/notebook`,
       `${BASE}/#/article/${FIXTURES[0]}`,
     ]) {
       await page.goto(url);
@@ -203,7 +204,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
     await brandLink(page).click();
 
     await expect(page).toHaveURL(/#\/$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   // (4) Gating — NAV-05/D15-15/D15-16: the mode toggle renders ONLY when an
@@ -214,17 +215,17 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
   test("(4) mode toggle renders only in the reader; the gear renders on every destination", async ({
     page,
   }) => {
-    const modeToggle = page.getByRole("button", { name: /Reading mode:/ });
+    const modeToggle = page.getByRole("button", { name: "Paginated reading" });
     const gear = page.getByRole("button", { name: "Reading settings" });
 
     // Count-zero on Library + Highlights, h1-gated (articleMounted gate).
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(modeToggle).toHaveCount(0);
     await expect(gear).toBeVisible();
 
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(modeToggle).toHaveCount(0);
     await expect(gear).toBeVisible();
 
@@ -250,15 +251,19 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
   // fits within the row's content box, and the two groups never overlap
   // (start's right edge ≤ controls' left edge). Measured slack at the
   // tightest cell: 10px between groups on all three engines (15-04).
-  test("(5) 320×640 reader header: one row — no wrap, no horizontal overflow", async ({ page }) => {
+  //
+  // Issue #212 — the reading tools moved to the reader bar, so the Reader's
+  // tightest row is the bar now: the same one-row truths are pinned on it
+  // (its start group — back, title, pencil — against its tools).
+  test("(5) 320×640 reader bar: one row — no wrap, no horizontal overflow", async ({ page }) => {
     await page.goto(`${BASE}/#/article/${FIXTURES[0]}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.setViewportSize({ width: NARROW.width, height: NARROW.height });
 
     const geom = await page.evaluate(() => {
-      const header = document.querySelector<HTMLElement>(".app-header");
-      const start = document.querySelector<HTMLElement>(".header-start");
-      const controls = document.querySelector<HTMLElement>(".header-controls");
+      const header = document.querySelector<HTMLElement>(".reader-bar");
+      const start = document.querySelector<HTMLElement>(".reader-bar-start");
+      const controls = document.querySelector<HTMLElement>(".reader-bar-tools");
       if (!header || !start || !controls) return null;
       return {
         scrollHeight: header.scrollHeight,
@@ -272,7 +277,7 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
         controlsRight: controls.getBoundingClientRect().right,
       };
     });
-    expect(geom, ".app-header must be mounted").not.toBeNull();
+    expect(geom, ".reader-bar must be mounted").not.toBeNull();
     expect(
       geom!.scrollHeight,
       `header must not wrap at 320×640 (scrollHeight ${geom!.scrollHeight} vs clientHeight ${geom!.clientHeight})`,
@@ -337,11 +342,11 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
       await expect(brand).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL(/#\/$/);
-      await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     }
   });
 
-  // (7) Issue #19 — the narrow destination Menu. Below 640px the Primary
+  // (7) Issue #19 — the narrow destination Menu. Below 800px (#167) the Primary
   // nav's destinations sit behind one disclosure button: it opens a panel
   // under the band (out of flow — the 48px row and the page width never
   // change), announces the current destination, closes on Escape with
@@ -392,8 +397,8 @@ test.describe("shell nav (15-02 — NAV-01/NAV-02/NAV-05)", () => {
     await expect(menu).toBeFocused();
 
     await menu.click();
-    await primaryNav(page).getByRole("link", { name: "Discover" }).click();
-    await expect(page).toHaveURL(/#\/discover$/);
+    await primaryNav(page).getByRole("link", { name: "Feed" }).click();
+    await expect(page).toHaveURL(/#\/feed$/);
     await expect(menu).toHaveAttribute("aria-expanded", "false");
   });
 });

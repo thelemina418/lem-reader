@@ -146,12 +146,6 @@ describe("pickProducerArtifact (#113: one Mac artifact per attempt)", () => {
   const named = (name: string) => ({ name, created_at: "2026-12-01T00:00:00Z" });
   const perAttempt = [1, 2, 3].map((n) => named(`playwright-artifacts-reference-attempt-${n}`));
 
-  test("ci.yml uploads the Mac report under the per-attempt name the producer reads", () => {
-    const workflow = readFileSync(join(".github", "workflows", "ci.yml"), "utf8");
-    expect(workflow).toContain(`name: ${MAC_PRODUCER.artifact}-attempt-\${{ github.run_attempt }}`);
-    expect(MAC_PRODUCER.perAttempt).toBe(true);
-  });
-
   test("picks exactly the requested attempt's artifact", () => {
     const picked = pickProducerArtifact(perAttempt, MAC_PRODUCER, 2);
     expect(picked).toMatchObject({

@@ -27,7 +27,7 @@
 //      location truth the Finished check reads.
 //
 // Harness cloned from mark-read-and-close.spec.ts (REUSE-DO-NOT-FORK):
-// image stub + goto BASE + "Saved articles" wait + raw IndexedDB clear-rows.
+// image stub + goto BASE + library h1 wait + raw IndexedDB clear-rows.
 import { test, expect, type Page } from "@playwright/test";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 // REUSE-DO-NOT-FORK: the shared controllable-fake speechSynthesis harness
@@ -39,9 +39,12 @@ import {
   openArticle,
   READALOUD_ARTICLE as ARTICLE,
   READALOUD_ARTICLE_HREF as ARTICLE_HREF,
+  pressReadAloudEntry,
+  readAloudEntry,
   tabWalkFrom,
 } from "./_harness";
 import { FOLLOW_LABELS } from "../../../src/reader/ReadAloudBar";
+import { gotoThenReload } from "../_navigation";
 
 const TOTAL = graphemeClusters(normalizeText(ARTICLE), ARTICLE.lang).length;
 
@@ -75,9 +78,10 @@ async function readLocationRow(page: Page): Promise<{ graphemeOffset: number } |
  * play (a real pointer click focuses the pressed button by default). */
 async function pressPrimaryWithoutFocus(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const btn = document.querySelector(
-      ".readaloud-cluster .readaloud-btn",
-    ) as HTMLButtonElement | null;
+    // Mid-session the primary is the bar's Pause/Play; idle it is the band's
+    // Read aloud tool (the reader-band critique moved the entry off the page).
+    const btn = (document.querySelector(".readaloud-cluster .readaloud-btn") ??
+      document.querySelector(".reader-bar .readaloud-trigger")) as HTMLButtonElement | null;
     btn?.click();
   });
 }
@@ -96,19 +100,23 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
   }) => {
     await openArticle(page, "word");
     const bar = page.locator(".readaloud-bar");
-    await expect(bar).toBeVisible();
 
-    // Stopped (idle, issue #90): the ONE quiet entry "Read aloud"; no Stop
-    // shell, no follow text, no speed select.
-    const entry = bar.getByRole("button", { name: "Read aloud" });
+    // Stopped (idle): no bar at all — the ONE entry is the band's Read aloud
+    // tool (issue #90, finished by the reader-band critique); no Stop shell,
+    // no follow text, no speed select.
+    const entry = readAloudEntry(page);
     await expect(entry).toBeEnabled();
+    await expect(entry).toHaveAttribute("aria-pressed", "false");
+    await expect(bar).toHaveCount(0);
     await expect(bar.getByRole("button", { name: "Stop" })).toHaveCount(0);
     await expect(bar.getByText(FOLLOW_LABELS["progress-only"])).toHaveCount(0);
     await expect(bar.getByRole("combobox", { name: "Read-aloud speed" })).toHaveCount(0);
 
     // Focus stays put on play (the app never moves focus; the click is
     // delivered programmatically so button-focus cannot mask a steal).
-    await page.getByRole("heading", { name: ARTICLE.provenance.title }).click();
+    // The h1 (tabindex -1) is visually hidden in paginated reading (issue
+    // #212 — the reader bar carries the title), so focus it directly.
+    await page.getByRole("heading", { name: ARTICLE.provenance.title }).focus();
     const focusedBefore = await page.evaluate(() => document.activeElement?.tagName ?? null);
     await pressPrimaryWithoutFocus(page);
     await expect(bar.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -130,7 +138,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     await expect(page.getByRole("status").filter({ hasText: "Read aloud stopped." })).toHaveCount(
       1,
     );
-    await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
     // Keyboard-reachable end to end with visible focus (issue #90's
     // acceptance): real Tab presses reach the idle entry from the header,
@@ -139,10 +147,10 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     // sequential navigation skips buttons (the a11y.spec.ts 09-06 engine
     // divergence), so the Tab WALK runs on chromium + firefox; on webkit
     // the claim degrades to focusability + Enter activation.
-    const entrySel = ".readaloud-cluster .readaloud-btn";
+    const entrySel = ".reader-bar .readaloud-trigger";
     if (test.info().project.name !== "webkit") {
       expect(
-        await tabWalkFrom(page, ".gear-button", entrySel, 20),
+        await tabWalkFrom(page, ".details-trigger", entrySel, 20),
         "Tab must reach the idle read-aloud entry",
       ).toBe(true);
       const ring = await page.evaluate(() => {
@@ -163,13 +171,13 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
   }) => {
     await openArticle(page, "word");
     const bar = page.locator(".readaloud-bar");
-    await expect(bar).toBeVisible();
+    await expect(readAloudEntry(page)).toBeAttached();
 
     // Let the first pagination commit settle BEFORE pressing Play: the
     // commit persists offset 0 through the same latest-wins save the
     // listened position uses — a real reader presses Play after the page
     // renders, and the listened offset must land after that write.
-    await expect(page.getByText(/1 of \d+/).first()).toBeVisible({
+    await expect(page.locator(".page-indicator", { hasText: /^1 of \d+$/ })).toBeVisible({
       timeout: 15_000,
     });
     await pressPrimaryWithoutFocus(page);
@@ -203,8 +211,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     // article and restores the listened position (the restoration marker's
     // announce copy — the same restore pipeline every reader gets).
     await page.goto(`${BASE}/`);
-    await page.goto(`${BASE}/${ARTICLE_HREF}`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/${ARTICLE_HREF}`);
     await expect(page.getByText("Returned to where you left off.")).toBeVisible({
       timeout: 15_000,
     });
@@ -213,7 +220,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
   test("sentence-only voice: probe resolves 'sentence' without stalling", async ({ page }) => {
     await openArticle(page, "sentence");
     const bar = page.locator(".readaloud-bar");
-    await bar.getByRole("button", { name: "Read aloud" }).click();
+    await pressReadAloudEntry(page);
 
     // The probe's sentence boundary (then its end) resolves the level well
     // inside the bounded probe budget; playback utterances follow.
@@ -247,7 +254,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
   }) => {
     await openArticle(page, "dead");
     const bar = page.locator(".readaloud-bar");
-    await bar.getByRole("button", { name: "Read aloud" }).click();
+    await pressReadAloudEntry(page);
 
     // The probe times out (2s) → progress-only; the dropped playback queue
     // trips the first-event stall watchdog → the honest refusal, never a
@@ -274,8 +281,10 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     // end-pin (offset = total) — the Finished check's own truth.
     await openArticle(page, "word", { seedOffset: Math.floor(TOTAL * 0.995) });
     const bar = page.locator(".readaloud-bar");
-    await expect(bar).toBeVisible();
-
+    await expect(readAloudEntry(page)).toBeAttached();
+    // The band tool mounts with the article; wait for the restored page to
+    // paint (the near-end seed lands on the last page) before pressing.
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
     await pressPrimaryWithoutFocus(page);
     await expect(
       bar.getByText(
@@ -303,7 +312,7 @@ test.describe("Issue #40 — the read-aloud minimal speakable path", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Read aloud finished." }),
     ).toBeVisible();
-    await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
   });
 });
 

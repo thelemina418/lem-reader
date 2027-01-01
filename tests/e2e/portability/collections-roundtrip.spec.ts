@@ -283,12 +283,12 @@ test.describe("Collections round trip (issue #248)", () => {
       const preview = pageB.locator("dialog.import-preview");
       await expect(preview).toBeVisible({ timeout: 15_000 });
       // Two collections ride; neither warning may fire (all targets resolve).
-      await expect(preview).toContainText("and 2 collections.");
-      await expect(preview).not.toContainText("collections will be skipped");
+      await expect(preview).toContainText("and 2 lists.");
+      await expect(preview).not.toContainText("lists will be skipped");
       await expect(preview).not.toContainText("will be kept as yours");
       await preview.getByRole("button", { name: "Import", exact: true }).click();
       await expect(settingsStatus(pageB)).toContainText(
-        "Imported 2 articles, 1 highlight, 1 note, 0 article notes, 1 reading position, and 2 collections.",
+        "Imported 2 articles, 1 highlight, 1 note, 0 article notes, 1 reading position, and 2 lists.",
         { timeout: 15_000 },
       );
 
@@ -312,13 +312,14 @@ test.describe("Collections round trip (issue #248)", () => {
         [WORK_ARTICLE.id, BOOK_CHAPTER_1.id].sort(),
       );
 
-      // ── Machine B: the collections surface is usable ────────────────────
+      // ── Machine B: the lists are usable (issue #246 — the library's lists
+      // strip, the list in place) ──────────────────────────────────────────
       await pageB.keyboard.press("Escape"); // close the settings panel
       await expect(panelB).not.toBeVisible();
-      await pageB.goto(`${BASE}/#/collections`);
-      await expect(pageB.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
-      await pageB.getByRole("link", { name: "Evening plan", exact: true }).click();
-      await expect(pageB.getByRole("heading", { level: 1, name: "Evening plan" })).toBeVisible();
+      await pageB.goto(`${BASE}/#/`);
+      const strip = pageB.getByRole("navigation", { name: "Lists" });
+      await strip.getByRole("link", { name: /^Evening plan/ }).click();
+      await expect(pageB.getByRole("heading", { level: 2, name: "Evening plan" })).toBeVisible();
       // The restored order renders entry by entry (the four target kinds).
       const entries = pageB.locator(".collection-entries .collection-entry");
       await expect(entries).toHaveCount(4);
@@ -355,8 +356,8 @@ test.describe("Collections round trip (issue #248)", () => {
       // restore-landing ("Returned to where you left off.") — the AC's
       // "opens at the shared saved position" observed as reader behavior,
       // not only as the stored row asserted above.
-      await pageB.goto(`${BASE}/#/collections/${COLLECTION.id}`);
-      await expect(pageB.getByRole("heading", { level: 1, name: "Evening plan" })).toBeVisible();
+      await pageB.goto(`${BASE}/#/lists/${COLLECTION.id}`);
+      await expect(pageB.getByRole("heading", { level: 2, name: "Evening plan" })).toBeVisible();
       await pageB
         .locator(".collection-entries .collection-entry")
         .nth(0)
@@ -364,11 +365,11 @@ test.describe("Collections round trip (issue #248)", () => {
         .click();
       await expect(pageB.locator(".restoration-marker")).toBeVisible({ timeout: 15_000 });
 
-      // An empty collection restores as a usable (empty) arrangement.
-      await pageB.goto(`${BASE}/#/collections/${EMPTY_COLLECTION.id}`);
-      await expect(pageB.getByRole("heading", { level: 1, name: "Someday" })).toBeVisible();
+      // An empty list restores as a usable (empty) arrangement.
+      await pageB.goto(`${BASE}/#/lists/${EMPTY_COLLECTION.id}`);
+      await expect(pageB.getByRole("heading", { level: 2, name: "Someday" })).toBeVisible();
       await expect(
-        pageB.getByRole("heading", { level: 2, name: "No readings in this collection yet." }),
+        pageB.getByRole("heading", { level: 3, name: "No readings in this list yet." }),
       ).toBeVisible();
     } finally {
       await machineA.close();
@@ -423,7 +424,7 @@ test.describe("Collections round trip (issue #248)", () => {
       const preview = page.locator("dialog.import-preview");
       await expect(preview).toBeVisible({ timeout: 15_000 });
       await expect(preview).toContainText(
-        "1 collection will be skipped because one of its readings isn't available or its entries aren't valid.",
+        "1 list will be skipped because one of its readings isn't available or its entries aren't valid.",
       );
       await preview.getByRole("button", { name: "Import", exact: true }).click();
       await expect(settingsStatus(page)).toContainText("1 item was skipped.", {
@@ -471,7 +472,7 @@ test.describe("Collections round trip (issue #248)", () => {
       });
       const preview = page.locator("dialog.import-preview");
       await expect(preview).toBeVisible({ timeout: 15_000 });
-      await expect(preview).toContainText("and 0 collections.");
+      await expect(preview).toContainText("and 0 lists.");
       await preview.getByRole("button", { name: "Import", exact: true }).click();
       await expect(settingsStatus(page)).toContainText("Imported 1 article", { timeout: 15_000 });
       // The article rode; the collection stores stay untouched.
@@ -565,9 +566,9 @@ async function openConflictPreview(page: Page) {
   // The honest conflict report: the keep-LOCAL default is named, and the
   // per-collection choice rows sit behind the disclosure.
   await expect(preview).toContainText(
-    "1 collection in the bundle differs from your matching collection — you'll choose for it.",
+    "1 list in the bundle differs from your matching list — you'll choose for it.",
   );
-  await preview.getByRole("button", { name: "Show collections" }).click();
+  await preview.getByRole("button", { name: "Show lists" }).click();
   await expect(preview.getByLabel("Import choice for My order")).toBeVisible();
   return preview;
 }
@@ -585,7 +586,7 @@ test.describe("Collection conflict choices (issue #249)", () => {
       await expect(settingsStatus(page)).toContainText(
         // The identical article is the calm no-op skip; the COLLECTION still
         // writes because the reader chose use-imported.
-        "Imported 0 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 1 collection. 1 item was skipped.",
+        "Imported 0 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 1 list. 1 item was skipped.",
         { timeout: 15_000 },
       );
       // The incoming arrangement WHOLE under the SAME id — never order-merged.
@@ -611,7 +612,7 @@ test.describe("Collection conflict choices (issue #249)", () => {
       await expect(settingsStatus(page)).toContainText(
         // The copy writes under its minted identity; the identical article
         // stays the calm no-op skip.
-        "Imported 0 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 1 collection. 1 item was skipped.",
+        "Imported 0 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 1 list. 1 item was skipped.",
         { timeout: 15_000 },
       );
       const rows = await readAllRows(page, "collections");

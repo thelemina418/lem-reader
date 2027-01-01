@@ -11,11 +11,13 @@
 
 import { expect, type Page } from "@playwright/test";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
 import {
   heavyLibrary,
   type HeavyLibrary,
   type HeavyLibraryOptions,
 } from "../fixtures/heavyLibrary";
+import { LIBRARY_HEADING } from "./_library";
 
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 
@@ -56,7 +58,7 @@ export async function seedHeavyLibrary(
   );
   // A REAL reload so Dexie reopens and creates the stores.
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
   const stores: Record<string, unknown[]> = {
     articles: lib.articles,
@@ -95,11 +97,20 @@ export async function seedHeavyLibrary(
     stores,
   );
 
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-  await expect(
-    page.locator(`.library-list a[href="#/article/${lib.articleIds[0]}"]`).first(),
-  ).toBeAttached({ timeout: 60_000 });
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
+  // The switcher's All count is the whole seed (the list itself draws in
+  // "Show more" batches, so a given row need not be on the page).
+  // (the bundled starter article may ride along, so at least the seed).
+  await expect
+    .poll(
+      async () => {
+        const name = (await page.locator(".view-switcher a[href='#/all']").textContent()) ?? "";
+        return Number(/\((\d+)\)/.exec(name)?.[1] ?? 0);
+      },
+      { timeout: 60_000 },
+    )
+    .toBeGreaterThanOrEqual(lib.articles.length);
+  await expect(page.locator(".library-list > li").first()).toBeAttached();
   return lib;
 }

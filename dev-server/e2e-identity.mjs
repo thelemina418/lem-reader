@@ -35,19 +35,22 @@ export function isIdentityMatch(expectedToken, body) {
 }
 
 /**
- * Dev-only Vite plugin serving the identity endpoint. Reads the run token
+ * Local-only Vite plugin serving the identity endpoint, from the dev server
+ * and from the preview server that serves the e2e bundle. Reads the run token
  * from the environment that the managed launcher set; unmanaged `npm run dev`
  * has no token and serves an empty one (which never verifies — by design).
  */
 export function lemE2eIdentityPlugin() {
+  const serveIdentity = (server) => {
+    server.middlewares.use(E2E_IDENTITY_PATH, (_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(identityBody(process.env.LEM_E2E_TOKEN ?? "")));
+    });
+  };
   return {
     name: "lem-e2e-identity",
     apply: "serve",
-    configureServer(server) {
-      server.middlewares.use(E2E_IDENTITY_PATH, (_req, res) => {
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(identityBody(process.env.LEM_E2E_TOKEN ?? "")));
-      });
-    },
+    configureServer: serveIdentity,
+    configurePreviewServer: serveIdentity,
   };
 }

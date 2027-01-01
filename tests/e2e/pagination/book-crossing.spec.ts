@@ -275,7 +275,7 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
     test(`chapter history keeps browser Back but closes to the ${entry === "deep link" ? "library" : "originating view"} (${entry})`, async ({
       page,
     }) => {
-      const libraryHash = entry === "deep link" ? "#/" : "#/unread";
+      const libraryHash = entry === "deep link" ? "#/" : "#/all";
       if (entry === "library view") {
         await page.goto(`${BASE}/${libraryHash}`);
         await expect(page.locator("main h1")).toBeVisible();
@@ -313,7 +313,7 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
   }
 
   test("explicit chapter links share the same Back to library exit context", async ({ page }) => {
-    await page.goto(`${BASE}/#/in-progress`);
+    await page.goto(`${BASE}/#/finished`);
     await expect(page.locator("main h1")).toBeVisible();
     await openChapter(page, C1.id);
     await walkToTrueEnd(page);
@@ -322,7 +322,7 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
     await page.waitForURL(new RegExp(`#/article/${ONE.id}$`));
     await waitForRepagination(page);
     await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page).toHaveURL(`${BASE}/#/in-progress`);
+    await expect(page).toHaveURL(`${BASE}/#/finished`);
   });
 
   for (const exit of ["ordinary turn", "chapter link"] as const) {
@@ -352,7 +352,12 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
     await openChapter(page, C0.id);
     await walkToTrueEnd(page);
     await page.getByRole("button", { name: "Table of contents" }).click();
-    await expect(page.getByRole("link", { name: "Top of article" })).toBeVisible();
+    // A book's Contents: the open chapter's own row is its top row.
+    await expect(
+      page
+        .getByRole("navigation", { name: "Table of contents" })
+        .getByRole("link", { name: C0.provenance.title }),
+    ).toBeVisible();
     await page.evaluate(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
       document.querySelector<HTMLAnchorElement>('a[href="#toc--1"]')!.click();
@@ -627,8 +632,10 @@ test.describe("whole-book chapter crossing (issue #238)", () => {
     page,
   }) => {
     await openChapter(page, C1.id);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible();
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible();
     // Flow chapter nav: Previous before the body, Next after it.
     await expect(page.locator("nav.chapter-nav-previous a.chapter-prev")).toBeVisible();
     await expect(page.locator("nav.chapter-nav-next a.chapter-next")).toBeVisible();

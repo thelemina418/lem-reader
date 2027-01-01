@@ -42,7 +42,9 @@
 //      object (StrictMode twin) stay suppressed, while any later arrival —
 //      chapter link, library row, a second handoff — is a fresh object and
 //      restores normally (an id-keyed stand-down would suppress resume
-//      forever within the mount).
+//      forever within the mount). Since issue #205 a kept chapter can
+//      return as the same object, so supersede() also ends the stand-down
+//      on any arrival that is not the crossing's own.
 //
 // Issue #239 adds the playback dimension: a boundary turn can CARRY a
 // playback continuation ({ scope: "book" } — whole-book playback). The
@@ -221,6 +223,11 @@ export function useBookHandoff(onCancel?: () => void): BookHandoff {
 
   const supersede = useCallback(
     (currentArticleId: string) => {
+      // An arrival that is not this crossing's ends the last crossing's
+      // restore stand-down. Issue #205 — a chapter kept by the prepared-
+      // chapter cache can come back as the SAME object, so object identity
+      // alone no longer tells a later visit from the crossing's arrival.
+      if (intentRef.current?.targetId !== currentArticleId) standDownRef.current = null;
       if (pendingFrameRef.current !== null) {
         // A navigation to a different destination happened before the
         // crossing's frame fired — the crossing is over.

@@ -87,4 +87,59 @@ describe("measurement scheduling", () => {
       coalescer.disconnect();
     }
   });
+
+  it("ignores image loads on a visible page or a hidden preflight page (#205)", () => {
+    vi.useFakeTimers();
+    const articleEl = document.createElement("article");
+    const fragment = articleEl.appendChild(document.createElement("section"));
+    fragment.className = "page-fragment";
+    const pageImg = fragment.appendChild(document.createElement("img"));
+    const preflight = articleEl.appendChild(document.createElement("div"));
+    preflight.className = "page-preflight";
+    const preflightImg = preflight.appendChild(document.createElement("img"));
+    const measuredImg = articleEl.appendChild(document.createElement("img"));
+    const onTrigger = vi.fn();
+    const coalescer = new TriggerCoalescer({
+      articleEl,
+      getSettings: () => DEFAULT_SETTINGS,
+      onTrigger,
+    });
+    try {
+      coalescer.measureScopeNow();
+      pageImg.dispatchEvent(new Event("load"));
+      preflightImg.dispatchEvent(new Event("load"));
+      vi.advanceTimersByTime(400);
+      expect(onTrigger).toHaveBeenCalledTimes(1);
+      measuredImg.dispatchEvent(new Event("load"));
+      vi.advanceTimersByTime(400);
+      expect(onTrigger).toHaveBeenCalledTimes(2);
+    } finally {
+      coalescer.disconnect();
+    }
+  });
+
+  it("holds triggers while a scope's inputs settle, then measures once (#205)", () => {
+    vi.useFakeTimers();
+    const articleEl = document.createElement("article");
+    const onTrigger = vi.fn();
+    const coalescer = new TriggerCoalescer({
+      articleEl,
+      getSettings: () => DEFAULT_SETTINGS,
+      onTrigger,
+    });
+    try {
+      coalescer.holdForScope();
+      articleEl.dispatchEvent(new Event("load"));
+      coalescer.notifySettingsChange();
+      vi.advanceTimersByTime(1000);
+      expect(onTrigger).not.toHaveBeenCalled();
+      coalescer.measureScopeNow();
+      expect(onTrigger).toHaveBeenCalledTimes(1);
+      articleEl.dispatchEvent(new Event("load"));
+      vi.advanceTimersByTime(400);
+      expect(onTrigger).toHaveBeenCalledTimes(2);
+    } finally {
+      coalescer.disconnect();
+    }
+  });
 });

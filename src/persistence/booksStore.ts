@@ -37,9 +37,9 @@
 //     removeBook's single-transaction cascade is proven by the zero-rows
 //     test (tests/unit/persistence/books-store.test.ts).
 import { db } from "./db";
-import type { AssetRecordRow } from "./db";
-import { BookSchema } from "../content/schema";
-import type { Book } from "../content/schema";
+import type { AssetRecordRow, KeptFileRecordRow } from "./db";
+import { BookSchema, CORRECTIONS_SCHEMA_VERSION } from "../content/schema";
+import type { Book, Correction, CorrectionsRecord } from "../content/schema";
 import type { CanonicalArticle } from "../content/schema";
 import type { ValidatedAsset } from "../ingestion/IngestionClient";
 import { classifyStorageError } from "./errors";
@@ -158,14 +158,17 @@ export async function hasBook(id: string): Promise<boolean> {
  * overloads, which stop at five — so the array form is the standardized
  * shape here (the applyImport 12-07 precedent).
  *
- * A throw (e.g. QuotaExceeded) propagates to the caller (the add dialog),
- * which surfaces the calm catch-all copy; the transaction guarantees NO
- * partial write ever landed.
+ * A throw (e.g. QuotaExceeded) propagates to the caller (addToLibrary),
+ * which reports a storage failure as `failed` (issue #250); the transaction
+ * guarantees NO partial write ever landed.
  */
 export async function saveBook(
   book: BookInput,
   articles: CanonicalArticle[],
   assets: BookAsset[] = [],
+  cover?: ValidatedAsset,
+  corrections: ReadonlyMap<string, readonly Correction[]> = new Map(),
+  keptFile?: KeptFileRecordRow,
 ): Promise<void> {
   const stamped: Book = book.addedAt
     ? (book as Book)
@@ -202,8 +205,44 @@ export async function saveBook(
     });
     rowsByArticle.set(asset.articleId, list);
   }
-  await db.transaction("rw", [db.books, db.articles, db.assets], async () => {
+  // Issue #207 — the cover is an asset of the BOOK (articleId = book id),
+  // saved in the same transaction, replacing any earlier cover row.
+  const coverRow: AssetRecordRow | undefined =
+    cover !== undefined && stamped.coverAssetId === cover.assetId
+      ? {
+          articleId: stamped.id,
+          assetId: cover.assetId,
+          contentType: cover.contentType,
+          byteLength: cover.byteLength,
+          data: new Blob([new Uint8Array(cover.bytes)], { type: cover.contentType }),
+          createdAt,
+        }
+      : undefined;
+  // Issue #208 — the corrections Contents review made on chapters (ADR
+  // 0014), one record per chapter, in the same transaction.
+  const correctionRows: CorrectionsRecord[] = stampedArticles
+    .filter((article) => (corrections.get(article.id) ?? []).length > 0)
+    .map((article) => ({
+      schemaVersion: CORRECTIONS_SCHEMA_VERSION,
+      articleId: article.id,
+      corrections: [...corrections.get(article.id)!],
+      updatedAt: createdAt,
+    }));
+  const tables = [
+    db.books,
+    db.articles,
+    db.assets,
+    ...(correctionRows.length > 0 ? [db.corrections] : []),
+    ...(keptFile !== undefined ? [db.keptFiles] : []),
+  ];
+  await db.transaction("rw", tables, async () => {
     await db.books.put(stamped);
+    // Issue #234 (ADR 0027) — a PDF book added to open in Printed pages
+    // keeps its one file, in the same transaction as the book.
+    if (keptFile !== undefined) await db.keptFiles.put(keptFile);
+    for (const row of correctionRows) await db.corrections.put(row);
+    await db.assets.where("articleId").equals(stamped.id).delete();
+    if (coverRow !== undefined) await db.assets.put(coverRow);
     for (const article of stampedArticles) {
       // Denormalize the top-level `bookId` onto the stored row so the v5
       // Dexie index ("...,*tags, bookId") can serve grouping reads
@@ -274,6 +313,7 @@ export async function removeBook(id: string): Promise<void> {
       db.notes,
       db.noteDrafts,
       db.articleNotes,
+      db.bookmarks,
       db.articleNoteDrafts,
       db.location,
       db.assets,
@@ -281,6 +321,7 @@ export async function removeBook(id: string): Promise<void> {
       db.collections,
       db.completions,
       db.corrections,
+      db.keptFiles,
     ],
     async () => {
       const book = await db.books.get(id);
@@ -335,6 +376,7 @@ export async function removeBook(id: string): Promise<void> {
       // the same loop — D20-15 / issue #34).
       for (const chapterId of chapterIds) {
         await db.articleNotes.where("articleId").equals(chapterId).delete();
+        await db.bookmarks.where("articleId").equals(chapterId).delete();
         await db.articleNoteDrafts.where("articleId").equals(chapterId).delete();
         await db.highlights
           .where("[articleId+revision]")
@@ -359,6 +401,11 @@ export async function removeBook(id: string): Promise<void> {
         await db.noteDrafts.bulkDelete(highlightIds);
       }
 
+      // Issue #207 — the book's own assets (its cover) go with it.
+      await db.assets.where("articleId").equals(id).delete();
+      // Issue #234 (ADR 0027) — the book's PDF kept for Printed pages too.
+      await db.keptFiles.delete(id);
+
       // Chapter articles, then the book row itself.
       await db.articles.bulkDelete([...chapterIds]);
       await db.books.delete(id);
@@ -366,6 +413,6 @@ export async function removeBook(id: string): Promise<void> {
   );
 }
 
-// setBookTags lives in ingestion/library/tagsStore now (issue #75 review —
-// tagsStore is the ONE tag-write seam; the routing discipline must not be
-// forked across persistence modules).
+// Book tags are written by the book's Reading details (issue #221 — its ONE
+// books-table put, routed through tagsStore's routeToStoredCasing); there is
+// no separate book-tag write here.

@@ -15,8 +15,8 @@ describe("TITLE_SUFFIX", () => {
 
 describe("setDocumentTitle (D14-02 — '<content> — Keepbook')", () => {
   it("sets the library title with the em-dash separator and suffix", () => {
-    setDocumentTitle("Saved articles");
-    expect(document.title).toBe("Saved articles — Keepbook");
+    setDocumentTitle("My library");
+    expect(document.title).toBe("My library — Keepbook");
   });
 
   it("sets the error-state title verbatim (the D14-06 form)", () => {

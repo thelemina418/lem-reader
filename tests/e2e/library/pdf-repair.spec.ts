@@ -1,9 +1,11 @@
+import { openSourceTool } from "../readingDetails";
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { prepareFreshPage, seedRows, readRow } from "../portability/_portability";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 
 const path = "tests/fixtures/pdf/synthetic-single-column.pdf";
 
@@ -52,13 +54,15 @@ for (const withConsequences of [false, true])
       articles: [legacy],
       ...(withConsequences ? { collections: [collection], completions: [completion] } : {}),
     });
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
+    await gotoThenReload(page, `${BASE}/#/`);
     const openRepair = async () => {
       await page
-        .getByRole("button", { name: `Edit metadata for ${legacy.provenance.title}`, exact: true })
+        .getByRole("button", {
+          name: `Edit reading details for ${legacy.provenance.title}`,
+          exact: true,
+        })
         .click();
-      await page.locator("summary").filter({ hasText: "Repair PDF structure" }).click();
+      await openSourceTool(page, "Repair PDF structure");
     };
     await openRepair();
     await page.getByLabel("Original PDF", { exact: true }).setInputFiles(path);

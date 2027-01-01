@@ -58,6 +58,7 @@ export class TriggerCoalescer {
   private timer: number | null = null;
   private readonly resizeObserver: ResizeObserver;
   private disconnected = false;
+  private held = false;
   private measuredWidth: number | null = null;
 
   constructor(opts: TriggerCoalescerOptions) {
@@ -83,7 +84,10 @@ export class TriggerCoalescer {
     this.resizeObserver.observe(opts.articleEl);
 
     // (4) Figure <img> load (capture so it catches the bubbling img load).
-    opts.articleEl.addEventListener("load", this.boundSchedule, true);
+    // Issue #205 — only loads in the MEASURED tree count: a visible page
+    // fragment is never measured (MEASURED_ELEMENTS_SELECTOR excludes it),
+    // so its image loading on a page turn must not queue a full pass.
+    opts.articleEl.addEventListener("load", this.boundLoad, true);
 
     // (3) document.fonts — observe a font-set change via the `loadingdone`
     // event (Baseline per MDN; the `onloadingdone` PROPERTY form has
@@ -111,11 +115,21 @@ export class TriggerCoalescer {
     this.scheduleTrigger();
   }
 
+  /** Issue #205 — the scope's inputs (fonts, images) are still settling
+   * before its first pass: triggers that arrive meanwhile (the
+   * ResizeObserver's initial delivery, image loads) are dropped, because
+   * the pending measureScopeNow() measures the settled state with fresh
+   * constraints anyway. */
+  holdForScope(): void {
+    this.held = true;
+  }
+
   /** A newly mounted navigation scope is ready to measure, not a burst of
    * geometry changes. Cancel any queued snapshot and use fresh constraints
    * now; the engine still owns font readiness and stale-result rejection. */
   measureScopeNow(): void {
     if (this.disconnected) return;
+    this.held = false;
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
       this.timer = null;
@@ -123,9 +137,17 @@ export class TriggerCoalescer {
     this.fire();
   }
 
+  /** Issue #205 — the scope arrived already measured (prepared ahead with
+   * the same constraints): record its width as the measured one, so the
+   * ResizeObserver's initial delivery is not read as a width change. */
+  adoptMeasuredWidth(): void {
+    this.held = false;
+    this.measuredWidth = this.measureViewportWidth();
+  }
+
   /** Schedule a debounced fire (coalesces a burst into one trigger). */
   private scheduleTrigger(): void {
-    if (this.disconnected) return;
+    if (this.disconnected || this.held) return;
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
     }
@@ -138,17 +160,9 @@ export class TriggerCoalescer {
   /** Build a fresh Constraints snapshot and bump the epoch for the engine. */
   private fire(): void {
     if (this.disconnected) return;
-    const settings = this.opts.getSettings();
     const { epoch: epochNum, signal } = this.epoch.bump();
-    this.measuredWidth = this.measureViewportWidth();
-    const constraints: Constraints = {
-      font: settings.font,
-      size: settings.size,
-      measure: settings.measure,
-      spacing: settings.spacing,
-      viewportWidthPx: this.measuredWidth,
-      lang: this.opts.articleEl.lang || "en",
-    };
+    const constraints = readConstraints(this.opts.articleEl, this.opts.getSettings());
+    this.measuredWidth = constraints.viewportWidthPx;
     this.opts.onTrigger(constraints, epochNum, signal);
   }
 
@@ -157,10 +171,7 @@ export class TriggerCoalescer {
    * measures against). Reads layout but does not WRITE it — Pitfall 1 holds.
    */
   private measureViewportWidth(): number {
-    // getBoundingClientRect on the article itself (the content-box the
-    // reader sees); fractional but Constraints.viewportWidthPx only needs
-    // to be positive per the schema.
-    return this.opts.articleEl.getBoundingClientRect().width;
+    return measuredWidthOf(this.opts.articleEl);
   }
 
   /**
@@ -171,6 +182,16 @@ export class TriggerCoalescer {
 
   private readonly boundSchedule = (): void => this.scheduleTrigger();
 
+  private readonly boundLoad = (event: Event): void => {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest(".page-fragment, .page-preflight, .chapter-prefetch")
+    )
+      return;
+    this.scheduleTrigger();
+  };
+
   /**
    * Tear down all four subscriptions + the debounce timer. Idempotent —
    * safe to call from a React cleanup effect that may run twice under
@@ -180,7 +201,7 @@ export class TriggerCoalescer {
     if (this.disconnected) return;
     this.disconnected = true;
     this.resizeObserver.disconnect();
-    this.opts.articleEl.removeEventListener("load", this.boundSchedule, true);
+    this.opts.articleEl.removeEventListener("load", this.boundLoad, true);
     if (this.fontsListenerAttached && typeof document.fonts?.removeEventListener === "function") {
       document.fonts.removeEventListener("loadingdone", this.boundSchedule);
     }
@@ -191,4 +212,25 @@ export class TriggerCoalescer {
     // Cancel any in-flight epoch so the engine's awaitFontsReady rejects.
     this.epoch.bump();
   }
+}
+
+/** The measured element's width — getBoundingClientRect on the measured
+ * element itself (the content box the reader sees); fractional, but
+ * Constraints.viewportWidthPx only needs to be positive per the schema. */
+function measuredWidthOf(el: HTMLElement): number {
+  return el.getBoundingClientRect().width;
+}
+
+/** The Constraints a pass over `el` measures against right now: the reader's
+ * typography plus the element's width and language. Shared by the coalescer
+ * and (issue #205) the check of a view prepared ahead. */
+export function readConstraints(el: HTMLElement, settings: ReaderSettings): Constraints {
+  return {
+    font: settings.font,
+    size: settings.size,
+    measure: settings.measure,
+    spacing: settings.spacing,
+    viewportWidthPx: measuredWidthOf(el),
+    lang: el.lang || "en",
+  };
 }

@@ -109,6 +109,44 @@ function elementGraphemeLength(article: CanonicalArticle, el: HTMLElement): numb
 }
 
 /**
+ * Issue #210 — the grapheme count of the text currently in view: each
+ * rendered block's (cached) grapheme length, weighted by the share of its
+ * box inside the viewport. One pass of rect reads over the rendered blocks
+ * — the same work computeTopVisibleOffset does per scroll — and called
+ * only when a quiet stretch outlives the Time-read floor, never per scroll.
+ * Works for both modes: in pages, only the visible page's fragments
+ * intersect the viewport; in scrolling, the blocks the window shows. The
+ * hidden measurement projection is not the reader's document and never
+ * counts.
+ *
+ * @param article  The canonical article (lang drives segmentation).
+ * @param blocks   The rendered blocks (queryBlocks).
+ * @param viewport The viewport size in CSS px (defaults to the window).
+ */
+export function visibleGraphemeCount(
+  article: CanonicalArticle,
+  blocks: HTMLElement[],
+  viewport: { width: number; height: number } = {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  },
+): number {
+  let total = 0;
+  for (const el of blocks) {
+    const r = el.getBoundingClientRect();
+    const w = r.right - r.left;
+    const h = r.bottom - r.top;
+    if (w <= 0 || h <= 0) continue; // not rendered (display:none, hidden page)
+    const visW = Math.min(r.right, viewport.width) - Math.max(r.left, 0);
+    const visH = Math.min(r.bottom, viewport.height) - Math.max(r.top, 0);
+    if (visW <= 0 || visH <= 0) continue;
+    if (el.closest(".article-body-measurement")) continue;
+    total += elementGraphemeLength(article, el) * ((visW * visH) / (w * h));
+  }
+  return Math.round(total);
+}
+
+/**
  * Normalize a single rendered DOM element's text contribution, mirroring
  * normalizeText's per-block rules EXACTLY (D-05 contract):
  *
@@ -188,6 +226,25 @@ export function findScrollTarget(
   return last;
 }
 
+/** The sticky header's height — the reading line where no stylesheet
+ * gives one (a detached element, a DOM emulator, the paginated surface). */
+const STICKY_HEADER_PX = 48;
+
+/**
+ * Issue #215 — the reading line in viewport px: where the sticky chrome
+ * ends, read from the element's resolved scroll-margin-top (app.css gives
+ * the scrolling surface's blocks `scroll-margin-top: var(--reading-line)`).
+ * A Contents jump lands its heading on this line, so the scroll save and
+ * the section spy measure against the same line and agree the landed
+ * heading is the reader's current place. Falls back to the 48px header
+ * where no margin resolves.
+ */
+export function readingLinePx(el: Element | undefined): number {
+  if (!el) return STICKY_HEADER_PX;
+  const px = Number.parseFloat(getComputedStyle(el).scrollMarginTop);
+  return px > 0 ? px : STICKY_HEADER_PX;
+}
+
 /**
  * Compute the article-global grapheme offset of the topmost visible block,
  * mirroring findScrollTarget's accumulation in the forward direction. Reuses
@@ -203,14 +260,15 @@ export function findScrollTarget(
  * @param article   The canonical article (lang drives grapheme segmentation).
  * @param blocks    The rendered block elements in document order (from
  *                  ArticleView.queryBlocks — same selector useScrollSave uses).
- * @param headerPx  Approximate header height in CSS px. A block whose top has
+ * @param headerPx  The reading line in CSS px. A block whose top has
  *                  scrolled to (or past) this line marks the reader's current
- *                  section. Defaults to 48 (the .app-header min-height).
+ *                  section. Defaults to readingLinePx (issue #215 — the line
+ *                  a Contents jump lands its heading on).
  */
 export function computeTopVisibleOffset(
   article: CanonicalArticle,
   blocks: HTMLElement[],
-  headerPx = 48,
+  headerPx = readingLinePx(blocks[0]),
 ): number {
   if (blocks.length === 0) return 0;
   let consumed = 0;
@@ -218,7 +276,7 @@ export function computeTopVisibleOffset(
   for (const el of blocks) {
     consumed = sourceStart(article, el, consumed);
     const len = elementGraphemeLength(article, el);
-    // A block whose top has scrolled to (or past) the header line marks the
+    // A block whose top has scrolled to (or past) the reading line marks the
     // reader's current section. Capture its STARTING offset (not mid-block)
     // so the anchor lands at the block top — calm and predictable (Pattern 5:
     // best-effort block-level target).

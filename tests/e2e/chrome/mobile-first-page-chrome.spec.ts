@@ -32,12 +32,12 @@ async function geometry(page: Page) {
     };
     return {
       appHeader: rect(".app-header"),
+      readerBar: rect(".reader-bar"),
       // Plan 18-03 (D18-06): the restore-surface assertion target is the
       // restoration marker (the resume banner's replacement — the retired
       // `.resume` box is gone).
       marker: rect(".restoration-marker"),
       article: rect("article.paginated-surface"),
-      articleHeader: rect("article.paginated-surface > header"),
       back: rect(".back-to-library"),
       indicator: rect(".page-indicator"),
       viewport: rect(".page-viewport"),
@@ -56,16 +56,21 @@ for (const width of [320, 360] as const) {
     await openReady(page, width);
     const fresh = await geometry(page);
     expect(fresh.appHeader).not.toBeNull();
-    expect(fresh.articleHeader).not.toBeNull();
+    expect(fresh.readerBar).not.toBeNull();
     expect(fresh.back).not.toBeNull();
     expect(fresh.indicator).not.toBeNull();
     expect(fresh.meta).not.toBeNull();
+    // Issue #212 — the way back sits in the reader bar under the header, a
+    // full 44px target; page 1's metadata starts below the bar, and the
+    // page indicator is the page footer, in the band under the page.
+    expect(fresh.readerBar!.top).toBeGreaterThanOrEqual(fresh.appHeader!.bottom - 0.5);
+    expect(fresh.readerBar!.height).toBe(48);
     expect(fresh.back!.height).toBeGreaterThanOrEqual(44);
-    expect(fresh.back!.top).toBeGreaterThanOrEqual(fresh.articleHeader!.top);
-    expect(fresh.back!.bottom).toBeLessThanOrEqual(fresh.articleHeader!.bottom);
-    expect(fresh.indicator!.top).toBeGreaterThanOrEqual(fresh.articleHeader!.top);
-    expect(fresh.indicator!.bottom).toBeLessThanOrEqual(fresh.articleHeader!.bottom);
-    expect(fresh.articleHeader!.bottom).toBeLessThanOrEqual(fresh.meta!.top);
+    expect(fresh.back!.top).toBeGreaterThanOrEqual(fresh.readerBar!.top);
+    expect(fresh.back!.bottom).toBeLessThanOrEqual(fresh.readerBar!.bottom);
+    expect(fresh.meta!.top).toBeGreaterThanOrEqual(fresh.readerBar!.bottom);
+    expect(fresh.indicator!.top).toBeGreaterThanOrEqual(fresh.article!.bottom);
+    expect(fresh.indicator!.bottom).toBeLessThanOrEqual(fresh.main!.bottom);
 
     await page.evaluate(async () => {
       await new Promise<void>((resolve, reject) => {
@@ -117,7 +122,7 @@ for (const width of [320, 360] as const) {
     // px past the article's overflow:clip bottom, so the honest bounds are
     // the header line above and the viewport below (the retired banner's
     // bounds), plus visibility through the article's clip box.
-    expect(resumed.marker!.top).toBeGreaterThanOrEqual(resumed.appHeader!.bottom - 1);
+    expect(resumed.marker!.top).toBeGreaterThanOrEqual(resumed.readerBar!.bottom - 1);
     expect(resumed.marker!.bottom).toBeLessThanOrEqual(640);
     expect(resumed.marker!.top).toBeLessThan(resumed.article!.bottom);
   });

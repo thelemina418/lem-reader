@@ -152,8 +152,8 @@ test.describe("offline launch (#159)", () => {
     });
     // A lazily loaded view of the old build still opens: its chunk comes
     // from the old build's cache, not the server that no longer has it.
-    await reading.goto(`${base}/#/collections`);
-    await expect(reading.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
+    await reading.goto(`${base}/#/feed`);
+    await expect(reading.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     expect(await runningEntry(reading)).toBe(firstBuild);
 
     // Close every window, then launch again: the new build runs.

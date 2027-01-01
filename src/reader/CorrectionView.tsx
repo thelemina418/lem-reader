@@ -59,7 +59,7 @@ import {
   type CorrectionViewBlock,
   type CorrectionViewModel,
 } from "../content/correctionView";
-import { isFormField } from "./PageTurnControls";
+import { keyIsTaken } from "./readerKeys";
 import { captureSelection, domPointToIntraBlockGraphemeOffset } from "../annotations/capture";
 import {
   blockNormalizedText,
@@ -74,12 +74,13 @@ import {
   type SelectionCommandKind,
   type SelectionCommands,
 } from "../content/corrections/moveWords";
+import { chromeBottomPx } from "./annotations/anchorPosition";
 import { CORRECTION_SHORTCUTS, SELECTION_COMMAND_KEYS, typeChoiceKey } from "./correctionShortcuts";
 
-/** Header band height — the same line the reading anchors measure from. */
-const HEADER_PX = 48;
-/** Where a landed frame's top sits: just under the header band. */
-const LANDING_LINE_PX = HEADER_PX + 8;
+/** Where a landed frame's top sits: just under the sticky chrome. */
+function landingLinePx(): number {
+  return chromeBottomPx() + 8;
+}
 
 export interface CorrectionViewHandle {
   /** The passage the reader is at now, in view coordinates. */
@@ -224,7 +225,7 @@ function caretInFrames(
 
 function inViewport(el: HTMLElement): boolean {
   const r = el.getBoundingClientRect();
-  return r.bottom > HEADER_PX && r.top < window.innerHeight;
+  return r.bottom > chromeBottomPx() && r.top < window.innerHeight;
 }
 
 export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewProps>(
@@ -317,7 +318,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
       entryFrameRef.current = landed;
       if (!landed) return;
       anchorRef.current = { id: landed.dataset.correctionId ?? "", offset: entryOffset };
-      const top = landed.getBoundingClientRect().top + window.scrollY - LANDING_LINE_PX;
+      const top = landed.getBoundingClientRect().top + window.scrollY - landingLinePx();
       window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
       landed.focus({ preventScroll: true });
       setCurrentId(landed.dataset.correctionId ?? null);
@@ -347,10 +348,11 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
             // header line — the same line the entry landing puts a frame on
             // (the reading anchors' rule, measured on the frame so the type
             // label above the block counts as the block).
+            const line = landingLinePx();
             for (const candidate of root.querySelectorAll<HTMLElement>(
               ".correction-view-body > .correction-block",
             )) {
-              if (chosen !== null && candidate.getBoundingClientRect().top > LANDING_LINE_PX + 4) {
+              if (chosen !== null && candidate.getBoundingClientRect().top > line + 4) {
                 break;
               }
               chosen = candidate;
@@ -496,7 +498,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
       if (!commandsFor && !selectionCommandsFor) return;
       const onKey = (event: KeyboardEvent) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (isFormField(event.target)) return;
+        if (keyIsTaken(event)) return;
         const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
         if (selectionCommandsFor) {
           const kind = (Object.keys(SELECTION_COMMAND_KEYS) as SelectionCommandKind[]).find(
@@ -560,7 +562,7 @@ export const CorrectionView = forwardRef<CorrectionViewHandle, CorrectionViewPro
       if (!typeChoicesFor) return;
       const onKey = (event: KeyboardEvent) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (isFormField(event.target)) return;
+        if (keyIsTaken(event)) return;
         if (event.key !== "t" && event.key !== "T") return;
         event.preventDefault();
         openTypeMenuRef.current();

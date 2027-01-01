@@ -1,7 +1,7 @@
 // src/reader/annotations/notePlacement.ts
 // Issue #176 — the ONE placement decision for the reading note editor
-// (NotePopover's dialog + its delete-confirm view, which share the editor's
-// footprint). The acceptance ladder, chosen ON OPEN and re-run only when the
+// (NotePopover's dialog; its inline delete confirmation changes only the
+// action row, never the footprint). The acceptance ladder, chosen ON OPEN and re-run only when the
 // viewport changes (resize / mobile keyboard):
 //
 //   1. GUTTER — desktop-first: sit BESIDE the passage in the empty margin
@@ -98,6 +98,10 @@ export function chooseNoteEditorPlacement(
    *  gutter editor opens there (in the note's place) instead of centering on
    *  the passage. */
   preferredTop?: number | null,
+  /** ADR 0025 — the top of the highlight's entry in Highlights and notes while
+   *  it sits in the margin (`viewportRect` then ends where the panel starts):
+   *  with no passage in view, the editor sits beside that entry. */
+  dockedEntryTop?: number | null,
 ): NoteEditorPlacement {
   const edge = NOTE_EDITOR_EDGE_GUTTER;
   const vpRight = viewportRect.left + viewportRect.width;
@@ -123,6 +127,11 @@ export function chooseNoteEditorPlacement(
 
   const noAnchor =
     anchorRect === null || columnRect === null || !intersectsViewport(anchorRect, viewportRect);
+  if (noAnchor && dockedEntryTop != null) {
+    const height = Math.min(editorSize.height, Math.max(viewportRect.height - 2 * edge, 0));
+    const top = clamp(dockedEntryTop, viewportRect.top + edge, vpBottom - edge - height);
+    return { mode: "gutter", left: vpRight - edge - fullWidth, top, width: fullWidth };
+  }
   if (noAnchor) {
     // Center fallback — the caller leaves the dialog's CSS centering in
     // place (no data-placement, no inline geometry).
@@ -182,10 +191,14 @@ export function chooseNoteEditorPlacement(
  * VISIBLE reading surface only. Returns the FIRST visible .article-body.
  */
 export function visibleReadingColumnRect(): DOMRect | null {
+  return visibleReadingColumn()?.getBoundingClientRect() ?? null;
+}
+
+/** The reading column itself (never the hidden measurement copy). */
+export function visibleReadingColumn(): HTMLElement | null {
   const bodies = document.querySelectorAll<HTMLElement>(".article-body");
   for (const body of bodies) {
-    if (body.closest(".article-body-measurement")) continue;
-    return body.getBoundingClientRect();
+    if (!body.closest(".article-body-measurement")) return body;
   }
   return null;
 }

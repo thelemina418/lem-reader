@@ -60,6 +60,10 @@ export interface HighlightSliceEntry {
    * color (or the mapping site had no theme bases — provider-less tests).
    */
   tint?: string;
+  /** Set on a skipped section: which of the highlight's skips it is (skips.ts). */
+  skip?: number;
+  /** Set on a kept stretch after a skipped section: never the id carrier. */
+  continuation?: true;
 }
 
 /** A run slice produced by sliceRunsForHighlights. */
@@ -110,6 +114,14 @@ export interface HighlightSlice {
    * within one page, spec-green and documented in 19-03-SUMMARY).
    */
   isFirst?: boolean;
+  /** Set when these runs are a skipped section of the highlight, not part of
+   *  it: drawn with no fill, and never the highlight's mark. */
+  skip?: number;
+}
+
+/** Whether a piece holds the highlight's first drawn words in its block. */
+function startsHighlight(h: HighlightSliceEntry, blockGlobalStart: number): boolean {
+  return h.skip === undefined && !h.continuation && h.position.start >= blockGlobalStart;
 }
 
 /**
@@ -156,9 +168,8 @@ export function sliceRunsForHighlights(
 ): HighlightSlice[] {
   const blockLen = inlineStreamGraphemeLength(runs, lang);
 
-  // Compute intra-block intersections (D5-16 intersection math). hlStart
-  // carries the highlight's article-global start so the emitted slice can
-  // flag isFirst (Pitfall 2 — the block containing the highlight's global
+  // Compute intra-block intersections (D5-16 intersection math). isFirst
+  // flags the slice that carries the DOM id (Pitfall 2 — the block containing the highlight's global
   // start is the block it first touches in document order).
   const intersections: {
     start: number;
@@ -169,7 +180,8 @@ export function sliceRunsForHighlights(
     color?: HighlightColor;
     customColor?: string;
     tint?: string;
-    hlStart: number;
+    skip?: number;
+    isFirst: boolean;
   }[] = [];
   for (const h of highlights) {
     const interStart = Math.max(0, h.position.start - blockGlobalStart);
@@ -184,7 +196,8 @@ export function sliceRunsForHighlights(
         color: h.color,
         customColor: h.customColor,
         tint: h.tint,
-        hlStart: h.position.start,
+        skip: h.skip,
+        isFirst: startsHighlight(h, blockGlobalStart),
       });
     }
   }
@@ -252,7 +265,8 @@ export function sliceRunsForHighlights(
         color: inter.color,
         customColor: inter.customColor,
         tint: inter.tint,
-        isFirst: inter.hlStart >= blockGlobalStart,
+        isFirst: inter.isFirst,
+        ...(inter.skip !== undefined ? { skip: inter.skip } : {}),
       });
     }
     currentRuns = split.after;
@@ -350,7 +364,7 @@ export function sliceCodeForHighlights(
     segments.push({
       text: clusters.slice(inter.start, inter.end).join(""),
       entry: inter.entry,
-      isFirst: inter.entry.position.start >= blockGlobalStart,
+      isFirst: startsHighlight(inter.entry, blockGlobalStart),
     });
     cursor = inter.end;
   }

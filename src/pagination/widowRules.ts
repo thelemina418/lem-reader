@@ -9,10 +9,12 @@
 // least the first HEADING_WIDOW_LINES (=2) lines of the following block
 // on the same page; otherwise the heading moves to the next page (so a
 // heading never sits orphaned at the page bottom with its first paragraph
-// starting on the next page — the booklike calm D4-01 promises).
+// starting on the next page — the booklike calm D4-01 promises). The
+// orchestrator applies it with its own split geometry (issue #214), so only
+// the constant lives here.
 //
 // D4-04 (line widow/orphan): when a splitting-kind block (paragraph +
-// container kinds per D4-02) breaks across a page boundary, both sides
+// container kinds + code blocks per D4-02) breaks across a page boundary, both sides
 // keep at least SPLIT_WIDOW_LINES (=2) lines when the block has enough
 // lines to support the rule. This prevents a single widow line at the
 // bottom of one page or a single orphan line at the top of the next.
@@ -35,45 +37,6 @@ export const HEADING_WIDOW_LINES = 2;
  * lines to split.
  */
 export const SPLIT_WIDOW_LINES = 2;
-
-/**
- * D4-03 — decide whether a heading stays on the current page given the
- * page's remaining vertical budget.
- *
- * Computes the heading's vertical span (last.bottom - first.top) and the
- * following block's first HEADING_WIDOW_LINES line span. If the combined
- * height exceeds `pageRemainingPx`, the heading should move to the next
- * page; otherwise the heading stays.
- *
- * Degenerate cases:
- *   - `headingLineBoxes` is empty → no heading, returns { moveHeading: false }.
- *   - `followingBlockLineBoxes` is empty or shorter than HEADING_WIDOW_LINES
- *     → only the heading's own height is compared to the remaining budget.
- *
- * @returns { moveHeading: boolean } — true = move heading to the next page.
- */
-export function applyHeadingWidow(
-  headingLineBoxes: readonly LineBox[],
-  followingBlockLineBoxes: readonly LineBox[],
-  pageRemainingPx: number,
-): { moveHeading: boolean } {
-  if (headingLineBoxes.length === 0) return { moveHeading: false };
-  const headingTop = headingLineBoxes[0]!.topPx;
-  const headingBottom = headingLineBoxes[headingLineBoxes.length - 1]!.bottomPx;
-  const headingHeight = headingBottom - headingTop;
-  // D4-03 needs at least HEADING_WIDOW_LINES following lines to anchor the
-  // heading. If the following block is shorter, the rule can't apply
-  // meaningfully — fall back to a heading-only height check (the heading
-  // moves iff it alone doesn't fit).
-  if (followingBlockLineBoxes.length < HEADING_WIDOW_LINES) {
-    return { moveHeading: headingHeight > pageRemainingPx };
-  }
-  const following = followingBlockLineBoxes.slice(0, HEADING_WIDOW_LINES);
-  const followingTop = following[0]!.topPx;
-  const followingBottom = following[following.length - 1]!.bottomPx;
-  const followingHeight = followingBottom - followingTop;
-  return { moveHeading: headingHeight + followingHeight > pageRemainingPx };
-}
 
 /**
  * D4-04 — adjust a candidate line-split index to keep at least

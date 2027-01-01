@@ -24,10 +24,12 @@ import {
   saneInfoTitle,
 } from "../../../server/pdfToBlocks";
 import { IngestionError } from "../../../server/errors";
+import { PDF_MAX_PAGES } from "../../../server/limits";
 import { BlockSchema, type Block } from "../../../src/content/schema";
 import {
   buildContentStream,
   serializePdf,
+  type OutlineEntry,
   type TextLine,
 } from "../../fixtures/pdf/generate-synthetic-pdfs";
 
@@ -174,17 +176,18 @@ describe("mapPdfjsError — PasswordException / InvalidPDFException name match",
 
 // ── Task 1 — page cap (Pitfall 9: checked BEFORE any extract call) ───────────
 describe("assertPageCap — pdf-too-large boundary", () => {
-  it("throws IngestionError pdf-too-large at 501 pages", () => {
-    expect(() => assertPageCap(501)).toThrowError(IngestionError);
+  it("throws IngestionError pdf-too-large one page over PDF_MAX_PAGES", () => {
+    expect(() => assertPageCap(PDF_MAX_PAGES + 1)).toThrowError(IngestionError);
     try {
-      assertPageCap(501);
+      assertPageCap(PDF_MAX_PAGES + 1);
     } catch (err) {
       expect((err as IngestionError).reason).toBe("pdf-too-large");
     }
   });
 
-  it("does not throw at exactly 500 pages (PDF_MAX_PAGES)", () => {
-    expect(() => assertPageCap(500)).not.toThrow();
+  it("does not throw at exactly PDF_MAX_PAGES pages", () => {
+    expect(PDF_MAX_PAGES).toBe(1500);
+    expect(() => assertPageCap(PDF_MAX_PAGES)).not.toThrow();
   });
 });
 
@@ -252,19 +255,26 @@ function tinyPdf(lines: TextLine[]): Uint8Array {
 
 // ── Task 2 — adapter contract (six-field result, locked invariant) ───────────
 describe("pdfToBlocks — six-field adapter contract (single-column fixture)", () => {
-  it("resolves with the MarkdownToBlocksResult-shaped fields plus readingOrderUncertainPages and outlineChapters", async () => {
+  it("resolves with the MarkdownToBlocksResult-shaped fields plus the PDF evidence fields", async () => {
     const result = await pdfToBlocks(fixtureBytes("synthetic-single-column.pdf"));
     expect(Object.keys(result).sort()).toEqual([
+      "blockPages",
       "blocks",
       "footnotes",
       "isReaderable",
       "lang",
       "outlineChapters",
+      "outlineEntries",
       "provenancePartial",
       "readingOrderUncertainPages",
+      "unplacedOutlineEntries",
     ]);
     expect(result.readingOrderUncertainPages).toEqual([]);
+    expect(result.unplacedOutlineEntries).toEqual([]); // no outline
     expect(result.outlineChapters).toEqual([]); // no outline
+    // Issue #208 — the book evidence: no outline, one page per block.
+    expect(result.outlineEntries).toEqual([]);
+    expect(result.blockPages).toHaveLength(result.blocks.length);
   });
 
   it("footnotes is empty, lang is 'en', isReaderable is true, blocks ≥ 3", async () => {
@@ -354,6 +364,50 @@ describe("pdfToBlocks — paragraph assembly and hyphenation", () => {
       .join(" ");
     expect(before).toContain("figure stand-in");
     expect(after).toContain("resumes below the figure stand-in");
+  });
+});
+
+// ── Issue #251 — a single-column résumé must read as before (ADR 0016) ───────
+describe("pdfToBlocks — a résumé's header rows are not side-by-side streams (issue #251)", () => {
+  it("two entries at one employer, each with right-aligned dates and place, are read row by row and not flagged", async () => {
+    // A LaTeX résumé shape: each entry opens with two rows that set the
+    // employer and the title on the left and the dates and place right-
+    // aligned on the same baseline, then full-width bullet lines. Two such
+    // entries in a row put four rows in step at one x, with the bullets
+    // crossing that x between the pairs. The dates and places end flush at
+    // x = 576 (their x is 576 minus their 10pt Helvetica width).
+    const bullet = (y: number, text: string): TextLine => ({
+      x: 46,
+      y,
+      font: "F1",
+      size: 10,
+      text: text.padEnd(100, " and more of the same line"),
+    });
+    const header = (y: number, left: string, right: string, rightX: number): TextLine[] => [
+      { x: 36, y, font: "F2", size: 10, text: left },
+      { x: rightX, y, font: "F1", size: 10, text: right },
+    ];
+    const lines: TextLine[] = [
+      { x: 36, y: 760, font: "F2", size: 14, text: "Experience" },
+      ...header(740, "Example Outfitters Co", "May 2024 - Present", 488.74),
+      ...header(728, "Senior Digital Engineer", "Springfield, ST", 510.42),
+      bullet(716, "Led delivery across a headless storefront, coordinating the release"),
+      bullet(704, "Designed and migrated the customer profile pages behind a staged rollout"),
+      bullet(692, "Mentored teammates, unblocked delivery, and served as the first reviewer"),
+      ...header(680, "Example Outfitters Co", "Mar 2020 - May 2024", 480.96),
+      ...header(668, "Web Developer Two", "Springfield, ST", 510.42),
+      bullet(656, "Contributed to the migration from a legacy storefront to the new stack"),
+      bullet(644, "Built reusable component toolkits that let editors publish without help"),
+      bullet(632, "Improved storefront quality, raising accessibility scores across pages"),
+    ];
+    const result = await pdfToBlocks(tinyPdf(lines));
+    expect(result.readingOrderUncertainPages).toEqual([]);
+    // Read row by row: each employer meets its dates before the title.
+    const text = result.blocks.map(textOf).join("\n");
+    expect(text.indexOf("May 2024 - Present")).toBeLessThan(
+      text.indexOf("Senior Digital Engineer"),
+    );
+    expect(text.indexOf("Mar 2020 - May 2024")).toBeLessThan(text.indexOf("Web Developer Two"));
   });
 });
 
@@ -718,5 +772,171 @@ describe("saneInfoTitle — Info-dict wiring", () => {
     expect(saneInfoTitle({ Title: "Microsoft Word - x.docx" })).toBeUndefined();
     expect(saneInfoTitle({})).toBeUndefined();
     expect(saneInfoTitle({ Title: 42 })).toBeUndefined();
+  });
+});
+
+// ── Issue #187 — early bookmarks are corrected forward to the printed heading ─
+describe("pdfToBlocks — outline landings corrected to the printed heading (issue #187)", () => {
+  const body = (y: number, text: string): TextLine => ({ x: 60, y, font: "F1", size: 12, text });
+  const display = (y: number, text: string): TextLine => ({ x: 60, y, font: "F2", size: 18, text });
+  /** A chapter page in the LaTeX `\chapter*` shape: a display title at the
+   * top (or none), an opening paragraph, then a second paragraph lower down. */
+  const chapterPage = (title: string | null, words: string): string =>
+    buildContentStream([
+      ...(title === null ? [] : [display(740, title)]),
+      body(700, `${words} opens the chapter with ordinary prose for the reader.`),
+      body(684, `${words} continues on the next line of the same paragraph.`),
+      body(668, `${words} ends the opening paragraph with one more line.`),
+      body(560, `${words} starts a second paragraph further down the page.`),
+      body(544, `${words} finishes that second paragraph on this line.`),
+    ]);
+  const chaptersOf = async (pages: string[], outlines: OutlineEntry[]) => {
+    const { blocks, outlineChapters } = await pdfToBlocks(
+      new Uint8Array(serializePdf({ pages, outlines })),
+    );
+    return outlineChapters.map((c) => [c.title, textOf(blocks[c.blockIndex]!)]);
+  };
+  const FIRST_LETTER_SECOND_PARAGRAPH =
+    "The first letter starts a second paragraph further down the page. The first letter finishes that second paragraph on this line.";
+
+  it("lands each chapter on its printed heading when its bookmark points at the previous anchor", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("The War in the East", "The war essay"),
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    // Each bookmark targets the previous chapter's last paragraph.
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "The War in the East", pageIndex: 0, top: 560 },
+      { title: "A Reply to Critics", pageIndex: 1, top: 560 },
+    ]);
+    expect(chapters).toEqual([
+      ["The First Letter", "The First Letter"],
+      ["The War in the East", "The War in the East"],
+      ["A Reply to Critics", "A Reply to Critics"],
+    ]);
+  });
+
+  it("recovers an entry whose destination lands on no block, from the next page's printed heading", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("From a Scratch", "The scratch essay"),
+    ];
+    // The destination sits in the gap between the two paragraphs, too far
+    // from either line to land on one.
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "From a Scratch", pageIndex: 0, top: 614 },
+    ]);
+    expect(chapters).toEqual([
+      ["The First Letter", "The First Letter"],
+      ["From a Scratch", "From a Scratch"],
+    ]);
+  });
+
+  it("records an entry that lands nowhere as unplaced evidence, never dropping it (issue #191)", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      "", // a blank page: nothing for the destination to land on
+      chapterPage("Replies, Collected", "The reply"),
+    ];
+    const { outlineEntries, unplacedOutlineEntries } = await pdfToBlocks(
+      new Uint8Array(
+        serializePdf({
+          pages,
+          outlines: [
+            { title: "The First Letter", pageIndex: 0 },
+            // No block on its page, and its title is printed nowhere after.
+            {
+              title: "A Lost Interlude",
+              pageIndex: 1,
+              children: [{ title: "Its Section", pageIndex: 1 }],
+            },
+            { title: "Replies, Collected", pageIndex: 2 },
+          ],
+        }),
+      ),
+    );
+    expect(outlineEntries.map((e) => e.title)).toEqual(["The First Letter", "Replies, Collected"]);
+    expect(unplacedOutlineEntries).toEqual([
+      { title: "A Lost Interlude", depth: 0 },
+      { title: "Its Section", depth: 1 },
+    ]);
+  });
+
+  it("corrects a landing that is whole pages early, across a blank page", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage(null, "The first letter carries on"),
+      "", // \cleardoublepage — a blank verso before the next chapter
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "A Reply to Critics", pageIndex: 0, top: 560 },
+    ]);
+    expect(chapters[1]).toEqual(["A Reply to Critics", "A Reply to Critics"]);
+  });
+
+  it("keeps the positional landing when no later block reads as the entry's title", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("Replies, Collected", "The reply"),
+    ];
+    const chapters = await chaptersOf(pages, [
+      { title: "The First Letter", pageIndex: 0 },
+      { title: "A Reply to Critics", pageIndex: 0, top: 560 },
+    ]);
+    expect(chapters[1]).toEqual(["A Reply to Critics", FIRST_LETTER_SECOND_PARAGRAPH]);
+  });
+
+  it("never corrects a landing past where the next entry landed", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    // The second entry lands on the printed title the first entry names; the
+    // first entry stays where its own destination put it.
+    const chapters = await chaptersOf(pages, [
+      { title: "A Reply to Critics", pageIndex: 0 },
+      { title: "The Reply Itself", pageIndex: 1 },
+    ]);
+    expect(chapters).toEqual([
+      ["A Reply to Critics", "The First Letter"],
+      ["The Reply Itself", "A Reply to Critics"],
+    ]);
+  });
+
+  it("never corrects an entry past a nested entry's landing, so entries keep outline order", async () => {
+    const pages = [
+      chapterPage("The First Letter", "The first letter"),
+      chapterPage("A Reply to Critics", "The reply"),
+    ];
+    const { blocks, outlineEntries } = await pdfToBlocks(
+      new Uint8Array(
+        serializePdf({
+          pages,
+          outlines: [
+            { title: "The First Letter", pageIndex: 0, top: 760 },
+            {
+              title: "A Reply to Critics",
+              pageIndex: 0,
+              top: 700,
+              // The section's destination lands between the parent's landing
+              // and the heading the parent names.
+              children: [{ title: "The Second Paragraph", pageIndex: 0, top: 560 }],
+            },
+          ],
+        }),
+      ),
+    );
+    expect(
+      outlineEntries.map((e) => [e.title, textOf(blocks[e.blockIndex]!).slice(0, 26)]),
+    ).toEqual([
+      ["The First Letter", "The First Letter"],
+      ["A Reply to Critics", "The first letter opens the"],
+      ["The Second Paragraph", "The first letter starts a "],
+    ]);
   });
 });

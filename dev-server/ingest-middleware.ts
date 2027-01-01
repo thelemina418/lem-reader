@@ -19,7 +19,7 @@
 // `cf.resolveOverride` is silently ignored on Node (documented residual
 // TOCTOU per T-7-04, acceptable, closed by a future Workers deploy).
 import type { ServerResponse } from "node:http";
-import type { ViteDevServer, Connect } from "vite";
+import type { PreviewServer, ViteDevServer, Connect } from "vite";
 import { reportIngestFailure } from "../server/errorReporting";
 import { handleIngestBody } from "../server/ingestAdapter";
 import { MAX_INGEST_BODY_BYTES } from "../server/limits";
@@ -126,9 +126,12 @@ function refuseTooLarge(res: ServerResponse, reason: TooLargeReason): void {
  * Usage in vite.config.ts:
  *
  *   plugins: [{ name: "lem-ingest-dev-middleware", configureServer: viteIngestMiddleware() }]
+ *
+ * The same hook is installed as `configurePreviewServer`: browser tests run
+ * against a bundle served by `vite preview` (issue #319).
  */
-export function viteIngestMiddleware(): (server: ViteDevServer) => void {
-  return (server: ViteDevServer) => {
+export function viteIngestMiddleware(): (server: ViteDevServer | PreviewServer) => void {
+  return (server) => {
     server.middlewares.use(async (req, res, next) => {
       const url = req.url ?? "";
       // Match POST /api/ingest exactly. (Vite normalizes the SPA dev server

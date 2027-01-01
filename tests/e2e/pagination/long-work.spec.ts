@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { longProseArticle } from "../../fixtures/longProse";
+import type { PageFragment } from "../../../src/pagination/types";
 import { articleGraphemeIndex, deriveQuoteSelector } from "../../../src/content/normalizeText";
 import { windowGlobalEnd, windowGlobalStart } from "../../../src/pagination/blockWindow";
 import {
@@ -11,7 +12,9 @@ import { validateWorkStructure } from "../../../src/content/structure";
 import { prepareFreshPage, readRow, seedRows } from "../portability/_portability";
 import {
   markPaginationEpoch,
+  publishedSpan,
   readPagination,
+  readPublishedPages,
   waitForPaginationSettled,
   waitForRepagination,
   waitForTurnAcknowledged,
@@ -52,6 +55,74 @@ async function open(page: Page, viewport = { width: 360, height: 700 }) {
   await waitForPaginationSettled(page);
 }
 
+/** Record, at the next key press itself, the page on screen and the turn count.
+ * A read before the press can go stale: one resize lays out twice (the new
+ * height at once, the new width once re-measured). */
+async function recordPageAtKeyPress(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __lemPagination: { pages: PageFragment[]; currentPageIdx: number; turnSeq: number };
+      __atKeyPress?: { fragment: PageFragment; turnSeq: number; lastPage: boolean };
+    };
+    window.addEventListener(
+      "keydown",
+      () => {
+        const { pages, currentPageIdx, turnSeq } = w.__lemPagination;
+        w.__atKeyPress = {
+          fragment: pages[currentPageIdx]!,
+          turnSeq,
+          lastPage: currentPageIdx === pages.length - 1,
+        };
+      },
+      { capture: true, once: true },
+    );
+  });
+}
+
+/** A Next turn combined with a reflow completed, and once layout is quiet the
+ * page shows the first text the reader hadn't seen at the key press. The page
+ * HEAD need not move: a page that grew can start where it did and now show
+ * that text too (PAGE-05, issue #298). */
+async function expectTurnReached(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const w = window as unknown as {
+        __lemPagination?: { publicationSeq?: number; status?: string; overflowSettled?: boolean };
+        __quiet?: { seq: number | undefined; since: number };
+      };
+      const dev = w.__lemPagination;
+      const now = performance.now();
+      if (!w.__quiet || w.__quiet.seq !== dev?.publicationSeq)
+        w.__quiet = { seq: dev?.publicationSeq, since: now };
+      return dev?.status === "ok" && dev.overflowSettled === true && now - w.__quiet.since > 1000;
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+  const { pressed, now } = await page.evaluate(() => {
+    const w = window as unknown as {
+      __lemPagination: {
+        pages: PageFragment[];
+        currentPageIdx: number;
+        turnSeq: number;
+        turnDirection: string | null;
+      };
+      __atKeyPress: { fragment: PageFragment; turnSeq: number };
+    };
+    const { pages, currentPageIdx, turnSeq, turnDirection } = w.__lemPagination;
+    return {
+      pressed: w.__atKeyPress,
+      now: { fragment: pages[currentPageIdx]!, turnSeq, turnDirection },
+    };
+  });
+  expect(now.turnSeq).toBeGreaterThan(pressed.turnSeq);
+  expect(now.turnDirection).toBe("next");
+  const unseen = publishedSpan(article, [pressed.fragment]).end;
+  const shown = publishedSpan(article, [now.fragment]);
+  expect(shown.start, "the turn skipped text").toBeLessThanOrEqual(unseen);
+  expect(shown.end, "the turn was lost").toBeGreaterThan(unseen);
+}
+
 test.beforeEach(async ({ page }) => {
   await prepareFreshPage(page);
   await seedRows(page, { articles: [article] });
@@ -80,7 +151,9 @@ test.afterEach(async ({ page }, testInfo) => {
         scope: dev?.scope,
         pages: dev?.pagesLength,
         page: dev?.currentPageIdx,
-        mode: document.querySelector("[aria-label^='Reading mode']")?.getAttribute("aria-label"),
+        mode: document
+          .querySelector("[aria-label='Paginated reading']")
+          ?.getAttribute("aria-pressed"),
         banner: !!document.querySelector(".pagination-fallback-banner"),
         fragmentFirstText: document
           .querySelector(".page-fragment p, .page-fragment h2")
@@ -141,6 +214,17 @@ test("long prose measures a bounded window and normal page controls cross it in 
   ).toBeLessThanOrEqual(32);
   await expect(page.locator(".page-indicator")).toHaveText(/^\d+%$/);
   const next = page.getByRole("button", { name: "Next page", exact: true });
+  // Issue #213 — how full each page is: its content's bottom over the page
+  // height. Page 1 carries the article-start chrome, so it is not compared.
+  const fill = () =>
+    page.locator(".page-fragment").evaluate((fragment) => {
+      const top = fragment.getBoundingClientRect().top;
+      const bottom = fragment.lastElementChild?.getBoundingClientRect().bottom ?? top;
+      return (
+        (bottom - top) / (document.querySelector(".page-viewport") as HTMLElement).clientHeight
+      );
+    });
+  const interiorFills: number[] = [];
   for (let i = 0; i < 80; i++) {
     const before = await scope(page);
     const overflow = await page
@@ -152,6 +236,7 @@ test("long prose measures a bounded window and normal page controls cross it in 
       );
     expect(overflow).toBeLessThanOrEqual(2);
     if (before.currentPageIdx === before.pagesLength - 1) break;
+    if (before.currentPageIdx > 0) interiorFills.push(await fill());
     // Turn via the shared keyboard path (PageTurnControls' window bundle →
     // the SAME imperative turn the chevrons use). Two earlier activation
     // strategies stalled here: pointer clicks lost to layout commits
@@ -166,6 +251,10 @@ test("long prose measures a bounded window and normal page controls cross it in 
   }
   const atBoundary = await scope(page);
   expect(atBoundary.currentPageIdx).toBe(atBoundary.pagesLength - 1);
+  // ADR 0024 — the page before a window edge is as full as the pages
+  // inside the window: the edge never ends a page early.
+  expect(interiorFills.length).toBeGreaterThan(0);
+  expect(await fill()).toBeGreaterThanOrEqual(Math.min(...interiorFills) - 0.05);
   await expect(page.getByRole("button", { name: "Mark read and close" })).toHaveCount(0);
   await expect(next).toHaveAttribute("aria-disabled", "false");
   // WINDOW BOUNDARY — pointer modality: the chevron crosses to the next
@@ -173,9 +262,14 @@ test("long prose measures a bounded window and normal page controls cross it in 
   // next window starts strictly after this window's last page anchor), and
   // the source bounds prove the crossing without consulting page numbers.
   const beforeCross = await scope(page);
+  const firstSpan = publishedSpan(article, await readPublishedPages(page));
   await next.click();
   const afterCross = await waitForTurnAcknowledged(page, beforeCross, "next");
-  expect(windowed(afterCross).scope.startBlock).toBe(first.scope.endBlock);
+  // Issue #213 — the edge is invisible: the next window's first page starts
+  // exactly where the first window's last published page ended (its last
+  // laid-out page flowed on into this window), never at the source tile edge.
+  expect(windowed(afterCross).scope.startBlock).toBeLessThanOrEqual(first.scope.endBlock);
+  expect(publishedSpan(article, await readPublishedPages(page)).start).toBe(firstSpan.end);
   expect(afterCross.anchorOffset).toBeGreaterThan(beforeCross.anchorOffset!);
   const second = await scope(page);
   expect(second.currentPageIdx).toBe(0);
@@ -190,40 +284,32 @@ test("long prose measures a bounded window and normal page controls cross it in 
   await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
 });
 
-test("a keyboard turn across single-page windows hands focus to a fresh boundary", async ({
-  page,
-}) => {
-  await seedRows(page, {
-    articles: [
-      {
-        ...article,
-        revision: 2,
-        // Stay above whole-publication admission even after shortening the prose.
-        blocks: Array.from(
-          { length: 2200 },
-          (_, i) => article.blocks[i % article.blocks.length]!,
-        ).map((block) =>
-          block.kind === "paragraph"
-            ? { ...block, content: [{ text: "A short passage.", marks: [] }] }
-            : block,
-        ),
-      },
-    ],
-  });
-  await open(page, { width: 1280, height: 3000 });
-  expect((await scope(page)).pagesLength).toBe(1);
-  const nextStart = (await scope(page)).scope.endBlock;
+test("a held key across a window edge hands focus to a fresh boundary", async ({ page }) => {
+  // Issue #213 — a window that lays out as ONE page joins the next window
+  // (its only page is its last page), so tiny pages no longer exist at
+  // window edges; the held-key crossing below starts from the first
+  // window's last published page instead.
+  await open(page, { width: 1280, height: 1600 });
+  for (let i = 0; i < 80; i++) {
+    const before = await scope(page);
+    if (before.currentPageIdx === before.pagesLength - 1) break;
+    await page.keyboard.press("PageDown");
+    await waitForTurnAcknowledged(page, before, "next");
+  }
+  const atEdge = await scope(page);
+  expect(atEdge.currentPageIdx).toBe(atEdge.pagesLength - 1);
+  const edge = publishedSpan(article, await readPublishedPages(page)).end;
   const previousBoundary = await page.locator(".page-start-heading").elementHandle();
   await page.locator(".page-start-heading").focus();
   // A held key: the repeat keydown must arrive while the first crossing is
   // still PENDING and must not cancel its focus handoff (issue #24). Two
   // separate keyboard.press calls are two protocol round-trips, so on a
   // fast engine the crossing could settle in between, and the second press
-  // was then a legitimate second turn (block 64, not 32). Dispatching both
-  // keydowns in ONE task pins the pending case deterministically: the
-  // first turn sets the pending crossing synchronously before the second
-  // is dispatched. The window keyboard bundle receives synthetic keys in
-  // every engine (see the walk cell above).
+  // was then a legitimate second turn. Dispatching both keydowns in ONE
+  // task pins the pending case deterministically: the first turn sets the
+  // pending crossing synchronously before the second is dispatched. The
+  // window keyboard bundle receives synthetic keys in every engine (see the
+  // walk cell above).
   await page.evaluate(() => {
     const target = document.activeElement ?? document.body;
     for (const repeat of [false, true]) {
@@ -232,8 +318,14 @@ test("a keyboard turn across single-page windows hands focus to a fresh boundary
       );
     }
   });
-  await expect.poll(async () => (await scope(page)).scope.startBlock).toBe(nextStart);
+  await expect
+    .poll(async () => {
+      const pages = await readPublishedPages(page);
+      return pages.length > 0 ? publishedSpan(article, pages).start : -1;
+    })
+    .toBe(edge);
   await waitForPaginationSettled(page);
+  expect((await scope(page)).currentPageIdx).toBe(0);
   await expect(page.locator(".page-start-heading")).toBeFocused();
   expect(await previousBoundary!.evaluate((node) => node.isConnected)).toBe(false);
   await expect(page.getByRole("button", { name: "Mark read and close" })).toHaveCount(0);
@@ -305,13 +397,16 @@ test.describe("swipe turn on a long work", () => {
     const atBoundary = await scope(page);
     expect(atBoundary.currentPageIdx).toBe(atBoundary.pagesLength - 1);
     // The boundary swipe crosses to the next continuation exactly as the
-    // chevron crossing does: new window starts at the previous window's end,
+    // chevron crossing does: new window starts where the previous window's
+    // published pages end (issue #213),
     // canonical anchor advanced, and the shared D4-07 handoff lands focus on
     // the fresh boundary exactly as a keyboard turn does.
     const beforeCross = await scope(page);
+    const firstSpan = publishedSpan(article, await readPublishedPages(page));
     await swipe(320, 120);
     const afterCross = await waitForTurnAcknowledged(page, beforeCross, "next");
-    expect(windowed(afterCross).scope.startBlock).toBe(first.scope.endBlock);
+    expect(windowed(afterCross).scope.startBlock).toBeLessThanOrEqual(first.scope.endBlock);
+    expect(publishedSpan(article, await readPublishedPages(page)).start).toBe(firstSpan.end);
     expect(afterCross.anchorOffset).toBeGreaterThan(beforeCross.anchorOffset!);
     await expect(page.locator(".page-start-heading")).toBeFocused();
     await expect(page.locator(".pagination-fallback-banner")).toHaveCount(0);
@@ -414,7 +509,7 @@ test("a pre-windowing saved work keeps its identity, note, and highlight through
   await page.keyboard.press("Escape");
   // The close is async (native <dialog> state + focus restore); a turn key
   // pressed while the drawer still owns focus bails on the dialog guard.
-  await expect(page.locator("dialog.annotations-drawer")).not.toBeVisible();
+  await expect(page.locator(".hn-panel")).not.toBeVisible();
   // Read FORWARD until the turn actually crosses a WINDOW boundary (the
   // restored page may sit anywhere in its window), then cold-reload: the
   // exact turned position must come back, and the seeded rows must be
@@ -485,7 +580,11 @@ test("speech follows across a layout window without restarting playback", async 
     ],
   });
   await open(page);
-  const nextStart = (await scope(page)).scope.endBlock;
+  // The restored window's measured source ends at a source tile edge; the
+  // passage starting there is in the NEXT window (issue #213: that window
+  // begins at or before it, where this window's published pages end).
+  const restored = await scope(page);
+  const nextStart = restored.scope.endBlock;
   await playAndAwaitProbe(page);
   const reached = await page.evaluate((label) => {
     const w = window as unknown as {
@@ -494,7 +593,7 @@ test("speech follows across a layout window without restarting playback", async 
     };
     // Each terminal event queues the next utterance synchronously. Walk the
     // real queue, then start that utterance; no timer or synthetic offsets.
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 400; i++) {
       const live = [...w.__speechSpoken]
         .reverse()
         .find((r) => r.volume === 1 && !r.done && !r.cancelled);
@@ -508,7 +607,12 @@ test("speech follows across a layout window without restarting playback", async 
     return false;
   }, `Passage ${nextStart}.`);
   expect(reached).toBe(true);
-  await expect.poll(async () => (await scope(page)).scope.startBlock).toBe(nextStart);
+  await expect
+    .poll(async () => {
+      const { startBlock } = (await scope(page)).scope;
+      return startBlock > restored.scope.startBlock && startBlock <= nextStart;
+    })
+    .toBe(true);
   await waitForPaginationSettled(page);
   await expect(page.locator("mark.spoken-word")).toBeVisible();
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -564,12 +668,59 @@ test("a no-op turn cannot borrow a reflow publication as its acknowledgment", as
   await page.evaluate(() =>
     (window as unknown as { __restoreTurnKeys: () => void }).__restoreTurnKeys(),
   );
-  const beforeTurn = await scope(page);
+  await recordPageAtKeyPress(page);
+  await page.keyboard.press("ArrowRight");
+  await page.setViewportSize({ width: 430, height: 810 });
+  await expectTurnReached(page);
+});
+
+test("a turn into the next window survives a resize that lands while it loads (#298)", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("button", { name: "Table of contents" }).click();
+  await page.getByRole("link", { name: "Stage 320", exact: true }).click();
+  await expect(page.locator('.page-fragment [data-block-index="320"]')).toBeVisible();
+  await waitForPaginationSettled(page);
+  await recordPageAtKeyPress(page);
+  // Hold measurement: each new height still lays the loaded window out again,
+  // while the new widths and the next window wait for the release.
+  await page.evaluate(() => {
+    const ready = document.fonts.ready;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    Object.defineProperty(document.fonts, "ready", {
+      configurable: true,
+      get: () => gate.then(() => ready),
+    });
+    (window as unknown as { __releaseMeasurement: () => void }).__releaseMeasurement = () => {
+      Reflect.deleteProperty(document.fonts, "ready");
+      release();
+    };
+  });
+  await markPaginationEpoch(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await waitForRepagination(page);
   await markPaginationEpoch(page);
   await page.keyboard.press("ArrowRight");
   await page.setViewportSize({ width: 430, height: 810 });
   await waitForRepagination(page);
-  await waitForTurnAcknowledged(page, beforeTurn, "next");
+  const pressed = await page.evaluate(
+    () => (window as unknown as { __atKeyPress: { lastPage: boolean } }).__atKeyPress,
+  );
+  expect(pressed.lastPage, "Next must have to load the next window").toBe(true);
+  await page.evaluate(() =>
+    (window as unknown as { __releaseMeasurement: () => void }).__releaseMeasurement(),
+  );
+  await expectTurnReached(page);
+  // The page may have grown to include that text without its head moving.
+  // Shrinking it again must follow the text, not fall back to the old head.
+  await markPaginationEpoch(page);
+  await page.setViewportSize({ width: 340, height: 560 });
+  await waitForRepagination(page);
+  await expectTurnReached(page);
 });
 
 test("font, viewport, and mode changes preserve a distant passage", async ({ page }) => {
@@ -648,12 +799,14 @@ test("font, viewport, and mode changes preserve a distant passage", async ({ pag
     .locator(".page-fragment [data-block-index]")
     .first()
     .getAttribute("data-block-index");
-  await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-  await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible();
+  await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Paginated reading", pressed: false }),
+  ).toBeVisible();
   await expect(
     page.locator(`.article-body:not(.paginated-surface) [data-block-index="${firstBlock}"]`),
   ).toBeInViewport();
-  await page.getByRole("button", { name: "Reading mode: scrolling" }).click();
+  await page.getByRole("button", { name: "Paginated reading", pressed: false }).click();
   await expect(page.locator('.page-fragment [data-block-index="320"]')).toBeVisible();
   await waitForPaginationSettled(page);
   expect((await scope(page)).scope.startBlock).toBeGreaterThan(0);

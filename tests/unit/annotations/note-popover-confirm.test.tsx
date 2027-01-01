@@ -1,6 +1,6 @@
 // Native annotation dialog, note saving, safe deletion, and keyboard behavior.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import {
   HighlightOverlayProvider,
@@ -277,62 +277,143 @@ describe("NotePopover — native <dialog> + writing-only editor (issue #175)", (
   });
 });
 
-// ── Issue #175 — the two-step delete confirm lives in the editor dialog ─────
+// ── Issue #176 — a noted highlight's delete confirms INLINE in the panel ─────
+// The footer turns into "Delete highlight and note? [Keep] [Delete]" while
+// the note, color, and tags stay in view. No separate view, no height lock.
 
-describe("NotePopover — delete confirm view (issue #175 + #174)", () => {
+const CONFIRM_PROMPT = "Delete highlight and note?";
+
+function confirmGroup() {
+  return screen.getByRole("group", { name: CONFIRM_PROMPT });
+}
+
+function confirmDeleteButton() {
+  return within(confirmGroup()).getByRole("button", { name: "Delete" });
+}
+
+describe("NotePopover — inline delete confirm (issue #176; #175 + #174 contracts)", () => {
   afterEach(() => {
     vi.clearAllMocks();
   });
 
-  it("confirmDeleteFor opens the dialog in the confirm view (prompt + cascade + Keep default)", async () => {
+  it("panel Delete on a noted highlight turns the action row into the inline confirm — note, color and tags stay", async () => {
     render(
       <HighlightOverlayProvider article={article}>
-        <ConfirmOpener highlightId="hl-test-1" />
+        <NoteOpener highlightId="hl-test-1" />
         <NotePopover />
       </HighlightOverlayProvider>,
     );
 
-    // The confirm prompt should be visible (the write has NOT fired).
-    expect(deleteHighlightFromStore).not.toHaveBeenCalled();
-    const prompt = await screen.findByText("Delete this highlight?");
-    expect(prompt).toBeTruthy();
-    expect(screen.getByText("The note attached to it will also be removed.")).toBeTruthy();
-
-    // The Keep button carries [data-initial-focus] (non-destructive default —
-    // Pitfall 8 — an accidental Enter cannot delete).
-    const keepBtn = screen.getByText("Keep");
-    expect(keepBtn.getAttribute("data-initial-focus")).not.toBeNull();
-
-    // The destructive Delete confirm button is also present.
-    const confirmDelete = screen
-      .getAllByText("Delete")
-      .find((btn) => btn.classList.contains("highlight-popover-destructive"));
-    expect(confirmDelete).toBeTruthy();
-  });
-
-  it("clicking Keep CLOSES the dialog (back to the controls — nothing deleted)", async () => {
-    render(
-      <HighlightOverlayProvider article={article}>
-        <ConfirmOpener highlightId="hl-test-1" />
-        <NotePopover />
-      </HighlightOverlayProvider>,
-    );
-
-    await screen.findByText("Delete this highlight?");
-
-    // Click Keep → the dialog closes (the controls hold their place behind
-    // the modal; the trigger restore lands on the anchor mark — proven in
-    // the e2e focus spec).
+    await screen.findByRole("textbox", { name: "Note" });
     await act(async () => {
-      fireEvent.click(screen.getByText("Keep"));
+      fireEvent.click(screen.getByRole("button", { name: "Delete highlight" }));
     });
 
-    // Nothing was deleted; the confirm view is gone.
     expect(deleteHighlightFromStore).not.toHaveBeenCalled();
-    expect(screen.queryByText("Delete this highlight?")).toBeNull();
+    // One panel throughout: same dialog name, no separate confirm view.
+    const dialog = screen.getByRole("dialog", { name: "Highlight" });
+    const group = confirmGroup();
+    expect(dialog.contains(group)).toBe(true);
+    // The note stays in view (read-only while confirming — its text intact),
+    // and so do the color slots and + Tag.
+    const textarea = screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("Important passage");
+    expect(textarea.readOnly).toBe(true);
+    expect(screen.getByRole("group", { name: "Color & tags" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add tag" })).toBeTruthy();
+    // The row's normal actions step aside for the confirmation.
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete highlight" })).toBeNull();
+    // Keep is the non-destructive initial focus (D5-12).
+    const keep = within(group).getByRole("button", { name: "Keep" });
+    await waitFor(() => expect(keep).toHaveFocus());
+    expect(confirmDeleteButton()).toBeTruthy();
+    // No height lock: the panel carries no inline height.
+    expect(dialog.style.height).toBe("");
   });
 
-  it("a failed delete keeps the dialog OPEN with the inline failure line (content stays)", async () => {
+  it("the confirmation group carries the excerpt as its accessible description", async () => {
+    render(
+      <HighlightOverlayProvider article={article}>
+        <ConfirmOpener highlightId="hl-test-1" />
+        <NotePopover />
+      </HighlightOverlayProvider>,
+    );
+
+    await screen.findByRole("group", { name: CONFIRM_PROMPT });
+    expect(confirmGroup()).toHaveAccessibleDescription(/Highlighted text: Hello/);
+  });
+
+  it("Keep returns to the normal row with focus on Delete — note text unchanged, editable again", async () => {
+    render(
+      <HighlightOverlayProvider article={article}>
+        <NoteOpener highlightId="hl-test-1" />
+        <NotePopover />
+      </HighlightOverlayProvider>,
+    );
+
+    await screen.findByRole("textbox", { name: "Note" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete highlight" }));
+    });
+    await act(async () => {
+      fireEvent.click(within(confirmGroup()).getByRole("button", { name: "Keep" }));
+    });
+
+    expect(deleteHighlightFromStore).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: CONFIRM_PROMPT })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Highlight" })).toBeTruthy();
+    const textarea = screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("Important passage");
+    expect(textarea.readOnly).toBe(false);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete highlight" })).toHaveFocus(),
+    );
+  });
+
+  it("Escape while confirming cancels the confirmation, not the panel", async () => {
+    render(
+      <HighlightOverlayProvider article={article}>
+        <NoteOpener highlightId="hl-test-1" />
+        <NotePopover />
+      </HighlightOverlayProvider>,
+    );
+
+    await screen.findByRole("textbox", { name: "Note" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete highlight" }));
+    });
+    const keep = within(confirmGroup()).getByRole("button", { name: "Keep" });
+    await act(async () => {
+      fireEvent.keyDown(keep, { key: "Escape" });
+    });
+
+    expect(screen.queryByRole("group", { name: CONFIRM_PROMPT })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Highlight" })).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete highlight" })).toHaveFocus(),
+    );
+    expect(deleteHighlightFromStore).not.toHaveBeenCalled();
+  });
+
+  it("a confirm opened straight from a list (no panel session) — Keep closes the dialog, nothing deleted", async () => {
+    render(
+      <HighlightOverlayProvider article={article}>
+        <ConfirmOpener highlightId="hl-test-1" />
+        <NotePopover />
+      </HighlightOverlayProvider>,
+    );
+
+    await screen.findByRole("group", { name: CONFIRM_PROMPT });
+    await act(async () => {
+      fireEvent.click(within(confirmGroup()).getByRole("button", { name: "Keep" }));
+    });
+
+    expect(deleteHighlightFromStore).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("group", { name: CONFIRM_PROMPT })).toBeNull());
+  });
+
+  it("a failed delete keeps the panel OPEN in the confirmation with the inline failure line", async () => {
     vi.mocked(deleteHighlightFromStore).mockRejectedValueOnce(new Error("quota"));
     render(
       <HighlightOverlayProvider article={article}>
@@ -341,35 +422,57 @@ describe("NotePopover — delete confirm view (issue #175 + #174)", () => {
       </HighlightOverlayProvider>,
     );
 
-    // Noted highlight → confirm view → destructive Delete → rejection.
-    await screen.findByText("Delete this highlight?");
-    const confirmDelete = screen
-      .getAllByText("Delete")
-      .find((btn) => btn.classList.contains("highlight-popover-destructive"));
-    expect(confirmDelete).toBeTruthy();
+    await screen.findByRole("group", { name: CONFIRM_PROMPT });
     await act(async () => {
-      fireEvent.click(confirmDelete!);
+      fireEvent.click(confirmDeleteButton());
     });
 
-    // Honest failure: the dialog STAYS OPEN in the confirm view (never a
-    // close that implies success), the calm inline line renders, and the
-    // retry affordance remains.
+    // Honest failure: never a close that implies success; the reader can
+    // retry (Delete again) or Keep.
     expect(screen.getByText("Couldn't delete this highlight. Try again.")).toBeTruthy();
-    expect(screen.getByText("Delete this highlight?")).toBeTruthy();
-    expect(screen.getByText("Keep")).toBeTruthy();
+    expect(confirmGroup()).toBeTruthy();
+    expect(within(confirmGroup()).getByRole("button", { name: "Keep" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Note" })).toBeTruthy();
   });
 
-  it("a confirmed delete restores focus to the highlight's passage block + clears the controls", async () => {
-    // The noted highlight goes through the confirm step (the no-note
-    // immediate path lives in HighlightControls — see highlight-controls
-    // .test.tsx).
+  it("a note save that fails before the delete keeps the confirmation with the honest line + Retry", async () => {
+    vi.mocked(saveNote).mockRejectedValue(new Error("quota"));
+    try {
+      render(
+        <HighlightOverlayProvider article={article}>
+          <NoteOpener highlightId="hl-test-1" />
+          <NotePopover />
+        </HighlightOverlayProvider>,
+      );
+
+      const textarea = await screen.findByRole("textbox", { name: "Note" });
+      await act(async () => {
+        fireEvent.change(textarea, { target: { value: "Unsaved edit" } });
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Delete highlight" }));
+      });
+      await act(async () => {
+        fireEvent.click(confirmDeleteButton());
+      });
+
+      expect(deleteHighlightFromStore).not.toHaveBeenCalled();
+      expect(await screen.findByText("Couldn't save the note. Try again.")).toBeTruthy();
+      const retry = within(confirmGroup()).getByRole("button", { name: "Retry" });
+      await waitFor(() => expect(retry).toHaveFocus());
+      expect((screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).value).toBe(
+        "Unsaved edit",
+      );
+    } finally {
+      vi.mocked(saveNote).mockResolvedValue(undefined);
+    }
+  });
+
+  it("a confirmed delete restores focus to the highlight's passage block", async () => {
     render(
       <HighlightOverlayProvider article={article}>
         {/* The visible reading surface fragment ArticleView renders: the
-            highlight's <mark> inside its [data-block-index] block. On a
-            successful delete the mark unmounts in the real reader — here the
-            static harness mark stays, but the captured focus target (the
-            BLOCK) is what the close path must move focus to. */}
+            highlight's <mark> inside its [data-block-index] block. */}
         <div data-block-index="7">
           <p>
             <mark className="highlight" data-highlight-id="hl-test-1" tabIndex={0}>
@@ -383,25 +486,15 @@ describe("NotePopover — delete confirm view (issue #175 + #174)", () => {
       </HighlightOverlayProvider>,
     );
 
-    await screen.findByText("Delete this highlight?");
-    const confirmDelete = screen
-      .getAllByText("Delete")
-      .find((btn) => btn.classList.contains("highlight-popover-destructive"))!;
+    await screen.findByRole("group", { name: CONFIRM_PROMPT });
     await act(async () => {
-      fireEvent.click(confirmDelete);
+      fireEvent.click(confirmDeleteButton());
     });
 
     expect(deleteHighlightFromStore).toHaveBeenCalledWith("hl-test-1");
-
-    // Focus restored NEAR the passage: the deleted mark's containing block
-    // — not <body> (the article top), which the default trigger restore
-    // would have silently no-op'd into once the mark unmounts.
     const block = document.querySelector<HTMLElement>('[data-block-index="7"]');
     expect(block).not.toBeNull();
     await waitFor(() => expect(block).toHaveFocus());
-    // The programmatic-focus discipline set tabindex="-1" on the block
-    // (blocks are not focusable by default) — the resolveTocDestination/
-    // settleFocus pattern.
     expect(block?.getAttribute("tabindex")).toBe("-1");
   });
 });

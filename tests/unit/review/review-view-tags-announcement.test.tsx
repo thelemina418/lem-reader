@@ -29,7 +29,6 @@ vi.mock("../../../src/ingestion/library/librarySnapshot", () => ({
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   loadTagStats: vi.fn().mockResolvedValue([{ tag: "philosophy", count: 1 }]),
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
   setHighlightTags: vi.fn(async (_id: string, tags: string[]) => tags),
 }));
 // The note + highlight stores ride in ReviewView's dialog graph only (the
@@ -128,8 +127,11 @@ const snapshot: LibrarySnapshot = {
   notes: [],
   articleNotes: [],
   readingSessions: [],
+  timeReadSecondsByArticleId: new Map(),
+  inProgressSecondsByArticleId: new Map(),
   completionByTargetKey: new Map(),
   collectionCount: 0,
+  collections: [],
 };
 
 vi.mocked(useLibrarySnapshot).mockReturnValue({ status: "ready", snapshot });
@@ -213,11 +215,11 @@ it("clears filters and article search while preserving sorting, without a Back c
     </SettingsProvider>,
   );
   await user.selectOptions(screen.getByLabelText("Sort"), "position");
-  await user.selectOptions(screen.getByLabelText("Anchor confidence"), "orphan");
+  await user.selectOptions(screen.getByLabelText("Placement"), "orphan");
   await user.type(screen.getByRole("combobox", { name: "Article" }), "missing");
   await user.click(screen.getByRole("button", { name: "Filter by Annotation tag: essays" }));
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
-  expect(screen.getByLabelText("Anchor confidence")).toHaveValue("all");
+  expect(screen.getByLabelText("Placement")).toHaveValue("all");
   expect(screen.getByLabelText("Sort")).toHaveValue("position");
   expect(screen.getByRole("combobox", { name: "Article" })).toHaveValue("");
   expect(screen.getByRole("button", { name: "Filter by Annotation tag: essays" })).toHaveAttribute(
@@ -225,5 +227,5 @@ it("clears filters and article search while preserving sorting, without a Back c
     "false",
   );
   expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  expect(window.location.hash).toBe("#/annotations");
+  expect(window.location.hash).toBe("#/notebook");
 });

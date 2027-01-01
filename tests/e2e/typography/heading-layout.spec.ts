@@ -136,6 +136,9 @@ async function openArticle(page: Page): Promise<void> {
     undefined,
     { timeout: 10_000 },
   );
+  // Issue #205: page turns stay hidden under the cover until the chapter is
+  // prepared; the walk below needs them.
+  await expect(page.locator(".reader-cover")).toHaveCount(0, { timeout: 15_000 });
 }
 
 /** Toggle the reading mode via the header ModeToggle (the one toggle path,
@@ -146,7 +149,7 @@ async function openArticle(page: Page): Promise<void> {
  *  renderer. Sampling immediately after the click could read the OLD
  *  surface mid-swap. */
 async function toggleMode(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /Reading mode:/ }).click();
+  await page.getByRole("button", { name: "Paginated reading" }).click();
   await expect(page.locator(".article-body.paginated-surface")).toHaveCount(0);
 }
 

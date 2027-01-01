@@ -3,6 +3,7 @@ import { BASE } from "../_base";
 import { openSettings, prepareFreshPage, seedRows } from "../portability/_portability";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 import starter from "../../../src/fixtures/articles/getting-started.canonical.json" with { type: "json" };
+import { LIBRARY_HEADING, chooseRowRemove } from "../_library";
 
 test.beforeEach(async ({ page }) => {
   await prepareFreshPage(page);
@@ -44,11 +45,11 @@ for (const readingMode of ["paginated", "scrolling"] as const) {
 
 test("deletion survives reload of an empty library and Settings restores it", async ({ page }) => {
   const card = page.locator(".library-row").filter({ hasText: starter.provenance.title });
-  await card.locator(".library-row-remove").click();
+  await chooseRowRemove(card);
   await page.locator("dialog.library-remove-confirm .library-remove-destructive").click();
   await expect(card).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(card).toHaveCount(0);
   const settings = await openSettings(page);
   await settings.getByRole("button", { name: "Restore Getting Started" }).click();
@@ -59,7 +60,9 @@ test("deletion survives reload of an empty library and Settings restores it", as
   await expect(card).toBeVisible();
 });
 
-test("tag filter stays below sort and operable at narrow width and high zoom", async ({ page }) => {
+test("tag filter stays below search and operable at narrow width and high zoom", async ({
+  page,
+}) => {
   await seedRows(page, {
     articles: [{ ...starter, id: "tagged-starter", tags: ["reading", "accessibility"] }],
   });
@@ -69,17 +72,19 @@ test("tag filter stays below sort and operable at narrow width and high zoom", a
   await expect(filter).toBeVisible();
   const geometry = await page.locator(".library-toolbar").evaluate((toolbar) => {
     const filter = toolbar.querySelector(".tag-filter")!.getBoundingClientRect();
-    const sort = toolbar.querySelector("select")!.getBoundingClientRect();
+    // Issue #241 — the sorts moved to the section headers; the search is
+    // the toolbar's last control before the tag filter.
+    const search = toolbar.querySelector("input")!.getBoundingClientRect();
     return {
       filterTop: filter.top,
-      sortBottom: sort.bottom,
+      searchBottom: search.bottom,
       left: filter.left,
       right: filter.right,
       width: window.innerWidth,
       scrollWidth: document.body.scrollWidth,
     };
   });
-  expect(geometry.filterTop).toBeGreaterThanOrEqual(geometry.sortBottom);
+  expect(geometry.filterTop).toBeGreaterThanOrEqual(geometry.searchBottom);
   expect(geometry.left).toBeGreaterThanOrEqual(0);
   expect(geometry.right).toBeLessThanOrEqual(geometry.width);
   expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);

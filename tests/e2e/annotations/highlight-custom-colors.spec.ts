@@ -33,7 +33,7 @@ import {
   visibleBlock,
   switchMode,
 } from "./_fixtures";
-import { expandSettingsGroup, openSettingsPanel, openSlotEditor } from "../settings";
+import { showSettingsGroup, openSettingsPanel, openSlotEditor } from "../settings";
 import { customHighlightTint, highlightBases } from "../../../src/settings/highlightTint";
 import { DEFAULT_SETTINGS } from "../../../src/settings/defaults";
 
@@ -125,7 +125,7 @@ async function configureSlot2AndReadPreview(page: Page): Promise<string> {
   const input = slot2.getByLabel("Slot 2 custom color");
   // The native color input takes #rrggbb through fill (the value setter).
   await input.fill(CHOSEN);
-  const expected = customHighlightTint(CHOSEN, highlightBases(DEFAULT_SETTINGS)) as string;
+  const expected = customHighlightTint(CHOSEN, highlightBases(DEFAULT_SETTINGS, "light")) as string;
   // The preview paints the DERIVED tint (converted to the computed rgb form).
   const rgb = await toRgb(page, expected);
   const previewMark = slot2.locator("mark.highlight");
@@ -204,7 +204,7 @@ test("slot custom color: preview = mark, snapshot on the record, reload-stable, 
   await expect
     .poll(async () => (await readHighlightRows(page)).some((r) => r.customColor === REPLACEMENT))
     .toBe(true);
-  const lightBases = highlightBases(DEFAULT_SETTINGS);
+  const lightBases = highlightBases(DEFAULT_SETTINGS, "light");
   const replacementLightRgb = await toRgb(
     page,
     customHighlightTint(REPLACEMENT, lightBases) as string,
@@ -219,12 +219,12 @@ test("slot custom color: preview = mark, snapshot on the record, reload-stable, 
   //    while the slot editor's live preview shows the dark derivation of the
   //    slot's CURRENT choice (REPLACEMENT — future highlights).
   await openSettingsPanel(page);
-  await expandSettingsGroup(page, "Appearance");
+  await showSettingsGroup(page, "Theme");
   const settingsReopened = page.locator("dialog.settings-panel");
-  await settingsReopened.getByRole("radio", { name: "Night", exact: true }).click();
+  await settingsReopened.getByRole("radio", { name: "Dark", exact: true }).click();
   const slot2Dark = await openSlotEditor(page, 2);
   await waitForSlotCustomColor(page, 1, REPLACEMENT);
-  const darkBases = highlightBases({ ...DEFAULT_SETTINGS, theme: "dark" });
+  const darkBases = highlightBases(DEFAULT_SETTINGS, "dark");
   const darkMarkRgb = await toRgb(page, customHighlightTint(CHOSEN, darkBases) as string);
   const darkPreviewRgb = await toRgb(page, customHighlightTint(REPLACEMENT, darkBases) as string);
   const previewMarkDark = slot2Dark.locator("mark.highlight");
@@ -268,7 +268,7 @@ test("under forced colors a custom-colored mark keeps the Default mark's shape c
   // The custom mark paints its derived tint in normal mode…
   const previewRgb = await toRgb(
     page,
-    customHighlightTint(CHOSEN, highlightBases(DEFAULT_SETTINGS)) as string,
+    customHighlightTint(CHOSEN, highlightBases(DEFAULT_SETTINGS, "light")) as string,
   );
   await expect(page.locator("article mark.highlight").first()).toHaveCSS(
     "background-color",
@@ -328,7 +328,7 @@ test("the review surface carries the custom state: the stripe paints the tint an
 
   // The review panel: the row's stripe paints the SAME derived tint (the
   // one-seam discipline across surfaces)…
-  await page.goto(`${BASE}/#/annotations`);
+  await page.goto(`${BASE}/#/notebook`);
   const stripe = page.locator("li.review-item").first();
   await expect(stripe).toBeVisible();
   await expect(stripe).toHaveCSS("border-inline-start-color", previewRgb);

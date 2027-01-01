@@ -19,7 +19,7 @@ export function sameTag(a: string, b: string): boolean {
  * constraint — a stray empty string would produce a row the next read drops,
  * STATE-04), and dedupe case-insensitively with the FIRST-seen casing
  * winning. One definition for the shapes that previously repeated in
- * addToLibrary's cleanTagsForSave, the setArticleTags/setBookTags empty
+ * addToLibrary's cleanTagsForSave, the setArticleTags empty
  * filters, and the picker's draft hygiene.
  */
 export function normalizeTags(tags: readonly string[]): string[] {

@@ -183,7 +183,7 @@ export function reinstateLabels(
     ),
     ...rows.entries.map(
       (item) =>
-        `Put chapter ${title(item.entry.target)} back in “${collectionNames.get(item.collectionId) ?? "a collection"}”.`,
+        `Put chapter ${title(item.entry.target)} back in “${collectionNames.get(item.collectionId) ?? "a list"}”.`,
     ),
   ];
 }

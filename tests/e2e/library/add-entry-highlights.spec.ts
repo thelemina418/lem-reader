@@ -4,7 +4,7 @@
 //
 // Cases (the #84 acceptance):
 //   1. GATING — the icon renders ONLY on the Highlights destination:
-//      visible on #/annotations (with aria-haspopup="dialog" + an
+//      visible on #/notebook (with aria-haspopup="dialog" + an
 //      aria-expanded mirror), absent on #/ (the h1-row primary button
 //      stays Library's ONE Add affordance, D16-03) and absent on the
 //      Reader (quiet-chrome; the ≤420px staged-collapse arithmetic
@@ -29,6 +29,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { libraryFixtures } from "../../../src/fixtures";
 import { awaitAutoOpened } from "./add-dialog";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The header Add icon (the decision-#70 trigger — class hook). */
 function addTrigger(page: Page) {
@@ -40,7 +41,7 @@ function libraryAddButton(page: Page) {
   return page.locator("button.library-add-button");
 }
 
-/** The dialog's live region (the top status card). */
+/** The dialog's live region (the status slot in the actions row). */
 function statusCard(page: Page) {
   return page.locator("dialog.add-dialog .status");
 }
@@ -50,18 +51,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe("Add entry points (#84 — the Highlights header Add icon)", () => {
-  test("the icon renders ONLY on Highlights; Library keeps the h1-row button; the Reader stays quiet", async ({
+  test("the icon renders on Notebook and Feed; Library keeps the h1-row button; the Reader stays quiet", async ({
     page,
   }) => {
     // Library: no header icon — the h1-row primary button is the ONE Add.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(addTrigger(page)).toHaveCount(0);
     await expect(libraryAddButton(page)).toBeVisible();
 
     // Highlights: the quiet icon, wired as a dialog control.
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(libraryAddButton(page)).toHaveCount(0);
     const trigger = addTrigger(page);
     await expect(trigger).toBeVisible();
@@ -75,6 +76,12 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
     const navLinks = page.locator("nav.shell-nav a");
     await expect(navLinks).toHaveCount(3); // empty library: Read is hidden
 
+    // Feed carries the same plain Add to Library icon. (Issue #246 — lists
+    // live on the library page, which has its own Add button.)
+    await page.goto(`${BASE}/#/feed`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(addTrigger(page)).toHaveAttribute("aria-label", "Add to Library");
+
     // Reader: quiet chrome — no Add icon next to the reading controls.
     await page.goto(`${BASE}/#/article/${libraryFixtures[0]!.id}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -84,8 +91,8 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
   test("the icon opens the ONE AddDialog session: focus lands on Web address; Esc restores focus to the icon", async ({
     page,
   }) => {
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
     // Keyboard-open from a predictable starting point.
     const trigger = addTrigger(page);
@@ -134,7 +141,7 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
       });
     });
 
-    await page.goto(`${BASE}/#/annotations`);
+    await page.goto(`${BASE}/#/notebook`);
     const trigger = addTrigger(page);
     await trigger.focus();
     await trigger.press("Enter");
@@ -146,7 +153,7 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
     await urlField.fill(YT_URL);
     await page.getByRole("button", { name: /^add$/i, exact: true }).click();
 
-    // The refusal renders in the TOP status card and the content slot
+    // The refusal renders in the actions-row status and the content slot
     // swaps IN PLACE: picker + source forms hide, the transcript flow
     // shows, and only ONE actions row exists.
     const dlg = page.locator("dialog.add-dialog");
@@ -195,7 +202,7 @@ test.describe("Add entry points (#84 — the Highlights header Add icon)", () =>
       }),
     );
 
-    await page.goto(`${BASE}/#/annotations`);
+    await page.goto(`${BASE}/#/notebook`);
     await addTrigger(page).click();
     const dlg = page.locator("dialog.add-dialog");
     await expect(dlg).toBeVisible();

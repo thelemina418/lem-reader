@@ -412,37 +412,6 @@ describe("tag writes invalidate the library snapshot (issue #182)", () => {
     }
   });
 
-  it("setBookTags broadcasts too (book tags ride the same chip strip)", async () => {
-    const { setBookTags } = await loadTagsStore();
-    const { saveBook } = await import("../../src/persistence/booksStore");
-    const { BookSchema } = await import("../../src/content/schema");
-    const { onLibrarySnapshotInvalidated } =
-      await import("../../src/ingestion/library/librarySnapshotBus");
-    await saveBook(
-      BookSchema.parse({
-        id: "book-1",
-        title: "A Book",
-        authors: ["An Author"],
-        language: "en",
-        chapterArticleIds: [],
-        skippedChapterCount: 0,
-        source: "epub-upload",
-        originalFileHash: "sha256:" + "b".repeat(64),
-        addedAt: "2026-08-18T00:00:00.000Z",
-      }),
-      [],
-    );
-
-    const events: number[] = [];
-    const unsubscribe = onLibrarySnapshotInvalidated(() => events.push(1));
-    try {
-      await setBookTags("book-1", ["collection"]);
-      expect(events.length).toBe(1);
-    } finally {
-      unsubscribe();
-    }
-  });
-
   it("a throwing subscriber never fails the write (the failure domains stay separate)", async () => {
     const { setArticleTags } = await loadTagsStore();
     const { DexieLibrarySource } = await loadLibrarySource();

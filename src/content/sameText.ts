@@ -156,7 +156,7 @@ export function isSameText(stored: TextStamp, shown: TextStamp): boolean {
  * check before #144. Alone it says nothing about WHICH ingest: use it only
  * where the original's content is compared by other means (import's
  * content-divergence classification) or where the caller asks whether the
- * substrate differs over one original (`wordsUnchanged`).
+ * substrate differs over one original (`exactMatchOnly`).
  */
 export function isSameSubstrate(stored: TextStamp, shown: TextStamp): boolean {
   return (

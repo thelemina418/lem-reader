@@ -31,6 +31,7 @@ import { confidentHighlightOn, highlightRow, seedRows } from "../portability/_po
 // live behind the header Add button's modal).
 import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 /**
  * Build a paste-HTML payload with the given title (+ optional author).
@@ -201,7 +202,7 @@ async function openLibrary(page: Page) {
   await page.evaluate(() => {
     window.location.hash = "#/";
   });
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.locator(".library-list > li").first()).toBeVisible({
     timeout: 10_000,
   });
@@ -232,7 +233,7 @@ test.beforeEach(async ({ page }) => {
   // remove-cascade clear-rows discipline — NOT deleteDatabase, to avoid the
   // webkit deleteDatabase race).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -273,14 +274,16 @@ test.describe("D17-01/D17-02 + META-01 — save flow + persistence", () => {
     const dialog = await openEditDialog(page, EDIT_FLOW_TITLE);
 
     // 3. The dialog opens on a no-override article: the title field is
-    //    empty (canonical visible ONLY as the placeholder, D17-03/D17-08)
-    //    and Save is disabled with the calm explanation (OQ4 pinned rule).
+    //    empty (canonical visible ONLY as the placeholder, D17-03/D17-08).
+    //    Reading details: an empty title on an article with NO override is
+    //    simply "no override", so Save stays enabled (a tags-only edit
+    //    saves); clearing an EXISTING override still needs Reset (below).
     const titleInput = dialog.getByRole("textbox", { name: /^Title$/ });
     await expect(titleInput).toHaveValue("");
     await expect(titleInput).toHaveAttribute("placeholder", EDIT_FLOW_TITLE);
     const saveBtn = dialog.getByRole("button", { name: "Save" });
-    await expect(saveBtn).toBeDisabled();
-    await expect(dialog).toContainText("Type a title, or choose Reset to keep the original.");
+    await expect(saveBtn).toBeEnabled();
+    await expect(dialog).not.toContainText("Type a title, or choose Reset to keep the original.");
 
     // 4. Type a new title + author, Save (D17-02).
     await titleInput.fill("My Renamed Title");
@@ -323,7 +326,7 @@ test.describe("D17-01/D17-02 + META-01 — save flow + persistence", () => {
     // Reload: the override must survive the full Dexie round-trip and
     // re-derive on the fresh LibraryView mount.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(`#title-${articleId}`)).toHaveText("Reloaded Name");
     const row = await readRow(page, "articles", articleId);
     expect(row?.readerTitle).toBe("Reloaded Name");
@@ -389,7 +392,6 @@ test.describe("META-03 + D17-04 — reset + blank refusal", () => {
     // (OQ4 — the explicit keep-original affordance), so the stored row
     // carries ONLY readerAuthor.
     await authorInput.fill("Anonymous Reader");
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();
 
@@ -403,7 +405,6 @@ test.describe("META-03 + D17-04 — reset + blank refusal", () => {
     // Reset author → no author line rendered; the readerAuthor key is gone.
     dialog = await openEditDialog(page, ABSENT_AUTHOR_TITLE);
     await dialog.getByRole("button", { name: "Reset author" }).click();
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();
     const restoredRow = page.locator(".library-list > li").filter({ hasText: ABSENT_AUTHOR_TITLE });
@@ -500,7 +501,7 @@ test.describe("OQ1 — fixture gate", () => {
   }) => {
     // Before any ingest: fixtures only — zero edit affordances anywhere.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(".library-list > li").first()).toBeVisible({
       timeout: 10_000,
     });
@@ -565,7 +566,7 @@ test.describe("D17-07 + D17-09 — search + strip consistency", () => {
 
     // Baseline: the strip shows the canonical title.
     await openLibrary(page);
-    const strip = page.locator(".continue-reading-strip");
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip).toBeVisible();
     await expect(strip.locator("a", { hasText: STRIP_OLD_TITLE })).toBeVisible();
 
@@ -579,7 +580,7 @@ test.describe("D17-07 + D17-09 — search + strip consistency", () => {
     // remove flow refreshes the list, not the live strip). Reload and
     // assert the strip carries the ONE effective name.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(strip.locator("a", { hasText: STRIP_NEW_TITLE })).toBeVisible();
     await expect(strip.locator("a", { hasText: STRIP_OLD_TITLE })).toHaveCount(0);
   });
@@ -633,8 +634,8 @@ test.describe("META-02 cross-surface — one effective name everywhere (17-05, D
     // 3. STRIP: reload (the strip derives on LibraryView mount — the D8-03
     //    contract) and the saved-location entry carries the effective name.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-    const strip = page.locator(".continue-reading-strip");
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
+    const strip = page.locator(".library-section-continue-reading");
     await expect(strip.locator("a", { hasText: CROSS_EFFECTIVE_TITLE })).toBeVisible();
     await expect(strip.locator("a", { hasText: CROSS_CANONICAL_TITLE })).toHaveCount(0);
 
@@ -651,8 +652,8 @@ test.describe("META-02 cross-surface — one effective name everywhere (17-05, D
     // 5. REVIEW: the Highlights view's article picker suggestion AND the
     //    section h2 carry the effective title (the 17-03 surface swaps;
     //    the native select option became a picker suggestion — #107).
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible({
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible({
       timeout: 15_000,
     });
     // Focus opens the browse list; the suggestion carries the effective
@@ -685,7 +686,7 @@ test.describe("META-02 cross-surface — one effective name everywhere (17-05, D
       timeout: 15_000,
     });
     await page.getByRole("button", { name: /^Highlights and notes/ }).click();
-    await expect(page.locator("dialog.annotations-drawer")).toBeVisible({
+    await expect(page.locator(".hn-panel")).toBeVisible({
       timeout: 15_000,
     });
     const exportButton = page.getByRole("button", { name: "Export highlights" });
@@ -769,7 +770,6 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
 
     // Keep the canonical title (Reset title — the explicit keep affordance),
     // set BOTH new overrides, Save.
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.locator("#edit-metadata-published").fill(DATE_OVERRIDE_INPUT);
     await dialog.locator("#edit-metadata-source").fill(SOURCE_OVERRIDE);
     await dialog.getByRole("button", { name: "Save" }).click();
@@ -814,7 +814,6 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
     // Save both overrides (title kept canonical via Reset title).
     await openLibrary(page);
     let dialog = await openEditDialog(page, DATE_CANONICAL_TITLE);
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.locator("#edit-metadata-published").fill(DATE_OVERRIDE_INPUT);
     await dialog.locator("#edit-metadata-source").fill(SOURCE_OVERRIDE);
     await dialog.getByRole("button", { name: "Save" }).click();
@@ -830,7 +829,6 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
     // (META-03 — never blank) and the canonical values return in the reader.
     // The title stays blank here, so the pinned D17-04 rule applies: Reset
     // title first (the explicit keep-original affordance) or Save refuses.
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     await dialog.getByRole("button", { name: "Reset date" }).click();
     await dialog.getByRole("button", { name: "Reset source" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
@@ -877,20 +875,19 @@ test.describe("META extension — publishedAt + sourceUrl overrides", () => {
     // Keep the canonical title, type a garbage source URL → Save blocks
     // with the calm explanation (the native type=url constraint would also
     // refuse a submit; the disabled button is the reader-visible first line).
-    await dialog.getByRole("button", { name: "Reset title" }).click();
     const saveBtn = dialog.getByRole("button", { name: "Save" });
     await expect(saveBtn).toBeEnabled();
     await dialog.locator("#edit-metadata-source").fill("not a url at all");
     await expect(saveBtn).toBeDisabled();
     await expect(dialog).toContainText(
-      "Enter a full http(s) link, or choose Reset source to keep the original.",
+      "Enter a full http(s) link, or choose Reset to keep the original.",
     );
 
     // Reset source re-enables Save (the explicit clear affordance).
     await dialog.getByRole("button", { name: "Reset source" }).click();
     await expect(saveBtn).toBeEnabled();
     await expect(dialog).not.toContainText(
-      "Enter a full http(s) link, or choose Reset source to keep the original.",
+      "Enter a full http(s) link, or choose Reset to keep the original.",
     );
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).not.toBeVisible();

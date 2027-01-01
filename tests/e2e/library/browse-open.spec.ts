@@ -10,7 +10,7 @@
 //   - beforeEach:  image-stub route + IndexedDB wipe (first-run state)
 //   - paste flow:  fill-textarea + click "Add pasted article" + waitForURL
 //
-// Pitfall 8-5 byte-stability: the `<h1>Saved articles</h1>` heading, the
+// Pitfall 8-5 byte-stability: the `<h1>My library</h1>` heading, the
 // `<ul class="library-list"><li>` row structure, and the `<a aria-labelledby>`
 // Open-article link are regression targets — LibraryView preserves them
 // verbatim from FixtureList. This spec asserts they are present so a future
@@ -26,6 +26,7 @@ import { libraryFixtures } from "../../../src/fixtures";
 // live behind the header Add button's modal).
 import { openAddDialog, pickSource, setOpenAfterAdding, awaitQuietClosed } from "./add-dialog";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 // A representative paste-HTML article rich enough to pass Readability's
 // isProbablyReaderable() + the ING-06 confidence thresholds (blockCount >= 3
@@ -87,20 +88,18 @@ test.describe("SC#1 + LIB-01 + LIB-05 — browse + open + source badge", () => {
   // doubles so load contention cannot flake the spec.
   test.setTimeout(60_000);
 
-  test("#/ is the default route and renders the byte-stable Saved articles heading", async ({
-    page,
-  }) => {
+  test("#/ is the default route and renders the library heading (My library)", async ({ page }) => {
     // Navigating to #/ mounts LibraryView (Plan 08-03). The byte-stable
-    // <h1>Saved articles</h1> heading is the SC#1 regression target
+    // <h1>My library</h1> heading is the SC#1 regression target
     // (Pitfall 8-5). A future LibraryView refactor that renames the heading
     // trips this assertion.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   });
 
   test("the library list shows one row per v1.0 fixture (LIB-01 + SC#1)", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // The library list must carry exactly one row per bundled fixture. The
     // count is dynamic — libraryFixtures.length is the canonical count from
@@ -115,7 +114,7 @@ test.describe("SC#1 + LIB-01 + LIB-05 — browse + open + source badge", () => {
 
   test('each v1.0 fixture row carries a "Sample" source badge', async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Wait for the library list to render before asserting on its
     // children (the LibraryView load effect resolves async after mount).
@@ -142,7 +141,7 @@ test.describe("SC#1 + LIB-01 + LIB-05 — browse + open + source badge", () => {
 
   test("clicking a fixture's Open article link navigates to #/article/<id>", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // The first fixture's Open-article link carries aria-labelledby pointing
     // at the row's <h2 id="title-{id}"> (Pitfall 8-5 byte-stable markup).
@@ -170,7 +169,7 @@ test.describe("SC#1 + LIB-01 + LIB-05 — browse + open + source badge", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Wait for the async library load before snapshotting the baseline. A
     // one-shot .count() here raced LibraryView's load effect (listArticles
@@ -199,7 +198,7 @@ test.describe("SC#1 + LIB-01 + LIB-05 — browse + open + source badge", () => {
     await setOpenAfterAdding(page, false);
     await page.getByRole("button", { name: /add pasted article/i }).click();
     await awaitQuietClosed(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // The library list grew by exactly one row (the ingested paste article).
     await expect(page.locator(".library-list > li")).toHaveCount(baselineRows + 1);

@@ -19,15 +19,15 @@
 //     declared chromium-only (devices["Desktop Chrome"]) AND testMatch-
 //     scoped to perf specs only, so this harness is the only spec that runs
 //     under it (does NOT multiply the full suite — Pitfall 5 acceptance bar).
-//   - Cold = first window.__lemLastTrustedConstraints write after page open
+//   - Cold = first window.__lemLastTrustedConstraints write after a reload
 //     (page load → first trusted commit). Warm = subsequent write around a
 //     viewport re-trigger (the "stable after fonts settle" dimension,
 //     PROJECT.md Performance constraint). The DEV hook is the SAME seam
 //     stale-drop.spec.ts + last-valid-view.spec.ts observe.
-//   - Observation via the pre-existing DEV-only hook in useMeasurement.ts
-//     L132-136 (gated import.meta.env.DEV — stripped from vite build). NO
-//     timing probes are added to src/ (D3-04 invisible-by-default; RESEARCH
-//     §Don't Hand-Roll — the hooks already exist for exactly this purpose).
+//   - Observation via the __lemLastTrustedConstraints hook in
+//     useMeasurement.ts, present in dev and in the `--mode perf` build this
+//     harness measures (playwright.perf.config.ts), and compiled out of the
+//     production build.
 //   - V7 (mirrors stale-drop.spec.ts L43-44, 115): measurement must NEVER
 //     throw to the reader. pageerror events are collected and asserted empty.
 //
@@ -48,10 +48,12 @@ const TMP_DIR = resolve(process.cwd(), ".perf-tmp");
 // + technical-post). NOT figure-heavy (stubbed to 1×1 SVG in tests).
 const PERF_FIXTURES = ["essay-long-form", "list-reference", "technical-post"] as const;
 
-// Samples per cell — enough to make p95 meaningful without flaking the
-// harness. 5 cold samples = 5 page reloads; 5 warm samples = 5 resize
-// triggers within a single load. Total per project = 3 × (5 + 5) = 30 cycles.
-const SAMPLES_PER_CELL = 5;
+// Samples per cell. 10 cold samples = 10 page reloads; 10 warm samples = 10
+// size changes within a single load.
+const SAMPLES_PER_CELL = 10;
+// A throttled cold open takes about 11 s and varies by under 2%, so three are
+// enough.
+const THROTTLED_COLD_SAMPLES = 3;
 
 // D6-02 throttled-mobile preset (RESEARCH Open Question 1 — Chrome DevTools
 // "Low-end mobile" default). 4× CPU slowdown + Slow 3G network. Applied via
@@ -110,27 +112,37 @@ async function readTrustedConstraints(
 }
 
 /**
- * Measure cold repagination: page open → first trusted commit. Returns one
- * wall-clock ms per sample (node-side Date.now delta — captures full cold
- * cost: page load + fonts.ready + the measurement pass that survives the
- * font gate + epoch guard). Reloads the page SAMPLES_PER_CELL times so p95
- * has a real distribution.
+ * Measure a cold open: document load → first trusted commit. Returns one
+ * wall-clock ms per sample (node-side Date.now delta — page load +
+ * fonts.ready + the measurement pass that survives the font gate + epoch
+ * guard).
+ *
+ * Each sample is a real reload. Opening the same `#/article/…` address with
+ * page.goto is a same-document navigation in Chromium and Firefox: nothing
+ * loads, and the DEV hook still holds the previous commit, so such a sample
+ * times nothing (6–45 ms). The first goto
+ * below only puts the reader on the article and is not a sample. The
+ * timeOrigin check fails the run if a sample ever stops being a new document.
  */
-async function measureColdSamples(page: Page, fixture: string): Promise<number[]> {
+async function measureColdSamples(page: Page, fixture: string, count: number): Promise<number[]> {
   const samples: number[] = [];
-  for (let i = 0; i < SAMPLES_PER_CELL; i++) {
-    // Each page.goto reloads → fresh window → hook starts undefined, so
-    // waitForFunction reliably catches THIS load's first trusted commit.
+  await page.goto(`${BASE}/#/article/${fixture}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  let previousDocument = await page.evaluate(() => performance.timeOrigin);
+  for (let i = 0; i < count; i++) {
     const t0 = Date.now();
-    await page.goto(`${BASE}/#/article/${fixture}`);
+    await page.reload();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.waitForFunction(
       () =>
         (window as unknown as Record<string, unknown>).__lemLastTrustedConstraints !== undefined,
       undefined,
-      { timeout: 15_000 },
+      { timeout: 30_000 },
     );
     samples.push(Date.now() - t0);
+    const thisDocument = await page.evaluate(() => performance.timeOrigin);
+    expect(thisDocument, "a cold sample must load a new document").not.toBe(previousDocument);
+    previousDocument = thisDocument;
   }
   return samples;
 }
@@ -217,7 +229,7 @@ test(`perf: measure cold + warm repagination (worst-case fixtures × profile)`, 
   page,
   browserName,
 }) => {
-  // Generous timeout: 3 fixtures × (5 cold + 5 warm) = 30 measurement
+  // Generous timeout: 3 fixtures × (10 cold + 10 warm) = 60 measurement
   // cycles per project, plus the throttled-mobile project adds CPU +
   // network latency per cycle. CI machines vary.
   test.setTimeout(300_000);
@@ -246,8 +258,12 @@ test(`perf: measure cold + warm repagination (worst-case fixtures × profile)`, 
     // branch is a no-op under desktop projects.)
     const cdp = await applyThrottleIfMobile(page, projectName);
 
-    // Cold: SAMPLES_PER_CELL page reloads → first trusted commit each.
-    const coldSamples = await measureColdSamples(page, fixture);
+    // Cold: page reloads → first trusted commit each.
+    const coldSamples = await measureColdSamples(
+      page,
+      fixture,
+      cdp ? THROTTLED_COLD_SAMPLES : SAMPLES_PER_CELL,
+    );
     for (const wallClockMs of coldSamples) {
       projectResults.push({ fixture, profile, engine: browserName, phase: "cold", wallClockMs });
     }

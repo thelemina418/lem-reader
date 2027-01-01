@@ -90,7 +90,7 @@ test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
 });
 
-test("Production: no sash in the header, the plain favicon; Settings shows the version alone", async ({
+test("Production: no sash in the header, the plain favicon; Settings names the product and version", async ({
   page,
 }) => {
   await page.goto(`${BASE}/`);
@@ -98,7 +98,7 @@ test("Production: no sash in the header, the plain favicon; Settings shows the v
   await expect(page.locator(".channel-sash")).toHaveCount(0);
   await expect(page.locator(".app-header")).not.toContainText("Next");
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/favicon.svg");
-  expect(await settingsVersionLine(page)).toBe(VERSION);
+  expect(await settingsVersionLine(page)).toBe(`Keepbook ${VERSION}`);
 });
 
 test.describe("Next (forced through the test seam)", () => {
@@ -170,7 +170,7 @@ test.describe("Next (forced through the test seam)", () => {
     await page.goto(`${BASE}/`);
     const line = await settingsVersionLine(page);
     const escaped = VERSION.replace(/\./g, "\\.");
-    expect(line).toMatch(new RegExp(`^Next · ${escaped} · ([0-9a-f]{7}|dev)$`));
+    expect(line).toMatch(new RegExp(`^Keepbook Next · ${escaped} · ([0-9a-f]{7}|dev)$`));
   });
 
   test("the sash keeps the 48px row and is axe-clean on Library and Reader", async ({ page }) => {
@@ -196,8 +196,9 @@ test.describe("Next (forced through the test seam)", () => {
   // The sash clears the row's first item wherever the padding fits: the
   // logo from 640px up, the Menu button on phones from 392px up. Checked
   // where the Production row itself fits: Library at 640px, the full Reader
-  // row at 1024px. (The Reader row's own 640–~763px overlap predates the
-  // sash — not this spec's concern.)
+  // row at 1024px. (The Reader row's 640–~763px overlap is gone since #167
+  // moved the inline destinations behind the Menu below 800px; that row is
+  // pinned by chrome/horizontal-overflow.spec.ts.)
   for (const { width, where, first } of [
     { width: 1280, where: "library", first: ".app-logo" },
     { width: 1024, where: "reader", first: ".app-logo" },
@@ -254,10 +255,11 @@ test.describe("Next (forced through the test seam)", () => {
         paddingStart: getComputedStyle(header).paddingInlineStart,
       }));
       expect(row).toEqual({ height: 48, overflow: 0, paddingStart: "4px" });
-      // The sash really does cross the Menu button here, and the button
-      // still takes a click right on the ribbon.
-      expect(await sashCoverage(page, ".shell-nav-toggle")).toBeGreaterThan(0);
-      await page.getByRole("button", { name: "Menu" }).click({ position: { x: 14, y: 14 } });
+      // The Reader's band is the same as every destination's (the name
+      // shows beside the Menu), so the sash crosses the brand link's empty
+      // corner beneath it, and the Menu still works.
+      expect(await sashCoverage(page, ".app-wordmark")).toBeGreaterThan(0);
+      await page.getByRole("button", { name: "Menu" }).click();
       await expect(page.locator(".shell-nav-list")).toBeVisible();
     });
   }

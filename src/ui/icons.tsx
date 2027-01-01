@@ -57,13 +57,21 @@ export function MenuIcon(props: IconProps) {
   );
 }
 
-/** Highlighter — annotations trigger. */
-export function HighlighterIcon(props: IconProps) {
+/** Bookmark ribbon — bookmarks. */
+export function BookmarkIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
-      <path d="M9 11l-6 6v3h3l6-6" />
-      <path d="M12 8l4 4" />
-      <path d="M17 3l4 4-9 9-4-4 9-9z" />
+      <path d="M18 21l-6-4.5L6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" />
+    </Svg>
+  );
+}
+
+/** Left arrow — the reader bar's way back (Back to library). */
+export function BackIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M19 12H5" />
+      <path d="M11 18l-6-6 6-6" />
     </Svg>
   );
 }
@@ -79,12 +87,51 @@ export function TagIcon(props: IconProps) {
 }
 
 /** Three-line contents — TOC trigger. */
+/** Table of contents — an outline, not the Menu's three bars: entry
+ * markers with a nested (indented) sub-entry, so Contents never reads as a
+ * second Menu on the phone band. */
 export function ContentsIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
-      <path d="M4 6h16" />
-      <path d="M4 12h16" />
-      <path d="M4 18h16" />
+      <circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none" />
+      <path d="M8 6h12" />
+      <circle cx="8.5" cy="12" r="1" fill="currentColor" stroke="none" />
+      <path d="M12 12h8" />
+      <circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none" />
+      <path d="M8 18h12" />
+    </Svg>
+  );
+}
+
+/** Printed pages (issue #234) — two pages side by side, an open document. */
+export function PrintedPagesIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <rect x="3" y="4" width="8" height="16" rx="1" />
+      <rect x="13" y="4" width="8" height="16" rx="1" />
+      <path d="M5.5 8h3M5.5 11h3M5.5 14h2M15.5 8h3M15.5 11h3M15.5 14h2" />
+    </Svg>
+  );
+}
+
+/** More tools — the band's overflow disclosure (three dots). */
+export function MoreIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+/** Read aloud — a speaker with sound waves. */
+export function ReadAloudIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6" />
+      <path d="M18 6.5a7.5 7.5 0 0 1 0 11" />
     </Svg>
   );
 }
@@ -143,6 +190,18 @@ export function ChevronRightIcon(props: IconProps) {
   );
 }
 
+/** Four outward corners — Full-page reading (issue #195). */
+export function FullPageIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M4 9V4h5" />
+      <path d="M15 4h5v5" />
+      <path d="M20 15v5h-5" />
+      <path d="M9 20H4v-5" />
+    </Svg>
+  );
+}
+
 /** × — close/dismiss. */
 export function CloseIcon(props: IconProps) {
   return (
@@ -175,7 +234,8 @@ export function SpinnerIcon(props: IconProps) {
   );
 }
 
-/** Pencil — edit-metadata affordance. */
+/** Pencil — edit affordance (note edits, the library name, and Edit reading
+ * details in the reader bar and on library rows). */
 export function EditIcon(props: IconProps) {
   return (
     <Svg size={20} {...props}>
@@ -191,6 +251,18 @@ export function CopyIcon(props: IconProps) {
     <Svg size={20} {...props}>
       <rect x="9" y="9" width="12" height="12" rx="2" />
       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </Svg>
+  );
+}
+
+/** Two brackets pushed apart — Highlight adjusting (issue #258): move a
+ * highlight's ends. */
+export function AdjustIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M7 5H4v14h3" />
+      <path d="M17 5h3v14h-3" />
+      <path d="M9 12h6" />
     </Svg>
   );
 }
@@ -218,6 +290,33 @@ export function JumpToArticleIcon(props: IconProps) {
   );
 }
 
+/** Tray with a downward arrow — export / download affordance (the
+ * highlights drawer's Export highlights). */
+export function DownloadIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+    </Svg>
+  );
+}
+
+/** Bulleted list — open the Annotations review of this article (the
+ * highlights drawer's Review annotations). */
+export function ReviewListIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M9 6h11" />
+      <path d="M9 12h11" />
+      <path d="M9 18h11" />
+      <circle cx="4.5" cy="6" r="1" />
+      <circle cx="4.5" cy="12" r="1" />
+      <circle cx="4.5" cy="18" r="1" />
+    </Svg>
+  );
+}
+
 /** Droplet — change-highlight-color affordance (the review panel). */
 export function DropletIcon(props: IconProps) {
   return (
@@ -237,6 +336,19 @@ export function PlusIcon(props: IconProps) {
   );
 }
 
+/** List with a plus — Add to list (issue #246, the reader bar's button). */
+export function ListAddIcon(props: IconProps) {
+  return (
+    <Svg size={20} {...props}>
+      <path d="M4 6h11" />
+      <path d="M4 12h11" />
+      <path d="M4 18h7" />
+      <path d="M18 15v6" />
+      <path d="M15 18h6" />
+    </Svg>
+  );
+}
+
 /** Image — the refused/no-dims figure placeholder. */
 export function ImageIcon(props: IconProps) {
   return (
@@ -248,24 +360,61 @@ export function ImageIcon(props: IconProps) {
   );
 }
 
-/** Reprocess — run a saved work through current ingestion again. */
-export function ReprocessIcon(props: IconProps) {
-  return (
-    <Svg size={24} {...props}>
-      <path d="M20 12a8 8 0 0 1-14.5 4.6" />
-      <path d="M4 12a8 8 0 0 1 14.5-4.6" />
-      <path d="M19 3v5h-5" />
-      <path d="M5 21v-5h5" />
-    </Svg>
-  );
-}
-
 /** Undo — mark a finished article as unread. */
 export function UndoIcon(props: IconProps) {
   return (
     <Svg size={24} {...props}>
       <path d="M9 4 4 9l5 5" />
       <path d="M4 9h9a6 6 0 0 1 0 12" />
+    </Svg>
+  );
+}
+
+/** Magnifier — search inside a list (Highlights and notes). */
+export function SearchIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <circle cx="11" cy="11" r="6.5" />
+      <line x1="16" y1="16" x2="20.5" y2="20.5" />
+    </Svg>
+  );
+}
+
+/** Highlighter — the reading's highlights. */
+export function HighlighterIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M4 20h7" />
+      <path d="m8 16-2-2 9-10 4 4-9 9z" />
+    </Svg>
+  );
+}
+
+/** Note slip with a folded corner — highlights with notes. */
+export function NoteIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M5 4h14v12l-4 4H5z" />
+      <path d="M8.5 9h7M8.5 13h4" />
+    </Svg>
+  );
+}
+
+/** Page with a folded corner — article notes. */
+export function ArticleNoteIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M6 3h9l4 4v14H6z" />
+      <path d="M9.5 12h6M9.5 16h4" />
+    </Svg>
+  );
+}
+
+/** Short stacked lines — shortened entries in a list. */
+export function CompactListIcon(props: IconProps) {
+  return (
+    <Svg size={18} {...props}>
+      <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />
     </Svg>
   );
 }

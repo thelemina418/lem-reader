@@ -12,6 +12,7 @@ import {
   failNextNoteSave,
   drawerTrigger,
   pressTab,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
 
 async function create(page: import("@playwright/test").Page) {
@@ -45,11 +46,9 @@ test("one session keeps slots and inline tags available; Escape closes the field
   await expect(tags).toBeFocused();
   await expect(tags).toHaveValue("");
   await expect(noteTextarea(page)).toBeVisible();
-  // Escape peels the browse list (if open), then the field, then the panel.
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(tags).toHaveCount(0, { timeout: 200 });
-  }).toPass({ intervals: [0] });
+  // With the draft empty, Escape closes the field, then the panel.
+  await page.keyboard.press("Escape");
+  await expect(tags).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
@@ -61,15 +60,21 @@ test("one session keeps slots and inline tags available; Escape closes the field
   // Pills show without opening anything.
   await expect(panel.getByRole("list", { name: "Highlight tags" })).toHaveText("thoughts");
   await expect(panel.getByRole("button", { name: "Remove tag thoughts" })).toBeVisible();
-  // Pills sit below the slot / + Tag row and above the footer, in DOM and on screen.
-  const pillBox = await panel.getByRole("list", { name: "Highlight tags" }).boundingBox();
+  // Issue #262 — one tags line below the slot row and above the footer:
+  // the chip, then + Tag on the same line, in DOM and on screen.
+  const slotBox = await panel.locator(".annotation-panel-organization").boundingBox();
+  const chipBox = await panel.locator(".annotation-panel-tag").boundingBox();
   const addTagBox = await panel.getByRole("button", { name: "Add tag", exact: true }).boundingBox();
   const doneBox = await panel.getByRole("button", { name: "Done", exact: true }).boundingBox();
-  expect(pillBox!.y).toBeGreaterThanOrEqual(addTagBox!.y + addTagBox!.height);
-  expect(doneBox!.y).toBeGreaterThanOrEqual(pillBox!.y + pillBox!.height);
-  await panel.getByRole("button", { name: "Add tag", exact: true }).focus();
+  expect(chipBox!.y).toBeGreaterThanOrEqual(slotBox!.y + slotBox!.height - 1);
+  expect(Math.abs(addTagBox!.y - chipBox!.y)).toBeLessThanOrEqual(1);
+  expect(addTagBox!.x).toBeGreaterThan(chipBox!.x + chipBox!.width - 1);
+  expect(chipBox!.height).toBe(44);
+  expect(doneBox!.y).toBeGreaterThanOrEqual(chipBox!.y + chipBox!.height);
+  // Focus order: chips → + Tag → footer.
+  await panel.getByRole("button", { name: "Remove tag thoughts" }).focus();
   await pressTab(page);
-  await expect(panel.getByRole("button", { name: "Remove tag thoughts" })).toBeFocused();
+  await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
   await panel.getByRole("button", { name: "Remove tag thoughts" }).click();
   await expect(panel.getByRole("list", { name: "Highlight tags" })).toBeHidden();
   await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
@@ -100,43 +105,48 @@ for (const width of [320, 390, 1600]) {
     await expect(panel.locator(".annotation-panel-slot-label").first()).toHaveText(
       "Apply slot 3: Green",
     );
+    // Issue #258 — Copy (like Adjust beside it) is an icon square at every
+    // width so the footer keeps one row; its name floats.
     await copy.hover();
-    await expect(panel.locator(".annotation-icon-label").first()).toHaveText("Copy highlight");
-    const label = await panel.locator(".annotation-icon-label").first().boundingBox();
+    await expect(panel.locator(".action-button-tip").first()).toHaveText("Copy highlight");
+    const label = await panel.locator(".action-button-tip").first().boundingBox();
     expect(label!.x).toBeGreaterThanOrEqual(0);
     expect(label!.x + label!.width).toBeLessThanOrEqual(width);
+    await del.hover();
+    if (width >= 600) {
+      // From 600px Delete's caption is visible beside the icon; nothing floats.
+      await expect(del.locator(".action-button-text")).toBeVisible();
+      await expect(del.locator(".action-button-text")).toHaveText("Delete");
+    }
     expect(await Promise.all(targets.map((target) => target.boundingBox()))).toEqual(before);
-    // + Tag swaps the slot row for the field in the same footprint.
+    // Issue #262 — + Tag becomes the field in the same spot; the slot row
+    // stays visible and nothing else moves.
     await addTag.click();
     await expect(panel.getByRole("combobox")).toBeFocused();
-    await expect(panel.locator(".highlight-slot-picker")).toHaveCount(0);
+    await expect(panel.locator(".highlight-slot-picker")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Apply slot 3: Green" })).toBeVisible();
     expect(await Promise.all(targets.map((target) => target.boundingBox()))).toEqual(before);
     const field = await panel.locator(".annotation-panel-tag-field").boundingBox();
     expect(field!.x).toBeGreaterThanOrEqual(0);
     expect(field!.x + field!.width).toBeLessThanOrEqual(width);
-    // + Tag stays beside the open field, inside the held footprint, and
-    // follows it in tab order without closing the field.
-    await expect(addTag).toBeVisible();
-    await expect(addTag).toHaveAttribute("aria-expanded", "true");
-    const addTagOpen = await addTag.boundingBox();
-    const organizationOpen = await organization.boundingBox();
-    expect(addTagOpen!.y).toBeGreaterThanOrEqual(organizationOpen!.y - 1);
-    expect(addTagOpen!.y + addTagOpen!.height).toBeLessThanOrEqual(
-      organizationOpen!.y + organizationOpen!.height + 1,
-    );
-    await panel.getByRole("button", { name: "Done adding tags" }).focus();
+    await expect(panel.getByRole("button", { name: "Done adding tags" })).toHaveCount(0);
+    // The field is followed by the footer in tab order.
     await pressTab(page);
-    await expect(addTag).toBeFocused();
-    await expect(panel.getByRole("combobox")).toBeVisible();
+    await expect(copy).toBeFocused();
+    await expect(panel.getByRole("combobox")).toHaveCount(0);
     if (testInfo.project.name === "chromium")
       await page.screenshot({ path: testInfo.outputPath("tag-field.png") });
-    await panel.getByRole("button", { name: "Done adding tags" }).click();
+    await addTag.click();
+    await expect(panel.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Escape");
     await expect(addTag).toBeFocused();
     expect(await Promise.all(targets.map((target) => target.boundingBox()))).toEqual(before);
   });
 }
 
-test("the footer tab order runs Copy, Delete, Done after the tag control", async ({ page }) => {
+test("the footer tab order runs Copy, Adjust, Delete, Done after the tag control", async ({
+  page,
+}) => {
   await create(page);
   const panel = highlightControls(page);
   await noteTextarea(page).fill("Keep this writing open.");
@@ -144,7 +154,9 @@ test("the footer tab order runs Copy, Delete, Done after the tag control", async
   await addTag.focus();
   await pressTab(page);
   await expect(panel.getByRole("button", { name: "Copy highlight" })).toBeFocused();
-  await expect(panel.locator(".annotation-icon-label").first()).toHaveText("Copy highlight");
+  await pressTab(page);
+  // Issue #258 — Adjust sits between Copy and Delete.
+  await expect(panel.getByRole("button", { name: "Adjust highlight" })).toBeFocused();
   await pressTab(page);
   await expect(panel.getByRole("button", { name: "Delete highlight" })).toBeFocused();
   await pressTab(page);
@@ -169,6 +181,61 @@ test("clearing a note keeps the editor expanded until the next session", async (
   await expect(noteTextarea(page)).toBeFocused();
 });
 
+test("slot pill labels float below the row: inside the panel with an empty note, clear of a showing note", async ({
+  page,
+}) => {
+  // Issue #194 — with an empty collapsed note the slot row is first in the
+  // panel; a label above it landed past the dialog's top edge and clipped.
+  await openArticle(page, FIXTURES[0]!);
+  const block = await findFirstBlockWithText(page, 24);
+  await selectRangeInBlock(page, block, 0, 18);
+  await page
+    .getByRole("toolbar", { name: "Highlight actions" })
+    .getByRole("button", { name: "Slot 2: Yellow" })
+    .click();
+  await expect(page.locator("mark.highlight").first()).toBeVisible();
+  const panel = await openHighlightControls(page);
+  await expect(noteTextarea(page)).not.toBeVisible();
+  const label = panel.locator(".annotation-panel-slot-label");
+  const pill = panel.getByRole("button", { name: "Apply slot 3: Green" });
+  const expectInsidePanel = async () => {
+    const panelBox = (await panel.boundingBox())!;
+    const labelBox = (await label.boundingBox())!;
+    const pillBox = (await pill.boundingBox())!;
+    expect(labelBox.y).toBeGreaterThanOrEqual(pillBox.y + pillBox.height);
+    expect(labelBox.y).toBeGreaterThanOrEqual(panelBox.y);
+    expect(labelBox.x).toBeGreaterThanOrEqual(panelBox.x);
+    expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height);
+    expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
+  };
+  await pill.hover();
+  await expect(label).toBeVisible();
+  await expect(label).toHaveText("Apply slot 3: Green");
+  await expectInsidePanel();
+  // Keyboard focus names the pill the same way, in the same place.
+  await page.mouse.move(0, 0);
+  await expect(label).toBeHidden();
+  await pill.focus();
+  await pressTab(page);
+  await pressTab(page, { shift: true });
+  await expect(pill).toBeFocused();
+  await expect(label).toHaveText("Apply slot 3: Green");
+  await expectInsidePanel();
+  // With the note showing, the label stays clear of its text box.
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(noteTextarea(page)).toBeFocused();
+  await pill.hover();
+  await expect(label).toHaveText("Apply slot 3: Green");
+  const noteBox = (await noteTextarea(page).boundingBox())!;
+  const labelBox = (await label.boundingBox())!;
+  const overlaps =
+    labelBox.y < noteBox.y + noteBox.height &&
+    noteBox.y < labelBox.y + labelBox.height &&
+    labelBox.x < noteBox.x + noteBox.width &&
+    noteBox.x < labelBox.x + labelBox.width;
+  expect(overlaps).toBe(false);
+});
+
 test("delete confirms unsaved writing and Keep restores it within the same panel", async ({
   page,
 }) => {
@@ -177,7 +244,7 @@ test("delete confirms unsaved writing and Keep restores it within the same panel
   await noteTextarea(page).fill("Keep this draft intact.");
   const before = await panel.boundingBox();
   await panel.getByRole("button", { name: "Delete highlight" }).click();
-  await expect(panel.getByText("Delete this highlight?")).toBeVisible();
+  await expect(panel.getByText("Delete highlight and note?")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Keep", exact: true })).toBeFocused();
   const after = await panel.boundingBox();
   expect(after!.height).toBeCloseTo(before!.height, 0);
@@ -206,7 +273,7 @@ test("delete confirms unsaved writing and Keep restores it within the same panel
   ).toBe(0);
 });
 
-test("Escape peels one layer at a time: suggestions, draft text, the tag field, then the panel", async ({
+test("Escape peels one layer at a time: draft text, the tag field, then the panel", async ({
   page,
 }) => {
   await create(page);
@@ -216,23 +283,17 @@ test("Escape peels one layer at a time: suggestions, draft text, the tag field, 
   await expect(tags).toBeFocused();
   await tags.fill("new tag");
   await expect(panel.getByRole("listbox")).toBeVisible();
-  // Layer 1 — dismiss the suggestion list; the draft text survives.
-  await page.keyboard.press("Escape");
-  await expect(panel.getByRole("listbox")).not.toBeVisible();
-  await expect(tags).toHaveValue("new tag");
-  await expect(panel).toBeVisible();
-  // Layer 2 — clear the uncommitted draft; the panel stays open.
+  // Layer 1 — clear the uncommitted draft; its suggestions go with it.
   await page.keyboard.press("Escape");
   await expect(tags).toHaveValue("");
+  await expect(panel.getByRole("listbox")).not.toBeVisible();
   await expect(panel).toBeVisible();
-  // Layer 3 — the (re-opened browse list, then the) field closes; + Tag holds focus.
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(tags).toHaveCount(0, { timeout: 200 });
-  }).toPass({ intervals: [0] });
+  // Layer 2 — the field closes; + Tag holds focus.
+  await page.keyboard.press("Escape");
+  await expect(tags).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeFocused();
   await expect(panel).toBeVisible();
-  // Layer 4 — the panel closes through the guarded save.
+  // Layer 3 — the panel closes through the guarded save.
   await page.keyboard.press("Escape");
   await expect(panel).not.toBeVisible();
 });
@@ -284,9 +345,15 @@ test("failed Escape retains writing; Retry saves and closes the whole panel", as
 test("drawer entry restores its action and deletion focuses the neighboring item", async ({
   page,
 }) => {
+  await page.setViewportSize(SHEET_VIEWPORT);
   await create(page);
   await noteTextarea(page).fill("First note");
   await highlightControls(page).getByRole("button", { name: "Done" }).click();
+  // Done saves, then closes, then returns focus to the passage. Until then
+  // the panel is modal and N belongs to it (issue #281): a script can select
+  // text behind the panel, a reader cannot.
+  await expect(highlightControls(page)).not.toBeVisible();
+  await expect(page.locator("mark.highlight").first()).toBeFocused();
   const block = await findFirstBlockWithText(page, 48);
   await selectRangeInBlock(page, block, 24, 42);
   await page.keyboard.press("n");
@@ -294,9 +361,9 @@ test("drawer entry restores its action and deletion focuses the neighboring item
   await highlightControls(page).getByRole("button", { name: "Done" }).click();
   await drawerTrigger(page).click();
   const drawer = page.locator("dialog.annotations-drawer");
-  const edit = drawer.locator(".drawer-item").first().getByRole("button", { name: "Edit note" });
+  const edit = drawer.locator(".drawer-item").first().locator(".hn-open");
   await edit.click();
-  await expect(noteTextarea(page)).toBeFocused();
+  await expect(highlightControls(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(edit).toBeFocused();
   await edit.click();

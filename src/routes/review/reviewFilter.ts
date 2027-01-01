@@ -64,8 +64,9 @@
 //     rendering plans (10-02) render it as React text children — never raw
 //     HTML (react/no-danger + lint:no-danger enforced repo-wide).
 import { resolveQuoteSelectorInText } from "../../annotations/resolution";
+import { quoteText } from "../../annotations/skips";
 import { isHiddenByCorrections } from "../../content/corrections/engine";
-import { wordsUnchanged } from "../../annotations/storedHighlight";
+import { exactMatchOnly } from "../../annotations/storedHighlight";
 import { articleGraphemeIndex, shareGraphemeIndex } from "../../content/normalizeText";
 import { articleContentKey } from "../../content/textLengthMemo";
 import { isCorrectedArticle, textStamp } from "../../content/sameText";
@@ -192,6 +193,32 @@ export function derivationRowCount(derivation: ReviewDerivation): number {
   return rows;
 }
 
+/**
+ * The first `limit` rows of a derivation, in display order — whole sections
+ * while they fit, then the first rows of the section the limit falls in,
+ * then the orphan tail. The Notebook draws this (the "Show more" batch);
+ * counts and status copy keep reading the full derivation. A section that
+ * fits whole keeps its own object, so its memoized rendering is reused
+ * when the limit grows.
+ */
+export function limitDerivation(derivation: ReviewDerivation, limit: number): ReviewDerivation {
+  if (derivationRowCount(derivation) <= limit) return derivation;
+  let left = limit;
+  const sections: ReviewSection[] = [];
+  for (const section of derivation.sections) {
+    if (left <= 0) break;
+    if (section.entries.length <= left) {
+      sections.push(section);
+      left -= section.entries.length;
+    } else {
+      sections.push({ ...section, entries: section.entries.slice(0, left) });
+      left = 0;
+    }
+  }
+  const orphanEntries = left > 0 ? derivation.orphanEntries.slice(0, left) : [];
+  return { sections, orphanEntries };
+}
+
 // ── Row vocabularies (the derivation's own sort/search voices) ───────────────
 
 /** The entry's creation instant — the date-sort key for BOTH kinds. */
@@ -205,7 +232,7 @@ export function entryCreatedAt(entry: ReviewEntry): string {
  * article notes. Rendered text only — never markup (T-10-01b). */
 function entryHaystack(entry: ReviewEntry): string {
   if (entry.kind === "highlight") {
-    return [entry.highlight.quote.exact, entry.note?.text ?? "", ...(entry.highlight.tags ?? [])]
+    return [quoteText(entry.highlight), entry.note?.text ?? "", ...(entry.highlight.tags ?? [])]
       .join(" ")
       .toLowerCase();
   }
@@ -308,6 +335,25 @@ export function classifyReviewEntries(
  * status). */
 export type ClassificationProgress = () => ClassifiedReview;
 
+/** The rows to resolve first (classifyReviewEntriesInSteps' `firstRows`). */
+export interface FirstRows {
+  readonly pick: (provisional: ClassifiedReview) => readonly string[] | null;
+  readonly onResolved: () => void;
+}
+
+/**
+ * The ids of the highlights among a derivation's first `count` rows, in row
+ * order — the rows a freshly opened list draws first.
+ */
+export function leadingHighlightIds(derivation: ReviewDerivation, count: number): string[] {
+  const ids: string[] = [];
+  const shown = limitDerivation(derivation, count);
+  for (const entry of [...shown.sections.flatMap((s) => s.entries), ...shown.orphanEntries]) {
+    if (entry.kind === "highlight") ids.push(entry.highlight.id);
+  }
+  return ids;
+}
+
 // ── Reuse across loads (issue #102 review: "a fresh, never-stale row") ──────
 // A snapshot load re-reads every row from IndexedDB as a new object, and
 // every curation commit reloads the snapshot. A highlight's classification
@@ -358,8 +404,8 @@ function metadataOf(article: CanonicalArticle): string {
 
 function anchorKey(h: HighlightRecord): string {
   // Everything classifyHighlight reads of the record: the article it joins,
-  // the quote, the position hint, and its text stamp (wordsUnchanged).
-  return JSON.stringify([h.articleId, h.quote, h.position, textStamp(h)]);
+  // the quote, the position hint, and its text stamp (exactMatchOnly).
+  return JSON.stringify([h.articleId, h.quote, h.position, textStamp(h), h.skips]);
 }
 
 const sameRecord = (a: object | undefined, b: object | undefined): boolean =>
@@ -372,7 +418,7 @@ function classifyHighlight(
 ): { status: ConfidenceValue; resolvedPosition?: TextPositionSelector } {
   // Spec #68 — the reader's rule (src/annotations/storedHighlight.ts):
   // never re-attached by the loose fallback across a corrected boundary.
-  const exactOnly = wordsUnchanged(article, highlight);
+  const exactOnly = exactMatchOnly(article, highlight);
   const resolved = resolveQuoteSelectorInText(
     articleGraphemeIndex(article).clusters,
     highlight.quote,
@@ -418,6 +464,14 @@ function highlightEntry(
  * reload reuse every unchanged row's result (see "Reuse across loads"
  * above); the finished value is identical (deep-equal) to classifying from
  * scratch.
+ *
+ * `firstRows` — the rows the reader will see first. `pick` receives a
+ * provisional classification (every row present; rows still to resolve
+ * carry a placeholder status — it never leaves this function) and returns
+ * the highlight ids to resolve first, in order, or null for none. Once those
+ * are resolved — at once, when none needed resolving — `onResolved` runs, so
+ * a caller can show them while the rest resolve. Only the ORDER of the work
+ * changes: the finished value is the same.
  */
 export function* classifyReviewEntriesInSteps(
   freshArticles: readonly CanonicalArticle[],
@@ -425,6 +479,7 @@ export function* classifyReviewEntriesInSteps(
   notes: readonly NoteRecord[],
   articleNotes: readonly ArticleNote[],
   previous?: ClassifiedReview | null,
+  firstRows?: FirstRows,
 ): Generator<ClassificationProgress, ClassifiedReview, void> {
   // Reuse prep: a fresh article equal in text to the previous load's keeps
   // that one's classifications; equal in every field, it IS that article
@@ -507,6 +562,36 @@ export function* classifyReviewEntriesInSteps(
   // #102 — through the shared per-article index (articleGraphemeIndex; the
   // same clusters MemoizedArticleText computed) so the rows' quote display,
   // which verifies against that index, does not segment each article again.
+  // The first rows resolve first: the rest keep their storage order.
+  let firstLeft = 0;
+  const firstIds =
+    firstRows !== undefined && toResolve.length > 0
+      ? firstRows.pick({
+          articles,
+          entries: entries.map(
+            (entry, i) =>
+              entry ??
+              highlightEntry(
+                highlights[i]!,
+                noteByHighlightId.get(highlights[i]!.id),
+                articleById.get(highlights[i]!.articleId),
+                "confident",
+                undefined,
+              ),
+          ),
+        })
+      : null;
+  if (firstIds !== null && firstIds.length > 0) {
+    const rank = new Map(firstIds.map((id, r) => [id, r] as const));
+    const first = toResolve.filter((i) => rank.has(highlights[i]!.id));
+    first.sort((a, b) => rank.get(highlights[a]!.id)! - rank.get(highlights[b]!.id)!);
+    const rest = toResolve.filter((i) => !rank.has(highlights[i]!.id));
+    toResolve.splice(0, toResolve.length, ...first, ...rest);
+    firstLeft = first.length;
+  }
+  // Null from `pick` means no early showing: onResolved never runs.
+  if (firstLeft === 0 && (firstIds !== null || toResolve.length === 0)) firstRows?.onResolved();
+
   for (const i of toResolve) {
     const highlight = highlights[i]!;
     const article = articleById.get(highlight.articleId)!;
@@ -518,6 +603,7 @@ export function* classifyReviewEntriesInSteps(
       status,
       resolvedPosition,
     );
+    if (firstLeft > 0 && --firstLeft === 0) firstRows?.onResolved();
     yield progress;
   }
 

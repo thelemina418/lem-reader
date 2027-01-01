@@ -80,6 +80,7 @@ const DEFAULT_OVERRIDES: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 };
 
@@ -96,14 +97,16 @@ const KIND_LABELS: Record<ConflictKind, { one: string; other: string }> = {
     other: "articles with different content",
   },
   // Phase 17 17-04 (D17-11) — same id, a different readerTitle/readerAuthor
-  // (incl. one-side-only).
+  // (incl. one-side-only). Issue #220/#221 — books' overrides land in this
+  // kind too, so the label names both.
   "article-metadata-override": {
-    one: "article with a different title or author",
-    other: "articles with a different title or author",
+    one: "article or book with a different title or author",
+    other: "articles or books with a different title or author",
   },
   "highlight-id": { one: "highlight", other: "highlights" },
   "note-id": { one: "note", other: "notes" },
   "article-note-id": { one: "article note", other: "article notes" }, // issue #211
+  "bookmark-id": { one: "bookmark", other: "bookmarks" },
   location: { one: "reading position", other: "reading positions" },
 };
 
@@ -112,7 +115,12 @@ const KIND_LABELS: Record<ConflictKind, { one: string; other: string }> = {
  * option is not offered there (per Plan 09-03 semantics). Issue #211 adds
  * article notes to the id kinds — a minted row id holds both, the article
  * association riding unchanged. */
-const KEEP_BOTH_KINDS: readonly ConflictKind[] = ["highlight-id", "note-id", "article-note-id"];
+const KEEP_BOTH_KINDS: readonly ConflictKind[] = [
+  "highlight-id",
+  "note-id",
+  "article-note-id",
+  "bookmark-id",
+];
 
 /** Plain-word select labels for each PerKindOverride choice. */
 const OVERRIDE_LABELS: Record<PerKindOverride, string> = {
@@ -142,8 +150,10 @@ function summarySentence(preview: ImportPreviewData): string {
     `${part(preview.incoming.highlights, preview.added.highlights, "highlight", "highlights")}, ` +
     `${part(preview.incoming.notes, preview.added.notes, "note", "notes")}, ` +
     `${part(preview.incoming.articleNotes, preview.added.articleNotes, "article note", "article notes")}, ` +
+    // Older backups have none; the sentence stays as short as it can.
+    `${preview.incoming.bookmarks > 0 ? `${part(preview.incoming.bookmarks, preview.added.bookmarks, "bookmark", "bookmarks")}, ` : ""}` +
     `${part(preview.incoming.locations, preview.added.locations, "reading position", "reading positions")}, and ` +
-    `${part(preview.incoming.collections, preview.added.collections, "collection", "collections")}.`
+    `${part(preview.incoming.collections, preview.added.collections, "list", "lists")}.`
   );
 }
 
@@ -362,6 +372,12 @@ export function ImportPreviewDialog({
                                   <span className="import-preview-metadata-incoming">
                                     {d.incomingName}
                                   </span>
+                                  {d.coverDiffers === true && (
+                                    <span className="import-preview-metadata-cover">
+                                      {" "}
+                                      (a different cover)
+                                    </span>
+                                  )}
                                 </span>
                                 <select
                                   aria-label={`Import choice for ${d.localName}`}
@@ -405,7 +421,7 @@ export function ImportPreviewDialog({
                   aria-controls="import-preview-collections-list"
                   onClick={() => setCollectionsExpanded(!collectionsExpanded)}
                 >
-                  {collectionsExpanded ? "Hide collections" : "Show collections"}
+                  {collectionsExpanded ? "Hide lists" : "Show lists"}
                 </button>
                 {collectionsExpanded && (
                   <ul
@@ -450,6 +466,7 @@ export function ImportPreviewDialog({
               preview.fixtureBackedHighlights > 0 ||
               preview.danglingAssetArticles > 0 ||
               preview.detachedArticleNotes > 0 ||
+              preview.detachedBookmarks > 0 ||
               preview.unverifiedLocations > 0 ||
               preview.unresolvedCollections > 0 ||
               preview.conflictingCollections > 0 ||
@@ -479,6 +496,13 @@ export function ImportPreviewDialog({
                       : `${preview.detachedArticleNotes} article notes will be skipped because their articles aren't available.`}
                   </li>
                 )}
+                {preview.detachedBookmarks > 0 && (
+                  <li>
+                    {preview.detachedBookmarks === 1
+                      ? "1 bookmark will be skipped because its article isn't available."
+                      : `${preview.detachedBookmarks} bookmarks will be skipped because their articles aren't available.`}
+                  </li>
+                )}
                 {preview.unverifiedLocations > 0 && (
                   <li>
                     {/* Issue #144: a position whose text the bundle can't
@@ -499,8 +523,8 @@ export function ImportPreviewDialog({
                      * is never replaced by invalid data. No choice row: the
                      * #249 conflict workflow owns reader decisions. */}
                     {preview.unresolvedCollections === 1
-                      ? "1 collection will be skipped because one of its readings isn't available or its entries aren't valid."
-                      : `${preview.unresolvedCollections} collections will be skipped because their readings aren't available or their entries aren't valid.`}
+                      ? "1 list will be skipped because one of its readings isn't available or its entries aren't valid."
+                      : `${preview.unresolvedCollections} lists will be skipped because their readings aren't available or their entries aren't valid.`}
                   </li>
                 )}
                 {preview.conflictingCollections > 0 && (
@@ -510,8 +534,8 @@ export function ImportPreviewDialog({
                      * the rows above; never a silent overwrite, never an
                      * order merge, never a quiet entry drop. */}
                     {preview.conflictingCollections === 1
-                      ? "1 collection in the bundle differs from your matching collection — you'll choose for it."
-                      : `${preview.conflictingCollections} collections in the bundle differ from your matching collections — you'll choose for each.`}
+                      ? "1 list in the bundle differs from your matching list — you'll choose for it."
+                      : `${preview.conflictingCollections} lists in the bundle differ from your matching lists — you'll choose for each.`}
                   </li>
                 )}
                 {preview.corrections.notApplied > 0 && (

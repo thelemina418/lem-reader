@@ -28,6 +28,7 @@ import { dexieLibrarySource } from "../ingestion/LibrarySource";
 import { loadAllHighlights } from "../persistence/highlightsStore";
 import { loadAllNotes } from "../persistence/notesStore";
 import { loadAllArticleNotes } from "../persistence/articleNotesStore";
+import { loadAllBookmarks } from "../persistence/bookmarksStore";
 import { loadAllLocations } from "../persistence/locationStore";
 import { loadAllReadingSessions } from "../persistence/readingSessionsStore";
 import { loadAllSubscriptions } from "../persistence/subscriptionsStore";
@@ -37,6 +38,7 @@ import { loadAllCompletions } from "../persistence/completionsStore";
 import { loadAllCorrections } from "../persistence/correctionsStore";
 import { applyCorrections } from "../content/corrections/engine";
 import { db } from "../persistence/db";
+import { sourceFingerprintOf } from "../persistence/keptFilesStore";
 import { normalizeFeedUrl } from "../discover/feedUrl";
 import { bundledFixtures } from "../fixtures";
 import {
@@ -49,9 +51,14 @@ import { validateWorkStructure } from "../content/structure";
 import { resolveQuoteSelectorInText } from "../annotations/resolution";
 import { completionTargetKey } from "../content/completion";
 import { resolveBookChapterTarget, resolveWorkChapterTarget } from "../content/chapterTargets";
-import { effectiveTitle } from "../ingestion/library/effectiveMetadata";
+import {
+  bookCoverAssetIds,
+  effectiveBookTitle,
+  effectiveTitle,
+} from "../ingestion/library/effectiveMetadata";
 import type {
   ArticleNote,
+  BookmarkRecord,
   Book,
   CanonicalArticle,
   Collection,
@@ -60,6 +67,7 @@ import type {
   Correction,
   CorrectionsRecord,
   HighlightRecord,
+  LibraryName,
   LocationRecord,
   NoteRecord,
   ReaderSettings,
@@ -86,6 +94,35 @@ export interface ValidatedImportAsset {
   contentType: AssetExportMeta["contentType"];
   byteLength: number;
   bytes: Uint8Array<ArrayBuffer>;
+}
+
+/**
+ * ValidatedImportKeptFile — issue #234 (ADR 0027): one kept PDF whose zip
+ * entry validateBundle verified (byteLength, sha256 and the source
+ * fingerprint recomputed from the bytes). Declared on the consumer side,
+ * like ValidatedImportAsset.
+ */
+export interface ValidatedImportKeptFile {
+  ownerId: string;
+  fingerprint: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+/** Issue #234 — a reader choice is gained on import, never lost: a written
+ * row whose incoming side has Printed pages off keeps the local row's
+ * choice (and so its kept file). */
+function withLocalPrintedPages<T extends { printedPages?: true; lastView?: "printed-pages" }>(
+  written: T,
+  local: T,
+): T {
+  if (written.printedPages === true || local.printedPages !== true) return written;
+  return {
+    ...written,
+    printedPages: true,
+    ...(local.lastView !== undefined && written.lastView === undefined
+      ? { lastView: local.lastView }
+      : {}),
+  };
 }
 
 /**
@@ -273,6 +310,7 @@ export type ConflictKind =
   | "article-metadata-override" // same id, readerTitle/readerAuthor differ — incl. one-side-only (Phase 17 17-04 — D17-11)
   | "highlight-id" // incoming highlight id exists locally
   | "note-id" // incoming note id exists locally
+  | "bookmark-id" // incoming bookmark id exists locally (the article-note-id semantics)
   | "article-note-id" // incoming article-note id exists locally (issue #211 — the note-id semantics on the article-note namespace)
   | "location"; // incoming [articleId+revision] exists locally (savedAt LWW under overwrite)
 
@@ -310,6 +348,9 @@ export interface MetadataConflictDetail {
   incomingReaderAuthor?: string;
   localName: string;
   incomingName: string;
+  /** A book whose reader-chosen covers differ between the two sides (the
+   * names may be the same). */
+  coverDiffers?: true;
 }
 
 /** One per-collection conflict detail (issue #249 — the
@@ -361,6 +402,7 @@ export interface ImportPreviewData {
     highlights: number;
     notes: number;
     articleNotes: number;
+    bookmarks: number;
     locations: number;
     collections: number;
   };
@@ -370,6 +412,7 @@ export interface ImportPreviewData {
     highlights: number;
     notes: number;
     articleNotes: number;
+    bookmarks: number;
     locations: number;
     collections: number;
   };
@@ -384,6 +427,8 @@ export interface ImportPreviewData {
   applyPreferencesDefault: boolean;
   danglingAssetArticles: number;
   detachedArticleNotes: number;
+  /** Incoming bookmarks skipped the same way: their reading is nowhere. */
+  detachedBookmarks: number;
   /** Issue #248 — incoming collections the boundary gate will REFUSE
    * because an entry target is missing/invalid against the winning
    * post-import library, or the arrangement itself is corrupt (duplicate
@@ -452,8 +497,19 @@ export interface ResolvedImportPlan {
    * the row unchanged — never a synthesized highlight or passage
    * selector. */
   articleNotesToWrite: ArticleNote[];
+  /** Bookmarks, under the article notes' two gates. */
+  bookmarksToWrite: BookmarkRecord[];
   locationsToWrite: LocationRecord[];
   assetsToWrite: ValidatedImportAsset[];
+  /** Issue #234 (ADR 0027) — the kept PDFs that follow their owner: the
+   * file of a WRITTEN article or book with Printed pages on, or of a local
+   * one the import turns them on for (printedPagesAdopted), and only when
+   * its fingerprint is that owner's saved source fingerprint. */
+  keptFilesToWrite: ValidatedImportKeptFile[];
+  /** Issue #234 — local articles and books the plan does not otherwise
+   * write whose incoming twin (same source) had Printed pages on: the flag
+   * is adopted with the kept file (a choice is gained, never lost). */
+  printedPagesAdopted: { articleIds: string[]; bookIds: string[] };
   /** Issue #37 — the incoming session rows that MERGE into the receiving
    * history: every bundle session whose per-visit uuid has NO local row.
    * A uuid already present locally keeps the LOCAL row (no duplication, no
@@ -529,6 +585,10 @@ export interface ResolvedImportPlan {
   preferences?: ReaderSettings;
   applyPreferences: boolean;
   starterRemoved?: boolean;
+  /** Issue #243 — the bundle's Library name (absent when the exporting
+   * library was unnamed, or on v1..v17 bundles). applyImport writes it only
+   * into a library with no name of its own. */
+  libraryName?: LibraryName;
   idRewrites: Map<string, string>;
   skipped: {
     books: number;
@@ -536,12 +596,36 @@ export interface ResolvedImportPlan {
     highlights: number;
     notes: number;
     articleNotes: number;
+    bookmarks: number;
     locations: number;
     collections: number;
   };
 }
 
 // ── Shared helpers ───────────────────────────────────────────────────────────
+
+/** Issue #259 — the later of two completion rows' Mark unread stamps
+ * (ISO-8601 strings compare chronologically), or undefined when neither has
+ * one. */
+function laterUnreadStamp(
+  a: CompletionRecord,
+  b: CompletionRecord | undefined,
+): string | undefined {
+  const x = a.markedUnreadAt;
+  const y = b?.markedUnreadAt;
+  if (x === undefined) return y;
+  if (y === undefined) return x;
+  return x > y ? x : y;
+}
+
+/** `winner` carrying the later of its own and `other`'s Mark unread stamp. */
+function withLaterUnreadStamp(
+  winner: CompletionRecord,
+  other: CompletionRecord | undefined,
+): CompletionRecord {
+  const markedUnreadAt = laterUnreadStamp(winner, other);
+  return markedUnreadAt === winner.markedUnreadAt ? winner : { ...winner, markedUnreadAt };
+}
 
 /** Deterministic string form of the location compound key [articleId+revision]
  * (D-06) — array keys are awkward as Map keys; this keeps one canonical form. */
@@ -599,6 +683,44 @@ export function metadataDiffers(a: CanonicalArticle, local: CanonicalArticle): b
     a.readerPublishedAt !== local.readerPublishedAt ||
     a.readerSourceUrl !== local.readerSourceUrl
   );
+}
+
+/**
+ * bookMetadataDiffers (issue #220): the metadataDiffers rule on a Book's
+ * reader-override keys (readerTitle, readerAuthor, readerPublishedAt) —
+ * strict inequality, so a one-side-only override counts as differing and
+ * an identical-hash book with a different name is an explicit
+ * article-metadata-override conflict, never a silent no-op.
+ */
+export function bookMetadataDiffers(b: Book, local: Book): boolean {
+  return (
+    b.readerTitle !== local.readerTitle ||
+    b.readerAuthor !== local.readerAuthor ||
+    b.readerPublishedAt !== local.readerPublishedAt ||
+    b.readerCoverAssetId !== local.readerCoverAssetId
+  );
+}
+
+/** The override keys of `from` laid over `onto`: present keys copied, absent
+ * keys REMOVED (a key-less side means "no override" — never an `undefined`
+ * key left on the row). */
+function withBookOverridesOf(onto: Book, from: Book): Book {
+  const {
+    readerTitle: _t,
+    readerAuthor: _a,
+    readerPublishedAt: _p,
+    readerCoverAssetId: _c,
+    ...rest
+  } = onto;
+  return {
+    ...rest,
+    ...(from.readerTitle !== undefined ? { readerTitle: from.readerTitle } : {}),
+    ...(from.readerAuthor !== undefined ? { readerAuthor: from.readerAuthor } : {}),
+    ...(from.readerPublishedAt !== undefined ? { readerPublishedAt: from.readerPublishedAt } : {}),
+    ...(from.readerCoverAssetId !== undefined
+      ? { readerCoverAssetId: from.readerCoverAssetId }
+      : {}),
+  };
 }
 
 type ArticleLookupEntry = {
@@ -710,6 +832,7 @@ export async function detectImportPreview(
     localHighlights,
     localNotes,
     localArticleNotes,
+    localBookmarks,
     localLocations,
     localBooksResult,
     localCollectionsResult,
@@ -718,6 +841,7 @@ export async function detectImportPreview(
     loadAllHighlights(),
     loadAllNotes(),
     loadAllArticleNotes(),
+    loadAllBookmarks(),
     loadAllLocations(),
     listBooks(),
     // Issue #248 — the Zod-validated collection seam (a !ok read classifies
@@ -734,6 +858,7 @@ export async function detectImportPreview(
   const localHighlightIds = new Set(localHighlights.map((h) => h.id));
   const localNoteIds = new Set(localNotes.map((n) => n.id));
   const localArticleNoteIds = new Set(localArticleNotes.map((n) => n.id));
+  const localBookmarkIds = new Set(localBookmarks.map((b) => b.id));
   const localLocationByKey = new Map(localLocations.map((l) => [locationKey(l), l]));
 
   // ── Conflict classification (PK comparisons only) ──
@@ -745,6 +870,7 @@ export async function detectImportPreview(
   const highlightIdConflicts: string[] = [];
   const noteIdConflicts: string[] = [];
   const articleNoteIdConflicts: string[] = [];
+  const bookmarkIdConflicts: string[] = [];
   const locationConflicts: string[] = [];
   const added = {
     books: 0,
@@ -752,6 +878,7 @@ export async function detectImportPreview(
     highlights: 0,
     notes: 0,
     articleNotes: 0,
+    bookmarks: 0,
     locations: 0,
     collections: 0,
   };
@@ -768,9 +895,27 @@ export async function detectImportPreview(
       added.books++;
     } else if (b.originalFileHash !== local.originalFileHash) {
       bookConflicts.push(b.id);
+    } else if (bookMetadataDiffers(b, local)) {
+      // Issue #220 — the same book under a different reader-given name: the
+      // article metadata-override conflict, one per-item choice row (the
+      // D17-11 rule; keep-mine by default).
+      metadataConflicts.push(b.id);
+      metadataConflictDetails.push({
+        id: b.id,
+        localName: effectiveBookTitle(local),
+        incomingName: effectiveBookTitle(b),
+        ...(local.readerTitle !== undefined ? { localReaderTitle: local.readerTitle } : {}),
+        ...(b.readerTitle !== undefined ? { incomingReaderTitle: b.readerTitle } : {}),
+        ...(local.readerAuthor !== undefined ? { localReaderAuthor: local.readerAuthor } : {}),
+        ...(b.readerAuthor !== undefined ? { incomingReaderAuthor: b.readerAuthor } : {}),
+        ...(b.readerCoverAssetId !== local.readerCoverAssetId
+          ? { coverDiffers: true as const }
+          : {}),
+      });
     }
-    // else: identical-hash duplicate book — no decision for the reader to
-    // make: not a conflict, not added (a calm no-op).
+    // else: identical-hash duplicate book (override state included) — no
+    // decision for the reader to make: not a conflict, not added (a calm
+    // no-op).
   }
 
   // ── Phase 20 (20-05): the no-broken-refs gate's skip set. A dangling
@@ -839,6 +984,12 @@ export async function detectImportPreview(
     if (!resolvableInPreview.has(n.articleId)) continue; // detached — the warning owns it
     if (localArticleNoteIds.has(n.id)) articleNoteIdConflicts.push(n.id);
     else added.articleNotes++;
+  }
+  let detachedBookmarks = 0;
+  for (const b of bundle.bookmarks ?? []) {
+    if (!resolvableInPreview.has(b.articleId)) detachedBookmarks++;
+    else if (localBookmarkIds.has(b.id)) bookmarkIdConflicts.push(b.id);
+    else added.bookmarks++;
   }
   const detachedArticleNotes = (bundle.articleNotes ?? []).filter(
     (n) => !resolvableInPreview.has(n.articleId),
@@ -960,6 +1111,7 @@ export async function detectImportPreview(
     summarize("highlight-id", highlightIdConflicts),
     summarize("note-id", noteIdConflicts),
     summarize("article-note-id", articleNoteIdConflicts),
+    summarize("bookmark-id", bookmarkIdConflicts),
     summarize("location", locationConflicts),
   ]) {
     if (summary) conflicts.push(summary);
@@ -1011,6 +1163,7 @@ export async function detectImportPreview(
       highlights: bundle.highlights.length,
       notes: bundle.notes.length,
       articleNotes: (bundle.articleNotes ?? []).length,
+      bookmarks: (bundle.bookmarks ?? []).length,
       locations: bundle.locations.length,
       collections: (bundle.collections ?? []).length,
     },
@@ -1022,6 +1175,7 @@ export async function detectImportPreview(
     applyPreferencesDefault,
     danglingAssetArticles: dangling.size,
     detachedArticleNotes,
+    detachedBookmarks,
     unresolvedCollections,
     conflictingCollections,
     collectionConflicts,
@@ -1123,16 +1277,22 @@ function mergeOnWin(
   // row (no `addedAt: undefined` key is ever introduced).
   const addedAt = incoming.addedAt ?? local.addedAt;
   if (takeIncoming(incoming.id)) {
-    return addedAt !== undefined ? { ...incoming, addedAt } : incoming;
+    return withLocalPrintedPages(
+      addedAt !== undefined ? { ...incoming, addedAt } : incoming,
+      local,
+    );
   }
-  return {
-    ...incoming,
-    ...(addedAt !== undefined ? { addedAt } : {}),
-    readerTitle: local.readerTitle,
-    readerAuthor: local.readerAuthor,
-    readerPublishedAt: local.readerPublishedAt,
-    readerSourceUrl: local.readerSourceUrl,
-  };
+  return withLocalPrintedPages(
+    {
+      ...incoming,
+      ...(addedAt !== undefined ? { addedAt } : {}),
+      readerTitle: local.readerTitle,
+      readerAuthor: local.readerAuthor,
+      readerPublishedAt: local.readerPublishedAt,
+      readerSourceUrl: local.readerSourceUrl,
+    },
+    local,
+  );
 }
 
 /**
@@ -1225,6 +1385,7 @@ export async function resolveImportPlan(
   applyPreferences: boolean,
   itemChoices?: ImportItemChoices,
   importAssets: readonly ValidatedImportAsset[] = [],
+  importKeptFiles: readonly ValidatedImportKeptFile[] = [],
 ): Promise<ResolvedImportPlan> {
   // Same loaders as detectImportPreview — the write-free re-read — plus
   // the local session-id set (issue #37; the preview carries no session
@@ -1236,6 +1397,7 @@ export async function resolveImportPlan(
     localHighlights,
     localNotes,
     localArticleNotes,
+    localBookmarks,
     localLocations,
     localBooksResult,
     localSessions,
@@ -1247,6 +1409,7 @@ export async function resolveImportPlan(
     loadAllHighlights(),
     loadAllNotes(),
     loadAllArticleNotes(),
+    loadAllBookmarks(),
     loadAllLocations(),
     listBooks(),
     loadAllReadingSessions(),
@@ -1267,6 +1430,7 @@ export async function resolveImportPlan(
   const localHighlightIds = new Set(localHighlights.map((h) => h.id));
   const localNoteIds = new Set(localNotes.map((n) => n.id));
   const localArticleNoteIds = new Set(localArticleNotes.map((n) => n.id));
+  const localBookmarkIds = new Set(localBookmarks.map((b) => b.id));
   const localLocationByKey = new Map(localLocations.map((l) => [locationKey(l), l]));
   const localSessionIds = new Set(localSessions.map((s) => s.id));
   // Issue #121 — local subscriptions keyed by normalized feedUrl (defensive
@@ -1287,8 +1451,11 @@ export async function resolveImportPlan(
     highlightsToWrite: [],
     notesToWrite: [],
     articleNotesToWrite: [],
+    bookmarksToWrite: [],
     locationsToWrite: [],
     assetsToWrite: [],
+    keptFilesToWrite: [],
+    printedPagesAdopted: { articleIds: [], bookIds: [] },
     sessionsToWrite: [],
     subscriptionsToWrite: [],
     collectionsToWrite: [],
@@ -1300,6 +1467,7 @@ export async function resolveImportPlan(
     correctionsSetAside: 0,
     applyPreferences,
     starterRemoved: bundle.starterRemoved,
+    ...(bundle.libraryName !== undefined ? { libraryName: bundle.libraryName } : {}),
     idRewrites: new Map<string, string>(),
     skipped: {
       books: 0,
@@ -1307,6 +1475,7 @@ export async function resolveImportPlan(
       highlights: 0,
       notes: 0,
       articleNotes: 0,
+      bookmarks: 0,
       locations: 0,
       collections: 0,
     },
@@ -1315,29 +1484,63 @@ export async function resolveImportPlan(
     plan.preferences = bundle.preferences;
   }
 
-  // ── Books: same-id different-hash conflict / overwrite / no-op duplicate ──
+  // The metadata take-incoming predicate: the per-item "Use imported" choice
+  // (D17-11) OR the per-kind overwrite as the honest bulk take-incoming.
+  // Shared by books (issue #220) and articles — one rule for both.
+  const metadataTakeIncoming = itemChoices?.metadataTakeIncoming ?? EMPTY_ITEM_CHOICE_SET;
+  const takeIncomingMetadata = (id: string): boolean =>
+    overrides["article-metadata-override"] === "overwrite" || metadataTakeIncoming.has(id);
+
+  // ── Books: same-id different-hash conflict / overwrite / metadata choice /
+  //    no-op duplicate — with the articles' merge-on-win override rule ──
   for (const b of bundle.books ?? []) {
     const local = localBookById.get(b.id);
     if (!local) {
-      plan.booksToWrite.push(b); // new — always written
-    } else if (b.originalFileHash !== local.originalFileHash) {
+      plan.booksToWrite.push(b); // new — always written (overrides ride)
+      continue;
+    }
+    if (b.originalFileHash !== local.originalFileHash) {
       if (overrides["book"] === "overwrite") {
-        plan.booksToWrite.push(b); // incoming wins (same id — put over the local row)
+        // Incoming wins (same id — put over the local row); the reader's
+        // LOCAL name survives unless take-incoming (D17-10 merge-on-win,
+        // issue #220).
+        plan.booksToWrite.push(
+          withLocalPrintedPages(
+            takeIncomingMetadata(b.id) ? b : withBookOverridesOf(b, local),
+            local,
+          ),
+        );
       } else {
         plan.skipped.books++; // skip | keep-both (behaves as skip — no minted book ids)
       }
-    } else {
-      plan.skipped.books++; // identical-hash duplicate — calm no-op
+      continue;
     }
+    let row: Book = local;
+    let changed = false;
+    if (
+      b.coverAssetId !== undefined &&
+      local.coverAssetId === undefined &&
+      importAssets.some((a) => a.articleId === b.id && a.assetId === b.coverAssetId)
+    ) {
+      // Issue #207 — the same book, reprocessed on another device to gain
+      // its cover: adopt the cover (and only the cover); every local field
+      // stays as this device has it.
+      row = { ...row, coverAssetId: b.coverAssetId };
+      changed = true;
+    }
+    if (bookMetadataDiffers(b, local) && takeIncomingMetadata(b.id)) {
+      // Issue #220 — a metadata-only book conflict resolved take-incoming:
+      // the incoming overrides replace the local ones (a key-less incoming
+      // side removes the local override — the explicit reader choice).
+      row = withBookOverridesOf(row, b);
+      changed = true;
+    }
+    if (changed) plan.booksToWrite.push(row);
+    else plan.skipped.books++; // identical duplicate, or a metadata conflict kept local
   }
 
   // ── Articles: keep-higher-revision / content overwrite / metadata choice /
   //    no-op duplicate — with merge-on-win override protection (D17-10) ──
-  // The metadata take-incoming predicate: the per-item "Use imported" choice
-  // (D17-11) OR the per-kind overwrite as the honest bulk take-incoming.
-  const metadataTakeIncoming = itemChoices?.metadataTakeIncoming ?? EMPTY_ITEM_CHOICE_SET;
-  const takeIncomingMetadata = (id: string): boolean =>
-    overrides["article-metadata-override"] === "overwrite" || metadataTakeIncoming.has(id);
   // Phase 20 (20-05): the no-broken-refs gate — re-derived exactly as the
   // preview derived it (the determinism note above covers the window). A
   // dangling article skips BEFORE any conflict classification: no honest
@@ -1479,6 +1682,19 @@ export async function resolveImportPlan(
     }
   }
 
+  // ── Bookmarks: the article notes' two gates on their own id namespace ──
+  for (const b of bundle.bookmarks ?? []) {
+    if (!resolvableAfterImport.has(b.articleId)) {
+      plan.skipped.bookmarks++;
+    } else if (!localBookmarkIds.has(b.id) || overrides["bookmark-id"] === "overwrite") {
+      plan.bookmarksToWrite.push(b);
+    } else if (overrides["bookmark-id"] === "keep-both") {
+      plan.bookmarksToWrite.push({ ...b, id: crypto.randomUUID() });
+    } else {
+      plan.skipped.bookmarks++;
+    }
+  }
+
   // ── Locations: last-write-wins by savedAt under overwrite ──
   // Issue #144 — except that an incoming position saved against a
   // different original than the one this device keeps (a divergent article
@@ -1514,9 +1730,58 @@ export async function resolveImportPlan(
   // assetsToWrite with per-article range-delete + puts inside the SAME
   // puts-only transaction (the 20-03 upsert-replacement discipline).
   const ridingArticleIds = new Set(plan.articlesToWrite.map((a) => a.id));
+  // Issue #207 — a written book's cover rides with it (the asset row is
+  // owned by the book id). Only the covers the written row names attach:
+  // the book's own and the reader's chosen one.
+  const ridingCoverKeys = new Set(
+    plan.booksToWrite.flatMap((b) =>
+      bookCoverAssetIds(b).map((assetId) => `${b.id}\u0000${assetId}`),
+    ),
+  );
   for (const asset of importAssets) {
-    if (ridingArticleIds.has(asset.articleId)) {
+    if (
+      ridingArticleIds.has(asset.articleId) ||
+      ridingCoverKeys.has(`${asset.articleId}\u0000${asset.assetId}`)
+    ) {
       plan.assetsToWrite.push(asset);
+    }
+  }
+
+  // ── Issue #234 (ADR 0027): kept PDFs follow their owner. A written owner
+  // takes its file when Printed pages are on for the written row; a local
+  // owner the plan does not write adopts Printed pages with the file when
+  // its incoming twin (the same source) had them on. Either way the file
+  // must carry the owner's saved source fingerprint — never attached to
+  // text it did not come from. A written owner with them on but no file in
+  // the bundle keeps a local file (applyImport deletes nothing for it), or
+  // arrives without one and says so on this device.
+  if (importKeptFiles.length > 0) {
+    const writtenArticles = new Map(plan.articlesToWrite.map((a) => [a.id, a]));
+    const writtenBooks = new Map(plan.booksToWrite.map((b) => [b.id, b]));
+    const incomingArticles = new Map(bundle.articles.map((a) => [a.id, a]));
+    const incomingBooks = new Map((bundle.books ?? []).map((b) => [b.id, b]));
+    for (const file of importKeptFiles) {
+      const written = writtenArticles.get(file.ownerId) ?? writtenBooks.get(file.ownerId);
+      if (written !== undefined) {
+        if (written.printedPages === true && sourceFingerprintOf(written) === file.fingerprint) {
+          plan.keptFilesToWrite.push(file);
+        }
+        continue;
+      }
+      const incoming = incomingArticles.get(file.ownerId) ?? incomingBooks.get(file.ownerId);
+      const local = localArticleById.get(file.ownerId) ?? localBookById.get(file.ownerId);
+      if (
+        incoming?.printedPages !== true ||
+        local === undefined ||
+        sourceFingerprintOf(local) !== file.fingerprint
+      ) {
+        continue; // no owner here for it — the file drops inertly
+      }
+      plan.keptFilesToWrite.push(file);
+      if (local.printedPages !== true) {
+        if ("originalFileHash" in local) plan.printedPagesAdopted.bookIds.push(local.id);
+        else plan.printedPagesAdopted.articleIds.push(local.id);
+      }
     }
   }
 
@@ -1740,6 +2005,12 @@ export async function resolveImportPlan(
   // unavailable reading rides inertly (the orphan-tolerant session
   // precedent: the assertion happened; the derivation only ever reads rows
   // whose key matches a live target).
+  //
+  // Issue #259 — the Mark unread stamp (markedUnreadAt) merges apart from
+  // the newest-signal rule: the LATER of the two stamps survives either
+  // way. A newer finished/unfinished signal from a device that never saw
+  // the Mark unread must not revive the Time read the reader gave up, and a
+  // Mark unread made elsewhere reaches a local row that is otherwise newer.
   const localCompletionByKey = new Map(localCompletions.map((r) => [r.targetKey, r]));
   const planCompletionKeys = new Set<string>();
   for (const row of bundle.completions ?? []) {
@@ -1747,7 +2018,12 @@ export async function resolveImportPlan(
     if (planCompletionKeys.has(row.targetKey)) continue; // over-determined bundle — first wins
     const local = localCompletionByKey.get(row.targetKey);
     if (local === undefined || row.updatedAt > local.updatedAt) {
-      plan.completionsToWrite.push(row);
+      plan.completionsToWrite.push(withLaterUnreadStamp(row, local));
+      planCompletionKeys.add(row.targetKey);
+    } else if (laterUnreadStamp(row, local) !== local.markedUnreadAt) {
+      // Same-or-older incoming signal — the LOCAL row stands, gaining only
+      // the incoming row's later Mark unread stamp.
+      plan.completionsToWrite.push(withLaterUnreadStamp(local, row));
       planCompletionKeys.add(row.targetKey);
     }
     // else: same-or-older incoming signal — keep the LOCAL row.

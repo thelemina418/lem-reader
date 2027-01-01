@@ -57,39 +57,80 @@ enforces, inside `npm run test` via the always-on `replay.spec.ts`:
    `fingerprint.compare.ts` exit-2 precedent), thresholds present, hashes
    agreeing with the manifest.
 
-### The corpus as derived (2026-12-01)
+### The corpus as derived (2026-12-21)
 
 | File                                         | Class         | Result                                                                                         |
 | -------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
 | `Lunar Meditation -word.pdf`                 | single-column | admitted, agreement 0.94, no flagged page                                                      |
-| `thelemina-resume-latex.pdf`                 | single-column | carried forward from 2026-08-17 (see below)                                                    |
-| `wage-labour-capital-1-col.pdf`              | single-column | carried forward from 2026-08-17 (see below)                                                    |
+| `thelemina-resume-latex.pdf`                 | single-column | admitted, agreement 0.92, no flagged page                                                      |
+| `wage-labour-capital-1-col.pdf`              | single-column | admitted, agreement 0.94, no flagged page                                                      |
 | `TRACE_INSTITUTE_WHITE_PAPER-borderline.pdf` | borderline    | admitted, agreement 0.92, no flagged page                                                      |
 | `T.J.CHISUM HX DATA-scanned.pdf`             | scanned       | refused: `pdf-scanned`                                                                         |
 | `IDOM 50 editorial.pdf`                      | multi-column  | admitted, 4 pages, none out of sequence                                                        |
 | `How to build the organisation - RCI.pdf`    | multi-column  | admitted, 30 pages, none out of sequence                                                       |
 | `SR2 Digital.pdf`                            | multi-column  | admitted, 20 pages, none out of sequence; p1 flagged (cover masthead set over its cover lines) |
 
-**Carried forward.** The résumé and the `wage-labour` book were not present
-when the 2026-12-01 record was derived, so their results are copied from
-the 2026-08-17 record and marked `carriedForwardFrom`. Those numbers came
-from the earlier thresholds; the replay prints them as a warning on every
-run. The next `npm run calibrate:pdf` with the full corpus re-derives them —
-the derive never writes `carriedForwardFrom` itself.
+**Re-derived from the full corpus (#251).** The résumé and the
+`wage-labour` book were carried forward from the 2026-08-17 record until
+this derive, which re-derived both from the corpus. No entry carries
+`carriedForwardFrom` any more. The résumé's page 1 was first flagged
+`no-clean-gutter`. Two entries at one employer put four header rows in
+step (employer beside dates, title beside place), and full-width bullets
+crossed the break between the pairs. `leafChecks` now takes the stepping
+rows in runs that nothing crosses, and judges the longest. When every run
+is shorter than `interleavedRows`, the page stays confident only if the
+text right of the break is right-aligned labels: shorter than
+`labelMaxChars`, flush right within `labelFlushEm`, and ragged left by at
+least `labelRaggedEm`. A column pair whose gutter is crossed every few
+rows is still flagged. The multi-column files' results did not change.
 
 **Labelled, held out of the manifest.** `IDOM 55.pdf` (48-page magazine,
 two to three columns, margin captions, pull quotes — one of the three
-samples issue #120 names) is 15.8 MB, over the 10 MB `PDF_MAX_BYTES`
-import cap: `ingest` refuses it as `pdf-too-large` before reading order is
+samples issue #120 names) is 15.8 MB, over the then 10 MB `PDF_MAX_BYTES`
+import cap (100 MB since ADR 0028, so it can now be derived): `ingest` refuses it as `pdf-too-large` before reading order is
 reached, so the derive cannot record it. Its reading-order labels are
 committed (`ground-truth/IDOM 55.pdf.order.json`) and were checked locally
 through `pdfToBlocks`: no page out of sequence, none flagged. It caught the
 caption-woven-into-column defect the rebuild now handles. It joins the
 manifest if the import cap is raised for it.
 
+## Where the corpus lives
+
+The PDFs are kept, by hand, in `corpus/pdf/` at the root of the **main
+checkout** on two machines:
+
+- **lemcentre**, the shared Linux development box, where agent sessions run
+- **the owner's Mac**
+
+Nowhere else holds them. A fresh clone, CI and the container lane only have
+this directory's README. If a copy goes stale, refresh it from the other
+machine.
+
+**Worktrees don't inherit it.** The directory is gitignored, so a new git
+worktree (a T3 or agent session checkout) starts with only the README, and
+the derive looks for the corpus in the worktree it runs from. To derive from
+a worktree, link the main checkout's PDFs into it first, from the worktree
+root:
+
+```sh
+MAIN="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+for f in "$MAIN"/corpus/pdf/*.pdf; do ln -s "$f" corpus/pdf/; done
+```
+
+The links are gitignored too. Remove them when you are done:
+`find corpus/pdf -type l -delete`. The SHA-256 check in the manifest still
+catches a missing or changed file, so a stale copy fails the derive
+loudly; it never gets recorded.
+
+If `corpus/pdf/` holds only the README and no copy can be reached, don't
+derive. Land the code and its synthetic tests, and say in the PR that the
+evidence refresh is waiting for corpus access. Never hand-edit
+`pdf-evidence.json` or carry results forward by hand.
+
 ## Local derive workflow
 
-1. **Place the corpus.** Put 6–10 real PDFs into `corpus/pdf/` spanning all
+1. **Place the corpus.** Put 6–10 real PDFs into `corpus/pdf/` (see
+   [Where the corpus lives](#where-the-corpus-lives)) spanning all
    four classes (see that directory's README for composition) with varied
    producers (Word, LaTeX, InDesign/print where available).
 2. **Report the classification.** Tell the agent each filename → class (+
@@ -118,6 +159,40 @@ tests/unit/server/pdf-reading-order.spec.ts` stays green (synthetic
    extreme cases must never flip), and re-derive.
 6. **Commit derived evidence only** — manifest, ground truth,
    `pdf-evidence.json`, and any `PDF_THRESHOLDS` change. Never the PDFs.
+
+## Heading levels (issue #190)
+
+Agreement matches kind and prefix, never heading level, so a change to how
+levels are assigned (`server/pdfHeadingTiers.ts`: font tiers → h2, h3, …,
+anchored to the outline where one levels headings) cannot show in
+`pdf-evidence.json`. Its evidence is a before/after report instead:
+
+```sh
+# after: the change under review (from its checkout)
+PDF_HEADING_LEVELS_OUT=/tmp/after.json npm run calibrate:pdf:headings
+# before: the base branch in its own worktree, with this report spec,
+# the corpus and node_modules borrowed from the checkout above
+git worktree add /tmp/keepbook-base origin/main
+cp tests/unit/server/pdf-calibration/heading-levels.spec.ts \
+  /tmp/keepbook-base/tests/unit/server/pdf-calibration/
+rm -rf /tmp/keepbook-base/corpus/pdf
+ln -s "$PWD/corpus/pdf" /tmp/keepbook-base/corpus/pdf
+ln -s "$PWD/node_modules" /tmp/keepbook-base/node_modules
+(cd /tmp/keepbook-base && PDF_HEADING_LEVELS_OUT=/tmp/before.json npm run calibrate:pdf:headings)
+git worktree remove --force /tmp/keepbook-base
+diff /tmp/before.json /tmp/after.json
+```
+
+The report lists the headings of every PDF in `corpus/pdf/` that the
+manifest does not class as scanned — including PDFs outside the manifest,
+since levels need no ground truth — as `h<level> <title>`.
+Paste the diff into the PR. `PDF_HEADING_TIERS` stays outside
+`PDF_THRESHOLDS` because it never changes which blocks are headings.
+
+At the 2026-12-20 replay (issue #190) the books and papers recurred at
+four or fewer heading sizes and the newspaper (`SR2 Digital.pdf`) at
+seven, which set `maxRecurringTiers` at 5: the newspaper's headlines stay
+h2, as before.
 
 ## CI replay contract
 

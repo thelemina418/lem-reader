@@ -1,7 +1,7 @@
 {
   "name": "lem-reader",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "description": "A calm, accessible, local-first reader for web articles and documents.",
   "engines": {
@@ -18,6 +18,7 @@
   "homepage": "https://reader.thelemina.dev/",
   "scripts": {
     "dev": "vite",
+    "build:e2e": "vite build --mode development --minify false --logLevel error --emptyOutDir",
     "build": "node scripts/preflight.mjs && npm run build:api && tsc && vite build",
     "build:api": "node scripts/build-api.mjs",
     "preview": "vite preview",
@@ -32,13 +33,17 @@
     "calibrate": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts calibration.harness && node tests/e2e/calibration/fingerprint.compare.ts",
     "calibrate:rebaseline": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts calibration.harness && node tests/e2e/calibration/fingerprint.compare.ts --write-baseline",
     "calibrate:pdf": "node scripts/preflight.mjs && PDF_CALIBRATION_DERIVE=1 vitest run tests/unit/server/pdf-calibration/derive.spec.ts",
+    "calibrate:pdf:headings": "node scripts/preflight.mjs && PDF_HEADING_LEVELS=1 vitest run tests/unit/server/pdf-calibration/heading-levels.spec.ts",
     "calibrate:epub": "node scripts/preflight.mjs && EPUB_CALIBRATION_DERIVE=1 NODE_OPTIONS=--max-old-space-size=8192 vitest run tests/unit/server/epub-calibration/derive.spec.ts",
-    "perf": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts perf.harness && node tests/e2e/perf/budget.compare.ts",
+    "perf": "node scripts/preflight.mjs && playwright test --config=playwright.perf.config.ts && node tests/e2e/perf/budget.compare.ts",
     "perf:library-nav": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts library-nav.harness --project=chromium # issue #101: reader → library navigation on the heavy-library seed (report-only)",
     "perf:review-panel": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts review-panel.harness --project=chromium # issue #102: Annotations destination open + search keystroke on the heavy-library seed (report-only)",
     "perf:page-turn": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts page-turn.harness --project=chromium # issue #103: page-turn latency on the heavy-library seed (report-only)",
-    "perf:rebaseline": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts perf.harness && node tests/e2e/perf/budget.compare.ts --write-baseline",
-    "lint": "eslint . && node scripts/check-no-danger.js && node scripts/check-pagination-no-default.mjs # eslint + the ING-07 no-dangerouslySetInnerHTML gate + the #255 pagination no-default gate",
+    "perf:selection-start": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts selection-start.harness --project=chromium # issue #177: selection start with the previous toolbar mounted vs closed (report-only)",
+    "perf:toc-panel": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts toc-panel.harness --project=chromium # issue #182: Contents panel open / jump / scroll on a 1,000-entry work (report-only)",
+    "perf:chapter-open-turns": "node scripts/preflight.mjs && playwright test --config=playwright.measurements.config.ts chapter-open-turns.harness --project=chromium # issue #204: open a book chapter, then time the first three turns with no settle wait (report-only)",
+    "perf:rebaseline": "node scripts/preflight.mjs && playwright test --config=playwright.perf.config.ts && node tests/e2e/perf/budget.compare.ts --write-baseline",
+    "lint": "eslint . && node scripts/check-no-danger.js && node scripts/check-pagination-no-default.mjs && node scripts/check-case-collisions.mjs # eslint + the ING-07 no-dangerouslySetInnerHTML gate + the #255 pagination no-default gate + the case-insensitive path gate (macOS runners)",
     "lint:no-danger": "node scripts/check-no-danger.js # rejects dangerouslySetInnerHTML in src/server/functions (ING-07)",
     "typecheck": "tsc",
     "format": "prettier --write .",
@@ -49,12 +54,13 @@
   "dependencies": {
     "@chenglou/pretext": "0.0.8",
     "@mozilla/readability": "0.6.0",
+    "@vercel/blob": "2.9.0",
     "botid": "1.5.13",
     "dexie": "4.4.4",
-    "fast-xml-parser": "5.10.1",
+    "fast-xml-parser": "5.12.2",
     "fflate": "0.8.3",
-    "image-size": "2.0.2",
-    "ip-address": "10.5.0",
+    "image-size": "2.4.0",
+    "ip-address": "10.7.8",
     "is-animated": "2.0.2",
     "isomorphic-dompurify": "3.22.0",
     "jsdom": "30.0.1",
@@ -67,7 +73,7 @@
     "unified": "11.0.5",
     "unpdf": "1.8.1",
     "yaml": "2.9.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",

@@ -20,7 +20,11 @@ export interface HostLoadRecord {
 
 export interface ThresholdConfig {
   schemaVersion: number;
-  thresholds: { loadavg1mMax: number };
+  thresholds: {
+    loadavg1mMax: number;
+    outsideCpuCoresMax?: number | undefined;
+    outsideCpuWindowSeconds?: number | undefined;
+  };
   invalidates: string[];
   host?: { cpus?: number | undefined } | undefined;
   [key: string]: unknown;
@@ -30,10 +34,18 @@ export interface PhaseVerdict {
   phase: string;
   measurement: boolean;
   loadavg1m: number;
+  outsideCpuCoresPeak?: number | undefined;
   contended: boolean;
   invalidates: boolean;
   samples: number;
   sources: string[];
+}
+
+/** One sample-outside-cpu.mjs line; times are epoch milliseconds. */
+export interface OutsideCpuSample {
+  from: number;
+  to: number;
+  outsideCores: number;
 }
 
 export interface ContentionVerdict {
@@ -41,6 +53,8 @@ export interface ContentionVerdict {
   threshold: {
     source: string;
     loadavg1mMax: number;
+    outsideCpuCoresMax?: number | undefined;
+    outsideCpuWindowSeconds?: number | undefined;
     invalidates: string[];
   };
   measurementInvalid: boolean;
@@ -55,10 +69,20 @@ export declare function readRecords(
 
 export declare function readThreshold(path: string): ThresholdConfig;
 
+export declare function readOutsideCpu(path: string): OutsideCpuSample[];
+
+export declare function peakOutsideCores(
+  samples: OutsideCpuSample[],
+  from: number,
+  to: number,
+  windowSeconds: number,
+): number;
+
 export declare function adjudicateContention(
   inputs: Array<{ source: string; record: HostLoadRecord }>,
   threshold: ThresholdConfig,
   thresholdSource?: string,
+  outsideCpu?: OutsideCpuSample[] | null,
 ): ContentionVerdict;
 
 export declare function main(argv?: string[]): number;

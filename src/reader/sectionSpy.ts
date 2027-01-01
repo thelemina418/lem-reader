@@ -9,7 +9,8 @@
 //   - TocPanel (Plan 18-02) passes "h2, h3, h4, h5, h6" and maps the current
 //     heading element's data-block-index to its aria-current entry.
 //
-// Detection mechanics (carried over byte-for-byte from the 02-03 original):
+// Detection mechanics (carried over from the 02-03 original; issue #215
+// moved the sentinel from a fixed 48px to the reading line):
 //   - Primary trigger: IntersectionObserver with a sentinel rootMargin band
 //     just under the header. Pitfall 6 (02-RESEARCH): IO alone is flaky — it
 //     batches callbacks and percentage-based rootMargin misbehaves across
@@ -17,14 +18,20 @@
 //   - Fallback trigger: passive rAF-throttled window scroll listener. Both
 //     triggers feed the same detect() function.
 //   - The rule: the most-recently-passed heading — the LAST heading whose
-//     viewport-relative top has crossed HEADER_PX + 8 (the sentinel line
-//     just under the 48px sticky header) — is "current".
-//   - Notify on CHANGE only (tracked by text), debounced ~250ms, so a scroll
-//     within the same section (or a fast scroll past several headings)
-//     cannot flood the consumer (Pitfall 6 anti-flood).
+//     viewport-relative top has crossed the reading line + 8 (the sentinel
+//     line just under the sticky chrome; issue #215 — readingLinePx, the
+//     line a Contents jump lands its heading on) — is "current".
+//   - Notify on CHANGE only, debounced ~250ms, so a scroll within the same
+//     section (or a fast scroll past several headings) cannot flood the
+//     consumer (Pitfall 6 anti-flood). Change is tracked by heading
+//     IDENTITY — its data-block-index — not its text (issue #181): two
+//     identically named sections are two sections, and entering the 2nd
+//     must notify. A selector match without a block identity (the synthetic
+//     "Page N begins" h2) falls back to its text.
 //   - FULL cleanup: observer disconnect, scroll listener removal, pending
 //     rAF cancel, debounce timer clear — nothing fires after unmount.
 import { useEffect, useRef } from "react";
+import { readingLinePx } from "./restoreLocation";
 
 /** Options for {@link useSectionSpy}. */
 export interface UseSectionSpyOptions {
@@ -41,9 +48,9 @@ export interface UseSectionSpyOptions {
   /**
    * Plan 18-04 (Rule 2 — D18-12's page-turn half was unreachable with the
    * scroll-only rule): the reading geometry. "scrolling" (DEFAULT) keeps the
-   * original most-recently-passed-sentinel rule byte-identical —
+   * original most-recently-passed-sentinel rule —
    * SectionAnnouncer passes nothing and its contract is untouched. On a
-   * PINNED paginated surface nothing ever scrolls past the 48px sentinel
+   * PINNED paginated surface nothing ever scrolls past the sentinel
    * (page fragments sit below the pinned header), so "paginated" derives
    * the current heading from the page instead: the FIRST connected heading
    * on the visible .page-fragment (the section the reader opened onto); a
@@ -80,11 +87,26 @@ export interface UseSectionSpyOptions {
   onNone?: () => void;
 }
 
-/** Approximate header height — sentinel line sits just under the header. */
-const HEADER_PX = 48;
+/**
+ * Set by the reader on the element a Contents jump lands on (ArticleView's
+ * handleTocJump). In paginated reading the spy treats it as the current
+ * section while it is on the visible page (see detectPaginated).
+ */
+export const JUMP_DESTINATION_ATTRIBUTE = "data-jump-destination";
 
 /** Debounce window for the on-change notify (Pitfall 6 — anti-flood). */
 const NOTIFY_DEBOUNCE_MS = 250;
+
+/**
+ * The change-tracking key for a heading (issue #181): its block identity
+ * when it has one — the paginated fragment's heading and the measurement
+ * clone's share it, so a fragment swap onto the same heading is no change —
+ * else its text. Never "" for a non-empty text (that is the none state).
+ */
+function headingKey(heading: HTMLHeadingElement, text: string): string {
+  const idx = heading.dataset.blockIndex;
+  return idx !== undefined && idx !== "" ? `block:${idx}` : `text:${text}`;
+}
 
 /**
  * Watch the article's headings and notify (debounced, on change only) with
@@ -98,7 +120,7 @@ export function useSectionSpy({
   onCurrent,
   onNone,
 }: UseSectionSpyOptions): void {
-  // Ref-tracked current section text so we notify only on CHANGE (Pitfall 6
+  // Ref-tracked current section key so we notify only on CHANGE (Pitfall 6
   // — non-flooding). Refs are stable across renders so the callbacks always
   // see the latest value without re-registering. Persists across article
   // swaps exactly like the original component-level ref did.
@@ -125,8 +147,10 @@ export function useSectionSpy({
      */
     const notify = (current: HTMLHeadingElement) => {
       const text = current.textContent?.trim() ?? "";
-      if (!text || text === currentRef.current) return;
-      currentRef.current = text;
+      if (!text) return;
+      const key = headingKey(current, text);
+      if (key === currentRef.current) return;
+      currentRef.current = key;
       if (timer !== null) {
         window.clearTimeout(timer);
       }
@@ -139,7 +163,7 @@ export function useSectionSpy({
     /**
      * "No heading is current" — only for consumers that asked (onNone), so
      * the announcer's change tracking is untouched. currentRef "" is the
-     * none state (heading texts are non-empty by the notify guard), so a
+     * none state (heading keys are non-empty by the notify guard), so a
      * later return to the same heading notifies again.
      */
     const notifyNone = () => {
@@ -169,6 +193,18 @@ export function useSectionSpy({
       const detectPaginated = () => {
         const fragment = articleEl.querySelector(".page-fragment");
         if (!fragment) return;
+        // A Contents jump's landing (JUMP_DESTINATION_ATTRIBUTE) is the
+        // reader's place on the page it landed on, even when an earlier
+        // section starts higher up the same page: the reader chose it. It
+        // lives on the visible fragment's element, so it leaves with the
+        // page — a turn (or a repagination) returns to the rule below.
+        const jumped = fragment.querySelector<HTMLHeadingElement>(
+          `[${JUMP_DESTINATION_ATTRIBUTE}]`,
+        );
+        if (jumped?.isConnected && jumped.matches(selector)) {
+          notify(jumped);
+          return;
+        }
         const first = Array.from(fragment.querySelectorAll<HTMLHeadingElement>(selector)).find(
           (h) => h.isConnected,
         );
@@ -217,8 +253,15 @@ export function useSectionSpy({
       // .page-fragment is mounted at a time). The observer re-runs detection
       // on every swap — IO cannot (removal callbacks only fire for elements
       // that were intersecting the band).
+      // A jump's landing is marked after the swap settles, so the marking
+      // re-runs detection too.
       const mo = new MutationObserver(detectPaginated);
-      mo.observe(articleEl, { childList: true, subtree: true });
+      mo.observe(articleEl, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: [JUMP_DESTINATION_ATTRIBUTE],
+      });
       return () => {
         mo.disconnect();
         if (timer !== null) {
@@ -228,10 +271,14 @@ export function useSectionSpy({
       };
     }
 
-    // ── SCROLLING geometry — the ORIGINAL rule, byte-identical (the
-    // SectionAnnouncer contract; section-announce.spec.ts must stay green
-    // with zero diff). Snapshot at effect setup, IO + rAF-throttled scroll
-    // fallback, most-recently-passed-heading sentinel. ────────────────────
+    // ── SCROLLING geometry — the ORIGINAL rule (the SectionAnnouncer
+    // contract; section-announce.spec.ts must stay green). Issue #215 moved
+    // only the sentinel line: the reading line under the sticky chrome
+    // instead of a fixed 48px. Snapshot at effect setup, IO + rAF-throttled scroll
+    // fallback, most-recently-passed-heading sentinel. Issue #181 changed
+    // only the change KEY (identity, not text): the announcer's
+    // `Section: {text}.` string for a 2nd identically named section is the
+    // same string, so its live region does not change. ───────────────────
     const headings = Array.from(articleEl.querySelectorAll<HTMLHeadingElement>(selector));
     if (headings.length === 0) return;
 
@@ -242,7 +289,10 @@ export function useSectionSpy({
      * debounced notify.
      */
     const detect = () => {
-      const passed = headings.filter((h) => h.getBoundingClientRect().top < HEADER_PX + 8);
+      // Issue #215: read per pass — the line follows the chrome (Full-page
+      // reading, the ribbon's thickness and placement) without a re-setup.
+      const line = readingLinePx(headings[0]) + 8;
+      const passed = headings.filter((h) => h.getBoundingClientRect().top < line);
       const current = passed.length > 0 ? passed[passed.length - 1] : null;
       const text = current?.textContent?.trim() ?? "";
       if (!current) {
@@ -251,8 +301,8 @@ export function useSectionSpy({
       }
       // Pitfall 6: only notify when the section actually changes. A scroll
       // within the same section produces no notify.
-      if (text && text !== currentRef.current) {
-        currentRef.current = text;
+      if (text && headingKey(current, text) !== currentRef.current) {
+        currentRef.current = headingKey(current, text);
         if (timer !== null) {
           window.clearTimeout(timer);
         }
@@ -268,7 +318,7 @@ export function useSectionSpy({
     // band just under the header (negative top) with a narrow bottom margin
     // so only headings near the top of the viewport are considered "current".
     const obs = new IntersectionObserver(detect, {
-      rootMargin: `-${HEADER_PX}px 0px -60% 0px`,
+      rootMargin: `-${readingLinePx(headings[0])}px 0px -60% 0px`,
       threshold: [0],
     });
     headings.forEach((h) => obs.observe(h));

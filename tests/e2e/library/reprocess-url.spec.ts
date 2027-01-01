@@ -2,10 +2,12 @@
 // the ingest endpoint mocked (the happy-path URL precedent). A reader
 // previews, cancels with nothing changed, meets a calm refusal when the
 // source is unreachable, then applies and keeps their highlight.
+import { openSourceTool } from "../readingDetails";
 import { test, expect } from "@playwright/test";
 import { ArticleSchema } from "../../../src/content/schema";
 import { prepareFreshPage, seedRows, readRow } from "../portability/_portability";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 
 const para = (text: string) => ({ kind: "paragraph", content: [{ text, marks: [] }] });
 const KEPT = "Calm readers keep their place through long arguments, page after page.";
@@ -65,13 +67,15 @@ test("a reader previews, cancels, and applies reprocessing of a URL article", as
       ),
     });
   });
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
+  await gotoThenReload(page, `${BASE}/#/`);
   const openReprocess = async () => {
     await page
-      .getByRole("button", { name: `Edit metadata for ${saved.provenance.title}`, exact: true })
+      .getByRole("button", {
+        name: `Edit reading details for ${saved.provenance.title}`,
+        exact: true,
+      })
       .click();
-    await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
+    await openSourceTool(page, "Reprocess article");
   };
   const previewButton = page.getByRole("button", { name: "Preview reprocessing", exact: true });
 

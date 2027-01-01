@@ -33,6 +33,15 @@ import { StatusRegion } from "../ui/StatusRegion";
 
 export type ReadingMode = "paginated" | "scrolling";
 
+/**
+ * The toggle's STABLE accessible name. State rides aria-pressed alone
+ * (pressed = paginated, not pressed = scrolling): a name that also changed
+ * with the mode ("Reading mode: paginated", pressed) made screen readers
+ * announce the state twice (design critique). The glyph swap stays the
+ * visible secondary cue.
+ */
+export const MODE_TOGGLE_LABEL = "Paginated reading";
+
 interface ModeToggleProps {
   /** Current reading mode — drives aria-pressed + the glyph + the announce copy. */
   mode: ReadingMode;
@@ -92,14 +101,15 @@ export function ModeToggle({
         type="button"
         className="mode-toggle"
         aria-pressed={isPaginated}
-        aria-label={`Reading mode: ${mode}`}
+        aria-label={MODE_TOGGLE_LABEL}
         disabled={disabled}
         onClick={onToggle}
       >
         {/*
           Visible glyph state (forced-colors safety — UI-SPEC §Interaction 15):
           swaps between a single-page icon (paginated) and a continuous-scroll
-          icon (scrolling). aria-hidden because aria-label carries the name.
+          icon (scrolling). aria-hidden because aria-label carries the name
+          and aria-pressed the state.
           viewBox 0 0 24 24 + stroke currentColor mirrors the gear/chevron
           glyph discipline so the three header icons read as one family.
         */}

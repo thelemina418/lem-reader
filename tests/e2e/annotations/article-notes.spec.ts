@@ -7,7 +7,11 @@ import {
   drawerTrigger,
   modeToggle,
   waitForReadingSurface,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
+
+// The sheet: a docked panel stays open across the reloads below.
+test.use({ viewport: SHEET_VIEWPORT });
 
 for (const mode of ["paginated", "scrolling"] as const) {
   test(`${mode}: independent reflections save, retain order, recover empty edits and delete deliberately`, async ({

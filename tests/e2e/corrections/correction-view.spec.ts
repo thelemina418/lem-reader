@@ -24,6 +24,7 @@ import {
   waitForLocationSaved,
 } from "../location-readiness";
 import { BASE } from "../_base";
+import { showCorrectionButton } from "../settings";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readLocationOffset } from "../readaloud/_harness";
 
@@ -41,14 +42,14 @@ function correctionView(page: Page) {
 }
 
 function correctionToggle(page: Page) {
-  return page.getByRole("button", { name: "Correction view" });
+  return page.getByRole("button", { name: "Correct article layout" });
 }
 
 /** The data-block-index of the first block whose box is below the header
  * on the given surface (the reader's "passage in view"). */
 async function topVisibleBlock(page: Page, surfaceSelector: string): Promise<number> {
   return page.evaluate((sel) => {
-    const header = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+    const header = document.querySelector(".reader-bar")?.getBoundingClientRect().bottom ?? 0;
     const blocks = Array.from(
       document.querySelectorAll<HTMLElement>(`${sel} [data-block-index]`),
     ).filter((el) => !el.closest(".article-body-measurement"));
@@ -76,7 +77,15 @@ async function pageHoldsBlock(page: Page, index: number): Promise<boolean> {
 
 async function enterView(page: Page, via: "key" | "button" = "key") {
   if (via === "key") await page.keyboard.press("c");
-  else await correctionToggle(page).click();
+  else {
+    // Below 640px the unpressed toggle folds into the reader bar's "More reading
+    // tools" disclosure; open it first.
+    // The header toggle is opt-in (Settings → Reading → Corrections).
+    if ((await correctionToggle(page).count()) === 0) await showCorrectionButton(page);
+    const more = page.locator(".reader-bar .reader-bar-overflow-toggle");
+    if (await more.isVisible()) await more.click();
+    await correctionToggle(page).click();
+  }
   await expect(correctionView(page)).toBeVisible();
   await expect(correctionToggle(page)).toHaveAttribute("aria-pressed", "true");
 }
@@ -85,7 +94,14 @@ async function leaveView(page: Page, via: "key" | "button" = "key") {
   if (via === "key") await page.keyboard.press("c");
   else await correctionToggle(page).click();
   await expect(correctionView(page)).toBeHidden();
-  await expect(correctionToggle(page)).toHaveAttribute("aria-pressed", "false");
+  // Opt-in toggle: shown unpressed when the setting is on, gone when off.
+  const toggle = correctionToggle(page);
+  await expect
+    .poll(
+      async () =>
+        (await toggle.count()) === 0 || (await toggle.getAttribute("aria-pressed")) === "false",
+    )
+    .toBe(true);
 }
 
 /** Scroll the view so block `index` sits at the top under the header. */
@@ -93,7 +109,7 @@ async function scrollViewToBlock(page: Page, index: number) {
   await page.evaluate((i) => {
     const el = document.querySelector<HTMLElement>(`.correction-view [data-block-index="${i}"]`);
     if (!el) throw new Error(`no block ${i} in the view`);
-    const header = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+    const header = document.querySelector(".reader-bar")?.getBoundingClientRect().bottom ?? 0;
     window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - header - 4);
   }, index);
 }
@@ -101,7 +117,7 @@ async function scrollViewToBlock(page: Page, index: number) {
 test.describe("Correction view (#70)", () => {
   test("enter from paged reading and leave to the same page", async ({ page }) => {
     await openArticle(page, FIXTURE);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     // A middle page (the final page's anchor is the end pin).
     await turnToPage(page, 1);
     await expect.poll(() => firstBlockOnPage(page)).toBeGreaterThan(0);
@@ -120,7 +136,7 @@ test.describe("Correction view (#70)", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Back to paged reading." }),
     ).toHaveCount(1);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => pageHoldsBlock(page, passage)).toBe(true);
   });
 
@@ -141,7 +157,7 @@ test.describe("Correction view (#70)", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Back to scrolling reading." }),
     ).toHaveCount(1);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => topVisibleBlock(page, ".article-body")).toBe(passage);
   });
 
@@ -150,7 +166,10 @@ test.describe("Correction view (#70)", () => {
   }) => {
     await openArticle(page, FIXTURE);
     const turned = await locationSaveMarker(page);
-    await turnToPage(page, 1);
+    // Page 3, not page 2: the scroll-back target (block 1) must sit ABOVE
+    // the entry passage. Page 1 carries the title page and the back row, so
+    // block 1 can run over onto page 2 — page 3 always starts past it.
+    await turnToPage(page, 2);
     // Let the page turn's debounced position save land first.
     await waitForLocationSaved(page, FIXTURE, turned);
     const savedBefore = await readLocationOffset(page, FIXTURE);
@@ -176,7 +195,7 @@ test.describe("Correction view (#70)", () => {
     // Leaving makes the passage the reading position.
     await expect.poll(() => readLocationOffset(page, FIXTURE)).not.toBe(savedBefore);
     // The persisted reading-mode preference never changed.
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
   });
 
   test("blocks show their boundary and type; keyboard enters, moves block by block, leaves", async ({
@@ -236,8 +255,10 @@ test.describe("Correction view (#70)", () => {
     // The top-level block holding it (a quotation child's path starts there).
     const chosen = Number((chosenKey ?? "").split(".")[0]);
     await leaveView(page);
-    // Focus is never stranded on <body>: it returns to the header toggle.
-    await expect(correctionToggle(page)).toBeFocused();
+    // Focus is never stranded on <body>: entered by C with the opt-in
+    // button off, it returns to the reading-mode toggle.
+    await expect(correctionToggle(page)).toHaveCount(0);
+    await expect(modeToggle(page)).toBeFocused();
     await expect.poll(() => pageHoldsBlock(page, chosen)).toBe(true);
   });
 

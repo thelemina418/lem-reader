@@ -24,12 +24,13 @@ these files verbatim and `verify-boundary.sh` re-compares them.
 | `lemcentre-runner.service`                                                                                         | `/etc/systemd/system/lemcentre-runner.service`                                        | root:root 0644      | Hardened system unit for the runner                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `browser-guest/environment-pin.json`                                                                               | (not installed)                                                                       | —                   | The frozen browser-ready-guest environment identity (issue #278); provisioning must satisfy it, receipts must reproduce it                                                                                                                                                                                                                                                                                                                                         |
 | `browser-guest/verify-environment-receipt.py`                                                                      | (executed by the smoke workflow)                                                      | —                   | Read-only checker: refuses a smoke run against a guest whose receipt diverges from the pin or the enforced lemfleet revision                                                                                                                                                                                                                                                                                                                                       |
-| `browser-guest/verify-diagnostics-bundle.py`                                                                       | (executed by the diagnostics and nightly-linux-shadow workflows)                      | —                   | Read-only checker (#279/#282): verifies a staged guest bundle against the bounded-transport contract before upload, per reviewed class (`--class {diagnostics,evidence}`); refuses adversarial archives (traversal, symlinks, oversize, digest lies, cross-class caps drift)                                                                                                                                                                                       |
-| `browser-guest/extract-bundle-member.py`                                                                           | (executed by the e2e-linux-shadow and nightly-linux-shadow workflows)                 | —                   | Read-only single-member extractor (#281/#282): re-verifies the staged bundle's receipt digest, then exports exactly one manifest-listed regular member (the lanes' report/verdict members) for the step summary / comparison artifact                                                                                                                                                                                                                              |
+| `browser-guest/verify-diagnostics-bundle.py`                                                                       | (executed by the diagnostics, ci and nightly-linux workflows)                         | —                   | Read-only checker (#279/#282): verifies a staged guest bundle against the bounded-transport contract before upload, per reviewed class (`--class {diagnostics,evidence}`); refuses adversarial archives (traversal, symlinks, oversize, digest lies, cross-class caps drift)                                                                                                                                                                                       |
+| `browser-guest/extract-bundle-member.py`                                                                           | (executed by the ci and nightly-linux workflows)                                      | —                   | Read-only single-member extractor (#281/#282): re-verifies the staged bundle's receipt digest, then exports exactly one manifest-listed regular member (the lanes' report/verdict members) for the step summary / comparison artifact                                                                                                                                                                                                                              |
 | `compare-shadow.mjs`                                                                                               | (executed as any user with gh)                                                        | —                   | Read-only same-revision producer comparison (#281): Mac `e2e-reference` vs `e2e-linux-shadow` check conclusions + per-engine outcomes from the uploaded JSON reports; verdict match/diverge/missing-producer (exit 0/1/2)                                                                                                                                                                                                                                          |
 | `compare-nightly-shadow.mjs`                                                                                       | (executed as any user with gh)                                                        | —                   | Read-only nightly-chain comparison (#282): Mac nightly chain (`exhaustive-reference` + hosted matrix) vs `nightly-linux-shadow` per-engine and per-measurement verdicts for one nightly-ref SHA; verdict match/diverge/missing-producer (exit 0/1/2); contention-invalidated phases are infrastructure notes, never divergence                                                                                                                                     |
-| `record-contention.mjs`                                                                                            | (executed by the nightly-linux-shadow workflow)                                       | —                   | Read-only contention adjudicator (#282): merges the lane's host-load records, applies the owner-gated threshold and emits the machine-readable verdict (stdout + `--out`); exit 0 verdict produced · 1 malformed input/threshold · 2 usage                                                                                                                                                                                                                         |
-| `contention-threshold.json`                                                                                        | (not installed)                                                                       | —                   | The reviewed contention policy (#282): loadavg 1m > 6 on the 12-CPU host invalidates exactly the measurement phases; OWNER-gated changes restart the acceptance sequence (rationale + change control in the file; see docs/specs/lemcentre-nightly-linux.md)                                                                                                                                                                                                       |
+| `record-contention.mjs`                                                                                            | (executed by the nightly-linux workflow)                                              | —                   | Read-only contention adjudicator (#282): merges the lane's host-load records and outside-CPU samples, applies the owner-gated threshold and emits the machine-readable verdict (stdout + `--out`); exit 0 verdict produced · 1 malformed input/threshold · 2 usage                                                                                                                                                                                                 |
+| `sample-outside-cpu.mjs`                                                                                           | (executed by the nightly-linux workflow)                                              | —                   | Read-only host sampler: records CPU used by work other than the lane for the whole nightly (JSON Lines, closed by an `end` line on SIGTERM) for `record-contention.mjs --outside-cpu`                                                                                                                                                                                                                                                                              |
+| `contention-threshold.json`                                                                                        | (not installed)                                                                       | —                   | The reviewed contention policy (#282): loadavg 1m > 6 on the 12-CPU host, or over 2 cores of outside CPU across 2 minutes, invalidates exactly the measurement phases; OWNER-gated changes restart the acceptance sequence (rationale + change control in the file; see docs/specs/lemcentre-nightly-linux.md)                                                                                                                                                     |
 | `acceptance-collect.mjs`                                                                                           | (executed as any user with gh)                                                        | —                   | Read-only acceptance-evidence collector (#284): fixed candidate SHA → freeze identities, three-consecutive PR-suite adjudication for both producers (attempts expanded, nothing masked), nightly-equivalent revision/grade/host-load/contention evidence, boundary-probe link; emits the record from a template with UNCOLLECTED placeholders, exits non-zero while anything is missing (0 complete · 1 incomplete · 2 usage · 4 unverified)                       |
 | `acceptance-checklist.md`                                                                                          | (not installed)                                                                       | —                   | The owner-facing acceptance protocol (#284): freeze steps (candidate SHA, pin, profile, budget/calibration/threshold identities), run matrix (3× PR-suite per producer + 1× nightly-equivalent), invalid-measurement rules, what "three consecutive" means operationally, restart rules; closing #284 is NOT acceptance                                                                                                                                            |
 | `provision.sh`                                                                                                     | (not installed)                                                                       | —                   | Phased root provisioning (`launcher`, `lease`, `account`, `recovery`)                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -108,10 +109,10 @@ reproducible wire-format source until the lemfleet evidence packer
 lands). The nightly lane itself (workflow, contention adjudicator,
 threshold, comparison tool) is specified in
 [docs/specs/lemcentre-nightly-linux.md](../../docs/specs/lemcentre-nightly-linux.md):
-`nightly-linux-shadow.yml` (dispatch-only, honestly red 33/34),
+`nightly-linux.yml` (called by `evidence.yml`),
 `record-contention.mjs` + `contention-threshold.json` (loadavg 1m > 6 on
 the 12-CPU host invalidates the measurement phases only; owner-gated),
-and `compare-nightly-shadow.mjs` (Mac nightly chain vs the lane, per
+and `compare-nightly-shadow.mjs` (the retired Mac nightly chain vs the lane, per
 SHA, verdict match/diverge/missing-producer).
 
 **Deployment order (owner-gated):** the updated wrappers call the pinned
@@ -152,14 +153,15 @@ envelope/behavior is byte-identical:
   validates and REFUSES browser lanes: routing is the driver plane's
   job, inner is the unit lane.
 - Stale-claim sweep is lane-aware: `browser-nightly` claims sweep at
-  `NIGHTLY_STALE_SECONDS=11700` (nightly phases legitimately run for
+  `NIGHTLY_STALE_SECONDS=15600` (nightly phases legitimately run for
   hours; the pairing against the installed browser-nightly launcher's
   per-phase wait is recorded in `recovery-constants.json` `lanes` and
   re-checked by `verify-recovery.sh` once the launcher is installed);
-  every other lane keeps the 4500 s bound. Known accepted risk, recorded
-  in `recovery-constants.json`: `browser-suite`'s vm guard (5400 s)
-  exceeds its sweep bound — real suite runs finish far below it, and a
-  pathological long run surfaces as a swept exit 3, red and re-runnable.
+  every other lane keeps the 4500 s bound. `browser-suite`'s vm guard
+  (6600 s) exceeds that bound, which is safe because the job and the sweep
+  are the same oneshot service: a sweep can't start while a job runs, so
+  only dead claims are swept. Don't run `driver-process` by hand beside a
+  live job (`recovery-constants.json` records this).
 - Tests: `tests/unit/ops/driver-lane-routing.test.ts` EXECUTES a
   path-transformed copy of `driver-process` against fakes (routing
   arguments, envelope refusal, verdict propagation, sidecar drop, lane-
@@ -203,11 +205,19 @@ runner to report online. The old runner directory is preserved at
 ## Enforced trusted revision and update procedure
 
 The pin (`lemfleet-rev`) currently records lemfleet
-`75c383ebc6c225674cfc0f6c2c48a52cc320f72f`: the merge of lemfleet#8, which
-runs the PR browser suite as Playwright shards (`browser-suite
---shard=i/n`, lem-reader#2 item 4) and stages the read-only fingerprint
-comparison's fresh result for the calibration bundle. The previous pin was
-`476c41f…` (lemfleet#7, the browser-harness fixes from #2 acceptance
+`44ead8978b6fde65f7feac8a726377be11811d04`: the merge of lemfleet#12, which
+gives each PR shard and each nightly browser run 75 minutes (they had 55 and
+53, and healthy runs were being stopped) and moves the guest, launcher and
+lease limits around them to match. The previous pin was `af611b8…`
+(lemfleet#9), which packs
+the PR report root (`reports/e2e-pr.json`) before `test-results`, so
+retry traces filling the diagnostics cap can no longer drop the report
+(confirming run 50709977331, shard 3). Owner-ruled a transport fix, not a
+profile change: one confirming shadow run, no restarted acceptance. Before
+that came `75c383e…` (lemfleet#8, which runs the PR browser suite as
+Playwright shards — `browser-suite --shard=i/n`, lem-reader#2 item 4 — and
+stages the read-only fingerprint comparison's fresh result for the
+calibration bundle), before that `476c41f…` (lemfleet#7, the browser-harness fixes from #2 acceptance
 attempt 1: a timed-out step keeps its output and still reports exit 5, and
 `browser-nightly` consumes every phase's spool outputs), before that
 `b06493f…` (lemfleet main after the repository move, the rewritten twin of
@@ -315,43 +325,12 @@ verify-recovery.sh` (read-only; units, pin/harness/Node, spool,
   the collector never dispatches anything and exits non-zero while any
   required item (collected or owner-filled) is missing.
 
-## Rollback (explicit decision required — no automatic fallback)
+## When Lemcentre is down
 
-Full runbook with preflight, enforcement-layer repair commands and
-post-rollback verification:
-[docs/specs/lemcentre-runner-rollback.md](../../docs/specs/lemcentre-runner-rollback.md).
-Rolling back restores the lemfleet ADR-0012 arrangement (desktop-user
-runner, accepted exposure); it is a deliberate owner decision, never
-automatic:
-
-```bash
-# 1. stop the confined system unit and the driver plane (incl. the #283
-#    sweep timer; the optional inhibitor too, if enabled)
-sudo systemctl disable --now lemcentre-runner.service lemcentre-factory.path lemcentre-factory-sweep.timer
-sudo systemctl stop lemcentre-factory.service
-sudo systemctl disable --now lemcentre-awake.service 2>/dev/null || true
-# 2. restore the desktop-user runner (registration was preserved)
-sudo mv /home/lem/.factory-ci/runner.migrated-277 /home/lem/.factory-ci/runner
-sudo chown -R lem:lem /home/lem/.factory-ci/runner
-runuser -u lem -- env XDG_RUNTIME_DIR=/run/user/1000 \
-  systemctl --user enable --now lemcentre-runner.service
-# 3. revert the workflow wrapper path (factory-validation.yml) to
-#    /home/lem/.factory-ci/bin/factory-validate, or leave the boundary PR
-#    reverted; in-flight PRs need a factory-validation re-run.
-```
-
-Enforcement layers are NOT changed by rollback (required checks stay
-`checks` + `e2e-reference` + `factory-validation` classic, `checks` +
-`e2e-reference` ruleset); the runbook's phase C carries the exact repair
-commands if an incident actually altered them, and phase E verifies with
-`verify-enforcement.mjs` + a canary PR.
-
-The trusted launcher (`/usr/local/libexec/factory-ci`, `/opt/factory`) is
-inert once no workflow references it; remove with
-`rm -rf /usr/local/libexec/factory-ci /opt/factory` if a full uninstall is
-wanted. Runner unavailability of either shape leaves required checks
-pending or failed — never bypassed (no laptop fallback; migration plan
-failure policy).
+Required checks stay queued and merges are blocked until it is repaired; there
+is no automatic fallback. The repair steps, the owner-only switch of
+`e2e-reference` to hosted macOS, and the enforcement repair commands are in the
+[outage runbook](../../docs/specs/lemcentre-runner-rollback.md).
 
 ## Historical note
 

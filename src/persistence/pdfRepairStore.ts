@@ -185,13 +185,32 @@ export async function previewPdfRepair(
   // Issue #121 — the candidate's PDF outline chapter landings come with the
   // repair. Block counts and text match, so its block indices are this
   // work's. A chapter change they cause is previewed like any other.
+  // Issue #191 — the entries that placed nowhere are the same source's
+  // evidence, so they come from the candidate too.
   const outlineChapters = corrected.ingestionMeta?.outlineChapters;
-  const { outlineChapters: _stale, ...savedMeta } = article.ingestionMeta ?? {};
+  const unplacedOutlineEntries = corrected.ingestionMeta?.unplacedOutlineEntries;
+  // Issue #234 — each block's page is the same source's evidence too, and
+  // block counts match, so the candidate's pages are this work's (a PDF
+  // added before #234 gains them here).
+  const blockPages = corrected.ingestionMeta?.blockPages;
+  const {
+    outlineChapters: _stale,
+    unplacedOutlineEntries: _staleUnplaced,
+    blockPages: _stalePages,
+    ...savedMeta
+  } = article.ingestionMeta ?? {};
   void _stale;
+  void _staleUnplaced;
+  void _stalePages;
   const ingestionMeta =
     article.ingestionMeta === undefined
       ? undefined
-      : { ...savedMeta, ...(outlineChapters !== undefined ? { outlineChapters } : {}) };
+      : {
+          ...savedMeta,
+          ...(outlineChapters !== undefined ? { outlineChapters } : {}),
+          ...(unplacedOutlineEntries !== undefined ? { unplacedOutlineEntries } : {}),
+          ...(blockPages !== undefined ? { blockPages } : {}),
+        };
   const proposed = ArticleSchema.parse({
     ...article,
     blocks,
@@ -357,7 +376,7 @@ export async function recoverPdfRepair(articleId: string): Promise<void> {
           fingerprint(await db.collectionActiveEntries.get(item.before.id)) !== item.appliedActive
         ) {
           throw new PdfRepairRefusal(
-            "An affected collection changed after repair. Recovery cannot overwrite those edits; the recovery version has been kept.",
+            "An affected list changed after repair. Recovery cannot overwrite those edits; the recovery version has been kept.",
           );
         }
       }

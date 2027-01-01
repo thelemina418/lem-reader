@@ -84,7 +84,8 @@ function samplePrefs(): ReaderSettings {
     size: 18,
     measure: 64,
     spacing: "comfortable",
-    theme: "sepia",
+    theme: "paper",
+    appearance: "light",
     readingMode: "paginated",
   });
 }
@@ -129,6 +130,17 @@ async function validRawBundle(): Promise<{
   };
   const manifest = await computeManifest(ExportBundleSchema.parse(bundle));
   return { bundle, manifest };
+}
+
+/** A pre-#241 preferences block: the parsed shape with the single
+ * librarySort back in its export-era place (right after rate). */
+function withLibrarySort(prefs: object, sort: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(prefs)) {
+    out[key] = value;
+    if (key === "rate") out.librarySort = sort;
+  }
+  return out;
 }
 
 function zipFileOf(entries: Record<string, Uint8Array>): File {
@@ -643,23 +655,39 @@ describe("validateBundle — round trip (09-04 Task 2)", () => {
   // byte-stable and independently edited. The seeded token carries
   // UPPERCASE hex deliberately: hydration never coerces (the schema
   // preserves case) and neither may the bundle path.
-  it("round-trips both custom slots byte-stable through buildBundle → validateBundle → applyImport", async () => {
+  it("round-trips named custom themes (#171) byte-stable through buildBundle → validateBundle → applyImport", async () => {
     const { buildBundle, validateBundle, applyImport } = await loadService();
     const { detectImportPreview, resolveImportPlan } =
       await import("../../../src/portability/conflicts");
     const { db } = await loadDb();
     const customPrefs = ReaderSettingsSchema.parse({
       ...samplePrefs(),
-      schemaVersion: 5,
-      theme: "custom-dark",
-      customLightTheme: {
-        baseTheme: "light",
-        tokens: { ...seedCustomTheme("light").tokens, ink: "#1A1A1A" },
-      },
-      customDarkTheme: {
-        baseTheme: "dark",
-        tokens: { ...seedCustomTheme("dark").tokens, ink: "#EDE6D9" },
-      },
+      schemaVersion: 11,
+      theme: "custom",
+      appearance: "dark",
+      customThemes: [
+        {
+          id: "ct-evening",
+          name: "Evening",
+          duplicatedFrom: "reading-room",
+          light: {
+            baseTheme: "light",
+            tokens: { ...seedCustomTheme("light").tokens, ink: "#1A1A1A" },
+          },
+          dark: {
+            baseTheme: "dark",
+            tokens: { ...seedCustomTheme("dark").tokens, ink: "#EDE6D9", brass: "#C49A6C" },
+          },
+        },
+        {
+          id: "ct-crisp",
+          name: "Crisp",
+          duplicatedFrom: "high-contrast",
+          light: seedCustomTheme("high-contrast-light"),
+          dark: seedCustomTheme("high-contrast-dark"),
+        },
+      ],
+      customThemeId: "ct-crisp",
     });
     await db.articles.put(sampleArticle());
     await db.settings.put({ key: "reader-prefs", value: customPrefs });
@@ -686,6 +714,7 @@ describe("validateBundle — round trip (09-04 Task 2)", () => {
         "highlight-id": "skip",
         "note-id": "skip",
         "article-note-id": "skip",
+        "bookmark-id": "skip",
         location: "skip",
       },
       true,
@@ -695,10 +724,14 @@ describe("validateBundle — round trip (09-04 Task 2)", () => {
     const row = await db.settings.get("reader-prefs");
     expect(row?.key).toBe("reader-prefs");
     expect(JSON.stringify(row?.value)).toBe(JSON.stringify(customPrefs));
-    // Spot-check the case preservation rode the whole way — in BOTH slots.
+    // Spot-check the case preservation rode the whole way — in BOTH
+    // versions — and both themes, their order, and the choice arrived.
     const imported = row?.value as ReaderSettings;
-    expect(imported.customLightTheme?.tokens.ink).toBe("#1A1A1A");
-    expect(imported.customDarkTheme?.tokens.ink).toBe("#EDE6D9");
+    expect(imported.customThemes?.map((t) => t.name)).toEqual(["Evening", "Crisp"]);
+    expect(imported.customThemes?.[0]?.light.tokens.ink).toBe("#1A1A1A");
+    expect(imported.customThemes?.[0]?.dark.tokens.ink).toBe("#EDE6D9");
+    expect(imported.customThemes?.[1]?.dark.baseTheme).toBe("high-contrast-dark");
+    expect(imported.customThemeId).toBe("ct-crisp");
   });
 });
 
@@ -740,19 +773,44 @@ describe("validateBundle — pre-openAfterAdd export compatibility", () => {
       }),
     );
     expect(result.ok).toBe(true);
-    if (result.ok)
-      expect(result.bundle.preferences).toEqual({
-        ...preferences,
-        openAfterAdd: true,
-        showReadAloud: true,
-        speechNoticeDismissed: false,
-        // Issue #195 — the slot fields hydrate from the shipped defaults on
-        // the pre-#195 export's parse (the manifest tolerance accepted the
-        // export-era hash; the imported ROW carries the hydrated slots).
-        highlightSlots: defaultHighlightSlots(),
-        defaultHighlightSlotId: "slot-1",
-        showMarginNotes: true, // issue #127
-      });
+    if (!result.ok) return;
+    // Issue #171 — the two Custom records merge into ONE named theme.
+    const { customLightTheme, customDarkTheme, librarySort, ...rest } =
+      preferences as typeof preferences & {
+        customLightTheme?: unknown;
+        customDarkTheme?: unknown;
+      };
+    expect(result.bundle.preferences).toEqual({
+      ...rest,
+      // Issue #241 — the single librarySort lands on articleSort.
+      articleSort: librarySort,
+      ...(customSlots
+        ? {
+            customThemes: [
+              {
+                id: "ct-custom",
+                name: "Custom",
+                duplicatedFrom: "reading-room",
+                light: customLightTheme,
+                dark: customDarkTheme,
+              },
+            ],
+            customThemeId: "ct-custom",
+          }
+        : {}),
+      // Issue #169 — the flat theme splits into family + pinned version.
+      theme: customSlots ? "custom" : "paper",
+      appearance: customSlots ? "dark" : "light",
+      openAfterAdd: true,
+      showReadAloud: true,
+      speechNoticeDismissed: false,
+      // Issue #195 — the slot fields hydrate from the shipped defaults on
+      // the pre-#195 export's parse (the manifest tolerance accepted the
+      // export-era hash; the imported ROW carries the hydrated slots).
+      highlightSlots: defaultHighlightSlots(),
+      defaultHighlightSlotId: "slot-1",
+      showMarginNotes: true, // issue #127
+    });
   });
 
   it.each([false, true])(
@@ -811,7 +869,10 @@ describe("validateBundle — pre-showMarginNotes export compatibility (issue #12
   async function preMarginNotesExport() {
     const { bundle, manifest } = await validRawBundle();
     const preferences: Record<string, unknown> = {
-      ...ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 9, librarySort: "title" }),
+      ...withLibrarySort(
+        ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 9 }),
+        "title",
+      ),
     };
     delete preferences.showMarginNotes;
     bundle.preferences = preferences;
@@ -832,7 +893,58 @@ describe("validateBundle — pre-showMarginNotes export compatibility (issue #12
     expect(result.ok).toBe(!tamper);
     if (result.ok) {
       expect(result.bundle.preferences.showMarginNotes).toBe(true);
-      expect(result.bundle.preferences.librarySort).toBe("title");
+      expect(result.bundle.preferences.articleSort).toBe("title");
     }
+  });
+});
+
+// Issue #241 — every export written before the section orders carries the
+// single librarySort. It imports onto articleSort with its manifest
+// verified against the export-era block; edits are still detected.
+describe("validateBundle — pre-#241 librarySort export compatibility", () => {
+  async function preSectionSortExport() {
+    const { bundle, manifest } = await validRawBundle();
+    const preferences = withLibrarySort(
+      ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 11 }),
+      "recently-opened",
+    );
+    bundle.preferences = preferences;
+    manifest.blocks.preferences = await sha256Hex(bundleJsonOf(preferences));
+    return { bundle, manifest, preferences };
+  }
+
+  it.each([false, true])("imports onto articleSort; tampered: %s", async (tamper) => {
+    const { bundle, manifest, preferences } = await preSectionSortExport();
+    if (tamper) bundle.preferences = { ...preferences, librarySort: "title" };
+    const { validateBundle } = await loadService();
+    const result = await validateBundle(
+      zipFileOf({
+        "bundle.json": bundleJsonOf(bundle),
+        "manifest.json": bundleJsonOf(manifest),
+      }),
+    );
+    expect(result.ok).toBe(!tamper);
+    if (result.ok) {
+      expect(result.bundle.preferences.articleSort).toBe("recently-opened");
+      expect(result.bundle.preferences.bookSort).toBeUndefined();
+      expect(result.bundle.preferences).not.toHaveProperty("librarySort");
+    }
+  });
+
+  it("refuses an out-of-union librarySort as invalid (never a silent fallback order)", async () => {
+    const { bundle, manifest } = await preSectionSortExport();
+    bundle.preferences = withLibrarySort(
+      ReaderSettingsSchema.parse({ ...samplePrefs(), schemaVersion: 11 }),
+      "newest",
+    );
+    const { validateBundle } = await loadService();
+    const result = await validateBundle(
+      zipFileOf({
+        "bundle.json": bundleJsonOf(bundle),
+        "manifest.json": bundleJsonOf(manifest),
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.refusal.kind).toBe("invalid");
   });
 });

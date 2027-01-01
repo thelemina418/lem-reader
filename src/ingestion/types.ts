@@ -16,6 +16,7 @@ import {
   FeedItemPreviewSchema,
   MAX_FEED_ITEMS,
   MAX_FEED_TEXT_CHARS,
+  UnplacedOutlineEntrySchema,
   httpUrl,
 } from "../content/schema";
 
@@ -128,17 +129,18 @@ export const IngestionRequestSchema = z.union([
 export type IngestionRequest = z.infer<typeof IngestionRequestSchema>;
 
 /**
- * PDF_MAX_BYTES — the decoded-byte cap for the Phase 11 PDF upload path
- * (ING-04), shared by THREE enforcement points: the client file picker
- * (the add dialog refuses file.size > PDF_MAX_BYTES before reading), the
- * middleware content-length guard (MAX_INGEST_BODY_BYTES derives from it), and
- * the orchestrator re-check after base64 decode (defense-in-depth). Lives HERE
+ * PDF_MAX_BYTES — the one PDF byte cap (ADR 0028: 100 MB, so magazine issues
+ * fit), whether or not Printed pages keeps the file. Every check follows this
+ * constant: the Add dialog (submit and the outline peek), reprocessing, the
+ * repair panel, the staged-upload token policy and streaming read
+ * (server/stagedUpload.ts), the derived transport cap (MAX_INGEST_BODY_BYTES),
+ * the orchestrator's decoded re-check, and import of a kept file. Lives HERE
  * (not in /server) because the /src→/server import direction is forbidden —
  * `server/limits.ts` re-exports it so server modules share one constant.
- * ~10MB mirrors the 07-RESEARCH fetch-body philosophy: generous for real
- * long-form documents, tight enough to prevent DoS amplification.
+ * The ingest function's memory (2048 MB in vercel.json) is sized against it:
+ * raise it again only with the memory figures re-measured (ADR 0028).
  */
-export const PDF_MAX_BYTES = 10 * 1024 * 1024;
+export const PDF_MAX_BYTES = 100 * 1024 * 1024;
 
 /**
  * EPUB_MAX_BYTES — the decoded-byte cap for the Phase 12 EPUB upload path
@@ -152,6 +154,37 @@ export const PDF_MAX_BYTES = 10 * 1024 * 1024;
  * deferred per D12-16, so 10MB is generous while bounding DoS amplification).
  */
 export const EPUB_MAX_BYTES = 10 * 1024 * 1024;
+
+// ── Staged uploads — large PDF/EPUB files past the host's body cap (ADR 0026) ─
+// Vercel refuses a function request body over 4.5MB before our code runs, and
+// a PDF/EPUB travels base64-in-JSON (~4/3 inflation), so any file over ~3.3MB
+// never reached the pipeline in production. A file whose JSON body would pass
+// DIRECT_UPLOAD_MAX_BODY_CHARS is instead uploaded by the browser to a
+// PRIVATE, short-lived object store (staging); /api/ingest then reads it from
+// there by pathname, deletes it, and runs the SAME pipeline on the same bytes.
+// The staged request carries a pathname only — never a URL — so the server
+// never fetches an address the client chose (SSRF stays closed).
+
+/** The largest JSON body (in characters ≈ bytes) the client posts directly.
+ * Under Vercel's 4.5MB request cap with headroom for the JSON envelope. */
+export const DIRECT_UPLOAD_MAX_BODY_CHARS = 4_000_000;
+
+/** Every staged object lives under this prefix; nothing else is ever read. */
+export const STAGED_UPLOAD_PREFIX = "ingest-uploads/";
+
+/** A staged pathname: the prefix, a client UUID, the store's random suffix,
+ * and the format's extension. Checked on BOTH the token route (what may be
+ * uploaded) and the ingest route (what may be read and deleted). */
+export const STAGED_UPLOAD_PATHNAME = /^ingest-uploads\/[A-Za-z0-9-]{8,80}\.(pdf|epub)$/;
+
+export const StagedUploadRequestSchema = z.strictObject({
+  staged: z.strictObject({
+    format: z.enum(["pdf", "epub"]),
+    pathname: z.string().regex(STAGED_UPLOAD_PATHNAME),
+  }),
+  filename: z.string().optional(),
+});
+export type StagedUploadRequest = z.infer<typeof StagedUploadRequestSchema>;
 
 // ── Phase 20 — image asset caps (Plan 20-01 Task 1; IMG-02; T-20-03/T-20-04) ─
 // D20-11: these numbers are GENEROUS bomb-stoppers, corpus-tunable — they stop
@@ -312,6 +345,29 @@ export const FeedPreviewSchema = z.object({
 });
 export type FeedPreview = z.infer<typeof FeedPreviewSchema>;
 
+/** Issue #208 — one PDF outline entry that landed on a block: its block
+ * index (into the article's blocks), the outline's own title text, and its
+ * depth in the outline tree (top level = 0). */
+export const PdfOutlineEntrySchema = UnplacedOutlineEntrySchema.extend({
+  blockIndex: z.number().int().min(0),
+});
+export type PdfOutlineEntry = z.infer<typeof PdfOutlineEntrySchema>;
+
+/** The most outline entries a PDF response carries (a bomb-stopper far
+ * above any real book's bookmarks; the server never sends more). */
+export const MAX_PDF_OUTLINE_ENTRIES = 5000;
+
+/** Issue #208 — what the PDF ingest knows about the source that a PDF
+ * added as a BOOK needs: every outline entry that landed (any depth) and
+ * the page each block came from. Rides the single-article response for
+ * PDFs only. The outline is never stored on the article; since issue #234
+ * the pages are, as `ingestionMeta.blockPages` (ADR 0027). */
+export const PdfEvidenceSchema = z.object({
+  outline: z.array(PdfOutlineEntrySchema).max(MAX_PDF_OUTLINE_ENTRIES),
+  blockPages: z.array(z.number().int().min(1)),
+});
+export type PdfEvidence = z.infer<typeof PdfEvidenceSchema>;
+
 /** IngestionResponse — discriminated envelope. Single-article success carries
  * the validated `CanonicalArticle` plus the two-state `confidence` derived
  * signal (confident | low); book success (Phase 12) carries the validated
@@ -333,6 +389,9 @@ export const IngestionResponseSchema = z.union([
     // (default [] keeps pre-update server responses + every refusal
     // back-compat; the client re-validates each entry before exposure).
     assets: z.array(AssetEnvelopeSchema).default([]),
+    // Issue #208 — PDF-only source evidence for adding the PDF as a book
+    // (absent for every other source and on older servers).
+    pdf: PdfEvidenceSchema.optional(),
   }),
   // Phase 12 ING-05 — the multi-article book ok-variant. Planner resolution
   // of 12-RESEARCH Pitfall 3: NO top-level confidence field — each article
@@ -351,6 +410,9 @@ export const IngestionResponseSchema = z.union([
     // way (the 20-06 EPUB container path emits chapter assets on this
     // envelope; default [] until then).
     assets: z.array(AssetEnvelopeSchema).default([]),
+    // Issue #207 — the book's declared cover image, when it has one (absent
+    // on older servers and on books that declare none).
+    cover: AssetEnvelopeSchema.optional(),
   }),
   // Issue #121 — the feed ok-variant. No assets, no confidence: a feed
   // candidate is a preview payload, not saved content — the SUBSCRIPTION

@@ -113,10 +113,10 @@ describe("add-reading dialog outcomes", () => {
   });
   const outcomes: [AddCollectionEntryOutcome, string][] = [
     [{ outcome: "added", collection }, "Added “Picker article”."],
-    [{ outcome: "duplicate" }, "“Picker article” is already in this collection."],
+    [{ outcome: "duplicate" }, "“Picker article” is already in this list."],
     [{ outcome: "missing-target" }, "“Picker article” is no longer in your library."],
     [{ outcome: "invalid-target" }, "Couldn't add that reading."],
-    [{ outcome: "collection-missing" }, "Couldn't open this collection. Try again."],
+    [{ outcome: "collection-missing" }, "Couldn't open this list. Try again."],
   ];
   it.each(outcomes)("announces $outcome inside the active modal", async (outcome, message) => {
     vi.mocked(addCollectionEntry).mockResolvedValue(outcome);

@@ -26,6 +26,8 @@
 // contract re-export site of src/annotations/resolution.ts) —
 // REUSE-DO-NOT-FORK. Any divergence would shift every anchor.
 import { BLOCK_SEPARATOR, resolveQuoteSelector } from "../content/normalizeText";
+import { resolveQuoteSelectorExact } from "../annotations/resolution";
+import { quoteText } from "../annotations/skips";
 import type { CanonicalArticle } from "../content/types";
 import type { HighlightRecord, LocationRecord, NoteRecord } from "../content/schema";
 // Plan 17-03 (META-02/D17-09) — export presentation consumes the ONE
@@ -123,7 +125,9 @@ export function collectHighlightEntries(
     if (!article) {
       status = "orphan";
     } else {
-      const resolved = resolveQuoteSelector(article, highlight.quote, highlight.position);
+      const resolved = highlight.skips
+        ? resolveQuoteSelectorExact(article, highlight.quote)
+        : resolveQuoteSelector(article, highlight.quote, highlight.position);
       status = resolved === "ambiguous" || resolved === "orphan" ? resolved : "confident";
     }
     entries.push(note ? { highlight, note, status } : { highlight, status });
@@ -174,7 +178,7 @@ function citationLine(article: CanonicalArticle): string {
  * (the full span exports; the ellipsis is a review-surface behavior
  * only). */
 function blockLines(article: CanonicalArticle | null, e: HighlightEntry): string[] {
-  const quoteLines = e.highlight.quote.exact
+  const quoteLines = quoteText(e.highlight)
     .split(BLOCK_SEPARATOR)
     .map(
       (fragment, index) =>
@@ -188,6 +192,26 @@ function blockLines(article: CanonicalArticle | null, e: HighlightEntry): string
     lines.push(`> Note: ${escapeMarkdownLine(e.note.text)}`);
   }
   return lines;
+}
+
+/**
+ * One highlight for a writing tool (Shift+C in Highlights and notes and the
+ * annotation panel): the passage as a blockquote, its paragraphs kept apart,
+ * then the note, then who wrote it, with the same citation the export uses.
+ */
+export function quoteMarkdown(
+  article: CanonicalArticle | null,
+  highlight: HighlightRecord,
+  noteText = "",
+): string {
+  const quoted = quoteText(highlight)
+    .split(BLOCK_SEPARATOR)
+    .map((fragment) => `> ${escapeMarkdownLine(fragment)}`)
+    .join("\n>\n");
+  const parts = [article === null ? quoted : `${quoted}\n>\n${citationLine(article)}`];
+  const note = noteText.trim();
+  if (note.length > 0) parts.push(note);
+  return parts.join("\n\n");
 }
 
 /** The honest-counts fragment shared by per-article and totals footers. */

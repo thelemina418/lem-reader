@@ -83,7 +83,6 @@ import {
 const { prepareMock, layoutMock, prepareWithSegmentsMock, layoutWithLinesMock } = mocks;
 
 const baseSettings: ReaderSettings = {
-  librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
   showMarginNotes: true, // issue #127
   highlightSlots: defaultHighlightSlots(),
@@ -95,7 +94,8 @@ const baseSettings: ReaderSettings = {
   size: 18,
   measure: 64,
   spacing: "comfortable",
-  theme: "sepia",
+  theme: "paper",
+  appearance: "light",
   readingMode: "paginated",
   rate: 1,
 };

@@ -64,7 +64,8 @@
 // is the memory home: highlight records keep no dormant hex.
 //
 // Issue #41 (ADR 0012) — the slots are an ORDERED list of one to ten. "Add
-// slot" appends an unnamed Neutral slot (opened, focus on its name); each
+// slot" appends an unnamed slot — issue #198: a copy of the default slot's
+// color and tags — (opened, focus on its name); each
 // expanded editor carries Move up / Move down (announced, focus stays on the
 // pressed control — no drag and drop) and Remove (an inline confirmation;
 // removing the default makes slot 1 the default, with a visible note). Rows
@@ -133,7 +134,7 @@ export const COLOR_SETTLE_MS = 300;
  *     named-pick path (the radio click is the LATER intent; a settle firing
  *     after it must not resurrect the custom color the reader abandoned).
  */
-function useColorDraft({
+export function useColorDraft({
   committed,
   onPatch,
 }: {
@@ -316,7 +317,7 @@ function HighlightSlotEditor({
         />
       </label>
       <fieldset className="settings-section highlight-slot-colors">
-        <legend>Slot {n} color</legend>
+        <legend>Color</legend>
         <div className="highlight-color-picker">
           {HIGHLIGHT_COLOR_CHOICES.map((choice) => (
             <label
@@ -419,11 +420,10 @@ function HighlightSlotEditor({
       )}
       {/* The byte-unchanged TagEntry — the ONE tag vocabulary. saveTags
           normalizes (trim/dedupe) then replaces the slot's tag array; the
-          unique inputId keeps every slot's combobox id distinct in one document. */}
+          unique inputId keeps every slot's combobox id distinct in one
+          document. Its own "Tags" legend titles the field (a second label
+          above it only repeated the word). */}
       <div className="highlight-slot-editor-field">
-        <span className="highlight-slot-tags-label" id={`slot-tags-label-${key}`}>
-          Slot {n} tags
-        </span>
         <TagEntry
           recordId={`highlight-slot-${key}`}
           tags={slot.tags}
@@ -431,7 +431,8 @@ function HighlightSlotEditor({
           inputId={`slot-tags-input-${key}`}
         />
         <p className="settings-help">
-          Tags this slot adds to a new highlight. Existing tags on a highlight are never removed.
+          Tags this preset adds to a highlight. Changing to another preset swaps them out; tags you
+          added yourself stay.
         </p>
       </div>
       <label className="settings-row highlight-slot-default-row">
@@ -488,7 +489,7 @@ function HighlightSlotEditor({
       </div>
       {count <= MIN_HIGHLIGHT_SLOTS && (
         <p className="settings-help" id={`slot-remove-reason-${key}`}>
-          There is always at least one slot, so the last one can&apos;t be removed.
+          There is always at least one preset, so the last one can&apos;t be removed.
         </p>
       )}
       {confirmingRemove && (
@@ -508,7 +509,7 @@ function HighlightSlotEditor({
         >
           <p id={`slot-remove-question-${key}`}>
             {slot.name.trim().length > 0
-              ? `Remove slot ${n} ‘${slot.name}’?`
+              ? `Remove preset ${n} ‘${slot.name}’?`
               : `Remove ${slotDisplayName(slot, index)}?`}{" "}
             Highlights you made with it keep their color and tags.
           </p>
@@ -519,7 +520,7 @@ function HighlightSlotEditor({
               id={`slot-remove-confirm-${key}`}
               onClick={onConfirmRemove}
             >
-              Remove slot
+              Remove preset
             </button>
             <button
               type="button"
@@ -527,7 +528,7 @@ function HighlightSlotEditor({
               id={`slot-remove-keep-${key}`}
               onClick={onCancelRemove}
             >
-              Keep slot
+              Keep preset
             </button>
           </div>
         </div>
@@ -545,18 +546,32 @@ function HighlightSlotEditor({
  * useSettings; each patch rebuilds the slot array immutably (and strips an
  * undefined-valued customColor so the stored row stays JSON-clean).
  */
-export function HighlightSlotSettings(): React.ReactElement {
-  const { settings, update } = useSettings();
+export function HighlightSlotSettings({
+  initialOpenSlotId,
+}: {
+  /** Issue #198 — the slot whose editor starts expanded (a New slot launch
+   * from the annotation panel or the selection toolbar). Read once, at
+   * mount: the editors mount per Settings session. */
+  initialOpenSlotId?: string;
+} = {}): React.ReactElement {
+  const { settings, resolvedAppearance, update } = useSettings();
   const slots = settings.highlightSlots;
   const defaultId = settings.defaultHighlightSlotId;
   // Issue #196 — the preview + swatch derivation bases (the SAME resolver
   // ArticleView feeds its render surfaces — preview = render by
   // construction, in every theme including the derived custom slots).
-  const bases = useMemo(() => highlightBases(settings), [settings]);
+  const bases = useMemo(
+    () => highlightBases(settings, resolvedAppearance),
+    [settings, resolvedAppearance],
+  );
   // Issue #222 — the ONE expanded editor (null = all collapsed; the calm
   // first paint is a collapsed list). Issue #41 — named by IDENTITY, so the
   // open editor travels with its slot when it moves.
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(() =>
+    initialOpenSlotId !== undefined && slots.some((s) => s.id === initialOpenSlotId)
+      ? initialOpenSlotId
+      : null,
+  );
   // Issue #41 — the slot whose inline remove confirmation is showing.
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   // Issue #41 — the polite announcement of the last list change ("Moved to
@@ -597,7 +612,8 @@ export function HighlightSlotSettings(): React.ReactElement {
   const atMax = slots.length >= MAX_HIGHLIGHT_SLOTS;
   const onAdd = (): void => {
     if (atMax) return;
-    const next = addSlot(slots);
+    // Issue #198 — a copy of the default slot's color and tags, unnamed.
+    const next = addSlot(slots, defaultId);
     const added = next[next.length - 1]!;
     update({ highlightSlots: next });
     setOpenId(added.id);
@@ -627,7 +643,7 @@ export function HighlightSlotSettings(): React.ReactElement {
     });
     setOpenId(null);
     setConfirmRemoveId(null);
-    const note = result.defaultFellBack ? "Slot 1 is now the default for new highlights." : null;
+    const note = result.defaultFellBack ? "Preset 1 is now the default for new highlights." : null;
     setDefaultNote(note);
     setAnnouncement(`Removed slot ${index + 1}.${note !== null ? ` ${note}` : ""}`);
     const focusTarget = result.slots[Math.min(index, result.slots.length - 1)]!;
@@ -636,10 +652,17 @@ export function HighlightSlotSettings(): React.ReactElement {
 
   return (
     <div className="highlight-slots-editor">
+      {/* Issue #198 — the slot editor's heading: the landing spot for
+          "Edit slots…" (the annotation panel, the review color dialog).
+          tabIndex -1 — focusable by script, never a Tab stop. */}
+      <h3 className="highlight-slots-heading" tabIndex={-1} data-settings-focus="highlight-slots">
+        Slots
+      </h3>
       <p className="settings-help">
-        Up to ten numbered quick presets for new highlights. A slot&apos;s number is its place in
-        the list and the key that saves with it (0 for slot 10). Editing, moving, or removing a slot
-        never changes highlights you already made.
+        Up to ten numbered presets for new highlights. A preset&apos;s number is its place in the
+        list and its shortcut key (0 for the tenth). Editing, moving, or removing a preset never
+        changes highlights you already made. After saving a highlight, or stepping to one, press N
+        to write its note.
       </p>
       <div className="highlight-slot-rows">
         {slots.map((slot, i) => {
@@ -715,11 +738,11 @@ export function HighlightSlotSettings(): React.ReactElement {
           aria-describedby={atMax ? "highlight-slot-add-limit" : undefined}
           onClick={onAdd}
         >
-          Add slot
+          Add preset
         </button>
         {atMax && (
           <span className="settings-help" id="highlight-slot-add-limit">
-            Up to 10 slots
+            Up to 10 presets
           </span>
         )}
       </div>
@@ -727,9 +750,9 @@ export function HighlightSlotSettings(): React.ReactElement {
         {announcement !== null && <p key={announcement.seq}>{announcement.text}</p>}
       </StatusRegion>
       <p className="settings-help">
-        A custom color previews how it will actually read in your current theme. Applying a slot to
-        an existing highlight changes its color and adds the slot&apos;s tags — it never removes
-        tags you added, and it never changes your default choice.
+        A custom color previews how it will actually read in your current theme. Applying a preset
+        to an existing highlight changes its color and adds the preset&apos;s tags — it never
+        removes tags you added, and it never changes your default choice.
       </p>
     </div>
   );

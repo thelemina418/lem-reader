@@ -34,6 +34,39 @@ on rows that never had it, not merely `undefined`
 | **PDF repair** (`src/persistence/pdfRepairStore.ts`)     | A repair rebuilds the article from the saved row (`...article`). Saved evidence that depends on block positions must be stripped and re-derived from the corrected article; otherwise it is carried over silently. The preview must show any chapter change that the field causes.                                                                                                                                                                                                                                                                                               | `tests/unit/persistence/pdf-repair.test.ts`: "shows outline chapters a repair adds and requires accepting the collection entries they move (issue #121)"                                                                                                                         | Same                                                                                                                               |
 | **Corrections** (`src/content/corrections/`)             | Applying corrections produces a new block list. A field that holds block indices must be re-mapped onto the corrected blocks (`correctedOutlineChapters` in `correctedStructure.ts`, applied in `engine.ts`), and entries whose block was hidden must be dropped.                                                                                                                                                                                                                                                                                                                | `tests/unit/content/corrections-engine.test.ts`, "PDF outline chapters of the corrected article (issue #121)": "keeps outline chapters' ids and titles when a paragraph is hidden", "drops a hidden destination's chapter"                                                       | Same                                                                                                                               |
 | **Structure re-derivation** (`src/content/structure.ts`) | `structureSourceOf` is the **only** way a stored article becomes `deriveWorkStructure` input. If the derivation needs the field, add it there, never at a call site. The call sites are the reprocess and repair stores, `chapterTargets.ts` (the reader's structure for legacy rows that have no snapshot), and corrected structure.                                                                                                                                                                                                                                            | `tests/unit/content/structure.test.ts`, "deriveWorkStructure — PDF outline chapters (issue #121)": "re-derives the same chapter ids from a saved article"; `ingest-pdf-outline-chapters.spec.ts`: "re-derives the same chapter ids from the saved article"                       | Same                                                                                                                               |
+| **PDF book split** (`src/ingestion/contents/pdfBook.ts`) | The split rebuilds each chapter's `ingestionMeta` field by field, so a new field reaches a PDF book only if you place it on the chapter or on the `Book` row. See [The PDF book split](#the-pdf-book-split).                                                                                                                                                                                                                                                                                                                                                                     | — (`outlineChapters` is not placed on book chapters)                                                                                                                                                                                                                             | `pdf-book-split.test.ts`, "unplaced outline entries of a PDF book (issue #225)"                                                    |
+
+## The PDF book split
+
+When the reader adds a PDF as a book, the whole-PDF article is never saved.
+`splitPdfBook` (`src/ingestion/contents/pdfBook.ts`) saves the chapter
+articles and the `Book` row instead, and it builds each chapter's
+`ingestionMeta` **field by field**. A new `ingestionMeta` field therefore
+does not reach a PDF book unless you place it there explicitly:
+
+- **On the chapter**, if the evidence belongs to a slice of the source, such
+  as `readingOrderUncertainPages`, which is filtered to the chapter's pages.
+- **On the `Book` row**, if it is evidence about the whole source file,
+  which the book row represents (`originalFileHash`). Declare it on
+  `BookSchema` in `src/content/schema.ts`, additive-optional, with the key
+  absent when there is nothing to record.
+
+Book-level evidence is re-derived, never carried over:
+`previewBookReprocess` divides the re-read PDF through `carryPdfChoice` →
+`splitPdfBook`, and the proposed book spreads that fresh book. Only the
+reader-owned book fields (`tags`, `addedAt`, the chapter choice and the
+reader display overrides) are carried from the saved book. Book rows travel
+whole as `BookSchema` in the export bundle, so a `Book` field needs no new
+envelope block.
+
+The worked example is `Book.unplacedOutlineEntries` (#225). Its pinning
+tests:
+
+| Path                  | Pinning test (`Book.unplacedOutlineEntries`)                                                                                                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Split**             | `tests/unit/ingestion/pdf-book-split.test.ts`, "unplaced outline entries of a PDF book (issue #225)": the entries land on the book and on no chapter; the key is absent when every entry landed                      |
+| **Book reprocessing** | `tests/unit/persistence/reprocess-book.test.ts`: "puts the fresh ingest's unplaced outline entries on the proposed book (issue #225)", "never carries saved unplaced outline entries the fresh ingest no longer has" |
+| **Export / import**   | `tests/unit/portability/book-unplaced-outline-roundtrip.spec.ts`                                                                                                                                                     |
 
 ## Paths that only read
 

@@ -26,6 +26,7 @@ import { ReaderSettingsSchema } from "../content/schema";
 import type { ReaderSettings } from "../content/schema";
 import { DEFAULT_SETTINGS } from "../settings/defaults";
 import { migrateReaderSettings } from "../settings/settingsMigration";
+import { settleCustomThemeChoice } from "../settings/customThemes";
 import { classifyStorageError } from "./errors";
 
 /** The composite-record key in the Dexie `settings` store (D2 discretion). */
@@ -69,7 +70,9 @@ export async function loadSettings(): Promise<SettingsLoadResult> {
     // parse below (STATE-04 holds).
     const parsed = ReaderSettingsSchema.safeParse(migrateReaderSettings(raw.value));
     if (parsed.success) {
-      return { ok: true, settings: parsed.data };
+      // Issue #171 — a custom-theme reference the list no longer holds
+      // settles to the documented fallback (never the corrupt path).
+      return { ok: true, settings: settleCustomThemeChoice(parsed.data) };
     }
     // Persisted record failed Zod validation. STATE-04 contract: never
     // silently coerce a corrupt record. Route to WipeConfirm (Pitfall 8 —

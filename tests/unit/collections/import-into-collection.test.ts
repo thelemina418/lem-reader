@@ -160,6 +160,16 @@ describe("importIntoCollection", () => {
     });
   });
 
+  it("passes a failed library save through and never touches the collection", async () => {
+    addToLibraryMock.mockResolvedValue({ outcome: "failed", cause: "storage" });
+
+    expect(await importIntoCollection("queue", urlInput)).toEqual({
+      outcome: "failed",
+      cause: "storage",
+    });
+    expect(addEntryMock).not.toHaveBeenCalled();
+  });
+
   it("passes a library refusal through and never touches the collection", async () => {
     addToLibraryMock.mockResolvedValue({ outcome: "refused", reason: "fetch-failed" });
 

@@ -1,4 +1,4 @@
-// tests/unit/vercel-botid-rewrites.test.ts — issue #157, ADR 0023. Vercel
+// tests/unit/vercel-botid-rewrites.test.ts — issue #157, ADR 0033. Vercel
 // BotID's client fetches its challenge script and posts its signals to a
 // fixed path on the app's own origin; for a non-Next app, vercel.json must
 // proxy that path to Vercel or every protected add is refused. The path is

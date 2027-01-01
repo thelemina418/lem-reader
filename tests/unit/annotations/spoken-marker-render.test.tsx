@@ -186,3 +186,82 @@ describe("spoken-word marker — code-block case", () => {
     expect(spoken[0]!.textContent).toBe("y");
   });
 });
+
+// Issue #197 — the spoken sentence: its own aria-hidden mark class, drawn
+// beneath the spoken word (cut around it — the slicer draws disjoint ranges),
+// stepping around the reader's annotations.
+describe("spoken-sentence marker (issue #197)", () => {
+  const SENTENCE: GraphemeRange = { start: 0, end: 17 };
+
+  it("draws the sentence around the word; the word carries the in-sentence modifier", () => {
+    const art = article([paragraph(TEXT)]);
+    const { container } = render(
+      <ArticleBody article={art} spokenRange={WORD} spokenSentenceRange={SENTENCE} />,
+    );
+    const word = container.querySelectorAll("mark.spoken-word");
+    expect(word).toHaveLength(1);
+    expect(word[0]!.classList.contains("in-sentence")).toBe(true);
+    expect(word[0]!.textContent!.trim()).toBe("word");
+    const pieces = [...container.querySelectorAll("mark.spoken-sentence")];
+    expect(pieces).toHaveLength(2);
+    expect(pieces.map((p) => p.textContent!.trim())).toEqual(["Spoken", "here."]);
+    for (const piece of pieces) {
+      expect(piece.getAttribute("aria-hidden")).toBe("true");
+      expect(piece.getAttribute("tabindex")).toBeNull();
+      expect(piece.getAttribute("data-highlight-id")).toBeNull();
+      expect(piece.classList.contains("spoken-word")).toBe(false);
+    }
+  });
+
+  it("a sentence alone (a voice without words) draws only mark.spoken-sentence", () => {
+    const art = article([paragraph(TEXT)]);
+    const { container } = render(
+      <ArticleBody article={art} spokenRange={null} spokenSentenceRange={SENTENCE} />,
+    );
+    expect(container.querySelector("mark.spoken-word")).toBeNull();
+    expect(container.querySelector("mark.spoken-sentence")?.textContent).toBe(TEXT);
+  });
+
+  it("an annotation inside the sentence keeps its own mark", () => {
+    const art = article([paragraph(TEXT)]);
+    const { container } = render(
+      <ArticleBody
+        article={art}
+        highlights={[annotation("hl-1", 12, 16)]}
+        spokenRange={WORD}
+        spokenSentenceRange={SENTENCE}
+      />,
+    );
+    const annotationMark = container.querySelector("mark.highlight");
+    expect(annotationMark?.getAttribute("data-highlight-id")).toBe("hl-1");
+    expect(annotationMark?.textContent?.trim()).toBe("here");
+    const pieces = [...container.querySelectorAll("mark.spoken-sentence")].map((p) =>
+      p.textContent!.trim(),
+    );
+    // The one-space piece between "word" and "here" rides with the next
+    // piece (the slicer's boundary-whitespace rule), so two pieces show.
+    expect(pieces).toEqual(["Spoken", "."]);
+  });
+
+  it("the paginated twin draws the same two marks", () => {
+    const art = article([paragraph(TEXT)]);
+    const { container } = render(
+      <PageFragmentView
+        fragment={{
+          schemaVersion: 1,
+          pageIndex: 0,
+          blocks: [{ blockIndex: 0, startGrapheme: 0, endGrapheme: 17 }],
+        }}
+        pageIndex={0}
+        article={art}
+        lang="en"
+        spokenRange={WORD}
+        spokenSentenceRange={SENTENCE}
+      />,
+    );
+    expect(container.querySelector("mark.spoken-word.in-sentence")?.textContent!.trim()).toBe(
+      "word",
+    );
+    expect(container.querySelectorAll("mark.spoken-sentence")).toHaveLength(2);
+  });
+});

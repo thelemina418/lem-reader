@@ -1,7 +1,7 @@
 // src/reader/BackToLibrary.tsx
 // Plan 13-04 (POLISH-05 / D13-15) — the standardized back affordance. One
-// shared anatomy mounted at the header start of BOTH secondary views
-// (ArticleView's article header + ReviewView's review header): a native
+// shared anatomy, mounted at the inline start of the reader bar (issue
+// #212, CONTEXT.md "Reader bar"): a native
 // <button type="button"> (keyboard-reachable by construction — Tab/Shift+Tab
 // + Enter/Space activation, no shortcut registration) with calm copy
 // "Back to library".
@@ -22,6 +22,7 @@
 // no attacker-influenced URL reaches navigation (T-13-06, accepted).
 
 import { leaveArticleToLibrary } from "./readerHistory";
+import { BackIcon } from "../ui/icons";
 export { leaveArticleToLibrary } from "./readerHistory";
 
 interface BackToLibraryProps {
@@ -43,13 +44,17 @@ interface BackToLibraryProps {
 }
 
 export function BackToLibrary({ hasAppHistory, label = "Back to library" }: BackToLibraryProps) {
+  // Issue #212 — the reader bar's way back leads with an arrow. The label
+  // stays the button's text (its accessible name); on narrow bars CSS clips
+  // it to the arrow alone so the title keeps room.
   return (
     <button
       type="button"
       className="btn btn-quiet back-to-library"
       onClick={() => leaveArticleToLibrary(hasAppHistory)}
     >
-      {label}
+      <BackIcon />
+      <span className="back-to-library-label">{label}</span>
     </button>
   );
 }

@@ -140,7 +140,7 @@ test.describe("POLISH-09 truthful reading width (21-01 + #18)", () => {
 
     // The reading-mode default is paginated; switch to scrolling FIRST so
     // both surfaces are proven (D21-04: both reading modes).
-    const modeToggle = page.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggle = page.getByRole("button", { name: "Paginated reading" });
     await modeToggle.click();
     await page.waitForFunction(
       () =>

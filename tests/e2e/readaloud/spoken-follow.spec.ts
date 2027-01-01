@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "../settings";
+import { showSettingsGroup } from "../settings";
 // tests/e2e/readaloud/spoken-follow.spec.ts
 // Issue #42 e2e leg — the spoken-word marker + the follow behaviors in a
 // REAL browser. The speechSynthesis fake is the read-aloud.spec.ts harness
@@ -32,6 +32,7 @@ import { normalizeText, graphemeClusters } from "../../../src/content/normalizeT
 import { installFakeSpeech, type SpeechMode } from "./_speech";
 // Shared plumbing (BASE/clear/play-until-probe).
 import { BASE, clearAllRows, playAndAwaitProbe } from "./_harness";
+import { LIBRARY_HEADING } from "../_library";
 
 const ESSAY = bundledFixtures.find((f) => f.id === "essay-long-form")!;
 const ESSAY_HREF = `#/article/${ESSAY.id}`;
@@ -44,7 +45,7 @@ const CHUNKS = chunkArticleForSpeech(ESSAY);
 async function openEssay(page: Page, mode: SpeechMode = "word"): Promise<Page> {
   await installFakeSpeech(page, mode);
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);
@@ -187,7 +188,9 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     });
     await openEssay(page);
     // The first pagination commit must settle before the pages can be read.
-    await expect(page.getByText(/1 of \d+/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".page-indicator", { hasText: /^1 of \d+$/ })).toBeVisible({
+      timeout: 20_000,
+    });
     const pages = (await page.evaluate(
       () =>
         (window as unknown as { __lemPagination: { pages: PageFragment[] } }).__lemPagination.pages,
@@ -197,7 +200,7 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     // Opt IN to the fade — the project default is off, and this test exists
     // to prove the reduced-motion gate (not the setting) kills the fade.
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Pages");
     await page.getByRole("checkbox", { name: "Animate page turns" }).check();
     await page.keyboard.press("Escape");
 
@@ -209,7 +212,9 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     // opted-in fade, under no-preference motion).
     const page2Start = pageStartGlobalOffset(ESSAY, pages[1]!);
     await fireBoundaryAt(page, page2Start);
-    await expect(page.getByText(/2 of \d+/).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".page-indicator", { hasText: /^2 of \d+$/ })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect.poll(fades, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
     const fadesAfterPage2 = await fades();
 
@@ -219,7 +224,9 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const page3Start = pageStartGlobalOffset(ESSAY, pages[2]!);
     await fireBoundaryAt(page, page3Start);
-    await expect(page.getByText(/3 of \d+/).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".page-indicator", { hasText: /^3 of \d+$/ })).toBeVisible({
+      timeout: 15_000,
+    });
     expect(await fades()).toBe(fadesAfterPage2);
     expect(
       await page.evaluate(() => {
@@ -264,8 +271,10 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     page,
   }) => {
     await openEssay(page);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible({
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible({
       timeout: 10_000,
     });
 
@@ -312,8 +321,10 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
     page,
   }) => {
     await openEssay(page);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible({
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible({
       timeout: 10_000,
     });
 
@@ -360,8 +371,10 @@ test.describe("Issue #42 — spoken word + follow behaviors", () => {
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openEssay(page);
-    await page.getByRole("button", { name: "Reading mode: paginated" }).click();
-    await expect(page.getByRole("button", { name: "Reading mode: scrolling" })).toBeVisible({
+    await page.getByRole("button", { name: "Paginated reading", pressed: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Paginated reading", pressed: false }),
+    ).toBeVisible({
       timeout: 10_000,
     });
 

@@ -71,6 +71,8 @@ import {
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
 import { textIdOf } from "../../../src/content/sameText";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 /** SC#1: the md-style article's per-article source URL, asserted VERBATIM in
  * the exported bundle.json (markdown ingestion carries source URLs; paste
@@ -219,8 +221,16 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
 
     // Preferences always ride (D9-12). Issue #195 — the slot fields hydrate
     // at the export's Zod read boundary (the seeded v2 record predates them).
+    // Issue #169 — the export carries the CURRENT canonical record: the
+    // seeded flat "dark" left the Dexie load as Reading Room pinned Dark.
+    // Issue #241 — the seeded single librarySort leaves the load as the
+    // Articles order.
+    const { librarySort, ...seededRest } = seededPrefs;
     expect(bundleJson.preferences).toEqual({
-      ...seededPrefs,
+      ...seededRest,
+      articleSort: librarySort,
+      theme: "reading-room",
+      appearance: "dark",
       showReadAloud: true,
       speechNoticeDismissed: false,
       highlightSlots: defaultHighlightSlots(),
@@ -248,13 +258,13 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 2 articles, 3 highlights, 1 note, 0 article notes, 1 reading position, and 0 collections.",
+      "This bundle contains 2 articles, 3 highlights, 1 note, 0 article notes, 1 reading position, and 0 lists.",
     );
 
     // Proceed (the only path across the destructive-write boundary).
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 2 articles, 3 highlights, 1 note, 0 article notes, 1 reading position, and 0 collections.",
+      "Imported 2 articles, 3 highlights, 1 note, 0 article notes, 1 reading position, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -290,8 +300,11 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     // because machine B had no reader-prefs row).
     const prefsRow = await readRow(pageB, "settings", "reader-prefs");
     expect(prefsRow).not.toBeNull();
+    // Issue #169 — the seeded flat "dark" left machine A as the Reading
+    // Room family with its appearance pinned Dark.
     expect(prefsRow!.value).toMatchObject({
-      theme: "dark",
+      theme: "reading-room",
+      appearance: "dark",
       showReadAloud: true,
       speechNoticeDismissed: false,
     });
@@ -313,14 +326,19 @@ test("SC#4 — export on machine A re-imports on machine B with offsets intact",
     await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
       timeout: 15_000,
     });
-    const modeToggle = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggle = pageB.getByRole("button", { name: "Paginated reading" });
     await modeToggle.click(); // paginated → scrolling (imported prefs)
-    await expect(modeToggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle).toHaveAttribute("aria-pressed", "false");
     // A settings change AFTER the import must build on the imported record,
     // never write the pre-import in-memory one back over it.
     await expect
       .poll(async () => (await readRow(pageB, "settings", "reader-prefs"))?.value)
-      .toMatchObject({ theme: "dark", readingMode: "scrolling", showReadAloud: true });
+      .toMatchObject({
+        theme: "reading-room",
+        appearance: "dark",
+        readingMode: "scrolling",
+        showReadAloud: true,
+      });
     await expect(
       pageB.locator('mark.highlight[data-highlight-id="hl-rt-fixture"]'),
       "the fixture-backed highlight must render a visible mark on machine B",
@@ -366,7 +384,8 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     await setOpenAfterAdding(pageA, false);
     await pageA.getByRole("button", { name: /add file/i }).click();
     await awaitQuietClosed(pageA);
-    await expect(pageA.locator("li.book-row")).toBeVisible({ timeout: 15_000 });
+    // Issue #207 — books sit on the shelf as covers by default.
+    await expect(pageA.locator(".shelf-tile")).toBeVisible({ timeout: 15_000 });
 
     // ── Machine A: read the saved chapters, highlight chapter 2 ───────────
     // The chapter rows are raw Dexie rows; parse the chapter-2 row through
@@ -447,12 +466,12 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 4 articles, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 collections.",
+      "This bundle contains 4 articles, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 lists.",
     );
 
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 4 articles, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 collections.",
+      "Imported 4 articles, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -490,49 +509,41 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     await pageB.keyboard.press("Escape"); // close the settings panel
     await expect(panelB).not.toBeVisible();
     await pageB.reload(); // LibraryView loads once per mount (08-05 precedent)
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
-    const bookRow = pageB.locator("li.book-row");
-    await expect(bookRow).toHaveCount(1);
+    // Issue #207 — the book's shelf tile, then its book page lists every
+    // chapter.
+    const bookTile = pageB.locator(".shelf-tile");
+    await expect(bookTile).toHaveCount(1);
     await expect(
-      bookRow.getByRole("heading", { level: 2, name: "The Synthetic Book" }),
+      bookTile.getByRole("heading", { level: 3, name: "The Synthetic Book" }),
     ).toBeVisible();
-    await bookRow.locator(".book-toggle").click();
-    await expect(bookRow.locator(".book-toggle")).toHaveAttribute("aria-expanded", "true");
-    await expect(bookRow.locator(".book-chapter-list > li")).toHaveCount(4);
+    await bookTile.getByRole("button", { name: "Book actions for The Synthetic Book" }).click();
+    await bookTile.getByRole("link", { name: "Chapters of The Synthetic Book" }).click();
+    await expect(pageB.getByRole("heading", { level: 1, name: "The Synthetic Book" })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(pageB.locator(".book-chapter-list > li")).toHaveCount(4);
+    await pageB.goBack();
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
+      timeout: 10_000,
+    });
 
     // The traveled location surfaces as the ONE book-level strip entry —
-    // "BookTitle — Chapter N of M" resuming the last-read chapter (D12-02).
+    // the title + "Chapter N of M" resuming the last-read chapter (D12-02;
+    // the card anatomy is issue #242's).
     await expect(
-      pageB.locator(".continue-reading-strip").getByRole("link", {
-        name: "The Synthetic Book — Chapter 2 of 4",
-      }),
+      pageB
+        .locator(".library-section-continue-reading .continue-reading-row")
+        .filter({ hasText: "Chapter 2 of 4" })
+        .getByRole("link", { name: "The Synthetic Book" }),
     ).toBeVisible({ timeout: 10_000 });
-
-    // ── The chapter-2 highlight renders a visible mark on machine B ───────
-    await pageB.goto(`${BASE}/#/article/${chapter2Id}`);
-    await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
-      timeout: 15_000,
-    });
-    const modeToggleB = pageB.getByRole("button", { name: /^Reading mode:/ });
-    await modeToggleB.click(); // paginated → scrolling so the whole body mounts
-    await expect(modeToggleB).toHaveAttribute("aria-label", "Reading mode: scrolling");
-    await expect(
-      pageB.locator('mark.highlight[data-highlight-id="hl-rt-chapter"]'),
-      "the chapter-2 highlight must render a visible mark on machine B",
-    ).toBeVisible({ timeout: 15_000 });
-
-    // Return to the traveled reading mode before re-exporting — the mode
-    // toggle PERSISTS readingMode, and B's re-export must reflect the
-    // library that traveled (the imported preferences), not the viewing
-    // detour the mark assertion took.
-    await modeToggleB.click(); // scrolling → paginated (the imported default)
-    await expect(modeToggleB).toHaveAttribute("aria-label", "Reading mode: paginated");
 
     // ── Deterministic re-export from machine B ────────────────────────────
     // B's library is exactly what traveled; a fresh export of it hashes
-    // identically (manifest blocks equal; only exportedAt moves).
+    // identically (manifest blocks equal; only exportedAt moves). Before the
+    // chapter is opened below: opening one records reading there (issue #310).
     const panelB2 = await openSettings(pageB);
     const downloadPromiseB = pageB.waitForEvent("download", { timeout: 20_000 });
     await panelB2.getByRole("button", { name: "Export library bundle" }).click();
@@ -546,6 +557,21 @@ test("SC#4 books — a book travels machines with its chapters + highlight intac
     const { exportedAt: _atB, ...restB } = parsedB;
     expect(restB).toEqual(restA);
     expect(await computeManifest(parsedB)).toEqual(await computeManifest(parsedA));
+    await pageB.keyboard.press("Escape"); // close the settings panel
+    await expect(panelB2).not.toBeVisible();
+
+    // ── The chapter-2 highlight renders a visible mark on machine B ───────
+    await pageB.goto(`${BASE}/#/article/${chapter2Id}`);
+    await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
+      timeout: 15_000,
+    });
+    const modeToggleB = pageB.getByRole("button", { name: "Paginated reading" });
+    await modeToggleB.click(); // paginated → scrolling so the whole body mounts
+    await expect(modeToggleB).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      pageB.locator('mark.highlight[data-highlight-id="hl-rt-chapter"]'),
+      "the chapter-2 highlight must render a visible mark on machine B",
+    ).toBeVisible({ timeout: 15_000 });
   } finally {
     await machineA.close();
     await machineB.close();
@@ -684,9 +710,8 @@ test("SC#4 overrides — an edited title/author travels machines byte-equal insi
     });
     // LibraryView loads once per mount (08-05) — reload so the seeded rows
     // render before the dialog drive.
-    await pageA.goto(`${BASE}/#/`);
-    await pageA.reload();
-    await expect(pageA.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await gotoThenReload(pageA, `${BASE}/#/`);
+    await expect(pageA.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(pageA.locator(`#title-${OVERRIDE_RT_ARTICLE.id}`)).toHaveText(
@@ -747,11 +772,11 @@ test("SC#4 overrides — an edited title/author travels machines byte-equal insi
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 2 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "This bundle contains 2 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
     );
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 2 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 2 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -777,7 +802,7 @@ test("SC#4 overrides — an edited title/author travels machines byte-equal insi
     await pageB.keyboard.press("Escape"); // close the settings panel
     await expect(panelB).not.toBeVisible();
     await pageB.reload(); // LibraryView loads once per mount (08-05)
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(pageB.locator(`#title-${OVERRIDE_RT_ARTICLE.id}`)).toHaveText(A_RENAMED_TITLE);
@@ -913,9 +938,9 @@ test("SC#4 spans — a cross-block highlight travels machines as ONE record with
     await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
       timeout: 15_000,
     });
-    const modeToggle = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggle = pageB.getByRole("button", { name: "Paginated reading" });
     await modeToggle.click(); // paginated → scrolling (whole body mounts)
-    await expect(modeToggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle).toHaveAttribute("aria-pressed", "false");
     const spanMarks = pageB.locator('mark.highlight[data-highlight-id="hl-rt-span"]');
     await expect(spanMarks.first()).toBeVisible({ timeout: 15_000 });
     expect(
@@ -1065,13 +1090,13 @@ test("SC#4 assets — an article's images travel machines byte-equal and render 
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "This bundle contains 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
     );
     // The asset rode — no dangling warning on this bundle.
     await expect(preview).not.toContainText("will be skipped because");
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.",
+      "Imported 1 article, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -1120,9 +1145,9 @@ test("SC#4 assets — an article's images travel machines byte-equal and render 
     await expect(pageB.getByRole("heading", { level: 1 })).toBeVisible({
       timeout: 15_000,
     });
-    const modeToggle = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const modeToggle = pageB.getByRole("button", { name: "Paginated reading" });
     await modeToggle.click(); // paginated → scrolling so the whole body mounts
-    await expect(modeToggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle).toHaveAttribute("aria-pressed", "false");
     const img = pageB.locator("figure img");
     await expect(img).toBeVisible({ timeout: 15_000 });
     await expect

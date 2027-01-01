@@ -83,6 +83,21 @@
 //                             non-critical chrome (D2-13), so a sessions
 //                             read failure routes calmly to [] and the
 //                             strip stays silent.
+//   - timeReadSecondsByArticleId — issue #240 — THE Time read fold: accrued
+//                             seconds per article (readingStats'
+//                             deriveLibraryReadingStats — the same fold the
+//                             "read here" lines and the stats strip read,
+//                             orphan sessions excluded). readingState.ts
+//                             reads it to tell in progress from unread.
+//                             Issue #259 — no longer: the policy reads
+//                             inProgressSecondsByArticleId (below); this
+//                             stays the whole Time read (stats totals).
+//   - inProgressSecondsByArticleId — issue #259 — THE in-progress Time read
+//                             fold: the same sessions minus visits begun
+//                             before the article's Mark unread stamp
+//                             (CompletionRecord.markedUnreadAt).
+//                             readingState.ts reads THIS to tell in
+//                             progress from unread.
 //
 // The module is a data seam, not a cache: every load re-reads the stores.
 // Invalidation is a broadcast, not state — subscribers (useLibrarySnapshot)
@@ -90,6 +105,7 @@
 // the fold-pinning unit suite imports this module directly.
 import type {
   Book,
+  Collection,
   CanonicalArticle,
   CompletionRecord,
   HighlightRecord,
@@ -104,13 +120,16 @@ import { loadAllLocations } from "../../persistence/locationStore";
 import { loadAllHighlights } from "../../persistence/highlightsStore";
 import { loadAllNotes } from "../../persistence/notesStore";
 import { loadAllArticleNotes } from "../../persistence/articleNotesStore";
-import { countCollections } from "../../persistence/collectionsStore";
+import { listCollections } from "../../persistence/collectionsStore";
 import { loadAllReadingSessions } from "../../persistence/readingSessionsStore";
 import { listBooks } from "../../persistence/booksStore";
 // Issue #246 — the shared-completion fold rides the snapshot so collection
 // surfaces derive finished/unfinished from the ONE settled read.
 import { loadAllCompletions } from "../../persistence/completionsStore";
 import { loadAllTags } from "./tagsStore";
+import { deriveLibraryReadingStats } from "./readingStats";
+import { inProgressSecondsByArticle } from "./readingState";
+import { completionTargetKey } from "../../content/completion";
 // Issue #117 — the ONE pure tag-text vocabulary backs the highlight-tag
 // fold (the tagText module header's "every seam that touches tag strings").
 import { normalizeTags } from "./tagText";
@@ -179,6 +198,15 @@ export interface LibrarySnapshot {
    * payload; fail-quiet [] on a sessions-read failure; corrupt rows already
    * dropped at the seam). */
   readingSessions: ReadingSessionRecord[];
+  /** Issue #240 — THE Time read fold: accrued seconds per article id over
+   * `readingSessions` (deriveLibraryReadingStats — orphan sessions count
+   * nowhere). The reading-state policy's in-progress input. */
+  timeReadSecondsByArticleId: Map<string, number>;
+  /** Issue #259 — THE in-progress Time read fold: like
+   * `timeReadSecondsByArticleId`, minus visits begun before each article's
+   * Mark unread stamp (readingState.inProgressSecondsByArticle). The
+   * reading-state policy's in-progress input; stats never read it. */
+  inProgressSecondsByArticleId: Map<string, number>;
   /** Issue #246 — THE completion fold: completionTargetKey → record (one
    * pass per load; the collection entry derivation reads THIS map). The raw
    * rows are NOT carried — no consumer reads them unkeyed (the fold is the
@@ -186,9 +214,15 @@ export interface LibrarySnapshot {
    * routes calmly to an empty fold (unfinished-by-default), never blocks
    * the surfaces. */
   completionByTargetKey: Map<string, CompletionRecord>;
-  /** Issue #46 — how many collections the reader has made (the Legacy-domain
-   * notice's content rule; fail-quiet to 0, spare chrome). */
+  /** Issue #46 — how many lists the reader has made (the Legacy-domain
+   * notice's content rule; fail-quiet to 0, spare chrome). Always
+   * `collections.length`. */
   collectionCount: number;
+  /** Issue #246 — every list (stored as Collection rows), most recently
+   * updated first: the library's lists strip and the in-place list view
+   * read THIS, so neither needs a second whole-library load. Fail-quiet:
+   * a lists-read failure routes calmly to [] (the strip is spare chrome). */
+  collections: Collection[];
 }
 
 /** The pre-first-load snapshot: every collection empty, every fold settled. */
@@ -209,8 +243,11 @@ export const EMPTY_LIBRARY_SNAPSHOT: LibrarySnapshot = {
   notes: [],
   articleNotes: [],
   readingSessions: [],
+  timeReadSecondsByArticleId: new Map(),
+  inProgressSecondsByArticleId: new Map(),
   completionByTargetKey: new Map(),
   collectionCount: 0,
+  collections: [],
 };
 
 /**
@@ -292,7 +329,7 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     readingSessions,
     completions,
     corrections,
-    collectionCount,
+    collectionsResult,
   ] = await Promise.all([
     listArticles(),
     loadAllLocations(),
@@ -315,11 +352,12 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     // Spec #68 / #71 — fail-quiet: a corrections-read failure reads every
     // article as its original.
     loadAllCorrections(),
-    // Issue #46 — fail-quiet: only the Legacy-domain notice reads it, and a
-    // failed count must never block the library.
-    countCollections(),
+    // Issue #46 / #246 — fail-quiet: the Legacy-domain notice and the lists
+    // strip read it, and a failed lists read must never block the library.
+    listCollections(),
   ]);
   const books = booksResult.ok ? booksResult.books : [];
+  const collections = collectionsResult.ok ? collectionsResult.collections : [];
 
   // The D12-01 partition — chapter members grouped under their Book, never
   // top-level rows (moved verbatim from LibraryView's render body).
@@ -368,16 +406,9 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
   const latestLocationByArticleId = latestLocationByArticle(locations);
   for (const article of articles) {
     const loc = latestLocationByArticleId.get(article.id);
-    const reading = readingOf(article);
-    if (loc === undefined || !isSameText(loc, reading)) continue;
-    const offset = fromLegacyEndPin(
-      loc.graphemeOffset,
-      totalsByArticleId.get(article.id)!,
-      textLengthsOf(reading).total,
-    );
-    if (offset !== loc.graphemeOffset) {
-      latestLocationByArticleId.set(article.id, { ...loc, graphemeOffset: offset });
-    }
+    if (loc === undefined) continue;
+    const folded = foldLegacyEndPin(loc, readingOf(article), totalsByArticleId.get(article.id)!);
+    if (folded !== loc) latestLocationByArticleId.set(article.id, folded);
   }
 
   // Issue #76 — THE per-article highlight-count fold (one pass per load;
@@ -426,9 +457,77 @@ export async function loadLibrarySnapshot(): Promise<LibrarySnapshot> {
     notes,
     articleNotes,
     readingSessions,
+    timeReadSecondsByArticleId: deriveLibraryReadingStats({ articles, readingSessions })
+      .secondsByArticleId,
+    inProgressSecondsByArticleId: inProgressSecondsByArticle(
+      readingSessions,
+      new Set(articles.map((article) => article.id)),
+      (articleId) =>
+        completionByTargetKey.get(completionTargetKey({ kind: "article", articleId }))
+          ?.markedUnreadAt,
+    ),
     completionByTargetKey,
-    collectionCount,
+    collectionCount: collections.length,
+    collections,
   };
+}
+
+/** Spec #66 — the latest-location fold's legacy end-pin step for ONE
+ * article: a row at the legacy end pin (the end of the notes) reads as
+ * today's end pin. Returns `loc` itself when nothing changes. Shared by the
+ * load and the in-place position patch so the two cannot drift. */
+function foldLegacyEndPin(
+  loc: LocationRecord,
+  reading: CanonicalArticle,
+  mainTotal: number,
+): LocationRecord {
+  if (!isSameText(loc, reading)) return loc;
+  const offset = fromLegacyEndPin(loc.graphemeOffset, mainTotal, textLengthsOf(reading).total);
+  return offset === loc.graphemeOffset ? loc : { ...loc, graphemeOffset: offset };
+}
+
+/** IndexedDB key order for the location store's [articleId+revision] key —
+ * the order loadAllLocations returns rows in (string ids compare by code
+ * unit, as IndexedDB compares strings). */
+function compareLocationKey(a: LocationRecord, b: LocationRecord): number {
+  if (a.articleId !== b.articleId) return a.articleId < b.articleId ? -1 : 1;
+  return a.revision - b.revision;
+}
+
+/**
+ * Issue #204 — the snapshot after ONE landed position save, patched in place
+ * instead of re-reading every store (a reload re-reads and re-validates
+ * every article with its full content). Equal to what loadLibrarySnapshot
+ * would return after the same write for every field it changes: the raw
+ * `locations` rows (the stored row replaced or inserted at its key
+ * position) and that article's `latestLocationByArticleId` entry (the same
+ * max-savedAt fold and legacy end-pin step). Every other field keeps its
+ * identity. Only valid for a save that wrote nothing but the location row
+ * (saveLocation's `completionMayHaveChanged: false`); otherwise reload.
+ */
+export function withSavedLocation(
+  snapshot: LibrarySnapshot,
+  saved: LocationRecord,
+): LibrarySnapshot {
+  const locations = snapshot.locations.slice();
+  const at = locations.findIndex((row) => compareLocationKey(row, saved) >= 0);
+  if (at === -1) locations.push(saved);
+  else if (compareLocationKey(locations[at]!, saved) === 0) locations[at] = saved;
+  else locations.splice(at, 0, saved);
+
+  const latestLocationByArticleId = new Map(snapshot.latestLocationByArticleId);
+  const latest = latestLocationByArticle(
+    locations.filter((row) => row.articleId === saved.articleId),
+  ).get(saved.articleId)!;
+  const article = snapshot.articles.find((a) => a.id === saved.articleId);
+  const total = snapshot.totalsByArticleId.get(saved.articleId);
+  latestLocationByArticleId.set(
+    saved.articleId,
+    article !== undefined && total !== undefined
+      ? foldLegacyEndPin(latest, readingArticleOf(snapshot, article), total)
+      : latest,
+  );
+  return { ...snapshot, locations, latestLocationByArticleId };
 }
 
 /** Spec #68 / #71 — the article as the reader reads it (corrections
@@ -447,4 +546,9 @@ export function readingArticleOf(
 // reach the ONE call without importing THIS module's graph (the stores, the
 // folds, the grapheme pass). Re-exported here unchanged — every existing
 // import site keeps working.
-export { invalidateLibrarySnapshot, onLibrarySnapshotInvalidated } from "./librarySnapshotBus";
+export {
+  invalidateLibrarySnapshot,
+  onLibrarySnapshotInvalidated,
+  onLibraryLocationSaved,
+  publishLocationSaved,
+} from "./librarySnapshotBus";

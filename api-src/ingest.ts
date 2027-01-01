@@ -52,14 +52,16 @@
 // three runtimes. Only the I/O shape differs (D7-05: porting to
 // Vercel/Netlify changes ONLY the adapter file).
 //
-// KNOWN PLATFORM RESIDUAL (T-Q1-02, accepted + documented): Vercel enforces
-// a 4.5MB request-body cap (413 FUNCTION_PAYLOAD_TOO_LARGE) that binds
-// BEFORE our own MAX_INGEST_BODY_BYTES (~13.3MB) — binary ingests (PDF/
-// EPUB base64-in-JSON) over ~3.4MB decoded surface the platform refusal,
-// which IngestionClient's catch-all maps to the same calm server-error
-// copy the client already shows for transport failures. The blob-upload
-// bypass (Vercel KB "bypass body size limit") is explicitly out of scope
-// for this minimal deploy.
+// PLATFORM BODY CAP (T-Q1-02, resolved by ADR 0026): Vercel refuses a
+// request body over 4.5MB (413 FUNCTION_PAYLOAD_TOO_LARGE) before this
+// function runs, and PDF/EPUB travel base64-in-JSON. A file whose body would
+// exceed DIRECT_UPLOAD_MAX_BODY_CHARS is uploaded by the browser to a
+// private Vercel Blob store instead (token route: api-src/ingest-upload.ts),
+// and this function receives `{ staged: { format, pathname } }`; the shared
+// adapter reads the object back through `blobStagedUploads`, deletes it, and
+// runs the same pipeline. Vercel's 4.5MB RESPONSE cap still applies to the
+// ingest result (a 1,020-page book returns ~2.7MB); a larger result is
+// refused with the request's `*-too-large` reason (capResponseSize).
 //
 // Deploys run from .github/workflows/deploy.yml (Next on push to main,
 // Production promoted on release); see ops/release/README.md.
@@ -69,9 +71,10 @@
 // limit (429 + Retry-After) and — when the build switched it on — requests
 // Vercel BotID classifies as bots. Limits and the human setup steps:
 // docs/ingest-limits.md.
+import { del, get } from "@vercel/blob";
 import { checkBotId } from "botid/server";
 import { reportIngestFailure } from "../server/errorReporting";
-import { handleIngestBody } from "../server/ingestAdapter";
+import { capResponseSize, handleIngestBody } from "../server/ingestAdapter";
 import {
   bodyFitsBucket,
   createIngestLimiters,
@@ -79,6 +82,8 @@ import {
   ingestBucketOf,
   type BotVerdict,
 } from "../server/ingestGuard";
+import { MAX_FUNCTION_RESPONSE_BYTES } from "../server/limits";
+import type { StagedUploadStore } from "../server/stagedUpload";
 import type { IngestionResponse } from "../src/ingestion/types";
 
 /**
@@ -97,6 +102,17 @@ async function botCheck(): Promise<BotVerdict> {
   const { isBot } = await checkBotId();
   return { isBot };
 }
+
+/** The staged-upload store on Vercel Blob (private store, uncached reads). */
+const blobStagedUploads: StagedUploadStore = {
+  async read(pathname) {
+    const result = await get(pathname, { access: "private", useCache: false });
+    return result?.statusCode === 200 ? result.stream : null;
+  },
+  async delete(pathname) {
+    await del(pathname);
+  },
+};
 
 export default {
   fetch: async (request: Request): Promise<Response> => {
@@ -127,10 +143,14 @@ export default {
     }
     // Issue #164 — server-error failures are logged as an allowlisted
     // report (server/errorReporting.ts), never with the request or message.
-    const { status, body: responseBody } = await handleIngestBody(body, {
-      signal: request.signal,
-      onServerError: reportIngestFailure,
-    });
-    return Response.json(responseBody, { status });
+    const result = await handleIngestBody(
+      body,
+      { signal: request.signal, onServerError: reportIngestFailure },
+      blobStagedUploads,
+    );
+    // Vercel refuses a response over 4.5MB, which the reader could only see as
+    // the generic error; refuse an oversized result with its own reason.
+    const { status, json } = capResponseSize(body, result, MAX_FUNCTION_RESPONSE_BYTES);
+    return new Response(json, { status, headers: { "Content-Type": "application/json" } });
   },
 };

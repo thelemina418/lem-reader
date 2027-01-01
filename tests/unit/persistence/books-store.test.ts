@@ -8,7 +8,6 @@
 //   - removeBook leaves ZERO rows across books/articles/highlights/notes/
 //     location after seeding a book + 2 chapters + a highlight + a note +
 //     a location (T-12-12 — no stranded annotations)
-//   - setBookTags round-trip (D12-04 — tags live on the Book record)
 //   - the v4→v5 upgrade path: a v4-shaped DB (articles without the bookId
 //     index, no books store) upgraded by the v5 declaration reads its
 //     legacy rows back — additive index/store proof at unit level (the
@@ -347,6 +346,32 @@ describe("booksStore — save/list round-trip (12-03 Task 1)", () => {
 
 // ── saveBook atomicity ───────────────────────────────────────────────────────
 
+describe("booksStore — corrections made in Contents review (issue #208)", () => {
+  beforeEach(async () => {
+    await wipeDatabase();
+  });
+
+  it("saves each chapter's corrections in the book's transaction", async () => {
+    const { saveBook } = await loadBooksStore();
+    const { loadCorrections } = await import("../../../src/persistence/correctionsStore");
+    const chapter = sampleChapter();
+    const correction = {
+      kind: "rename-heading" as const,
+      id: "c1",
+      createdAt: "2026-12-03T00:00:00.000Z",
+      target: {
+        quote: { prefix: "", exact: "Chapter body text.", suffix: "" },
+        kind: "paragraph" as const,
+        depth: 0,
+      },
+      text: "Body",
+    };
+    await saveBook(sampleBook(), [chapter], [], undefined, new Map([[chapter.id, [correction]]]));
+    expect(await loadCorrections(chapter.id)).toEqual([correction]);
+    expect(await loadCorrections("epub-abc123def456-c01")).toEqual([]);
+  });
+});
+
 describe("booksStore — saveBook atomicity (12-03 Task 1)", () => {
   beforeEach(async () => {
     await wipeDatabase();
@@ -480,36 +505,6 @@ describe("booksStore — removeBook cascade (12-03 Task 1)", () => {
     const { db } = await loadDb();
     expect(await db.books.count()).toBe(1);
     expect(await db.articles.count()).toBe(2);
-  });
-});
-
-// ── setBookTags (lives in tagsStore — the ONE tag-write seam, issue #75) ────
-
-describe("setBookTags via the book fixtures (12-03 Task 1; adopted by tagsStore)", () => {
-  beforeEach(async () => {
-    await wipeDatabase();
-  });
-
-  it("round-trips the tag array on the Book record (D12-04), drops empties, routes case-variants", async () => {
-    const { saveBook, getBook } = await loadBooksStore();
-    const { setBookTags } = await await import("../../../src/ingestion/library/tagsStore");
-    const book = sampleBook();
-    await saveBook(book, [sampleChapter()]);
-
-    await setBookTags(book.id, ["fiction", "essays"]);
-    expect((await getBook(book.id))?.tags).toEqual(["fiction", "essays"]);
-
-    // Empty-string drop (the shared normalizeTags discipline).
-    await setBookTags(book.id, ["fiction", ""]);
-    expect((await getBook(book.id))?.tags).toEqual(["fiction"]);
-
-    // Case-variant of a persisted tag routes to the stored casing (Q7A) —
-    // the write seam cannot stack a case twin even with stale UI stats.
-    await setBookTags(book.id, ["FICTION"]);
-    expect((await getBook(book.id))?.tags).toEqual(["fiction"]);
-
-    // Unknown id is a no-op (no throw, no row).
-    await setBookTags("no-such-book", ["x"]);
   });
 });
 

@@ -13,13 +13,14 @@
 // 09-01-PLAN Task 1 action step 4).
 import { test, expect } from "@playwright/test";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 test.describe("Wave 0 — download capture (A1 / Pitfall 9)", () => {
   test("a synthesized Blob + <a download> click fires a capturable download event", async ({
     page,
   }) => {
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
 

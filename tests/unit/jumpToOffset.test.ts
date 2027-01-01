@@ -308,6 +308,38 @@ describe("jumpToOffset — end landing", () => {
   });
 });
 
+// ── Start landing (issue #181 — the contents Top entry) ──────────────────────
+
+describe("jumpToOffset — start landing", () => {
+  it("lands offset 0 at the absolute document top in scrolling mode", () => {
+    const blocks = buildBlocks();
+    jumpToOffset(article, 0, { mode: "scrolling", surface: null, blocks, startLanding: true });
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    for (const el of blocks) expect(el.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("keeps a non-zero offset (a chapter's own start) on the passage path", () => {
+    const blocks = buildBlocks();
+    jumpToOffset(article, 36, { mode: "scrolling", surface: null, blocks, startLanding: true });
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    expect(blocks[2]!.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes through the window-aware goToOffset in paginated mode (never a bare page turn)", () => {
+    const { surface, turnToPage } = fakeSurface(TWO_PAGES);
+    const goToOffset = vi.fn();
+    jumpToOffset(article, 0, {
+      mode: "paginated",
+      surface: { ...surface, goToOffset },
+      blocks: [],
+      startLanding: true,
+    });
+    expect(goToOffset).toHaveBeenCalledWith(0, undefined);
+    expect(turnToPage).not.toHaveBeenCalled();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+});
+
 // ── Settle guard (D4-07 firefox-settle double-call) ──────────────────────────
 
 describe("jumpToOffset — settle/focus guard", () => {
@@ -363,5 +395,39 @@ describe("jumpToOffset — settle/focus guard", () => {
     expect(fn).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(121);
     expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  // Issue #281 — a note's return link followed right after a jump landed.
+  describe("focus the reader moved after the landing", () => {
+    let mark: HTMLButtonElement;
+    let elsewhere: HTMLButtonElement;
+    beforeEach(() => {
+      mark = document.body.appendChild(document.createElement("button"));
+      elsewhere = document.body.appendChild(document.createElement("button"));
+    });
+    afterEach(() => {
+      mark.remove();
+      elsewhere.remove();
+    });
+
+    for (const input of ["pointerdown", "keydown", "click"]) {
+      it(`is not taken back by the second call (${input})`, () => {
+        settleFocus(() => mark.focus());
+        vi.advanceTimersByTime(16);
+        expect(document.activeElement).toBe(mark);
+        elsewhere.dispatchEvent(new Event(input, { bubbles: true }));
+        elsewhere.focus();
+        vi.advanceTimersByTime(FOCUS_SETTLE_MS);
+        expect(document.activeElement).toBe(elsewhere);
+      });
+    }
+
+    it("is repaired when it moved without the reader (late dialog restore)", () => {
+      settleFocus(() => mark.focus());
+      vi.advanceTimersByTime(16);
+      elsewhere.focus();
+      vi.advanceTimersByTime(FOCUS_SETTLE_MS);
+      expect(document.activeElement).toBe(mark);
+    });
   });
 });

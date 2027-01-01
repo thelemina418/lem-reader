@@ -16,6 +16,9 @@ import {
   activeCustomColor,
   defaultSlotIndex,
   mergeSlotTags,
+  highlightSlotIndex,
+  slotMatchesHighlight,
+  swapSlotTags,
   slotPreset,
 } from "../../../src/annotations/highlightSlots";
 
@@ -151,5 +154,70 @@ describe("defaultHighlightSlots (issue #195 — the shipped set)", () => {
     expect(a).not.toBe(b);
     expect(a[0]).not.toBe(b[0]);
     expect(a[0]?.tags).not.toBe(b[0]?.tags);
+  });
+});
+
+describe("swapSlotTags (applying a slot swaps the old slot's tags out)", () => {
+  const slot = (id: string, color: HighlightSlot["color"], tags: string[]): HighlightSlot => ({
+    id,
+    name: id,
+    color,
+    customColorActive: false,
+    tags,
+  });
+  const evidence = slot("evidence", "yellow", ["Evidence"]);
+  const question = slot("question", "green", ["Question"]);
+  const slots = [evidence, question];
+
+  it("removes the old slot's tags and keeps the reader's own", () => {
+    expect(swapSlotTags({ tags: ["mine", "evidence"], color: "yellow" }, question, slots)).toEqual([
+      "mine",
+      "Question",
+    ]);
+  });
+  it("keeps every tag when the color no longer matches the slot", () => {
+    expect(swapSlotTags({ tags: ["Evidence"], color: "pink" }, question, slots)).toEqual([
+      "Evidence",
+      "Question",
+    ]);
+  });
+  it("keeps every tag when two slots could be the old one", () => {
+    const twin = slot("twin", "yellow", ["Evidence"]);
+    expect(
+      swapSlotTags({ tags: ["Evidence"], color: "yellow" }, question, [...slots, twin]),
+    ).toEqual(["Evidence", "Question"]);
+  });
+  it("re-applying the same slot changes nothing", () => {
+    expect(swapSlotTags({ tags: ["Evidence"], color: "yellow" }, evidence, slots)).toEqual([
+      "Evidence",
+    ]);
+  });
+  it("tells custom colors apart from the named fill beneath them", () => {
+    expect(
+      swapSlotTags(
+        { tags: ["Evidence"], color: "yellow", customColor: "#aabbcc" },
+        question,
+        slots,
+      ),
+    ).toEqual(["Evidence", "Question"]);
+  });
+});
+
+describe("slotMatchesHighlight and highlightSlotIndex", () => {
+  const plain = slot({ id: "plain", color: "yellow" });
+  const claim = slot({ id: "claim", color: "yellow", tags: ["Claim"] });
+  it("matches by all the slot's tags, whatever the color", () => {
+    expect(slotMatchesHighlight({ tags: ["claim", "x"], color: "pink" }, claim)).toBe(true);
+    expect(slotMatchesHighlight({ tags: ["x"], color: "yellow" }, claim)).toBe(false);
+  });
+  it("matches by color when the slot has no tags", () => {
+    expect(slotMatchesHighlight({ tags: ["x"], color: "yellow" }, plain)).toBe(true);
+    expect(slotMatchesHighlight({ color: "blue" }, plain)).toBe(false);
+    expect(slotMatchesHighlight({ color: "yellow", customColor: "#123456" }, plain)).toBe(false);
+  });
+  it("numbers a highlight by the most specific slot of its color", () => {
+    expect(highlightSlotIndex({ tags: ["Claim"], color: "yellow" }, [plain, claim])).toBe(1);
+    expect(highlightSlotIndex({ tags: [], color: "yellow" }, [plain, claim])).toBe(0);
+    expect(highlightSlotIndex({ tags: ["Claim"], color: "pink" }, [plain, claim])).toBe(-1);
   });
 });

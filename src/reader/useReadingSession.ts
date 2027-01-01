@@ -8,6 +8,15 @@
 // (pointerdown/keydown), visibility, and the explicit mark-read gesture —
 // so the idle cap behaves identically in both modes (issue #34 AC 2).
 //
+// Issue #210 (CONTEXT.md "Time read"): accrual pauses the moment the reading
+// leaves the front — visibilitychange-hidden or window blur — and the next
+// pulse (visible return, focus, any input) resumes it. While read-aloud
+// plays (the host calls `setListening`), time counts regardless of input,
+// and a window blur does not pause it (the voice keeps reading; a hide
+// stops the voice and pauses alike). The quiet-stretch cap scales with the
+// host-supplied visible-text measure (`visibleGraphemes`). Device-local
+// behavior only — the stored row keeps its shape (activeSeconds).
+//
 // Flush discipline (mirrors useScrollSave's dual-flush + debounce shape):
 //   - an interval ticker credits + writes every FLUSH_INTERVAL_MS (crash
 //     resilience — a hard tab close keeps the last flushed totals), skipping
@@ -32,7 +41,9 @@
 // surface exists in this ticket (the strip is #38).
 import { useCallback, useEffect, useRef } from "react";
 import { ReadingSessionRecorder } from "./readingSessionRecorder";
-import { putReadingSession } from "../persistence/readingSessionsStore";
+import { loadArticleTimeReadSeconds, putReadingSession } from "../persistence/readingSessionsStore";
+import { crossesInProgressTime } from "../ingestion/library/readingState";
+import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotBus";
 
 /** How often an active visit's row is flushed (crash-resilience cadence). */
 export const FLUSH_INTERVAL_MS = 15_000;
@@ -47,11 +58,44 @@ export const REBEGIN_GUARD_MS = 2000;
  * effect's cleanup/mount boundary to do its job. */
 let dormantStash: { recorder: ReadingSessionRecorder; endedAtMs: number } | null = null;
 
+/** Issue #242 — per visit: the article's Time read from its other visits
+ * (null until that read lands, or if it fails) and the highest visit total
+ * already checked against the in-progress threshold. Keyed by recorder, so a
+ * revived dormant visit keeps its watch. */
+interface TimeReadWatch {
+  otherVisitsSeconds: number | null;
+  checkedSeconds: number;
+}
+const timeReadWatches = new WeakMap<ReadingSessionRecorder, TimeReadWatch>();
+
+/**
+ * Issue #242 — a landed write may carry the reading across the in-progress
+ * Time read threshold at offset 0 (a long first page read without turning
+ * it). The position channel never fires for that, so the library snapshot
+ * (the header's Read destination, Continue reading) would not learn the
+ * reading is now in progress until some later write. Broadcast ONE
+ * invalidation at the crossing, never on the saves around it. Before the
+ * other visits' total is known nothing is checked, and the next landed write
+ * checks from where the last check left off.
+ */
+function noteTimeReadWritten(rec: ReadingSessionRecorder, visitSeconds: number): void {
+  const watch = timeReadWatches.get(rec);
+  if (!watch || watch.otherVisitsSeconds === null) return;
+  const before = watch.otherVisitsSeconds + watch.checkedSeconds;
+  const after = watch.otherVisitsSeconds + visitSeconds;
+  watch.checkedSeconds = Math.max(watch.checkedSeconds, visitSeconds);
+  if (crossesInProgressTime(before, after)) invalidateLibrarySnapshot();
+}
+
 export interface UseReadingSessionOptions {
   /** Ticker cadence override (tests). */
   flushIntervalMs?: number;
-  /** Idle-cap override (tests). */
+  /** Idle-cap floor override (tests). */
   idleCapMs?: number;
+  /** Issue #210 — graphemes of the text currently in view; scales the
+   * quiet-stretch cap. Read through a ref (latest closure), and only when a
+   * quiet stretch outlives the floor. */
+  visibleGraphemes?: () => number;
   /** Clock override for the recorder (tests — deterministic accrual truth
    * tables without fake timers; the interval still runs on the real clock). */
   now?: () => number;
@@ -75,7 +119,7 @@ export function useReadingSession(
   articleId: string | null,
   getOffset: () => number,
   options?: UseReadingSessionOptions,
-): { noteActivity: (offset?: number) => void } {
+): { noteActivity: (offset?: number) => void; setListening: (listening: boolean) => void } {
   // Ref-stable closure pattern (mirrors useScrollSave): the listener and
   // timer closures read the LATEST getOffset/options through refs so the
   // effect deps stay minimal and the closures never go stale.
@@ -85,10 +129,19 @@ export function useReadingSession(
   optionsRef.current = options;
 
   const activeRef = useRef<ReadingSessionRecorder | null>(null);
+  // Issue #210 — read-aloud playing (host-reported) and window blur. Both
+  // outlive a visit: a book read-aloud continues into the next chapter's
+  // visit, which must begin listening.
+  const listeningRef = useRef(false);
+  const blurredRef = useRef(false);
 
   const writeRow = useCallback((rec: ReadingSessionRecorder) => {
-    void putReadingSession(rec.toRecord())
-      .then(() => rec.markWritten())
+    const record = rec.toRecord();
+    void putReadingSession(record)
+      .then(() => {
+        rec.markWritten();
+        noteTimeReadWritten(rec, record.activeSeconds);
+      })
       .catch(() => {
         // Recording never interrupts reading (D2-13) — stats failures are
         // silent; the next flush retries the upsert by the same visit id.
@@ -146,8 +199,22 @@ export function useReadingSession(
       const rec = new ReadingSessionRecorder(id, {
         idleCapMs: optionsRef.current?.idleCapMs,
         now: optionsRef.current?.now,
+        visibleGraphemes: () => optionsRef.current?.visibleGraphemes?.() ?? 0,
       });
       rec.begin({ initialOffset: getOffsetRef.current() });
+      const watch: TimeReadWatch = { otherVisitsSeconds: null, checkedSeconds: 0 };
+      timeReadWatches.set(rec, watch);
+      void loadArticleTimeReadSeconds(id, rec.id)
+        .then((seconds) => {
+          watch.otherVisitsSeconds = seconds;
+        })
+        .catch(() => {
+          // Fail quiet (D2-13): no crossing is noticed this visit; the
+          // snapshot still learns of it at its next reload.
+        });
+      if (listeningRef.current) rec.setListening(true);
+      // Opened behind another tab: nothing counts until the reader arrives.
+      else if (document.visibilityState === "hidden") rec.pause();
       return rec;
     },
     [clockNow],
@@ -160,6 +227,17 @@ export function useReadingSession(
     if (!rec) return;
     const o = offset ?? getOffsetRef.current();
     rec.activity(typeof o === "number" ? o : undefined);
+  }, []);
+
+  /** Issue #210 — the host's read-aloud transport: true while playing.
+   * Stable identity. Ending playback while the window is blurred pauses
+   * (nobody is reading by eye or ear). */
+  const setListening = useCallback((listening: boolean) => {
+    listeningRef.current = listening;
+    const rec = activeRef.current;
+    if (!rec) return;
+    rec.setListening(listening);
+    if (!listening && blurredRef.current) rec.pause();
   }, []);
 
   useEffect(() => {
@@ -179,12 +257,26 @@ export function useReadingSession(
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
+        // Issue #210: hidden pauses accrual NOW (never a cap-length later).
         // The dual-flush primary (Pitfall 4): persist totals at hide-time.
         // The visit stays ACTIVE — returning re-arms via the visible pulse.
-        if (activeRef.current) flushActive(activeRef.current);
+        if (activeRef.current) {
+          activeRef.current.pause();
+          flushActive(activeRef.current);
+        }
       } else {
         pulse();
       }
+    };
+    const onBlur = () => {
+      blurredRef.current = true;
+      // Issue #210: the window lost focus — the reading is not in front.
+      // Listening keeps counting (the voice reads on in a blurred window).
+      if (activeRef.current && !listeningRef.current) activeRef.current.pause();
+    };
+    const onFocus = () => {
+      blurredRef.current = false;
+      pulse();
     };
     const onPageHide = () => {
       if (activeRef.current) flushActive(activeRef.current);
@@ -204,6 +296,8 @@ export function useReadingSession(
     window.addEventListener("keydown", onKey);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("scroll", pulse);
@@ -211,9 +305,11 @@ export function useReadingSession(
       window.removeEventListener("keydown", onKey);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       endActive();
     };
   }, [articleId, beginFor, endActive, flushActive, noteActivity, writeRow]);
 
-  return { noteActivity };
+  return { noteActivity, setListening };
 }

@@ -13,6 +13,7 @@ const plan = (overrides: Partial<Counts> = {}): Counts => ({
   highlightsToWrite: [],
   notesToWrite: [],
   articleNotesToWrite: [],
+  bookmarksToWrite: [],
   locationsToWrite: [],
   collectionsToWrite: [],
   skipped: {
@@ -21,6 +22,7 @@ const plan = (overrides: Partial<Counts> = {}): Counts => ({
     highlights: 0,
     notes: 0,
     articleNotes: 0,
+    bookmarks: 0,
     locations: 0,
     collections: 0,
   } as ResolvedImportPlan["skipped"],
@@ -31,7 +33,7 @@ const plan = (overrides: Partial<Counts> = {}): Counts => ({
 });
 
 const BASE =
-  "Imported 2 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 collections.";
+  "Imported 2 articles, 0 highlights, 0 notes, 0 article notes, 0 reading positions, and 0 lists.";
 
 describe("importOutcomeMessage", () => {
   it("says nothing about corrections when every imported correction was applied", () => {

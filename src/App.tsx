@@ -31,12 +31,20 @@ import { ArticleView } from "./routes/ArticleView";
 // for the add-followup broadcast.
 import { useDeferredLibrarySnapshot } from "./ingestion/library/useDeferredLibrarySnapshot";
 import { invalidateLibrarySnapshot } from "./ingestion/library/librarySnapshotBus";
+import { preloadLibraryName } from "./ingestion/library/libraryName";
 // Type-only (erased — no fetch): the tag-stats shape for the memo below.
 import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
 // Issue #160 — the share-target landing reader (a few hundred bytes, no
 // dependencies), read once on mount.
 import { readSharedLink, sharedLinkCleanUrl, SHARE_NO_URL_NOTICE } from "./ingestion/shareTarget";
+import type { ReviewDetailsRequest } from "./ingestion/AddDialog";
+import type { CanonicalArticle } from "./content/types";
+import type { Book } from "./content/schema";
+import { getBook } from "./persistence/booksStore";
+// Already in the entry chunk through ArticleView — static costs nothing.
+import { ReadingDetailsDialog } from "./ingestion/library/ReadingDetailsDialog";
+import { dexieLibrarySource } from "./ingestion/LibrarySource";
 
 const LibraryView = lazy(() =>
   import("./ingestion/library/LibraryView").then((m) => ({ default: m.LibraryView })),
@@ -44,27 +52,18 @@ const LibraryView = lazy(() =>
 const ReviewView = lazy(() =>
   import("./routes/review/ReviewView").then((m) => ({ default: m.ReviewView })),
 );
-// Issue #121 — the Discover destination (#/discover): the feed-subscription
+// Issue #121 — the Feed destination (#/feed, formerly Discover): the feed-subscription
 // surface, lazy like every other route view (the cold-path discipline).
 const DiscoverView = lazy(() =>
   import("./routes/discover/DiscoverView").then((m) => ({ default: m.DiscoverView })),
-);
-// Issue #242 — the Collections destinations (#/collections list +
-// #/collections/<id> detail): the non-owning ordered groupings of whole
-// readings, lazy like every other route view.
-const CollectionsView = lazy(() =>
-  import("./routes/collections/CollectionsView").then((m) => ({ default: m.CollectionsView })),
-);
-const CollectionDetailView = lazy(() =>
-  import("./routes/collections/CollectionDetailView").then((m) => ({
-    default: m.CollectionDetailView,
-  })),
 );
 // Issue #161 — the about pages (privacy, terms, support), lazy like every
 // other route view.
 const AboutPage = lazy(() =>
   import("./routes/about/AboutPage").then((m) => ({ default: m.AboutPage })),
 );
+// Issue #207 — the book page (#/book/<id>), lazy like every other route view.
+const BookView = lazy(() => import("./routes/BookView").then((m) => ({ default: m.BookView })));
 const AddDialog = lazy(() =>
   import("./ingestion/AddDialog").then((m) => ({ default: m.AddDialog })),
 );
@@ -76,10 +75,17 @@ import { Header } from "./reader/Header";
 // slider, and a first-open chunk fetch would stall the panel on slow
 // networks). Its heavy PORTABILITY import graph moves to action-time
 // dynamic imports inside SettingsPanel instead (see the D-08 comment there).
-import { SettingsPanel, type SettingsFocusTarget } from "./reader/SettingsPanel";
+import { SettingsPanel } from "./reader/SettingsPanel";
+import {
+  SettingsLauncherContext,
+  type OpenSettings,
+  type SettingsFocusTarget,
+  type SettingsLaunch,
+} from "./reader/settingsLaunch";
 import { StorageBanner } from "./reader/StorageBanner";
 import { WipeConfirm } from "./reader/WipeConfirm";
 import { SettingsProvider, useSettings } from "./settings/SettingsContext";
+import { canonicalLegacyHash } from "./routes/legacyHash";
 
 // Plan 10-02 (D10-01/D10-03) — the View union gains the review alternative
 // and the article alternative gains the optional /h/<highlightId> deep-link
@@ -87,17 +93,27 @@ import { SettingsProvider, useSettings } from "./settings/SettingsContext";
 // so the grammar is locked + unit-tested).
 //
 // Plan 14-02 (D14-12) — the list alternative gains the reading-state view
-// segment (All / Unread / In progress / Finished are REAL hash routes).
+// segment (the views are REAL hash routes). Issue #240 — the views are
+// Unfinished · Finished · All; the retired #/unread and #/in-progress
+// redirect to Unfinished (canonicalLegacyHash).
 // Exported alongside the View/parseHash surface below (same grammar
 // surface, declared at its definition site).
-export type LibraryViewName = "all" | "unread" | "in-progress" | "finished";
+// Unfinished (CONTEXT.md) is the landing view at #/: unread and in progress
+// together. All moved to #/all.
+export type LibraryViewName = "unfinished" | "finished" | "all";
 
 type View =
-  | { name: "list"; view: LibraryViewName }
+  // Issue #246 — a list (GLOSSARY "List"; stored as a Collection) opens IN
+  // PLACE on the library page: #/lists/<id> is the list alternative with a
+  // listId, so the hash change keeps the SAME LibraryView instance (and its
+  // ONE settled snapshot — no second whole-library load). The id is the
+  // validated-record charset, consumed only as a lookup key.
+  | { name: "list"; view: LibraryViewName; listId?: string }
   | {
       name: "article";
       id: string;
       jumpHighlightId?: string;
+      jumpBookmarkId?: string;
       chapterScope?: string;
       collectionId?: string;
       entryId?: string;
@@ -124,28 +140,23 @@ type View =
   // NOT URL state.
   | {
       name: "review";
-      legacyAlias?: true;
       articleId?: string;
     }
   // Issue #121 — the Discover destination: the closed-literal #/discover
   // route (no query grammar — a subscription is not URL-scoped state).
   | { name: "discover" }
-  // Issue #242 — the Collections destinations: the closed-literal
-  // #/collections list + the #/collections/<id> detail (the id is the
-  // validated-record charset — an opaque lookup key consumed only as a
-  // Dexie get, never markup, never property access; the T-10-02a
-  // discipline).
-  | { name: "collections" }
-  | { name: "collection"; id: string }
   // Issue #161 — the about pages (privacy, terms, support): closed-literal
   // routes owned by the ONE ABOUT_PAGES table.
-  | { name: "about"; page: AboutPageSlug };
+  | { name: "about"; page: AboutPageSlug }
+  // Issue #207 — the book page (CONTEXT.md "Book page"): #/book/<id>, the id
+  // in the validated-record charset, consumed only as a lookup key.
+  | { name: "book"; id: string };
 
 function parseHash(): View {
   // Grammar order matters (10-RESEARCH Pattern 1): the /h/ suffix form
-  // matches FIRST, then the exact #/annotations equality (the issue #210
-  // canonical route), then the legacy #/highlights and #/review literals
-  // (both marked legacyAlias for the onHash normalization), then the
+  // matches FIRST, then the Notebook route and its legacy aliases
+  // (#/annotations, #/highlights, #/review — canonicalLegacyHash rewrites
+  // the URL in the onHash normalization), then the
   // view-segment literal allowlist, then the byte-stable list fallback. The
   // highlightId capture is [^/]+ — deliberately wider than the article-id
   // charset because highlight ids arrive from imported bundles
@@ -155,6 +166,11 @@ function parseHash(): View {
   const m = /^#\/article\/([a-z0-9-]+)(?:\/h\/([^/]+))?$/.exec(window.location.hash);
   if (m) {
     return { name: "article", id: m[1] as string, jumpHighlightId: m[2] };
+  }
+  // A bookmark in another chapter: the same jump, to a marked place.
+  const b = /^#\/article\/([a-z0-9-]+)\/b\/([^/]+)$/.exec(window.location.hash);
+  if (b) {
+    return { name: "article", id: b[1] as string, jumpBookmarkId: b[2] };
   }
   // Issue #244 — the /c/<scope> chapter-assignment form matches SECOND
   // (the /h/ deep-link keeps priority; the two suffixes never combine).
@@ -209,33 +225,25 @@ function parseHash(): View {
   // `#/annotations?foo=bar` degrades to plain #/annotations. The legacy
   // alias checks accept the same query grammar (a scoped legacy URL must
   // not lose its scope across the normalization).
-  const reviewMatch = /^#\/annotations(?:\?(.*))?$/.exec(window.location.hash);
+  // The reader-menu consolidation — the destination is the Notebook:
+  // canonical #/notebook; the issue #210 canonical #/annotations, the
+  // D15-06 #/highlights and the original #/review are legacy aliases that
+  // canonicalLegacyHash rewrites (replaceState) to #/notebook, query kept.
+  const reviewMatch = /^#\/(notebook|annotations|highlights|review)(?:\?(.*))?$/.exec(
+    window.location.hash,
+  );
   if (reviewMatch) {
-    const params = new URLSearchParams(reviewMatch[1] ?? "");
+    const params = new URLSearchParams(reviewMatch[2] ?? "");
     const article = params.get("article");
     return {
       name: "review",
       articleId: article !== null && article !== "" ? article : undefined,
     };
   }
-  if (/^#\/(?:highlights|review)(?:\?(.*))?$/.test(window.location.hash)) {
-    // Issue #210 — legacy aliases (the D15-06 canonical #/highlights and
-    // the original #/review): the caller (onHash / the mount effect)
-    // rewrites the URL to the canonical #/annotations form via
-    // replaceState. The aliases carry the canonical query grammar — a
-    // scoped legacy URL must not lose its scope across the normalization.
-    const legacyMatch = /^#\/(?:highlights|review)(?:\?(.*))?$/.exec(window.location.hash);
-    const params = new URLSearchParams(legacyMatch?.[1] ?? "");
-    const article = params.get("article");
-    return {
-      name: "review",
-      legacyAlias: true,
-      articleId: article !== null && article !== "" ? article : undefined,
-    };
-  }
-  // Issue #121 — the Discover destination: another closed literal in the
-  // allowlist (no value is ever interpolated — the T-15-01 discipline).
-  if (window.location.hash === "#/discover") {
+  // Issue #121 — the Feed destination (formerly Discover): closed literals
+  // in the allowlist (no value is ever interpolated — the T-15-01
+  // discipline). #/discover is a legacy alias canonicalLegacyHash rewrites.
+  if (window.location.hash === "#/feed" || window.location.hash === "#/discover") {
     return { name: "discover" };
   }
   // Issue #161 — the about pages, matched === against the ABOUT_PAGES
@@ -244,56 +252,45 @@ function parseHash(): View {
   if (aboutPage !== null) {
     return { name: "about", page: aboutPage };
   }
-  // Issue #242 — the Collections destinations (the T-15-01 closed-literal
-  // discipline; the detail grammar FIRST — the longer match wins, the
-  // /h/ suffix precedent). The id charset matches the validated-record
-  // grammar (a uuid is [a-z0-9-]+); anything else falls through to the
-  // list fallback via the final default.
-  const collectionMatch = /^#\/collections\/([a-z0-9-]+)$/.exec(window.location.hash);
-  if (collectionMatch) {
-    return { name: "collection", id: collectionMatch[1] as string };
+  // Issue #246 — a list, in place on the library page: canonical
+  // #/lists/<id>; the former #/collections/<id> is a legacy alias
+  // (canonicalLegacyHash rewrites the URL). The id charset is the
+  // validated-record grammar; anything else falls through to the library.
+  const listMatch = /^#\/(?:lists|collections)\/([a-z0-9-]+)$/.exec(window.location.hash);
+  if (listMatch) {
+    return { name: "list", view: "unfinished", listId: listMatch[1] as string };
   }
-  if (window.location.hash === "#/collections") {
-    return { name: "collections" };
+  // Issue #207 — the book page (the T-15-01 closed grammar: the id charset
+  // is the validated-record grammar; anything else falls through to the
+  // list fallback).
+  const bookMatch = /^#\/book\/([a-z0-9-]+)$/.exec(window.location.hash);
+  if (bookMatch) {
+    return { name: "book", id: bookMatch[1] as string };
   }
   // Plan 14-02 (D14-12/D14-16) — view segments: a CLOSED literal allowlist
-  // (each hash is compared === against one of the four view constants;
+  // (each hash is compared === against one of the view constants;
   // values are never interpolated into the DOM or URLs — the T-10-02c
-  // discipline). Unknown "#/" segments fall back to All, mirroring the
-  // existing unknown-route → list discipline; no new error surface.
-  if (window.location.hash === "#/unread") {
-    return { name: "list", view: "unread" };
-  }
-  if (window.location.hash === "#/in-progress") {
-    return { name: "list", view: "in-progress" };
-  }
+  // discipline). Unknown "#/" segments — the retired #/unread and
+  // #/in-progress included (issue #240) — fall back to Unfinished, mirroring
+  // the existing unknown-route → list discipline; no new error surface.
   if (window.location.hash === "#/finished") {
     return { name: "list", view: "finished" };
   }
-  return { name: "list", view: "all" };
+  if (window.location.hash === "#/all") {
+    return { name: "list", view: "all" };
+  }
+  return { name: "list", view: "unfinished" };
 }
 
-// Plan 14-02 (D14-13) — the four view-route hrefs, as template constants.
+// Plan 14-02 (D14-13) — the view-route hrefs, as template constants.
 // replaceState is called ONLY with these (same-origin by construction —
 // T-14-04: history.replaceState throws on cross-origin URLs, and a constant
 // table can never carry one).
 const VIEW_HREFS: Record<LibraryViewName, string> = {
-  all: "#/",
-  unread: "#/unread",
-  "in-progress": "#/in-progress",
+  unfinished: "#/",
   finished: "#/finished",
+  all: "#/all",
 };
-
-/**
- * The D4-10 mode-toggle bridge. ArticleView registers its anchor-capturing
- * handler here on mount (so the passage is preserved across the mode swap);
- * on unmount the ref clears and the toggle falls back to a plain preference
- * flip (no article = no anchor to preserve). Held by AppInner (inside the
- * SettingsProvider) and threaded to BOTH Header (reader) and ArticleView
- * (writer). App itself lives outside the provider, so the bridge is created
- * in AppInner where useSettings() is reachable for the fallback path.
- */
-type ModeToggleHandler = () => void;
 
 /**
  * Reads `storageState` from the provider and renders the STATE-05 recovery
@@ -359,10 +356,9 @@ function StorageRecoverySurfaces() {
 }
 
 /**
- * AppInner lives inside <SettingsProvider> so it can read useSettings() for
- * the mode-toggle fallback (when no article is mounted, the toggle flips the
- * preference directly). When ArticleView IS mounted it registers its anchor-
- * capturing handler on modeToggleHandlerRef, and the fallback is bypassed.
+ * AppInner lives inside <SettingsProvider> so it can read useSettings() (the
+ * Settings launch seam's onClosed callback reads the settings as the reader
+ * left them).
  */
 function AppInner() {
   const observedHashRef = useRef(window.location.hash);
@@ -373,41 +369,52 @@ function AppInner() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Issue #46 — the Legacy-domain notice opens Settings focused on "Export
   // library bundle"; every other trigger opens it at the first control.
+  // Issue #198 — every non-gear trigger reaches Settings through the ONE
+  // launch seam (settingsLaunch.ts): a focus target plus an optional
+  // one-time callback that runs when THIS session closes.
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | undefined>(undefined);
-  const openSettings = useCallback((focus?: SettingsFocusTarget) => {
-    setSettingsFocus(focus);
+  const settingsClosedRef = useRef<NonNullable<SettingsLaunch["onClosed"]> | null>(null);
+  const openSettings = useCallback<OpenSettings>((launch) => {
+    setSettingsFocus(launch?.focus);
+    settingsClosedRef.current = launch?.onClosed ?? null;
     setSettingsOpen(true);
   }, []);
   // Phase 5 Plan 05-03 (D5-09): annotations drawer open state — same lifting
-  // pattern as settingsOpen. Header (the trigger) and ArticleView (which mounts
-  // the drawer + handles navigate-back close) share one source of truth.
+  // pattern as settingsOpen, so the drawer closes on every view swap (the
+  // [view] reset below). ArticleView's reader bar holds the trigger and the
+  // view mounts the drawer.
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Plan 13-10 (G5 — the drawerOpen pattern): tag-popover open state, lifted
-  // so Header (the tags-trigger) and ArticleView (which mounts the popover
-  // surface wrapping the byte-unchanged TagEntry) share one source of truth.
-  // The popover's native light-dismiss/Esc close routes back through
-  // onCloseTags so App state never desyncs from the top layer.
-  const [tagsOpen, setTagsOpen] = useState(false);
-  // Phase 18 Plan 18-02 (D18-02 — the tagsOpen pattern): TOC panel open
-  // state, lifted so Header (the toc-trigger) and ArticleView (which mounts
-  // the TocPanel + owns the controlled popover seam) share one source of
-  // truth. Every close path — trigger toggle, manual Esc, entry activation,
+  // Reading details open state (the drawerOpen pattern): the reader bar's
+  // pencil toggles it and ArticleView mounts the dialog; Save, Cancel, and
+  // Esc route back through onCloseDetails.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Phase 18 Plan 18-02 (D18-02 — the detailsOpen pattern): TOC panel open
+  // state, toggled by the reader bar's Contents trigger; ArticleView mounts
+  // the TocPanel and owns the controlled popover seam. Every close path — trigger toggle, manual Esc, entry activation,
   // narrow-sheet outside pointerdown, view swap — routes through the panel's
   // ONE toggle-event seam → onCloseToc, so App state never desyncs from the
   // top layer (rule 18: the panel never persists across destinations).
   const [tocOpen, setTocOpen] = useState(false);
-  // Phase 5 Plan 05-03: annotation count for the header badge. ArticleView
-  // pushes the resolved-highlight count up via onAnnotationCountChange so the
-  // Header badge stays in sync without Header needing to consume the provider.
-  const [annotationCount, setAnnotationCount] = useState(0);
-  const { settings, update } = useSettings();
-  // D4-10 bridge — ArticleView registers its handler here; null on the list.
-  const modeToggleHandlerRef = useRef<ModeToggleHandler | null>(null);
-  // Spec #68 / issue #70 — the Correction view bridge (same pattern): the
-  // mounted ArticleView registers its enter/leave handler and reports the
-  // view state for the header toggle.
-  const correctionToggleHandlerRef = useRef<(() => void) | null>(null);
-  const [correctionViewActive, setCorrectionViewActive] = useState(false);
+  const { settings } = useSettings();
+  // Issue #198 — run a launch's one-time onClosed after Settings closes, with
+  // the settings as the reader left them. Deferred one task: the slot
+  // editor settles an in-flight color draft when it unmounts in this same
+  // commit, and that write must be part of what the callback reads.
+  const latestSettingsRef = useRef(settings);
+  useEffect(() => {
+    latestSettingsRef.current = settings;
+  }, [settings]);
+  // Issue #243 — read the Library name at boot, so the library masthead
+  // (and the h1 that takes focus on arrival) already holds it.
+  useEffect(() => {
+    preloadLibraryName();
+  }, []);
+  useEffect(() => {
+    const run = settingsClosedRef.current;
+    if (settingsOpen || run === null) return;
+    settingsClosedRef.current = null;
+    window.setTimeout(() => run(latestSettingsRef.current), 0);
+  }, [settingsOpen]);
   // Plan 13-04 (D13-15 / Pitfall 7): in-app navigation flag. Flips true on
   // the FIRST in-app hashchange AFTER initial mount and never flips back.
   // The initial load fires no hashchange — so a fresh deep-link tab AND a
@@ -470,6 +477,55 @@ function AppInner() {
     },
     [view],
   );
+  // "Review details after adding" — Reading details on the article or book
+  // (issue #221) the Add dialog just saved, then the landing the dialog
+  // handed over (open the article or the book's first chapter, or the quiet
+  // confirmation). The dialog stays mounted once used (the issue #112
+  // discipline: its own close path restores focus).
+  const [reviewDetails, setReviewDetails] = useState<{
+    request: ReviewDetailsRequest;
+    article: CanonicalArticle | null;
+    book: Book | null;
+  } | null>(null);
+  const [reviewDetailsReady, setReviewDetailsReady] = useState(false);
+  const landAfterAdd = useCallback(
+    (request: ReviewDetailsRequest) => {
+      if (request.openAfter && request.articleId !== undefined) {
+        window.location.hash = `#/article/${request.articleId}`;
+      } else if (request.notice !== null) {
+        handleQuietSave(request.notice);
+      }
+    },
+    [handleQuietSave],
+  );
+  const handleReviewDetails = useCallback(
+    (request: ReviewDetailsRequest) => {
+      const { target } = request;
+      const read: Promise<{ article: CanonicalArticle | null; book: Book | null } | null> =
+        target.kind === "article"
+          ? dexieLibrarySource
+              .open(target.articleId)
+              .then((article) => (article === null ? null : { article, book: null }))
+          : getBook(target.bookId).then((book) => (book === null ? null : { article: null, book }));
+      void read.then(
+        (found) => {
+          if (found === null) {
+            landAfterAdd(request);
+            return;
+          }
+          setReviewDetailsReady(true);
+          setReviewDetails({ request, ...found });
+        },
+        () => landAfterAdd(request),
+      );
+    },
+    [landAfterAdd],
+  );
+  const finishReviewDetails = () => {
+    const current = reviewDetails;
+    setReviewDetails(null);
+    if (current !== null) landAfterAdd(current.request);
+  };
 
   // Issue #160 — the Web Share Target landing (a GET to "/" carrying
   // share-* parameters). The parameters leave the address bar first, so a
@@ -531,14 +587,8 @@ function AppInner() {
       // double processing) and NEVER pushState (an extra history entry
       // corrupts the D14-14 Back-count semantics). Issue #210 — the
       // aliases are #/highlights AND #/review; any query survives.
-      const parsed = parseHash();
-      if (parsed.name === "review" && parsed.legacyAlias) {
-        history.replaceState(
-          null,
-          "",
-          window.location.hash.replace(/^#\/(?:highlights|review)/, "#/annotations"),
-        );
-      }
+      const canonical = canonicalLegacyHash(window.location.hash);
+      if (canonical !== null) history.replaceState(null, "", canonical);
       setView(parseHash());
     };
     window.addEventListener("hashchange", onHash);
@@ -552,13 +602,8 @@ function AppInner() {
     // view state from the useState initializer above is already correct
     // (parseHash maps both aliases to the review view); only the URL needs
     // the canonical form. replaceState, for the same reasons as onHash.
-    if (/^#\/(?:highlights|review)(?:\?.*)?$/.test(window.location.hash)) {
-      history.replaceState(
-        null,
-        "",
-        window.location.hash.replace(/^#\/(?:highlights|review)/, "#/annotations"),
-      );
-    }
+    const canonical = canonicalLegacyHash(window.location.hash);
+    if (canonical !== null) history.replaceState(null, "", canonical);
     // Normalizing a cold legacy alias is not another navigation when
     // StrictMode reconnects this effect.
     observedHashRef.current = window.location.hash;
@@ -567,8 +612,8 @@ function AppInner() {
 
   // Phase 5 Plan 05-03: reset the annotations drawer + count when the view
   // swaps (back to list or article change) so stale state doesn't carry over.
-  // Plan 13-10: the tag popover resets the same way (a closed-surface carry
-  // across an article swap would re-show against the wrong article's tags).
+  // Reading details resets the same way (an open dialog carried across an
+  // article swap would edit the wrong article).
   // Plan 18-02: the TOC panel resets the same way — rule 18's view-change
   // close routes through ArticleView's seam (hidePopover → toggle event →
   // onCloseToc), so this reset IS the seam path, never a second one.
@@ -578,24 +623,10 @@ function AppInner() {
   // they browse the list it names).
   useEffect(() => {
     setDrawerOpen(false);
-    setAnnotationCount(0);
-    setTagsOpen(false);
+    setDetailsOpen(false);
     setTocOpen(false);
     if (view.name !== "list") setAddSavedNotice(null);
   }, [view]);
-
-  // D4-09/D4-10: when ArticleView has registered an anchor-capturing handler,
-  // route the toggle through it (passage preserved across the mode swap). On
-  // the fixture list (no article) fall back to a plain preference flip.
-  const handleToggleMode = () => {
-    if (modeToggleHandlerRef.current) {
-      modeToggleHandlerRef.current();
-    } else {
-      update({
-        readingMode: settings.readingMode === "paginated" ? "scrolling" : "paginated",
-      });
-    }
-  };
 
   // Plan 14-02 (D14-13 / 14-RESEARCH Pitfall 2) — view switches are
   // state-within-destination: history.replaceState + a DIRECT router
@@ -608,30 +639,28 @@ function AppInner() {
   // unchanged (destinations push via window.location.hash assignments,
   // which stay byte-unchanged).
   const switchLibraryView = (next: LibraryViewName) => {
-    if (view.name === "list" && view.view === next) return;
+    if (view.name === "list" && view.listId === undefined && view.view === next) return;
     history.replaceState(null, "", VIEW_HREFS[next]);
     setView(parseHash());
   };
 
   // Plan 15-02 (D15-01/D15-02): the shell destination derived from the view.
-  // ANY of the four list views is the Library destination (views are
+  // ANY of the list views is the Library destination (views are
   // state-within-destination — D14-13); review is the Annotations
   // destination (issue #210 rename; formerly the D15-06 Highlights
   // destination); discover is the Discover destination (issue #121);
   // article is Reader. Header stays presentational —
   // it consumes this for the shell-nav aria-current discipline (D15-09).
   const destination =
-    view.name === "list"
+    view.name === "list" || view.name === "book"
       ? "library"
       : view.name === "review"
         ? "annotations"
         : view.name === "discover"
           ? "discover"
-          : view.name === "collections" || view.name === "collection"
-            ? "collections"
-            : view.name === "about"
-              ? "about"
-              : "reader";
+          : view.name === "about"
+            ? "about"
+            : "reader";
 
   // Issue #82 (decision #68) — the shell Read destination. AppInner
   // consumes the ONE LibrarySnapshot (the same read model every surface
@@ -675,28 +704,18 @@ function AppInner() {
   }, [deferredStatus, deferredSnapshot, derive]);
 
   return (
-    <>
+    // Issue #198 — the ONE Settings-launch seam for surfaces deep in the tree.
+    <SettingsLauncherContext.Provider value={openSettings}>
       <SkipLink />
       <Header
         onOpenSettings={() => openSettings()}
         settingsOpen={settingsOpen}
-        onToggleMode={handleToggleMode}
-        articleMounted={view.name === "article"}
-        annotationCount={annotationCount}
-        drawerOpen={drawerOpen}
-        onToggleAnnotations={() => setDrawerOpen((v) => !v)}
-        tagsOpen={tagsOpen}
-        onToggleTags={() => setTagsOpen((v) => !v)}
-        tocOpen={tocOpen}
-        onToggleToc={() => setTocOpen((v) => !v)}
         destination={destination}
         readTarget={readTarget ? { articleId: readTarget.articleId } : null}
         openArticleId={view.name === "article" ? view.id : null}
         // Issue #15 — a collection import is not the header trigger's session.
         addOpen={addOpen && addDestination === null}
         onOpenAdd={openAdd}
-        correctionViewActive={view.name === "article" && correctionViewActive}
-        onToggleCorrectionView={() => correctionToggleHandlerRef.current?.()}
       />
       <SettingsPanel
         open={settingsOpen}
@@ -709,7 +728,7 @@ function AppInner() {
           invalidates the library snapshot (the LibraryView wiring
           precedent) so every mounted surface re-derives — issue #112: an
           article save does this WHILE the dialog stays open on its result
-          screen (the new article is in Unread before the reader closes);
+          screen (the new article is in Unfinished before the reader closes);
           a book save does it on its close-first landing. Issue #101 — the
           chunk loads on FIRST open (issue #95's mount is the cold-path
           cost); while addDialogReady is false the dialog renders nothing. */}
@@ -729,9 +748,22 @@ function AppInner() {
             tagStats={addTagStats}
             destination={addDestination}
             sharedUrl={addSharedUrl}
+            onReviewDetails={handleReviewDetails}
           />
         </Suspense>
       ) : null}
+      {reviewDetailsReady && (
+        <ReadingDetailsDialog
+          open={reviewDetails !== null}
+          article={reviewDetails?.article ?? null}
+          book={reviewDetails?.book ?? null}
+          onSaved={() => {
+            invalidateLibrarySnapshot();
+            finishReviewDetails();
+          }}
+          onCancel={finishReviewDetails}
+        />
+      )}
       <StorageRecoverySurfaces />
       {/* Plan 10-02 — three-view swap: list → review → article (branch
           order per the plan). ReviewView takes no props (it re-derives its
@@ -744,49 +776,47 @@ function AppInner() {
         {view.name === "list" ? (
           <LibraryView
             view={view.view}
+            listId={view.listId}
             onSwitchView={switchLibraryView}
             warmMount={hasAppHistory}
             addOpen={addOpen}
             onOpenAdd={openAdd}
+            onImportIntoList={openAddSession}
             savedNotice={addSavedNotice}
-            onOpenExport={() => openSettings("export-bundle")}
+            onOpenExport={() => openSettings({ focus: "export-bundle" })}
           />
         ) : view.name === "review" ? (
           <ReviewView hasAppHistory={hasAppHistory} scopedArticleId={view.articleId} />
         ) : view.name === "discover" ? (
           <DiscoverView hasAppHistory={hasAppHistory} />
-        ) : view.name === "collections" ? (
-          <CollectionsView hasAppHistory={hasAppHistory} />
         ) : view.name === "about" ? (
           <AboutPage page={view.page} hasAppHistory={hasAppHistory} />
-        ) : view.name === "collection" ? (
-          <CollectionDetailView
-            collectionId={view.id}
-            hasAppHistory={hasAppHistory}
-            onImportIntoCollection={openAddSession}
-          />
+        ) : view.name === "book" ? (
+          <BookView key={view.id} bookId={view.id} hasAppHistory={hasAppHistory} />
         ) : (
           <ArticleView
             articleId={view.id}
             jumpHighlightId={view.jumpHighlightId}
+            jumpBookmarkId={view.jumpBookmarkId}
             chapterScope={view.chapterScope}
             collectionId={view.collectionId}
             collectionEntryId={view.entryId}
-            modeToggleHandlerRef={modeToggleHandlerRef}
-            correctionToggleHandlerRef={correctionToggleHandlerRef}
-            onCorrectionViewChange={setCorrectionViewActive}
             drawerOpen={drawerOpen}
+            onToggleDrawer={() => setDrawerOpen((v) => !v)}
             onCloseDrawer={() => setDrawerOpen(false)}
-            tagsOpen={tagsOpen}
-            onCloseTags={() => setTagsOpen(false)}
+            detailsOpen={detailsOpen}
+            onToggleDetails={() => setDetailsOpen((v) => !v)}
+            onCloseDetails={() => setDetailsOpen(false)}
             tocOpen={tocOpen}
+            onToggleToc={() => setTocOpen((v) => !v)}
             onCloseToc={() => setTocOpen(false)}
-            onAnnotationCountChange={setAnnotationCount}
+            settingsOpen={settingsOpen}
+            onOpenSettings={() => openSettings()}
             hasAppHistory={hasAppHistory}
           />
         )}
       </Suspense>
-    </>
+    </SettingsLauncherContext.Provider>
   );
 }
 

@@ -8,6 +8,8 @@ import {
   switchMode,
   modeToggle,
   announcementRegion,
+  holdHighlightSaves,
+  selectRangeInBlock,
 } from "./_fixtures";
 
 test.beforeEach(async ({ page }) => {
@@ -23,13 +25,10 @@ for (const mode of ["paginated", "scrolling"] as const) {
     page,
   }) => {
     await openArticle(page, FIXTURES[0]!);
-    if (!(await modeToggle(page).getAttribute("aria-label"))?.includes(`Reading mode: ${mode}`)) {
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== String(mode === "paginated")) {
       await switchMode(page);
     }
-    await expect(modeToggle(page)).toHaveAttribute(
-      "aria-label",
-      new RegExp(`^Reading mode: ${mode}`),
-    );
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", String(mode === "paginated"));
     const index = await findFirstBlockWithText(page, 24);
     const block = visibleBlock(page, index);
     // A real double-click selects a word and completes a pointer gesture.
@@ -52,7 +51,7 @@ for (const mode of ["paginated", "scrolling"] as const) {
     page,
   }) => {
     await openArticle(page, FIXTURES[0]!);
-    if (!(await modeToggle(page).getAttribute("aria-label"))?.includes(`Reading mode: ${mode}`)) {
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== String(mode === "paginated")) {
       await switchMode(page);
     }
     const index = await findFirstBlockWithText(page, 24);
@@ -80,7 +79,7 @@ for (const mode of ["paginated", "scrolling"] as const) {
     page,
   }) => {
     await openArticle(page, FIXTURES[0]!);
-    if (!(await modeToggle(page).getAttribute("aria-label"))?.includes(`Reading mode: ${mode}`)) {
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== String(mode === "paginated")) {
       await switchMode(page);
     }
     await page.keyboard.down("1");
@@ -114,5 +113,79 @@ for (const mode of ["paginated", "scrolling"] as const) {
       await page.keyboard.press("Escape");
     }
     await expect(page.locator("mark.highlight")).toHaveCount(0);
+  });
+}
+
+// Issue #309 — a highlight shows before its save finishes. Escape in between
+// must undo that highlight: not do nothing, and not undo the one before it.
+test("Escape while a highlight is still being saved undoes that one, not the one before it", async ({
+  page,
+}) => {
+  await openArticle(page, FIXTURES[0]!);
+  if ((await modeToggle(page).getAttribute("aria-pressed")) !== "false") await switchMode(page);
+  const paragraphs = page.locator(
+    ".article-body:not(.article-body-measurement) p[data-block-index]",
+  );
+  const highlightWordIn = async (n: number) => {
+    await page.keyboard.down("1");
+    await paragraphs.nth(n).dblclick({ position: { x: 40, y: 8 } });
+    await page.keyboard.up("1");
+  };
+  const marks = page.locator("mark.highlight");
+
+  await highlightWordIn(0);
+  await expect(announcementRegion(page)).toHaveText("Highlight saved. Press Escape to undo.");
+  const older = (await marks.first().getAttribute("data-highlight-id"))!;
+
+  const letSavesThrough = await holdHighlightSaves(page);
+  await highlightWordIn(1);
+  await expect(marks).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAttribute("data-highlight-id", older);
+
+  await letSavesThrough();
+  await expect(announcementRegion(page)).toHaveText("Highlight deleted.");
+  // The late save must not bring it back.
+  await page.reload();
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveAttribute("data-highlight-id", older);
+});
+
+// Issue #313 — the toolbar's own creation used to clear the selection when its
+// save finished, taking whatever the reader had selected by then.
+for (const how of ["button", "H"] as const) {
+  test(`a passage selected while a highlight is still being saved stays selected (${how})`, async ({
+    page,
+  }) => {
+    await openArticle(page, FIXTURES[0]!);
+    if ((await modeToggle(page).getAttribute("aria-pressed")) !== "false") await switchMode(page);
+    const first = await findFirstBlockWithText(page, 40);
+    const paragraphs = page.locator(
+      ".article-body:not(.article-body-measurement) p[data-block-index]",
+    );
+    const next = Number(await paragraphs.nth(1).getAttribute("data-block-index"));
+    expect(next).not.toBe(first);
+    const slot = page.locator(".selection-toolbar").getByRole("button", { name: /^Slot 1/ });
+    const marks = page.locator("mark.highlight");
+    const selected = () => page.evaluate(() => window.getSelection()!.toString());
+
+    expect(await selectRangeInBlock(page, first, 0, 24)).toBe(true);
+    await expect(slot).toBeVisible();
+    const letSavesThrough = await holdHighlightSaves(page);
+    if (how === "button") await slot.click();
+    else await page.keyboard.press("h");
+    await expect(marks).toHaveCount(1);
+    // The finished creation leaves the screen at once, not when it is saved.
+    await expect(slot).toHaveCount(0);
+
+    expect(await selectRangeInBlock(page, next, 0, 24)).toBe(true);
+    await expect(slot).toBeVisible();
+    const passage = await selected();
+    await letSavesThrough();
+    await expect(announcementRegion(page)).toHaveText("Highlight saved. Press Escape to undo.");
+    expect(await selected()).toBe(passage);
+    await slot.click();
+    await expect(marks).toHaveCount(2);
   });
 }

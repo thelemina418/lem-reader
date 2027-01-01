@@ -17,7 +17,7 @@
 //              TOC (toc-navigation machinery, paginated turn) → create a
 //              CROSS-BLOCK highlight through the real selection UI
 //              (selectRangeBetweenBlocks — the Phase 19 shipped driver) →
-//              review it (route to #/annotations, row jump back to the
+//              review it (route to #/notebook, row jump back to the
 //              focused mark) → scroll deep (the location save) → export
 //              the whole-library bundle with images through Settings
 //   Node side: unzip the captured bundle; v4 envelope + asset-entry truth
@@ -106,6 +106,8 @@ import {
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
 import { textIdOf } from "../../../src/content/sameText";
+import { showBooksAsRows } from "../library/booksAsRows";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The seeded finished article's discriminating tag (search + chip filter). */
 const SEED_TAG = "harbor-voyage";
@@ -180,7 +182,7 @@ function paginationDev(page: Page) {
  * per-mount discipline; the 16-03 reloadLibrary precedent). */
 async function reloadLibrary(page: Page): Promise<void> {
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.locator(".library-list > li").first()).toBeVisible({
@@ -269,6 +271,9 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
       ],
       locations: [FINISHED_LOCATION as unknown as Record<string, unknown>],
     });
+    // Issue #207 — this journey walks the book ROW's chapter disclosure;
+    // the choice rides the preferences to machine B as well.
+    await showBooksAsRows(pageA);
 
     // ── Seed: REAL ingestion #1 — the EPUB with images (the images arm) ──
     // renderFigureBook: one readerable chapter with exactly ONE admissible
@@ -317,17 +322,22 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
 
     // ── Organize (views): the finished/unsigned membership split ─────────
     // The switcher links carry live counts in their accessible names
-    // ("Unread (9)" — D14-02), so match the label + count shape by regex.
+    // ("Unfinished (9)" — D14-02), so match the label + count shape by regex.
     const viewsNav = pageA.getByRole("navigation", { name: "Library views" });
-    await viewsNav.getByRole("link", { name: /^Unread \(\d+\)$/ }).click();
-    await expect(pageA).toHaveURL(/#\/unread$/);
+    // The library already lands on Unfinished (#/ or the bare URL), so the
+    // click is a calm same-view no-op; the link stays current.
+    await viewsNav.getByRole("link", { name: /^Unfinished \(\d+\)$/ }).click();
+    await expect(viewsNav.getByRole("link", { name: /^Unfinished \(\d+\)$/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(
       pageA.locator(`#title-${UNREAD_ID}`),
-      "the unread seed belongs to Unread",
+      "the unread seed belongs to Unfinished",
     ).toBeVisible();
     await expect(
       pageA.locator(`#title-${FINISHED_ID}`),
-      "the finished seed must not appear in Unread",
+      "the finished seed must not appear in Unfinished",
     ).toHaveCount(0);
     await viewsNav.getByRole("link", { name: /^Finished \(\d+\)$/ }).click();
     await expect(pageA).toHaveURL(/#\/finished$/);
@@ -338,7 +348,7 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
 
     // ── Organize (filters): search narrows; the tag chip filters ─────────
     await viewsNav.getByRole("link", { name: /^All \(\d+\)$/ }).click();
-    await expect(pageA).toHaveURL(/#\/$/);
+    await expect(pageA).toHaveURL(/#\/all$/);
     const searchInput = pageA.locator("input#library-search");
     await searchInput.fill("Almanac");
     await expect(
@@ -396,7 +406,7 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
 
     // ── Edit metadata: the reader-title override through the real dialog ─
     await pageA.getByRole("button", { name: "Back to library" }).click();
-    await expect(pageA.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageA.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     const mdRow = pageA
@@ -442,9 +452,9 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     // Scrolling mode mounts the WHOLE body, so both endpoint blocks live in
     // the DOM (the survive-relayout precedent). The toggle also persists
     // readingMode into reader-prefs — the settings row that must travel.
-    const toggleA = pageA.getByRole("button", { name: /^Reading mode:/ });
+    const toggleA = pageA.getByRole("button", { name: "Paginated reading" });
     await toggleA.click();
-    await expect(toggleA).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(toggleA).toHaveAttribute("aria-pressed", "false");
     await expect
       .poll(
         async () =>
@@ -502,8 +512,8 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     const traveledHighlightId = String(highlightsOnA[0]!.id);
 
     // ── Review: the Highlights row jumps back to the focused mark ────────
-    await pageA.goto(`${BASE}/#/annotations`);
-    await expect(pageA.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible({
+    await pageA.goto(`${BASE}/#/notebook`);
+    await expect(pageA.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible({
       timeout: 10_000,
     });
     const rowButton = pageA.getByRole("link", { name: /^Go to highlight:/ }).first();
@@ -597,12 +607,12 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     const nArticleNotes = ((bundleJson.articleNotes as unknown[]) ?? []).length;
     const nLocations = (bundleJson.locations as unknown[]).length;
     const nCollections = ((bundleJson.collections as unknown[]) ?? []).length; // issue #248 — the v10 block rides every export
-    const containsSentence = `This bundle contains ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "collection", "collections")}.`;
+    const containsSentence = `This bundle contains ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "list", "lists")}.`;
     await expect(preview).toContainText(containsSentence);
     await expect(preview).not.toContainText("will be skipped because");
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      `Imported ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "collection", "collections")}.`,
+      `Imported ${counted(nArticles, "article", "articles")}, ${counted(nHighlights, "highlight", "highlights")}, ${counted(nNotes, "note", "notes")}, ${counted(nArticleNotes, "article note", "article notes")}, ${counted(nLocations, "reading position", "reading positions")}, and ${counted(nCollections, "list", "lists")}.`,
       { timeout: 15_000 },
     );
 
@@ -660,8 +670,13 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     // ── (3) The reimported library reads identically ─────────────────────
     await pageB.keyboard.press("Escape");
     await expect(panelB).not.toBeVisible();
+    // The traveled article may read as finished here; All (#/all) lists it
+    // either way (the Unfinished landing at #/ drops finished readings).
+    await pageB.evaluate(() => {
+      window.location.hash = "#/all";
+    });
     await pageB.reload();
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // The traveled reader-title override is the row's effective name; the
@@ -702,9 +717,9 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
       return null;
     });
     expect(restoredPassage, "a restored in-viewport passage must exist").not.toBeNull();
-    const toggleB = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const toggleB = pageB.getByRole("button", { name: "Paginated reading" });
     await toggleB.click();
-    await expect(toggleB).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(toggleB).toHaveAttribute("aria-pressed", "true");
     await expect
       .poll(
         async () => {
@@ -728,7 +743,7 @@ test("ACPT-07 — the v2.1 core flow as one unbroken journey: nothing lost acros
     // The images arm's machine-B proof: the reimported chapter figure
     // renders its LOCAL blob img (decode + blob: src — the 20-05 SC#4 bar).
     await pageB.getByRole("button", { name: "Back to library" }).click();
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await pageB.locator("li.book-row .book-toggle").click();

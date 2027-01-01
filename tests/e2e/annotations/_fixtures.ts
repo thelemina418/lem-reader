@@ -163,6 +163,47 @@ export async function installNoteSaveSabotage(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Keep a store busy with a real transaction, so the app's own reads and writes
+ * of it queue behind that one, as on a slow device. Hold one store at a time.
+ * Returns the function that lets them through.
+ */
+export async function holdStore(
+  page: Page,
+  name: "highlights" | "location",
+): Promise<() => Promise<void>> {
+  await page.evaluate(async (name) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lem-reader");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const store = db.transaction(name, "readwrite").objectStore(name);
+    let held = true;
+    (window as unknown as Record<string, unknown>).__releaseHeldStore = () => {
+      held = false;
+    };
+    await new Promise<void>((resolve) => {
+      // A transaction stays open for as long as it has another request.
+      const keepOpen = () => {
+        store.count().onsuccess = () => {
+          resolve();
+          if (held) keepOpen();
+          else db.close();
+        };
+      };
+      keepOpen();
+    });
+  }, name);
+  return () =>
+    page.evaluate(() => {
+      (window as unknown as { __releaseHeldStore: () => void }).__releaseHeldStore();
+    });
+}
+
+/** Issue #309 — hold up highlight saves. */
+export const holdHighlightSaves = (page: Page) => holdStore(page, "highlights");
+
 /** Arm the installed sabotage: the NEXT IndexedDB put on the notes store aborts its transaction (once). */
 export async function failNextNoteSave(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -278,7 +319,7 @@ export async function openArticle(page: Page, fixtureId: string): Promise<void> 
  * settle, one home: fonts + live surface + the paginated overflow flag.) */
 export async function waitForReadingSurface(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const scrolling = (await modeToggle(page).getAttribute("aria-label"))?.endsWith("scrolling");
+  const scrolling = (await modeToggle(page).getAttribute("aria-pressed")) === "false";
   // Issue #185 round 6 review: the <article> element carries
   // `article-body` in BOTH modes (paginated adds `paginated-surface`), so
   // the scrolling locator must exclude the paginated surface — otherwise
@@ -297,6 +338,9 @@ export async function waitForReadingSurface(page: Page): Promise<void> {
         (window as unknown as { __lemPagination?: { overflowSettled?: boolean } }).__lemPagination
           ?.overflowSettled === true,
     );
+    // Issue #205: the page is mounted under a cover (page turns hidden) until
+    // the chapter is prepared; the reader is usable once the cover lifts.
+    await expect(page.locator(".reader-cover")).toHaveCount(0, { timeout: 15_000 });
   }
 }
 
@@ -528,6 +572,10 @@ export async function selectViaKeyboard(
   await page.waitForTimeout(150);
 }
 
+/** A window too narrow to dock Highlights and notes beside the text (ADR
+ *  0025), so its button opens the modal sheet. For specs about the sheet. */
+export const SHEET_VIEWPORT = { width: 1000, height: 720 };
+
 /**
  * The drawer-trigger button in the slim header (D5-09). aria-label is
  * "Highlights and notes" (or "Highlights and notes, N" when N>0).
@@ -537,11 +585,11 @@ export function drawerTrigger(page: Page): Locator {
 }
 
 /**
- * The mode-toggle button (M shortcut target). aria-label is
- * "Reading mode: paginated" or "Reading mode: scrolling".
+ * The mode-toggle button (M shortcut target). Its name is the stable
+ * "Paginated reading"; the mode rides aria-pressed (true = paginated).
  */
 export function modeToggle(page: Page): Locator {
-  return page.getByRole("button", { name: /^Reading mode:/ });
+  return page.getByRole("button", { name: "Paginated reading" });
 }
 
 /** Switch reading mode via the M shortcut + wait for the swap to commit.
@@ -555,11 +603,11 @@ export function modeToggle(page: Page): Locator {
  * bounded at 10s). Specs that test the debounce's TIMING as their subject
  * keep their own fixed waits — this helper only navigates. */
 export async function switchMode(page: Page): Promise<void> {
-  const before = await modeToggle(page).getAttribute("aria-label");
+  const before = await modeToggle(page).getAttribute("aria-pressed");
   await page.keyboard.press("m");
-  await expect(modeToggle(page)).not.toHaveAttribute("aria-label", before ?? "");
-  const after = await modeToggle(page).getAttribute("aria-label");
-  const targetMode = after?.endsWith("scrolling") ? "scrolling" : "paginated";
+  await expect(modeToggle(page)).not.toHaveAttribute("aria-pressed", before ?? "");
+  const after = await modeToggle(page).getAttribute("aria-pressed");
+  const targetMode = after === "false" ? "scrolling" : "paginated";
   await expect
     .poll(
       () =>

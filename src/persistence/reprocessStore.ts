@@ -45,6 +45,7 @@
 //     longer corresponds are disclosed and need explicit acceptance.
 //   - Image assets (embed card thumbnails included) are replaced together
 //     with the article.
+import { resolveQuoteSelectorExact } from "../annotations/resolution";
 import {
   ArticleSchema,
   BookSchema,
@@ -52,12 +53,20 @@ import {
   type Block,
   type Book,
   type CanonicalArticle,
+  type ChapterChoice,
   type CollectionEntryTarget,
   type Correction,
+  type BookmarkRecord,
+  type HighlightRecord,
   type LocationRecord,
   HighlightRecordSchema,
 } from "../content/schema";
-import { BLOCK_SEPARATOR, normalizeText, resolveQuoteSelector } from "../content/normalizeText";
+import {
+  BLOCK_SEPARATOR,
+  normalizeText,
+  resolveQuoteSelector,
+  type TextPositionSelector,
+} from "../content/normalizeText";
 import {
   embedCardGroupName,
   embedCardKey,
@@ -65,21 +74,24 @@ import {
   type EmbedCard,
 } from "../content/embedCard";
 import { deriveWorkStructure, structureSourceOf } from "../content/structure";
-import { isHiddenByCorrections } from "../content/corrections/engine";
-import { carryOffset } from "../content/corrections/positions";
+import { applyCorrections, isHiddenByCorrections } from "../content/corrections/engine";
+import { carryOffset, forwardQuote, isFinishedPosition } from "../content/corrections/positions";
 import { reapplyCorrections, type NotAppliedCorrection } from "../content/corrections/reapply";
 import {
   ingestEpub,
   ingestHtml,
   ingestMarkdown,
+  ingestPdf,
   ingestUrl,
   IngestionError,
   type EpubIngestionSuccess,
   type IngestionSuccess,
   type ValidatedAsset,
 } from "../ingestion/IngestionClient";
-import { bytesToBase64 } from "../ingestion/ingestCopy";
-import { EPUB_MAX_BYTES } from "../ingestion/types";
+import { bytesToBase64, pdfTooLargeDetail } from "../ingestion/ingestCopy";
+import { EPUB_MAX_BYTES, PDF_MAX_BYTES, type PdfEvidence } from "../ingestion/types";
+import { carryEpubChoice, carryPdfChoice } from "../ingestion/contents/chapterChoiceCarry";
+import { renderPdfCover } from "../ingestion/pdfClient";
 import { bookAssetsForChapters } from "../ingestion/addToLibrary";
 import type { BookAsset } from "./booksStore";
 import { db, type AssetRecordRow } from "./db";
@@ -89,6 +101,8 @@ import {
   type ChapterConsequence,
 } from "./chapterConsequences";
 import { isSameText, textStamp, type TextStamp } from "../content/sameText";
+import { resolveStoredHighlight } from "../annotations/storedHighlight";
+import { loadBookmarks } from "./bookmarksStore";
 import { loadCorrections } from "./correctionsStore";
 import {
   ACCEPTANCE_REQUIRED,
@@ -172,7 +186,29 @@ const READER_OWNED = [
   "readerPublishedAt",
   "readerSourceUrl",
   "addedAt",
+  // Issue #234 (ADR 0027) — Printed pages on, and the view last read in.
+  "printedPages",
+  "lastView",
 ] as const;
+
+/** Issue #220 — a book's reader-owned display overrides, present keys only
+ * (an absent override stays absent: no `undefined` key is introduced). The
+ * reader's chosen cover is one of them: its asset row is kept by
+ * applyBookReprocess. */
+function readerBookOverrides(
+  book: Book,
+): Partial<
+  Pick<Book, "readerTitle" | "readerAuthor" | "readerPublishedAt" | "readerCoverAssetId">
+> {
+  return {
+    ...(book.readerTitle !== undefined ? { readerTitle: book.readerTitle } : {}),
+    ...(book.readerAuthor !== undefined ? { readerAuthor: book.readerAuthor } : {}),
+    ...(book.readerPublishedAt !== undefined ? { readerPublishedAt: book.readerPublishedAt } : {}),
+    ...(book.readerCoverAssetId !== undefined
+      ? { readerCoverAssetId: book.readerCoverAssetId }
+      : {}),
+  };
+}
 
 /** Bounded copy for the preview list; the article itself is never truncated. */
 const PASSAGE_PREVIEW_LIMIT = 280;
@@ -331,29 +367,29 @@ export async function previewReprocess(
   const sourceChanged = saved.provenance.originalHtmlHash !== fresh.provenance.originalHtmlHash;
   if (options.requireSameSource && sourceChanged)
     throw new ReprocessRefusal(options.requireSameSource.refusal);
-  return {
-    snapshot,
-    ...(await planRevision(
-      saved,
-      adoptCandidate(saved, fresh),
-      candidate.assets,
-      sourceChanged,
-      await loadCorrections(articleId),
-    )),
-  };
+  const { plan } = await planRevision(
+    saved,
+    adoptCandidate(saved, fresh),
+    candidate.assets,
+    sourceChanged,
+    await loadCorrections(articleId),
+  );
+  return { snapshot, ...plan };
 }
 
 /** No writes. Every consequence of replacing `saved` with `proposed`, with
  * the reader's corrections re-applied to `proposed` first (#78): every
  * consequence is between the corrected current and corrected proposed
- * versions — what the reader reads. Uncorrected, both are the originals. */
+ * versions — what the reader reads. Uncorrected, both are the originals.
+ * Also returns both shown versions, which a book preview matches other
+ * chapters' highlights against (#237). */
 async function planRevision(
   saved: CanonicalArticle,
   proposed: CanonicalArticle,
   assets: ValidatedAsset[],
   sourceChanged: boolean,
   corrections: readonly Correction[],
-): Promise<ReprocessPlan> {
+): Promise<{ plan: ReprocessPlan; shownBefore: CanonicalArticle; shownAfter: CanonicalArticle }> {
   const articleId = saved.id;
   const carry = reapplyCorrections(saved, proposed, corrections);
   const shownBefore = carry.before.article;
@@ -362,7 +398,9 @@ async function planRevision(
   for (const row of await everyRevision(db.highlights, articleId).toArray()) {
     const parsed = HighlightRecordSchema.safeParse(row);
     if (!parsed.success) continue;
-    const resolved = resolveQuoteSelector(shownAfter, parsed.data.quote, parsed.data.position);
+    const resolved = parsed.data.skips
+      ? resolveQuoteSelectorExact(shownAfter, parsed.data.quote)
+      : resolveQuoteSelector(shownAfter, parsed.data.quote, parsed.data.position);
     highlights.push({
       highlightId: parsed.data.id,
       exact: parsed.data.quote.exact,
@@ -375,7 +413,7 @@ async function planRevision(
     });
   }
 
-  return {
+  const plan: ReprocessPlan = {
     articleId,
     proposed,
     assets,
@@ -395,6 +433,7 @@ async function planRevision(
     corrections: { reapplied: carry.reapplied, notApplied: carry.notApplied },
     substrate: textStamp(shownAfter),
   };
+  return { plan, shownBefore, shownAfter };
 }
 
 /**
@@ -416,7 +455,8 @@ export async function previewUrlReprocess(
   return previewReprocess(articleId, await fetchSource(url));
 }
 
-/** Uploaded article sources (#64): Lem Reader keeps no original files, so
+/** Uploaded article sources (#64): Keepbook keeps no original file for
+ * these (it keeps a PDF only while Printed pages are on — ADR 0027), so
  * the reader chooses the original again. An HTML file upload is stored as
  * "paste" (the client posts its text through the paste channel, origin
  * "paste" too), so it cannot be told apart from typed paste: paste articles
@@ -556,12 +596,59 @@ export async function applyReprocess(
 //     its highlights, notes and position, so it is a disclosed consequence
 //     that needs explicit acceptance, together with every completion and
 //     collection entry that targets it.
+//   - Issue #237 (ADR 0027) — a chapter merged into another (Change chapters) keeps
+//     what the receiving chapter can find: each highlight that exactly one
+//     chapter sharing its text resolves confidently moves there (notes
+//     follow by highlight id), and so does the newest reading position
+//     (when newer than the receiving chapter's own). The
+//     same holds for a kept chapter's orphans when its tail now starts a
+//     chapter of its own (a split). The rest stays a listed consequence.
+//     Completions and collection entries do not transfer: the chapter it
+//     joined is a different chapter.
 
 export const NOT_THE_ORIGINAL_BOOK =
   "This is not the original file for this book: its fingerprint does not match the one saved when you added it. Nothing was changed.";
 
 export type BookConsequence =
   ChapterConsequence | { kind: "chapter-removed"; articleId: string; label: string };
+
+/** Issue #237 — a highlight that moves to the chapter now holding its text:
+ * a chapter merged into another (or a split chapter's part) keeps its
+ * highlights where their words went. Notes follow (keyed by highlight). */
+export interface HighlightMove {
+  highlightId: string;
+  /** The highlighted text as stored. */
+  exact: string;
+  /** Chapter titles, for the preview: where it was and where it goes. */
+  from: string;
+  to: string;
+  /** The receiving chapter, and where the highlight lands in what the
+   * reader will see there (stamped with that text). */
+  articleId: string;
+  position: TextPositionSelector;
+  stamp: TextStamp;
+}
+
+/** A bookmark that moves with its words, as a highlight does. */
+export interface BookmarkMove {
+  bookmarkId: string;
+  articleId: string;
+  position: TextPositionSelector;
+  stamp: TextStamp;
+}
+
+/** Issue #237 — a reading position that moves with its text into another
+ * chapter, replacing that chapter's own only because it is newer. */
+export interface PositionMove {
+  from: string;
+  to: string;
+  fromArticleId: string;
+  articleId: string;
+  offset: number;
+  /** The reader's own time for it: reprocessing is not reading. */
+  savedAt: string;
+  substrate: TextStamp;
+}
 
 export interface BookChapterSummary {
   articleId: string;
@@ -583,10 +670,21 @@ export interface BookReprocessPreview {
    * admitted chapter (spec #81 / #90), in the new book order. */
   cards: (CardChange & { chapter: string })[];
   highlights: (HighlightConsequence & { chapter: string })[];
+  /** Highlights that move into the chapter now holding their text (#237). */
+  highlightsMoved: HighlightMove[];
+  /** Bookmarks that move into the chapter now holding their words. */
+  bookmarksMoved: BookmarkMove[];
+  /** Reading positions that move into the chapter now holding their text
+   * (#237). */
+  positionsMoved: PositionMove[];
   /** Titles of kept chapters whose reading position cannot be matched. */
   positionsUnmatched: string[];
   consequences: BookConsequence[];
   assets: BookAsset[];
+  /** Issue #207 — the reprocessed book's declared cover (an asset of the
+   * book), when the original file declares one: reprocessing an older book
+   * with its original EPUB is how it gains its cover. */
+  cover?: ValidatedAsset;
   /** Kept chapters' corrections re-applied (#78): how many still fit, and
    * the ones that no longer do, by chapter. */
   correctionsReapplied: number;
@@ -595,6 +693,62 @@ export interface BookReprocessPreview {
 
 const boundTitle = (title: string): string =>
   `“${title.length > 120 ? `${title.slice(0, 120)}…` : title}”`;
+
+/** A chapter as the reader will see it after the reprocess (#237). */
+interface ShownChapter {
+  articleId: string;
+  title: string;
+  shown: CanonicalArticle;
+  passages: ReadonlySet<string>;
+}
+
+const passagesOf = (article: CanonicalArticle): Set<string> =>
+  new Set(
+    normalizeText(article)
+      .split(BLOCK_SEPARATOR)
+      .filter((text) => text.trim() !== ""),
+  );
+
+/** Issue #237 — the one chapter, other than the highlight's own, that now
+ * holds its text: among the chapters sharing a passage with the text the
+ * highlight was made on (`fromPassages`), exactly one must find it
+ * confidently (the rule planRevision uses; `exactOnly` for a highlight with
+ * skipped sections). Found in
+ * none or in several, it does not move. */
+interface ReceivingChapter {
+  chapter: ShownChapter;
+  /** Where the text is found in what the reader will see there. */
+  position: TextPositionSelector;
+}
+
+function receivingChapter(
+  fromId: string,
+  fromPassages: ReadonlySet<string>,
+  chapters: readonly ShownChapter[],
+  quote: HighlightRecord["quote"],
+  exactOnly = false,
+): ReceivingChapter | null {
+  if (quote.exact === "") return null;
+  let found: ReceivingChapter | null = null;
+  for (const chapter of chapters) {
+    if (chapter.articleId === fromId) continue;
+    if (![...chapter.passages].some((text) => fromPassages.has(text))) continue;
+    const resolved = exactOnly
+      ? resolveQuoteSelectorExact(chapter.shown, quote)
+      : resolveQuoteSelector(chapter.shown, quote);
+    if (typeof resolved === "string") continue;
+    if (found !== null) return null;
+    found = { chapter, position: resolved };
+  }
+  return found;
+}
+
+const listed = (items: readonly string[]): string =>
+  items.length <= 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 const targetsArticle = (target: CollectionEntryTarget, articleId: string): boolean =>
   target.kind !== "book" && target.articleId === articleId;
@@ -626,6 +780,7 @@ async function bookSnapshotOf(bookId: string): Promise<string> {
       highlights: await everyRevision(db.highlights, id).toArray(),
       locations: await everyRevision(db.location, id).toArray(),
       notes: await db.articleNotes.where("articleId").equals(id).toArray(),
+      bookmarks: await loadBookmarks(id),
       corrections: await db.corrections.get(id),
     });
   }
@@ -637,11 +792,74 @@ async function bookSnapshotOf(bookId: string): Promise<string> {
   });
 }
 
+/** A book read again from its original file: the shape both the EPUB
+ * channel and a PDF book's division produce. */
+export type BookCandidate = Pick<EpubIngestionSuccess, "book" | "articles" | "assets" | "cover">;
+
 /** Process a re-chosen original EPUB through the same book channel the add
  * dialog uses. */
 export async function ingestOriginalBook(file: File): Promise<EpubIngestionSuccess> {
   if (file.size > EPUB_MAX_BYTES) throw new IngestionError("epub-too-large");
   return ingestEpub(bytesToBase64(new Uint8Array(await file.arrayBuffer())), file.name);
+}
+
+/** A PDF book's original file, read again (once) and not yet divided. */
+export interface OriginalPdf {
+  readonly article: CanonicalArticle;
+  readonly evidence?: PdfEvidence;
+  readonly assets: BookCandidate["assets"];
+  readonly bytes: Uint8Array;
+}
+
+/** Read a PDF book's original file again through the ingest pipeline. */
+export async function readOriginalPdf(file: File): Promise<OriginalPdf> {
+  if (file.size > PDF_MAX_BYTES) {
+    throw new IngestionError("pdf-too-large", undefined, {
+      detail: pdfTooLargeDetail(file.size),
+    });
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const result = await ingestPdf(bytesToBase64(bytes), file.name);
+  return {
+    article: result.article,
+    ...(result.pdf !== undefined ? { evidence: result.pdf } : {}),
+    assets: result.assets,
+    bytes,
+  };
+}
+
+/** A re-read PDF divided into a book by `choice` (none: today's defaults),
+ * its first page drawn again as the cover. */
+export async function pdfBookCandidate(
+  original: OriginalPdf,
+  choice: ChapterChoice | undefined,
+): Promise<BookCandidate> {
+  const split = carryPdfChoice({
+    article: original.article,
+    ...(original.evidence !== undefined ? { evidence: original.evidence } : {}),
+    ...(choice !== undefined ? { choice } : {}),
+  });
+  const cover = (await renderPdfCover(original.bytes)) ?? undefined;
+  return {
+    book: cover !== undefined ? { ...split.book, coverAssetId: cover.assetId } : split.book,
+    articles: split.articles,
+    assets: original.assets,
+    cover,
+  };
+}
+
+/**
+ * Issue #208 (ADR 0023) — read a book's original file again the way it was
+ * added, carrying the reader's chapter choice over: a PDF book is the PDF
+ * re-read and divided where the saved choice says (its first page drawn
+ * again as the cover); an EPUB keeps its left-out and renamed chapters.
+ */
+export async function ingestOriginalBookFor(file: File, saved: Book): Promise<BookCandidate> {
+  if (saved.source === "pdf-upload")
+    return pdfBookCandidate(await readOriginalPdf(file), saved.chapterChoice);
+  const result = await ingestOriginalBook(file);
+  const carried = carryEpubChoice(result.book, result.articles, saved.chapterChoice);
+  return { ...result, book: carried.book, articles: carried.articles };
 }
 
 /**
@@ -653,9 +871,9 @@ export async function ingestOriginalBook(file: File): Promise<EpubIngestionSucce
 export async function previewBookReprocess(
   bookId: string,
   file: File,
-  ingestBook: (file: File) => Promise<EpubIngestionSuccess> = ingestOriginalBook,
+  ingestBook: (file: File, saved: Book) => Promise<BookCandidate> = ingestOriginalBookFor,
 ): Promise<BookReprocessPreview> {
-  const candidate = await ingestBook(file);
+  const candidate = await ingestBook(file, await loadBook(bookId));
   const snapshot = await bookSnapshotOf(bookId);
   const savedBook = await loadBook(bookId);
   if (candidate.book.originalFileHash !== savedBook.originalFileHash)
@@ -671,6 +889,8 @@ export async function previewBookReprocess(
   const kept: ReprocessPlan[] = [];
   const added: BookReprocessPreview["added"] = [];
   const finalChapters: CanonicalArticle[] = [];
+  const shownAfter = new Map<string, CanonicalArticle>();
+  const shownBefore = new Map<string, CanonicalArticle>();
   const addedAt = new Date().toISOString();
   for (const freshRow of candidate.articles) {
     const fresh = ArticleSchema.parse(freshRow);
@@ -682,7 +902,14 @@ export async function previewBookReprocess(
     if (saved) {
       matched.add(saved.id);
       const proposed = adoptCandidate(saved, { ...fresh, ingestionMeta: meta });
-      kept.push(await planRevision(saved, proposed, [], false, await loadCorrections(saved.id)));
+      const {
+        plan,
+        shownBefore: before,
+        shownAfter: shown,
+      } = await planRevision(saved, proposed, [], false, await loadCorrections(saved.id));
+      kept.push(plan);
+      shownAfter.set(saved.id, shown);
+      shownBefore.set(saved.id, before);
       finalChapters.push(proposed);
       continue;
     }
@@ -702,18 +929,203 @@ export async function previewBookReprocess(
     finalChapters.push(article);
   }
 
+  const shownChapters: ShownChapter[] = finalChapters.map((chapter) => {
+    const shown = shownAfter.get(chapter.id) ?? chapter;
+    return {
+      articleId: chapter.id,
+      title: chapter.provenance.title,
+      shown,
+      passages: passagesOf(shown),
+    };
+  });
+  const highlightsMoved: HighlightMove[] = [];
+  const titleBefore = (id: string) =>
+    savedChapters.find((c) => c.id === id)?.provenance.title ?? "";
+  /** Issue #237 — carry highlight `rows` of chapter `fromId` (all of a
+   * removed chapter's, or a kept chapter's orphans) to the one chapter now
+   * holding their text. Returns the ids that moved, with the receiving
+   * chapter's title. */
+  const moveHighlights = (
+    fromId: string,
+    fromPassages: ReadonlySet<string>,
+    rows: readonly unknown[],
+  ): Map<string, string> => {
+    const moved = new Map<string, string>();
+    for (const row of rows) {
+      // A row that does not parse cannot be placed: it stays with its
+      // chapter, counted among the highlights a removed chapter takes.
+      const parsed = HighlightRecordSchema.safeParse(row);
+      if (!parsed.success) continue;
+      const home = receivingChapter(
+        fromId,
+        fromPassages,
+        shownChapters,
+        parsed.data.quote,
+        parsed.data.skips !== undefined,
+      );
+      if (home === null) continue;
+      highlightsMoved.push({
+        highlightId: parsed.data.id,
+        exact: parsed.data.quote.exact,
+        from: titleBefore(fromId),
+        to: home.chapter.title,
+        articleId: home.chapter.articleId,
+        position: home.position,
+        stamp: textStamp(home.chapter.shown),
+      });
+      moved.set(parsed.data.id, home.chapter.title);
+    }
+    return moved;
+  };
+  const bookmarksMoved: BookmarkMove[] = [];
+  /** The same for `rows` of a chapter's bookmarks: returns how many moved,
+   * by the receiving chapter's title. */
+  const moveBookmarks = (
+    fromId: string,
+    fromPassages: ReadonlySet<string>,
+    rows: readonly BookmarkRecord[],
+  ): string[] =>
+    rows.flatMap((row) => {
+      const home = receivingChapter(fromId, fromPassages, shownChapters, row.quote);
+      if (home === null) return [];
+      bookmarksMoved.push({
+        bookmarkId: row.id,
+        articleId: home.chapter.articleId,
+        position: home.position,
+        stamp: textStamp(home.chapter.shown),
+      });
+      return [home.chapter.title];
+    });
+  /** Issue #237 — where a chapter's reading position goes with its text:
+   * the one chapter now holding the text that follows it. A finished
+   * chapter's end is not a place in another chapter, so it does not move. */
+  const positionCandidate = async (
+    saved: CanonicalArticle,
+    before: CanonicalArticle,
+  ): Promise<PositionMove | null> => {
+    const location = await latestLocation(saved.id);
+    if (location === undefined) return null;
+    const from = isSameText(location, before) ? before : isSameText(location, saved) ? saved : null;
+    if (from === null || isFinishedPosition(from, location.graphemeOffset)) return null;
+    const quote = forwardQuote(from, location.graphemeOffset);
+    const home =
+      quote === null ? null : receivingChapter(saved.id, passagesOf(before), shownChapters, quote);
+    if (home === null) return null;
+    return {
+      from: saved.provenance.title,
+      to: home.chapter.title,
+      fromArticleId: saved.id,
+      articleId: home.chapter.articleId,
+      offset: home.position.start,
+      savedAt: location.savedAt,
+      substrate: textStamp(home.chapter.shown),
+    };
+  };
+  const removedChapters = savedChapters.filter((c) => !matched.has(c.id));
+  for (const chapter of removedChapters)
+    shownBefore.set(
+      chapter.id,
+      applyCorrections(chapter, await loadCorrections(chapter.id)).article,
+    );
+  // Positions that can move: a removed chapter's, or a kept chapter's that
+  // no longer matches (a split). Into each chapter only the newest goes,
+  // and only when it is newer than that chapter's own.
+  const newest = new Map<string, PositionMove>();
+  for (const chapter of [
+    ...kept.filter((plan) => plan.position.kind === "unmatched").map((plan) => plan.articleId),
+    ...removedChapters.map((c) => c.id),
+  ]) {
+    const saved = savedChapters.find((c) => c.id === chapter)!;
+    const move = await positionCandidate(saved, shownBefore.get(chapter)!);
+    if (move === null) continue;
+    const rival = newest.get(move.articleId) ?? (await latestLocation(move.articleId));
+    if (rival !== undefined && rival.savedAt >= move.savedAt) continue;
+    newest.set(move.articleId, move);
+  }
+  const positionsMoved = [...newest.values()];
+  const positionTo = (id: string) => positionsMoved.find((m) => m.fromArticleId === id)?.to;
+  // A split chapter: highlights and the position in the part that now
+  // starts a chapter of its own no longer match their own chapter.
+  for (const plan of kept) {
+    const orphans = new Set(
+      plan.highlights.filter((h) => h.outcome === "orphan").map((h) => h.highlightId),
+    );
+    if (orphans.size > 0) {
+      const rows = (await everyRevision(db.highlights, plan.articleId).toArray()).filter((row) =>
+        orphans.has(row.id),
+      );
+      const moved = moveHighlights(
+        plan.articleId,
+        passagesOf(shownBefore.get(plan.articleId)!),
+        rows,
+      );
+      plan.highlights = plan.highlights.filter((h) => !moved.has(h.highlightId));
+    }
+    const shown = shownAfter.get(plan.articleId)!;
+    moveBookmarks(
+      plan.articleId,
+      passagesOf(shownBefore.get(plan.articleId)!),
+      (await loadBookmarks(plan.articleId)).filter(
+        (row) => resolveStoredHighlight(shown, row) === "orphan",
+      ),
+    );
+    if (positionTo(plan.articleId) !== undefined) plan.position = { kind: "none" };
+  }
   const removed: BookReprocessPreview["removed"] = [];
   const consequences: BookConsequence[] = kept.flatMap((plan) => plan.consequences);
   const completions = await db.completions.toArray();
   const collections = await db.collections.toArray();
-  for (const chapter of savedChapters.filter((c) => !matched.has(c.id))) {
+  for (const chapter of removedChapters) {
     const title = chapter.provenance.title;
-    const highlightCount = await everyRevision(db.highlights, chapter.id).count();
+    // Issue #237 — a chapter merged into another: its highlights and
+    // position whose text the receiving chapter holds go there; the rest
+    // go with it. Its completion and collection entries still go: the
+    // chapter it joined is a different chapter (chapterConsequences).
+    const rows = await everyRevision(db.highlights, chapter.id).toArray();
+    const moved = moveHighlights(chapter.id, passagesOf(shownBefore.get(chapter.id)!), rows);
+    const positionGoesTo = positionTo(chapter.id);
+    const highlightCount = rows.length - moved.size;
+    const bookmarks = await loadBookmarks(chapter.id);
+    const bookmarksTo = moveBookmarks(
+      chapter.id,
+      passagesOf(shownBefore.get(chapter.id)!),
+      bookmarks,
+    );
+    const bookmarkCount = bookmarks.length - bookmarksTo.length;
     removed.push({ articleId: chapter.id, title, highlightCount });
+    const carried = [
+      ...(moved.size > 0
+        ? [
+            `its ${plural(moved.size, "highlight")} ${moved.size === 1 ? "moves" : "move"} to ${listed([...new Set(moved.values())].map(boundTitle))}, with any notes`,
+          ]
+        : []),
+      ...(bookmarksTo.length > 0
+        ? [
+            `its ${plural(bookmarksTo.length, "bookmark")} ${bookmarksTo.length === 1 ? "moves" : "move"} to ${listed([...new Set(bookmarksTo)].map(boundTitle))}`,
+          ]
+        : []),
+      ...(positionGoesTo !== undefined
+        ? [`its reading position moves to ${boundTitle(positionGoesTo)}`]
+        : []),
+    ];
+    const gone = [
+      ...(highlightCount > 0
+        ? [`${moved.size > 0 ? "other " : ""}${plural(highlightCount, "highlight")}`]
+        : []),
+      ...(bookmarkCount > 0
+        ? [`${bookmarksTo.length > 0 ? "other " : ""}${plural(bookmarkCount, "bookmark")}`]
+        : []),
+      "chapter notes",
+      ...(positionGoesTo === undefined ? ["reading position"] : []),
+    ];
+    const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
     consequences.push({
       kind: "chapter-removed",
       articleId: chapter.id,
-      label: `Remove chapter ${boundTitle(title)} with its ${highlightCount} highlight${highlightCount === 1 ? "" : "s"}, notes, and reading position; it is not in the reprocessed book.`,
+      label:
+        carried.length === 0
+          ? `Remove chapter ${boundTitle(title)} with its ${plural(highlightCount, "highlight")}, ${bookmarkCount > 0 ? `${plural(bookmarkCount, "bookmark")}, ` : ""}notes, and reading position; it is not in the reprocessed book.`
+          : `Remove chapter ${boundTitle(title)}; it is not in the reprocessed book. ${sentence(carried.join("; "))} ${sentence(`its ${listed(gone)} go with it`)}`,
     });
     for (const completion of completions)
       if (targetsArticle(completion.target, chapter.id))
@@ -744,6 +1156,12 @@ export async function previewBookReprocess(
       chapterArticleIds: finalChapters.map((c) => c.id),
       tags: savedBook.tags,
       addedAt: savedBook.addedAt,
+      // Issue #220 — the reader's display overrides are the reader's, never
+      // ingestion's to decide: carried like tags and the chapter choice.
+      ...readerBookOverrides(savedBook),
+      // Issue #234 (ADR 0027) — Printed pages are the reader's choice; the
+      // kept file is the same file (the fingerprint matched above).
+      ...(savedBook.printedPages === true ? { printedPages: true } : {}),
     }),
     kept,
     added,
@@ -761,11 +1179,15 @@ export async function previewBookReprocess(
     highlights: kept.flatMap((plan) =>
       plan.highlights.map((h) => ({ ...h, chapter: titleOf(plan.articleId) })),
     ),
+    highlightsMoved,
+    bookmarksMoved,
+    positionsMoved,
     positionsUnmatched: kept
       .filter((plan) => plan.position.kind === "unmatched")
       .map((plan) => titleOf(plan.articleId)),
     consequences,
     assets: bookAssetsForChapters(finalChapters, candidate.assets),
+    ...(candidate.cover !== undefined ? { cover: candidate.cover } : {}),
     correctionsReapplied: kept.reduce((n, plan) => n + plan.corrections.reapplied.length, 0),
     correctionsNotApplied: kept.flatMap((plan) =>
       plan.corrections.notApplied.map((n) => ({ ...n, chapter: titleOf(plan.articleId) })),
@@ -782,6 +1204,10 @@ export async function applyBookReprocess(
   const createdAt = new Date().toISOString();
   const assetRows = assetRowsOf(preview.assets, "", createdAt);
   const rowsFor = (id: string) => assetRows.filter((row) => row.articleId === id);
+  const coverRows =
+    preview.cover !== undefined && preview.proposedBook.coverAssetId === preview.cover.assetId
+      ? assetRowsOf([preview.cover], preview.bookId, createdAt)
+      : [];
   await db.transaction(
     "rw",
     [
@@ -792,6 +1218,7 @@ export async function applyBookReprocess(
       db.notes,
       db.noteDrafts,
       db.articleNotes,
+      db.bookmarks,
       db.articleNoteDrafts,
       db.location,
       db.readingSessions,
@@ -811,6 +1238,30 @@ export async function applyBookReprocess(
         preview.consequences.filter((c): c is ChapterConsequence => c.kind !== "chapter-removed"),
         createdAt,
       );
+      // Issue #237 — moved highlights first, so the removed chapters'
+      // deletion below no longer finds them (their notes stay theirs).
+      for (const move of preview.highlightsMoved) {
+        const row = await db.highlights.get(move.highlightId);
+        if (row === undefined) throw new ReprocessRefusal(STALE_PREVIEW);
+        const { fingerprint: _fingerprint, textId: _textId, ...rest } = row;
+        await db.highlights.put({
+          ...rest,
+          articleId: move.articleId,
+          ...move.stamp,
+          position: move.position,
+        });
+      }
+      for (const move of preview.bookmarksMoved) {
+        const row = await db.bookmarks.get(move.bookmarkId);
+        if (row === undefined) throw new ReprocessRefusal(STALE_PREVIEW);
+        const { fingerprint: _fingerprint, textId: _textId, ...rest } = row;
+        await db.bookmarks.put({
+          ...rest,
+          articleId: move.articleId,
+          ...move.stamp,
+          position: move.position,
+        });
+      }
       for (const { articleId } of preview.removed) {
         const highlightIds = (await everyRevision(db.highlights, articleId).primaryKeys()).map(
           (k) => (Array.isArray(k) ? String(k[0]) : String(k)),
@@ -822,6 +1273,7 @@ export async function applyBookReprocess(
         await everyRevision(db.highlights, articleId).delete();
         await everyRevision(db.location, articleId).delete();
         await db.articleNotes.where("articleId").equals(articleId).delete();
+        await db.bookmarks.where("articleId").equals(articleId).delete();
         await db.articleNoteDrafts.where("articleId").equals(articleId).delete();
         await db.assets.where("articleId").equals(articleId).delete();
         await db.readingSessions.where("articleId").equals(articleId).delete();
@@ -844,7 +1296,30 @@ export async function applyBookReprocess(
           createdAt,
           bookRow,
         );
+      // Issue #237 — positions that moved with their text: the receiving
+      // chapter's own (older) position is replaced, and a kept chapter's
+      // position that moved out is not left behind on its old revision.
+      for (const move of preview.positionsMoved) {
+        await everyRevision(db.location, move.fromArticleId).delete();
+        await everyRevision(db.location, move.articleId).delete();
+        await db.location.put({
+          schemaVersion: 1,
+          articleId: move.articleId,
+          ...move.substrate,
+          graphemeOffset: move.offset,
+          savedAt: move.savedAt,
+        });
+      }
       await db.books.put(preview.proposedBook);
+      // Issue #207 — the book's own asset rows (its cover) are replaced
+      // with the reprocessed book's. The reader's chosen cover is theirs,
+      // not ingestion's: its row is kept.
+      const readerCover = preview.proposedBook.readerCoverAssetId;
+      const keptReaderCover =
+        readerCover !== undefined ? await db.assets.get([preview.bookId, readerCover]) : undefined;
+      await db.assets.where("articleId").equals(preview.bookId).delete();
+      for (const row of coverRows) await db.assets.put(row);
+      if (keptReaderCover !== undefined) await db.assets.put(keptReaderCover);
     },
   );
 }

@@ -90,22 +90,44 @@
 // appear once per submission arm) and the outcome union it returns is
 // what this dialog renders its copy from. This file keeps ONLY form
 // chrome, size validation, and the calm refusal copy mapping.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { EPUB_MAX_BYTES, MAX_PASTED_TRANSCRIPT_CHARS, PDF_MAX_BYTES } from "./types";
 // Plan 16-02 Task 1 — the refusal-copy map lives in ./ingestCopy; this
 // dialog consumes the same export the retired control did (no fork — the
 // byte-pinned DOC-06 catalog is load-bearing surface). Issue #163 — the
 // D12-11 skip sentence (skippedChaptersCopy) rides the same copy home.
-import { addRefusalCopy, mapReasonToCopy, skippedChaptersCopy } from "./ingestCopy";
+import {
+  STORAGE_SAVE_FAILED_COPY,
+  addRefusalCopy,
+  mapReasonToCopy,
+  pdfTooLargeCopy,
+  skippedChaptersCopy,
+} from "./ingestCopy";
 // Issue #4 — the ingest-and-persist policy service; ONE call per
 // submission arm.
-import { addToLibrary } from "./addToLibrary";
+import { addToLibrary, prepareFile } from "./addToLibrary";
 import type {
   AddToLibraryInput,
   AddToLibraryOutcome,
+  PreparedFile,
   SavedArticleResult,
   SavedBookResult,
 } from "./addToLibrary";
+// Issue #208 — "Add as: Article | Book" for a PDF, and Contents review: the
+// one step between reading a PDF or EPUB and saving it.
+import { ContentsReview } from "./contents/ContentsReview";
+import {
+  NO_EDITS,
+  ReviewSaveError,
+  buildReviewSave,
+  headingsUncertain,
+  type ReviewDocument,
+  type ReviewEdits,
+} from "./contents/contentsReviewModel";
+import { defaultChapterLevel, suggestsBook } from "./contents/chapterLevels";
+import { opensReview, reviewContentsChoice } from "./contents/reviewContentsChoice";
+import { peekPdfOutline } from "./pdfClient";
 // Issue #15 — the collection-destination mode submits through the ONE
 // import-into-collection composition (library save, then a whole-reading
 // entry) and renders its outcome union beside addToLibrary's.
@@ -138,6 +160,43 @@ import { extractYouTubeVideoId } from "./youtube";
 
 type IngestStatus = "idle" | "submitting" | "success" | "error";
 
+/** Issue #208 — what kind of file is picked: a PDF offers "Add as", a PDF
+ * or EPUB offers Contents review. */
+type PickedKind = "pdf" | "epub" | "other";
+
+/** The Contents review in progress: the file as read, the reader's edits,
+ * and why the review opened by itself (null when the reader asked). */
+type ReviewState = {
+  prepared: PreparedFile;
+  edits: ReviewEdits;
+  reason: string | null;
+};
+
+/** Why a review opened without being asked: the PDF's headings are
+ * uncertain (ADR 0016). */
+function reviewReason(doc: ReviewDocument): string {
+  if (
+    doc.kind === "pdf" &&
+    (doc.article.ingestionMeta?.readingOrderUncertainPages ?? []).length > 0
+  )
+    return "Keepbook isn't sure of the reading order on some pages of this PDF, so check its headings before adding.";
+  return "This PDF has no outline, so its headings were found from the text. Check them before adding.";
+}
+
+/** Issue #234 (ADR 0027) — the sentence under "Open in" when Printed pages
+ * are chosen: the storage consequence of the choice, said before saving. */
+export const PRINTED_PAGES_ADD_HINT =
+  "Keepbook keeps this PDF to show its pages. The text is always there too.";
+
+/** The sentence under "Add as" once the PDF's outline has been read. */
+function outlineHintFor(entries: readonly { title: string; depth: number }[]): string | null {
+  if (entries.length === 0)
+    return "This PDF has no outline. As a book, its chapters would come from its headings.";
+  if (!suggestsBook(entries)) return null;
+  const level = defaultChapterLevel(entries);
+  const count = entries.filter((e) => e.depth === level - 1).length;
+  return `Its outline lists ${count} chapters, so Book is suggested. You can still add it as one article.`;
+}
 /** The selected intake source (D16-05). Reset to "url" on every open. */
 export type AddDialogSource = "url" | "paste" | "file";
 
@@ -193,6 +252,27 @@ export type AddDialogProps = {
    * it through the ordinary URL arm. Null for every ordinary open.
    */
   sharedUrl?: string | null;
+  /**
+   * "Review details after adding" — when the remembered checkbox is on, a
+   * successful save closes this dialog and hands the host the new reading
+   * — an article, or a book (issue #221) — so it opens Reading details on
+   * it. The host then finishes the landing the dialog would have made:
+   * `openAfter` opens `articleId` (the article, or the book's first
+   * available chapter), otherwise `notice` is the quiet confirmation (null
+   * in collection mode — the collection page has already announced).
+   */
+  onReviewDetails?: (request: ReviewDetailsRequest) => void;
+};
+
+/** What the host needs to open Reading details after a save, then land. */
+export type ReviewDetailsRequest = {
+  /** The reading whose Reading details open. */
+  target: { kind: "article"; articleId: string } | { kind: "book"; bookId: string };
+  /** What `openAfter` opens: the article, or the book's first available
+   *  chapter (undefined when a book has none — the quiet landing then). */
+  articleId: string | undefined;
+  openAfter: boolean;
+  notice: string | null;
 };
 
 /**
@@ -214,6 +294,7 @@ export function AddDialog({
   tagStats,
   destination = null,
   sharedUrl = null,
+  onReviewDetails,
 }: AddDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   // Capture the previously-focused element (the Add button) on open so
@@ -232,6 +313,7 @@ export function AddDialog({
   // the D16-08 fresh-session reset never touches it.
   const { settings, update } = useSettings();
   const openAfterAdd = settings.openAfterAdd;
+  const reviewDetailsAfterAdd = settings.reviewDetailsAfterAdd ?? false;
 
   // ── Session state (D16-07/D16-08) ──────────────────────────────────────
   // Lifted out of the per-source inputs so typed values survive source
@@ -265,6 +347,25 @@ export function AddDialog({
   // reset on every open with the rest (D16-08). Applied to the SAVED
   // record by the service — never a second write after the fact.
   const [tagsValue, setTagsValue] = useState<string[]>([]);
+  // Issue #208 — the picked file's kind, "Add as" for a PDF (Article unless
+  // the outline suggests a book and the reader hasn't chosen), and the
+  // Contents review in progress.
+  const [pickedKind, setPickedKind] = useState<PickedKind | null>(null);
+  const [addAs, setAddAs] = useState<"article" | "book">("article");
+  const addAsChosenRef = useRef(false);
+  // Issue #234 (ADR 0027) — "Open in" for a PDF: the text (the default) or
+  // its Printed pages. Never chosen for the reader; reset with every pick.
+  const [openIn, setOpenIn] = useState<"text" | "printed-pages">("text");
+  const [outlineHint, setOutlineHint] = useState<string | null>(null);
+  const peekTokenRef = useRef(0);
+  const [review, setReview] = useState<ReviewState | null>(null);
+  const reviewMode = review !== null;
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Opening the review moves focus to its heading (after the commit that
+  // mounts it — the control that started the read is gone by then).
+  useEffect(() => {
+    if (reviewMode) reviewHeadingRef.current?.focus();
+  }, [reviewMode]);
 
   // Issue #84 (decision #70) — the transcript fallback is an IN-PLACE
   // SWAP of the content slot: while a bot-check offer is live the source
@@ -304,6 +405,13 @@ export function AddDialog({
   }
 
   const submitting = status === "submitting";
+  // Issue #208 — "Review contents" is offered beside Add for a picked PDF
+  // or EPUB.
+  const offersReview =
+    !transcriptMode &&
+    !reviewMode &&
+    source === "file" &&
+    (pickedKind === "pdf" || pickedKind === "epub");
   // Per-source enabled gate of the shared bottom submit — the SAME rule
   // each source's own form enforces, as one map lookup (issue #84 review:
   // the per-source ternary cascade collapses here).
@@ -333,7 +441,85 @@ export function AddDialog({
   const resetFilePick = useCallback(() => {
     if (fileInputRef.current !== null) fileInputRef.current.value = "";
     setHasFile(false);
+    setPickedKind(null);
+    setAddAs("article");
+    addAsChosenRef.current = false;
+    setOpenIn("text");
+    setOutlineHint(null);
+    peekTokenRef.current += 1;
+    setReview(null);
   }, []);
+
+  // Issue #281 — the outline sentence arrives on its own time and moves the
+  // buttons below it. Landing between a press and its release, it slid Add
+  // file out from under the pointer and the browser dropped the click. While
+  // the pointer is down the change waits for the release (and its click).
+  // It commits synchronously: a scheduled commit would leave a gap in which
+  // a new press could start and still be moved.
+  const pointerDownRef = useRef(false);
+  const afterReleaseRef = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    const onDown = () => {
+      pointerDownRef.current = true;
+    };
+    const onRelease = () => {
+      pointerDownRef.current = false;
+      // The click is dispatched after pointerup: run in a later task.
+      window.setTimeout(() => {
+        if (pointerDownRef.current) return; // pressed again: the next release
+        for (const change of afterReleaseRef.current.splice(0)) flushSync(change);
+      }, 0);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerup", onRelease, true);
+    window.addEventListener("pointercancel", onRelease, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onRelease, true);
+      window.removeEventListener("pointercancel", onRelease, true);
+    };
+  }, []);
+  function afterPress(change: () => void) {
+    if (pointerDownRef.current) afterReleaseRef.current.push(change);
+    else flushSync(change);
+  }
+
+  /**
+   * Issue #208 — a newly picked file. A PDF's outline is read here, in the
+   * browser, to suggest Book when it lists several chapters (a suggestion:
+   * nothing is uploaded until Add). A later pick or reset makes an answer
+   * still on its way stale.
+   */
+  function handleFilePicked(file: File | undefined) {
+    setHasFile(file !== undefined);
+    const kind: PickedKind | null =
+      file === undefined
+        ? null
+        : /\.pdf$/i.test(file.name)
+          ? "pdf"
+          : /\.epub$/i.test(file.name)
+            ? "epub"
+            : "other";
+    setPickedKind(kind);
+    setAddAs("article");
+    addAsChosenRef.current = false;
+    setOpenIn("text");
+    setOutlineHint(null);
+    const token = (peekTokenRef.current += 1);
+    if (file === undefined || kind !== "pdf" || file.size > PDF_MAX_BYTES) return;
+    void file
+      .arrayBuffer()
+      .then((buffer) => peekPdfOutline(new Uint8Array(buffer)))
+      .then((entries) => {
+        if (entries === null) return;
+        afterPress(() => {
+          if (token !== peekTokenRef.current) return;
+          setOutlineHint(outlineHintFor(entries));
+          if (suggestsBook(entries) && !addAsChosenRef.current) setAddAs("book");
+        });
+      })
+      .catch(() => undefined);
+  }
 
   /**
    * resetSession — the ONE fresh-session reset (D16-08): exactly the
@@ -363,7 +549,14 @@ export function AddDialog({
   // guards). On EVERY false→true transition the session state RESETS
   // (D16-08 — the dialog always opens on Web address, fresh: no
   // last-used-source memory, no stale typed text, no stale pick).
-  useEffect(() => {
+  //
+  // A LAYOUT effect, not a passive one: the reset's state updates must
+  // commit before the shown dialog can take input. From a passive effect
+  // they queue at default priority, so a fast click on "Paste text" (a
+  // discrete, higher-priority update) could apply first and then be
+  // overwritten by the late reset — the hosted-CI flake on PR #192 where
+  // the dialog snapped back to Web address mid-fill.
+  useLayoutEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
     if (open && !dlg.open) {
@@ -467,10 +660,13 @@ export function AddDialog({
    * confirmation is honest without a separate disclosure card.
    */
   function quietNoticeFor(outcome: SavedArticleResult | SavedBookResult): string {
-    if (outcome.outcome === "saved-book" && outcome.skippedChapterCount > 0) {
-      return `Saved to your library. ${skippedChaptersCopy(outcome.skippedChapterCount)}`;
+    const sentences = ["Saved to your library."];
+    if (outcome.outcome === "saved-book") {
+      if (outcome.skippedChapterCount > 0) {
+        sentences.push(skippedChaptersCopy(outcome.skippedChapterCount));
+      }
     }
-    return "Saved to your library.";
+    return sentences.join(" ");
   }
 
   /**
@@ -505,6 +701,13 @@ export function AddDialog({
       setMessage(addRefusalCopy(outcome.reason, navigator.onLine, outcome.retryAfterSeconds));
       return;
     }
+    // Issue #250 — an Error, not a refusal: the browser's storage failed.
+    // The dialog stays as it does after a refusal.
+    if (outcome.outcome === "failed") {
+      setStatus("error");
+      setMessage(STORAGE_SAVE_FAILED_COPY);
+      return;
+    }
     // Issue #15 — the collection-destination outcomes. Already in this
     // collection is a calm in-place no (nothing added, the input kept for
     // a different import); a landed import closes onto the collection page,
@@ -525,10 +728,52 @@ export function AddDialog({
       if (outcome.saved) onSaved();
       onCancel();
       destination?.onImported(outcome);
+      // Review details on the reading this import added — a whole article
+      // or a whole book (issue #221); a chapter entry's details are its
+      // own chapter's tags, never reviewed here.
+      if (reviewDetailsAfterAdd && onReviewDetails && outcome.outcome === "added") {
+        const target = outcome.collection.entries.find((e) => e.id === outcome.entryId)?.target;
+        if (target?.kind === "article") {
+          onReviewDetails({
+            target: { kind: "article", articleId: target.articleId },
+            articleId: target.articleId,
+            openAfter: false,
+            notice: null,
+          });
+        } else if (target?.kind === "book") {
+          onReviewDetails({
+            target: { kind: "book", bookId: target.bookId },
+            articleId: undefined,
+            openAfter: false,
+            notice: null,
+          });
+        }
+      }
       return;
     }
     setStatus("success");
     onSaved();
+    if (reviewDetailsAfterAdd && onReviewDetails) {
+      onCancel();
+      onReviewDetails(
+        outcome.outcome === "saved-article"
+          ? {
+              target: { kind: "article", articleId: outcome.articleId },
+              articleId: outcome.articleId,
+              openAfter: openAfterAdd,
+              notice: quietNoticeFor(outcome),
+            }
+          : {
+              // Issue #221 — a book save reviews the BOOK's Reading details;
+              // "Open after adding" then opens its first available chapter.
+              target: { kind: "book", bookId: outcome.bookId },
+              articleId: outcome.firstChapterArticleId,
+              openAfter: openAfterAdd,
+              notice: quietNoticeFor(outcome),
+            },
+      );
+      return;
+    }
     const targetId =
       outcome.outcome === "saved-article" ? outcome.articleId : outcome.firstChapterArticleId;
     if (openAfterAdd && targetId !== undefined) {
@@ -558,8 +803,9 @@ export function AddDialog({
   /**
    * submit — the ONE service dispatch every arm calls: the plain library
    * add, or (issue #15) the import-into-collection composition when the
-   * dialog was opened from a collection. Both return a refusal of the same
-   * shape, so refusal copy and the transcript fallback are unchanged.
+   * dialog was opened from a collection. Both return a refusal, and a
+   * failed save, of the same shape, so the copy and the transcript fallback
+   * are unchanged.
    */
   async function submit(
     input: AddToLibraryInput,
@@ -677,8 +923,20 @@ export function AddDialog({
    * save. G2: every terminal outcome routes through resetFilePick so
    * retry = re-pick (D16-11).
    */
-  async function handleFileSubmit(e: FormEvent<HTMLFormElement>) {
+  function handleFileSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    void runFile(false);
+  }
+
+  /**
+   * runFile — the file arm. `asked` = the reader chose "Review contents".
+   * A PDF or EPUB is read first (prepareFile, which also refuses a
+   * duplicate), then Contents review opens when asked or when the device
+   * setting says so (When uncertain, the default: a PDF with no outline or
+   * an unsure reading order); otherwise it saves the defaults at once —
+   * exactly the article, or the default chapters, of an add without review.
+   */
+  async function runFile(asked: boolean) {
     if (status === "submitting") return;
     const file = fileInputRef.current?.files?.[0];
     if (!file) return;
@@ -689,7 +947,7 @@ export function AddDialog({
     if (isPdf) {
       if (file.size > PDF_MAX_BYTES) {
         setStatus("error");
-        setMessage(mapReasonToCopy("pdf-too-large"));
+        setMessage(pdfTooLargeCopy(file.size));
         resetFilePick();
         return;
       }
@@ -709,13 +967,102 @@ export function AddDialog({
 
     setStatus("submitting");
     setMessage("Reading file…");
+    const asBook = isEpub || (isPdf && addAs === "book");
+    const printedPages = isPdf && openIn === "printed-pages";
+    if ((isPdf || isEpub) && (asked || reviewContentsChoice(settings.reviewContents) !== "never")) {
+      const prepared = await prepareFile(file, asBook);
+      if (prepared.outcome !== "prepared") {
+        resetFilePick();
+        renderOutcome(prepared);
+        return;
+      }
+      const uncertain = headingsUncertain(prepared.prepared.doc);
+      if (opensReview(settings.reviewContents, uncertain, asked)) {
+        setReview({
+          prepared: prepared.prepared,
+          edits: NO_EDITS,
+          reason: !asked && uncertain ? reviewReason(prepared.prepared.doc) : null,
+        });
+        setStatus("idle");
+        setMessage(null);
+        return;
+      }
+      const outcome = await submit(
+        {
+          kind: "prepared",
+          prepared: prepared.prepared,
+          edits: NO_EDITS,
+          ...(printedPages ? { printedPages: true } : {}),
+        },
+        tagsValue,
+      );
+      resetFilePick();
+      renderOutcome(outcome);
+      return;
+    }
     // Issue #75 — the import-time tags ride the saved record here too (the
     // epub arm lands them on the BOOK record, D12-04).
-    const outcome = await submit({ kind: "file", file }, tagsValue);
+    const outcome = await submit(
+      {
+        kind: "file",
+        file,
+        ...(isPdf && asBook ? { asBook: true } : {}),
+        ...(printedPages ? { printedPages: true } : {}),
+      },
+      tagsValue,
+    );
     // Uniform reset contract (G2) — the pick clears at every terminal
     // outcome of this arm.
     resetFilePick();
     renderOutcome(outcome);
+  }
+
+  /**
+   * saveReview — Issue #208: save the reviewed file, with the reader's
+   * edits ("Add") or the defaults ("Add now"). An edit that can't be kept
+   * reliably is said before anything saves; a refusal or a failed
+   * save keeps the review open.
+   */
+  async function saveReview(edits: ReviewEdits) {
+    if (review === null || status === "submitting") return;
+    try {
+      buildReviewSave(review.prepared.doc, edits, {
+        createdAt: new Date().toISOString(),
+        newId: () => "check",
+      });
+    } catch (cause) {
+      if (cause instanceof ReviewSaveError) {
+        setStatus("error");
+        setMessage(
+          `${cause.message}: its heading's words appear elsewhere in the text. Undo it, or choose Add now.`,
+        );
+        return;
+      }
+    }
+    setStatus("submitting");
+    setMessage("Adding…");
+    const outcome = await submit(
+      {
+        kind: "prepared",
+        prepared: review.prepared,
+        edits,
+        ...(review.prepared.doc.kind === "pdf" && openIn === "printed-pages"
+          ? { printedPages: true }
+          : {}),
+      },
+      tagsValue,
+    );
+    renderOutcome(outcome);
+  }
+
+  /** Back from Contents review to the picked file (kept), focus on Add. */
+  function handleBackFromReview() {
+    setReview(null);
+    setStatus("idle");
+    setMessage(null);
+    requestAnimationFrame(() =>
+      dialogRef.current?.querySelector<HTMLElement>(".add-dialog-submit")?.focus(),
+    );
   }
 
   // The dialog renders <form> elements with PREVENTED submits only — NO
@@ -723,7 +1070,11 @@ export function AddDialog({
   // SettingsPanel L349-353 lesson). Every non-submitting control is
   // type="button".
   return (
-    <dialog ref={dialogRef} className="add-dialog" aria-labelledby="add-dialog-title">
+    <dialog
+      ref={dialogRef}
+      className={reviewMode ? "add-dialog is-reviewing" : "add-dialog"}
+      aria-labelledby="add-dialog-title"
+    >
       <div className="add-dialog-inner">
         <h2 id="add-dialog-title">
           {destination !== null
@@ -732,25 +1083,9 @@ export function AddDialog({
         </h2>
         {destination !== null && (
           <p className="meta add-dialog-destination">
-            Saves to your library and adds it to the end of this collection.
+            Saves to your library and adds it to the end of this list.
           </p>
         )}
-
-        {/* Issue #84 (decision #70) — the ONE status region now sits
-            ABOVE the form (the one-anatomy order: status card → content
-            slot → actions row): the ONE StatusRegion primitive (issue
-            #98), quiet-card styling, collapsed via CSS when idle (:empty).
-            Hosts the submitting progress and every refusal copy (incl.
-            the bot-check context that explains the transcript swap) —
-            issue #163: SUCCESS no longer announces here, the dialog
-            closes onto its landing (the reader route, or the library's
-            status region for the quiet arm). Refusals + submitting
-            announce here. aria-atomic="true" so the SR re-announces the
-            whole phrase on every change (not just the diff). The region
-            NEVER unmounts (a live region must exist before its content
-            changes to announce reliably) and NEVER renders below the
-            actions row. */}
-        <StatusRegion>{status !== "idle" && message !== null && <p>{message}</p>}</StatusRegion>
 
         {/* D16-05 — the visible 3-way source-first picker. Native
             fieldset/legend/radio semantics (the SettingsPanel L370-402
@@ -762,7 +1097,11 @@ export function AddDialog({
             verbatim labels are byte-stable anchors. Hidden while the
             transcript swap is live (`hidden`, not unmount — the picker's
             radio state must survive a Back round-trip). */}
-        <fieldset className="add-source-picker" disabled={submitting} hidden={transcriptMode}>
+        <fieldset
+          className="add-source-picker"
+          disabled={submitting}
+          hidden={transcriptMode || reviewMode}
+        >
           <legend>Add from</legend>
           {/* The segmented container is an inner wrapper, not the fieldset
               itself: grid-on-fieldset rendering glued the legend to the
@@ -811,7 +1150,7 @@ export function AddDialog({
             Issue #84 — the whole content slot hides (never unmounts) while
             the transcript swap is live: the always-mounted file input must
             keep its picked File across the round-trip (Pattern 3a). */}
-        <div className="add-source-content" hidden={transcriptMode}>
+        <div className="add-source-content" hidden={transcriptMode || reviewMode}>
           {source === "url" && (
             <form id="add-url-form" onSubmit={handleUrlSubmit} className="add-url-form">
               <label htmlFor="ingest-url">Add by URL</label>
@@ -876,7 +1215,7 @@ export function AddDialog({
               accept=".md,.html,.pdf,.epub"
               hidden={source !== "file"}
               disabled={submitting}
-              onChange={(e) => setHasFile(e.target.files !== null && e.target.files.length > 0)}
+              onChange={(e) => handleFilePicked(e.target.files?.[0])}
             />
             {hasFile && (
               <button
@@ -888,6 +1227,71 @@ export function AddDialog({
                 Remove file
               </button>
             )}
+            {/* Issue #208 — a PDF can be added as one article (the default,
+                exactly as before) or as a book divided into chapters. */}
+            {pickedKind === "pdf" && (
+              <fieldset
+                className="add-source-picker add-as-picker"
+                disabled={submitting}
+                aria-describedby={outlineHint !== null ? "add-as-hint" : undefined}
+              >
+                <legend>Add as</legend>
+                <div className="add-source-segments add-as-segments">
+                  {(["article", "book"] as const).map((value) => (
+                    <label className="add-source-row" key={value}>
+                      <input
+                        type="radio"
+                        name="add-as"
+                        value={value}
+                        checked={addAs === value}
+                        onChange={() => {
+                          addAsChosenRef.current = true;
+                          setAddAs(value);
+                        }}
+                      />
+                      <span>{value === "article" ? "Article" : "Book"}</span>
+                    </label>
+                  ))}
+                </div>
+                {outlineHint !== null && (
+                  <p className="meta" id="add-as-hint">
+                    {outlineHint}
+                  </p>
+                )}
+              </fieldset>
+            )}
+            {/* Issue #234 (ADR 0027) — a PDF opens in its text (the default,
+                exactly as before) or in its Printed pages, beside the text.
+                Keeping the file is the consequence, so the dialog says so. */}
+            {pickedKind === "pdf" && (
+              <fieldset
+                className="add-source-picker add-as-picker"
+                disabled={submitting}
+                aria-describedby={openIn === "printed-pages" ? "open-in-hint" : undefined}
+              >
+                <legend>Open in</legend>
+                <div className="add-source-segments add-as-segments">
+                  {(["text", "printed-pages"] as const).map((value) => (
+                    <label className="add-source-row" key={value}>
+                      <input
+                        type="radio"
+                        name="open-in"
+                        value={value}
+                        checked={openIn === value}
+                        onChange={() => setOpenIn(value)}
+                      />
+                      <span>{value === "text" ? "Text" : "Printed pages"}</span>
+                    </label>
+                  ))}
+                </div>
+                {openIn === "printed-pages" && (
+                  <p className="meta" id="open-in-hint">
+                    {PRINTED_PAGES_ADD_HINT}
+                  </p>
+                )}
+              </fieldset>
+            )}
+            {pickedKind === "epub" && <p className="meta">An EPUB is added as a book.</p>}
           </form>
         </div>
         {/* Issue #84 (decision #70) — the paste-transcript fallback is an
@@ -981,6 +1385,30 @@ export function AddDialog({
           </form>
         )}
 
+        {/* Issue #208 — Contents review swaps into the content slot, like
+            the transcript flow: the file stays picked, so Back returns to
+            it unchanged. */}
+        {review !== null && (
+          <div className="add-review">
+            <ContentsReview
+              doc={review.prepared.doc}
+              edits={review.edits}
+              onChange={(edits) => setReview({ ...review, edits })}
+              reason={review.reason}
+              disabled={submitting}
+              headingRef={reviewHeadingRef}
+            />
+            <button
+              type="button"
+              className="btn btn-quiet add-dialog-back"
+              disabled={submitting}
+              onClick={handleBackFromReview}
+            >
+              Back to file
+            </button>
+          </div>
+        )}
+
         {/* Issue #75 (decision #71) — the optional import-time tags. ONE
             fieldset ABOVE the outcome controls, shared by every source arm
             (the tags apply to whatever the submission saves — article,
@@ -1009,10 +1437,13 @@ export function AddDialog({
             SettingsContext — remembered across sessions and dialog
             reopens, never reset by D16-08). Disabled while a submission
             is in flight, matching the tags fieldset's gate. */}
-        {/* Issue #15 — absent in collection mode: the reader stays on the
-            collection page, focused on the new entry. */}
-        {destination === null && (
-          <div className="add-open-after">
+        {/* Issue #15 — "Open after adding" is absent in collection mode:
+            the reader stays on the collection page, focused on the new
+            entry. "Review details after adding" shows in both modes: it
+            opens Reading details on the saved article before the landing
+            (books are skipped — issue #180). */}
+        <div className="add-open-after">
+          {destination === null && (
             <label className="add-open-after-row">
               <input
                 type="checkbox"
@@ -1022,10 +1453,38 @@ export function AddDialog({
               />
               <span>Open after adding</span>
             </label>
-          </div>
-        )}
+          )}
+          {onReviewDetails && (
+            <label className="add-open-after-row">
+              <input
+                type="checkbox"
+                checked={reviewDetailsAfterAdd}
+                disabled={submitting}
+                onChange={(e) => update({ reviewDetailsAfterAdd: e.target.checked })}
+              />
+              <span>Review details after adding</span>
+            </label>
+          )}
+        </div>
 
-        <div className="dialog-actions add-dialog-actions">
+        <div
+          className={`dialog-actions add-dialog-actions${
+            reviewMode || offersReview ? " has-three" : ""
+          }`}
+        >
+          {/* The ONE status region lives IN the actions row, beside the
+              button that started the work: submitting progress and every
+              refusal copy (incl. the bot-check context that explains the
+              transcript swap) announce here. Its slot reserves room for
+              the longest refusal, so a status appearing never moves the
+              form above it (it used to sit above the form as a card and
+              push everything down). Success does not announce here — the
+              dialog closes onto its landing (issue #163). The region NEVER
+              unmounts: a live region must exist before its content
+              changes to announce reliably. */}
+          <StatusRegion className="add-dialog-status">
+            {status !== "idle" && message !== null && <p>{message}</p>}
+          </StatusRegion>
           {/* D16-10 — the Cancel control is inert while a submission is in
               flight (defense in depth alongside the cancel-event gate).
               Issue #163 — the outcome row is gone: success closes the
@@ -1049,19 +1508,53 @@ export function AddDialog({
               while a submission is in flight: the spinner arc PREPENDS the
               label (aria-hidden — the accessible name stays the action) +
               aria-busy + disabled (the ReadingStateButton pattern). */}
-          <BusyButton
-            type="submit"
-            busy={submitting}
-            className="btn btn-primary add-dialog-submit"
-            form={transcriptMode ? "add-transcript-form" : `add-${source}-form`}
-            disabled={
-              transcriptMode
-                ? transcriptValue.trim().length === 0 || transcriptTitleValue.trim().length === 0
-                : !sourceSubmitReady[source]
-            }
-          >
-            {transcriptMode ? "Add transcript" : SOURCE_SUBMIT_LABEL[source]}
-          </BusyButton>
+          {/* Issue #208 — "Review contents" beside Add for a picked PDF or
+              EPUB; inside the review, "Add now" saves the defaults and
+              "Add" saves the reader's edits. */}
+          {offersReview && (
+            <button
+              type="button"
+              className="btn btn-quiet add-dialog-review"
+              disabled={submitting}
+              onClick={() => void runFile(true)}
+            >
+              Review contents
+            </button>
+          )}
+          {reviewMode && (
+            <button
+              type="button"
+              className="btn btn-quiet add-dialog-add-now"
+              disabled={submitting}
+              onClick={() => void saveReview(NO_EDITS)}
+            >
+              Add now
+            </button>
+          )}
+          {reviewMode ? (
+            <BusyButton
+              type="button"
+              busy={submitting}
+              className="btn btn-primary add-dialog-submit"
+              onClick={() => void saveReview(review.edits)}
+            >
+              Add
+            </BusyButton>
+          ) : (
+            <BusyButton
+              type="submit"
+              busy={submitting}
+              className="btn btn-primary add-dialog-submit"
+              form={transcriptMode ? "add-transcript-form" : `add-${source}-form`}
+              disabled={
+                transcriptMode
+                  ? transcriptValue.trim().length === 0 || transcriptTitleValue.trim().length === 0
+                  : !sourceSubmitReady[source]
+              }
+            >
+              {transcriptMode ? "Add transcript" : SOURCE_SUBMIT_LABEL[source]}
+            </BusyButton>
+          )}
         </div>
       </div>
     </dialog>

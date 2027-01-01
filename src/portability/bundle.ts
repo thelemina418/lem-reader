@@ -168,6 +168,85 @@
 //     (src/portability/legacyTextIds.ts). A v15+ bundle forward-rejects, and
 //     writers emit schemaVersion 14.
 //
+//   - Issue #169 (ADR 0022 — theme families with a Light/Dark appearance)
+//     — the FIFTEENTH application: schemaVersion is the 1|..|15 UNION. No
+//     new block: the preferences block carries the theme as a family plus
+//     a required appearance (settings schemaVersion 10). The bump exists
+//     because an older build would reject the new theme values at parse
+//     time; with it, the older build refuses calmly as "made by a newer
+//     version". v1..v14 bundles parse exactly as before — their flat theme
+//     migrates pre-parse (src/settings/settingsMigration.ts); a v16+ bundle
+//     forward-rejects, and writers emit schemaVersion 15.
+//
+//   - Issue #171 (ADR 0022 — named custom themes) — the SIXTEENTH
+//     application: schemaVersion is the 1|..|16 UNION. No new block: the
+//     preferences block carries the reader's named custom themes
+//     (customThemes, each with a Light and a Dark version) and the device's
+//     customThemeId in place of the two customLightTheme / customDarkTheme
+//     records (settings schemaVersion 11). The bump exists because an older
+//     build strips the unknown keys at parse time — losing every custom
+//     theme and failing the manifest recompute; with it, the older build
+//     refuses calmly as "made by a newer version". v1..v15 bundles parse
+//     exactly as before — their two records merge pre-parse into one theme
+//     named "Custom" (src/settings/settingsMigration.ts); a v17+ bundle
+//     forward-rejects, and writers emit schemaVersion 16.
+//
+//   - Issue #208 (ADR 0023 — Contents review, PDF books) — the SEVENTEENTH
+//     application: schemaVersion is the 1|..|17 UNION. No new block: books
+//     may be PDF books (source "pdf-upload") carrying the reader's chapter
+//     choice, and corrections may rename a heading. The bump exists because
+//     an older build would reject both at parse time; with it, the older
+//     build refuses calmly as "made by a newer version". v1..v16 bundles
+//     parse exactly as before (they hold neither); a v18+ bundle
+//     forward-rejects, and writers emit schemaVersion 17.
+//
+//   - Issue #234 (ADR 0027 — Printed pages) — the EIGHTEENTH application:
+//     schemaVersion is the 1|..|18 UNION. A v18 bundle carries the
+//     `keptFiles` block: one metadata row per PDF kept for Printed pages
+//     (the raw bytes ride the zip at files/<ownerId>.pdf, re-verified on
+//     import like an image asset), and articles/books may carry the
+//     reader's printedPages / lastView choices. The bump exists because an
+//     older build would strip both — silently dropping a file and a choice
+//     the reader made; with it, the older build refuses calmly as "made by
+//     a newer version". v1..v17 bundles parse exactly as before (the block
+//     hydrates to undefined); a v19+ bundle forward-rejects, and writers
+//     emit schemaVersion 18.
+//
+//   - Issue #243 (CONTEXT.md "Library name") — the NINETEENTH application:
+//     schemaVersion is the 1|..|19 UNION. A v19 bundle carries everything
+//     a v18 bundle does plus the reader's Library name as the top-level
+//     `libraryName` field — absent when the library is unnamed (it reads as
+//     the default, "My library"). It is library data, not a preference, so
+//     it rides outside the preferences block and its apply choice; import
+//     adopts it only into a library that has no name of its own
+//     (src/persistence/libraryNameStore.ts). The bump exists because an
+//     older build strips the unknown field at parse time and would import
+//     without the name; with it, the older build refuses calmly as "made by
+//     a newer version". v1..v18 bundles parse exactly as before (no name —
+//     the local name is untouched); a v20+ bundle forward-rejects, and
+//     writers emit schemaVersion 19.
+//
+//   - Issue #259 (CONTEXT.md "Mark unread") — the TWENTIETH application:
+//     schemaVersion is the 1|..|20 UNION. No new block: completion rows may
+//     carry `markedUnreadAt`, the moment the reader last returned that
+//     reading to unread (visits begun before it no longer count toward in
+//     progress). The bump exists because an older build strips the unknown
+//     field at parse time — reviving given-up Time read and failing the
+//     manifest recompute; with it, the older build refuses calmly as "made
+//     by a newer version". v1..v19 bundles parse exactly as before (no row
+//     carries a stamp); import keeps the later of the incoming and local
+//     stamps (conflicts.ts). A v21+ bundle forward-rejects, and writers
+//     emit schemaVersion 20.
+//
+//   - Bookmarks and skipped sections (CONTEXT.md) — the TWENTY-FIRST
+//     application: schemaVersion is the 1|..|21 UNION. A v21 bundle carries
+//     the `bookmarks` block, and highlight rows may carry `skips`. The bump
+//     exists because an older build strips both at parse time, so its
+//     manifest recompute would call the bundle corrupted; with it, the older
+//     build refuses calmly as "made by a newer version". v1..v20 bundles
+//     parse exactly as before (neither occurs); a v22+ bundle
+//     forward-rejects, and writers emit schemaVersion 21.
+//
 // This module COMPOSES the existing record schemas — no record shape is
 // re-declared here (REUSE-DO-NOT-FORK; the schemas are the STATE-04 trust
 // boundary shared with every Dexie read/write path).
@@ -175,12 +254,14 @@ import { z } from "zod";
 import {
   ArticleNoteSchema,
   ArticleSchema,
+  BookmarkRecordSchema,
   BookSchema,
   CollectionActiveEntrySchema,
   CollectionSchema,
   CompletionRecordSchema,
   CorrectionsRecordSchema,
   HighlightRecordSchema,
+  LibraryNameSchema,
   LocationRecordSchema,
   NoteRecordSchema,
   ReaderSettingsSchema,
@@ -216,6 +297,29 @@ export const AssetExportMetaSchema = z.object({
 });
 export type AssetExportMeta = z.infer<typeof AssetExportMetaSchema>;
 
+/**
+ * KeptFileExportMeta — one exported kept PDF's metadata row (issue #234,
+ * ADR 0027). The raw bytes ride the zip as `entry`; the importer
+ * re-verifies byteLength, sha256 and the source fingerprint against the
+ * bytes, and attaches the file only to a written article or book whose
+ * saved fingerprint it matches. Field notes:
+ *   - ownerId is the article id, or the PDF book id (the id charset of
+ *     both record grammars).
+ *   - fingerprint is the source fingerprint the owner saved when it was
+ *     added (originalHtmlHash / originalFileHash).
+ *   - entry is the canonical SERVICE-GENERATED path files/<ownerId>.pdf
+ *     (never a bundle-supplied free-text path — the T-20-20 rule).
+ */
+export const KeptFileExportMetaSchema = z.object({
+  ownerId: z.string().regex(/^[a-z0-9-]+$/),
+  contentType: z.literal("application/pdf"),
+  fingerprint: z.string().min(1),
+  byteLength: z.number().int().min(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  entry: z.string().regex(/^files\/[a-z0-9-]+\.pdf$/),
+});
+export type KeptFileExportMeta = z.infer<typeof KeptFileExportMetaSchema>;
+
 export const ExportBundleSchema = z
   .object({
     // PORT-01/02 versioning hook — the 1|..|10 union reads all ten
@@ -243,6 +347,13 @@ export const ExportBundleSchema = z
       z.literal(12),
       z.literal(13),
       z.literal(14),
+      z.literal(15),
+      z.literal(16),
+      z.literal(17),
+      z.literal(18),
+      z.literal(19),
+      z.literal(20),
+      z.literal(21),
     ]),
     exportedAt: z.string().datetime(), // ISO-8601
     appVersion: z.string(), // diagnostic only (D9-04)
@@ -307,6 +418,18 @@ export const ExportBundleSchema = z
     // keyed by articleId, holding the ORDERED corrections list. Outcomes
     // never ride: import re-derives them against the winning original.
     corrections: z.array(CorrectionsRecordSchema).optional(),
+    // Issue #234 (ADR 0027) — absent on v1..v17 bundles (hydrates to
+    // undefined); ALWAYS present on v18+ writes (empty array when no PDF is
+    // kept — the presence-is-the-contract precedent). Metadata only: the
+    // bytes ride the zip.
+    keptFiles: z.array(KeptFileExportMetaSchema).optional(),
+    // Issue #243 — the reader's Library name. Absent on v1..v18 bundles and
+    // on a v19 export of an unnamed library (the default is never stored or
+    // exported — its absence IS the default).
+    libraryName: LibraryNameSchema.optional(),
+    // Bookmarks — absent on v1..v20 bundles; ALWAYS present on v21 writes
+    // (empty array when there are none).
+    bookmarks: z.array(BookmarkRecordSchema).optional(),
   })
   .refine((bundle) => bundle.schemaVersion < 7 || bundle.starterRemoved !== undefined, {
     message: "Version 7 bundles must include the starter article choice",
@@ -317,7 +440,7 @@ export type ExportBundle = z.infer<typeof ExportBundleSchema>;
 /** The schemaVersion writers emit — and the newest one the importer reads
  * (anything above it forward-refuses at the validateBundle peek). The ONE
  * place a version bump changes; tests read it instead of a literal. */
-export const BUNDLE_WRITER_VERSION = 14 as const;
+export const BUNDLE_WRITER_VERSION = 21 as const;
 
 /** The D9-01 locked download filename for the whole-library zip export. */
 export const BUNDLE_FILENAME = "keepbook-bundle-v1.zip";

@@ -17,6 +17,10 @@
 //     broadcasts
 //   - a FAILED write routes STATE-05 through onStorageError and broadcasts
 //     NOTHING (no persisted change → no re-derive)
+//   - issue #204: the broadcast for a write that changed only its location
+//     row is the POSITION channel (publishLocationSaved, carrying the row as
+//     stored — the snapshot hooks patch in place), never a full
+//     invalidation that reloads every article
 //
 // Harness mirrors tests/unit/useReadingSession.test.tsx: fake-indexeddb via
 // Dexie.dependencies at module top-level, lazy hook import (its import
@@ -88,7 +92,20 @@ const article: CanonicalArticle = ArticleSchema.parse({
     retrievedAt: "2026-01-01T00:00:00.000Z",
     originalHtmlHash: `sha256:${"3".repeat(64)}`,
   },
-  blocks: [{ kind: "paragraph", content: [{ text: "Body text.", marks: [] }] }],
+  // Long enough that every offset these tests save lies inside the main
+  // text (a save past its end is a notes position — issue #204's
+  // completion-carrying path, which keeps the full invalidation).
+  blocks: [
+    {
+      kind: "paragraph",
+      content: [
+        {
+          text: "Body text that runs long enough to hold every saved offset well inside the main text.",
+          marks: [],
+        },
+      ],
+    },
+  ],
 });
 
 /** jsdom's visibilityState is redefinable per instance — shadow it for the
@@ -103,15 +120,31 @@ function defineVisibility(state: "visible" | "hidden"): void {
 /** Subscribe a broadcast counter (every test's prologue); the returned
  * getter reads the count and the caller owns the unsubscribe. */
 async function subscribeBroadcastCounter(): Promise<{
+  /** Every follow-up: full invalidations + position publications. */
   count(): number;
+  invalidations(): number;
+  /** Rows published on the position channel (issue #204), in order. */
+  published(): LocationRecord[];
   unsub(): void;
 }> {
   const bus = await loadBus();
-  let broadcasts = 0;
-  const unsub = bus.onLibrarySnapshotInvalidated(() => {
-    broadcasts += 1;
+  let invalidations = 0;
+  const published: LocationRecord[] = [];
+  const unsubInvalidated = bus.onLibrarySnapshotInvalidated(() => {
+    invalidations += 1;
   });
-  return { count: () => broadcasts, unsub };
+  const unsubSaved = bus.onLibraryLocationSaved((saved) => {
+    published.push(saved);
+  });
+  return {
+    count: () => invalidations + published.length,
+    invalidations: () => invalidations,
+    published: () => published,
+    unsub: () => {
+      unsubInvalidated();
+      unsubSaved();
+    },
+  };
 }
 
 beforeEach(async () => {
@@ -175,6 +208,10 @@ describe("useScrollSave — the landed write broadcasts ONE invalidation (issue 
     expect(rows[0]?.articleId).toBe("scroll-save-inval");
     expect(rows[0]?.revision).toBe(1);
     expect(rows[0]?.graphemeOffset).toBe(42);
+    // Issue #204 — the position channel carries the row exactly as stored;
+    // no full-library invalidation for a position-only write.
+    expect(broadcasts.invalidations()).toBe(0);
+    expect(broadcasts.published()).toEqual(rows);
     broadcasts.unsub();
   });
 

@@ -23,6 +23,7 @@ import { chunkArticleForSpeech } from "../../../src/readaloud/chunks";
 // REUSE-DO-NOT-FORK: the shared controllable-fake speechSynthesis harness.
 import { installFakeSpeech } from "./_speech";
 import { BASE, clearAllRows, playAndAwaitProbe, tabWalkFrom } from "./_harness";
+import { LIBRARY_HEADING } from "../_library";
 
 const ESSAY = bundledFixtures.find((f) => f.id === "essay-long-form")!;
 const ESSAY_CHUNKS = chunkArticleForSpeech(ESSAY);
@@ -42,7 +43,7 @@ interface SpokenRecord {
 async function openArticle(page: Page, articleId: string): Promise<Page> {
   await installFakeSpeech(page, "word");
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);

@@ -55,9 +55,42 @@
 // silently coerced: the mapped default is left as `null`, which fails the
 // downstream parse → the honest corrupt routing. Idempotent: a row whose
 // slots all carry ids and that has no index key returns the SAME reference.
+//
+// Issue #169 (ADR 0022) — the flat theme list splits into a theme FAMILY
+// plus an appearance. Every pre-#169 theme value maps (LEGACY_THEMES below)
+// onto its family with its version PINNED as the appearance — an existing
+// reader never lands on "Match system" (only a brand-new reader's defaults
+// do). The retired Trans pride / Bi pride themes (ADR 0006) land on Reading
+// Room Light / Dark and set `retiredThemeNotice` so the reader is told
+// once. (A Custom row's missing version is filled by the #171 merge.)
+// Runs AFTER the #120 one-slot migration (which may itself rewrite
+// "custom" → "custom-light"/"custom-dark"). Idempotent: a row whose theme is
+// already a family is untouched. A row carrying a legacy theme AND an
+// `appearance` key is not a shape any build wrote — it passes through so
+// the parse fails (the honest corrupt routing).
+//
+// Issue #171 (ADR 0022) — named custom themes. The two Custom records
+// (`customLightTheme` / `customDarkTheme` — however they arrived: written
+// by #120/#169, or produced by the rules above) merge into ONE custom theme
+// named "Custom" with the deterministic identity LEGACY_CUSTOM_THEME_ID, so
+// the store, the mirror and an import all mint the same row. A missing
+// version is filled from Reading Room's matching version; a row whose theme
+// was Custom now points at the merged theme. A row with neither record gains
+// no custom theme. Runs LAST. Idempotent: a row without either record key is
+// untouched. The carried records ride verbatim (the record schema stays the
+// trust boundary — a garbage record still fails the parse honestly).
+//
+// Issue #241 — the single `librarySort` became per-section orders. A row
+// carrying it moves the value VERBATIM onto `articleSort` (the Articles
+// section keeps the order the reader chose; Books starts at the default);
+// the key is dropped. An out-of-union value is not repaired: it fails the
+// articleSort enum downstream (the honest corrupt routing librarySort had).
+// A row that already carries articleSort keeps it (not a shape any build
+// wrote — the newer key is the truth). Idempotent: a row without the key
+// is untouched.
 import { clampLegacyMeasure } from "./legacyMeasure";
 import { seedCustomTheme } from "./customTheme";
-import { defaultHighlightSlots, legacySlotId } from "../content/schema";
+import { LEGACY_CUSTOM_THEME_ID, defaultHighlightSlots, legacySlotId } from "../content/schema";
 
 /**
  * Issue #41 — give a RAW row's id-less slots their legacy identities and map
@@ -136,11 +169,61 @@ function fillSlotDormancy(row: Record<string, unknown>): Record<string, unknown>
   return { ...row, highlightSlots: next };
 }
 
+/** Issue #169 — every pre-#169 flat theme value → its family + pinned
+ * version (+ the retired theme the reader should be told about). */
+export const LEGACY_THEMES: Readonly<
+  Record<
+    string,
+    {
+      theme: "reading-room" | "paper" | "marxism" | "custom";
+      appearance: "light" | "dark";
+      retired?: "trans-light" | "bi-dark";
+    }
+  >
+> = {
+  light: { theme: "reading-room", appearance: "light" },
+  dark: { theme: "reading-room", appearance: "dark" },
+  sepia: { theme: "paper", appearance: "light" },
+  "marxism-light": { theme: "marxism", appearance: "light" },
+  "marxism-dark": { theme: "marxism", appearance: "dark" },
+  "custom-light": { theme: "custom", appearance: "light" },
+  "custom-dark": { theme: "custom", appearance: "dark" },
+  "trans-light": { theme: "reading-room", appearance: "light", retired: "trans-light" },
+  "bi-dark": { theme: "reading-room", appearance: "dark", retired: "bi-dark" },
+};
+
+/** True when a RAW row carries a pre-#169 flat theme value. */
+export function hasLegacyTheme(row: unknown): boolean {
+  if (row === null || typeof row !== "object") return false;
+  const theme = (row as Record<string, unknown>).theme;
+  return typeof theme === "string" && Object.hasOwn(LEGACY_THEMES, theme);
+}
+
+/** Issue #169 — map a RAW row's flat theme onto family + pinned appearance.
+ * Returns a NEW row when (and only when) it mapped; null otherwise. */
+function splitLegacyTheme(row: Record<string, unknown>): Record<string, unknown> | null {
+  if (!hasLegacyTheme(row) || Object.hasOwn(row, "appearance")) return null;
+  const legacy = LEGACY_THEMES[row.theme as string]!;
+  const migrated: Record<string, unknown> = {
+    ...row,
+    theme: legacy.theme,
+    appearance: legacy.appearance,
+  };
+  if (legacy.retired !== undefined) migrated.retiredThemeNotice = legacy.retired;
+  // A Custom row's records ride as they are: the #171 merge (below) fills a
+  // missing version from Reading Room's. A Custom row with NO record at all
+  // gains no custom theme, so it still fails the parse honestly.
+  return migrated;
+}
+
 /**
  * Normalize a RAW settings-shaped record for the current schema: clamp the
  * enumerated legacy measure value (72 → 70, issue #18/D21-03), migrate the
  * legacy one-slot custom theme into the two-slot shape (issue #120), and
- * fill the slots' pre-#222 dormancy key (issue #222, above). Returns a NEW
+ * fill the slots' pre-#222 dormancy key (issue #222, above), split a
+ * flat pre-#169 theme into family + pinned appearance, merge the two
+ * pre-#171 Custom records into one named custom theme, and move the
+ * pre-#241 librarySort onto articleSort. Returns a NEW
  * record when (and only when) a known legacy shape mapped; every other
  * input is returned UNTOUCHED (same reference when no rule fired) so the
  * caller's safeParse outcome is unchanged.
@@ -148,7 +231,60 @@ function fillSlotDormancy(row: Record<string, unknown>): Record<string, unknown>
 export function migrateReaderSettings(raw: unknown): unknown {
   const clamped = clampLegacyMeasure(raw);
   if (clamped === null || typeof clamped !== "object") return clamped;
-  const row = clamped as Record<string, unknown>;
+  const row = migrateOneSlotCustom(clamped as Record<string, unknown>);
+  const split = splitLegacyTheme(row) ?? row;
+  const merged = mergeLegacyCustomRecords(split) ?? split;
+  return moveLibrarySort(merged) ?? merged;
+}
+
+/** True when a RAW row carries the pre-#241 single library sort. */
+export function hasLegacyLibrarySort(row: unknown): boolean {
+  return row !== null && typeof row === "object" && Object.hasOwn(row, "librarySort");
+}
+
+/** Issue #241 — move a RAW row's `librarySort` onto `articleSort`. Returns a
+ * NEW row when (and only when) it moved; null otherwise. */
+function moveLibrarySort(row: Record<string, unknown>): Record<string, unknown> | null {
+  if (!hasLegacyLibrarySort(row)) return null;
+  const migrated: Record<string, unknown> = { ...row };
+  delete migrated.librarySort;
+  if (!Object.hasOwn(row, "articleSort")) migrated.articleSort = row.librarySort;
+  return migrated;
+}
+
+/** Issue #171 — merge the two pre-#171 Custom records into one named custom
+ * theme "Custom". Returns a NEW row when (and only when) it merged; null
+ * otherwise. */
+function mergeLegacyCustomRecords(row: Record<string, unknown>): Record<string, unknown> | null {
+  const light = row.customLightTheme;
+  const dark = row.customDarkTheme;
+  if (light === undefined && dark === undefined) return null;
+  const migrated: Record<string, unknown> = { ...row };
+  delete migrated.customLightTheme;
+  delete migrated.customDarkTheme;
+  // A row that already carries named themes beside the old keys is not a
+  // shape any build wrote: the old keys are dropped (the reader's named
+  // themes are the truth) rather than inventing a second "Custom".
+  if (Object.hasOwn(row, "customThemes")) return migrated;
+  migrated.customThemes = [
+    {
+      id: LEGACY_CUSTOM_THEME_ID,
+      name: "Custom",
+      // Both fills come from Reading Room, so it is also the fallback.
+      duplicatedFrom: "reading-room",
+      light: light ?? seedCustomTheme("light"),
+      dark: dark ?? seedCustomTheme("dark"),
+    },
+  ];
+  if (row.theme === "custom" && !Object.hasOwn(row, "customThemeId")) {
+    migrated.customThemeId = LEGACY_CUSTOM_THEME_ID;
+  }
+  return migrated;
+}
+
+/** The pre-#169 rules (#222 dormancy, #41 identities, #120 one-slot custom
+ * theme). Returns the SAME row when nothing fired. */
+function migrateOneSlotCustom(row: Record<string, unknown>): Record<string, unknown> {
   const dormancyFilled = fillSlotDormancy(row);
   const identityFilled = fillSlotIdentity(dormancyFilled ?? row);
   const slotsFilled = identityFilled ?? dormancyFilled;

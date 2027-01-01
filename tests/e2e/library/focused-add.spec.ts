@@ -43,6 +43,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { libraryFixtures } from "../../../src/fixtures";
 import { openAddDialog, pickSource, awaitAutoOpened } from "./add-dialog";
+import { LIBRARY_HEADING } from "../_library";
 
 /** A small .md pick for the switch-preservation case. Never submitted. */
 const SMALL_MARKDOWN = `# A Surviving Pick
@@ -65,7 +66,7 @@ function addButton(page: Page) {
 /** Open the library surface (the saved-articles list on #/). */
 async function openLibrary(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {

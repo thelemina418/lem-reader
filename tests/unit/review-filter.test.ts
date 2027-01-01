@@ -1466,3 +1466,73 @@ describe("classifyReviewEntriesInSteps (issue #102 — never one long task)", ()
     );
   });
 });
+
+describe("classifyReviewEntriesInSteps — first rows (the Notebook's first batch)", () => {
+  const resolvable = () =>
+    sampleHighlights.filter((h) => sampleArticles.some((a) => a.id === h.articleId));
+
+  it("resolves the named rows first, signals once they are, and finishes with the same classification", () => {
+    const named = resolvable()
+      .slice(-2)
+      .map((h) => h.id)
+      .reverse();
+    let signalledAfter: number | null = null;
+    let pauses = 0;
+    const steps = classifyReviewEntriesInSteps(
+      sampleArticles,
+      sampleHighlights,
+      sampleNotes,
+      sampleArticleNotes,
+      null,
+      {
+        pick: (provisional) => {
+          // Every row is present in the provisional classification.
+          expect(provisional.entries).toHaveLength(
+            sampleHighlights.length + sampleArticleNotes.length,
+          );
+          return named;
+        },
+        onResolved: () => {
+          signalledAfter = pauses + 1; // during the step now running
+        },
+      },
+    );
+    let step = steps.next();
+    const resolvedOrder: string[] = [];
+    let known = new Set<string>();
+    while (!step.done) {
+      pauses++;
+      const now = step
+        .value()
+        .entries.map((e) => (e.kind === "highlight" ? e.highlight.id : e.note.id));
+      for (const id of now) if (!known.has(id)) resolvedOrder.push(id);
+      known = new Set(now);
+      step = steps.next();
+    }
+    const resolvableIds = new Set(resolvable().map((h) => h.id));
+    // Rows needing no resolution (orphans, article notes) are there from
+    // the first pause; of the rest, the named rows come first.
+    expect(resolvedOrder.filter((id) => resolvableIds.has(id)).slice(0, named.length)).toEqual(
+      named,
+    );
+    expect(signalledAfter).toBe(named.length);
+    expect(step.value).toEqual(
+      classifyReviewEntries(sampleArticles, sampleHighlights, sampleNotes, sampleArticleNotes),
+    );
+  });
+
+  it("never signals when the pick names no rows to show early", () => {
+    let signalled = false;
+    const steps = classifyReviewEntriesInSteps(
+      sampleArticles,
+      sampleHighlights,
+      sampleNotes,
+      sampleArticleNotes,
+      null,
+      { pick: () => null, onResolved: () => (signalled = true) },
+    );
+    let step = steps.next();
+    while (!step.done) step = steps.next();
+    expect(signalled).toBe(false);
+  });
+});

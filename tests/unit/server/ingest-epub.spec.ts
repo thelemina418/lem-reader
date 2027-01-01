@@ -8,12 +8,14 @@
 // book assembly, BookSchema boundary parse, and the D12-11 skip-and-disclose
 // accounting — before any UI lands (12-05+). The middleware describe pins
 // the Pitfall 2 format-aware 413 reasons at both guards.
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import type { ServerResponse } from "node:http";
 import { describe, expect, it } from "vitest";
 import type { Connect, ViteDevServer } from "vite";
 import { viteIngestMiddleware } from "../../../dev-server/ingest-middleware";
 import { ingest } from "../../../server/ingest";
+import { handleIngestBody } from "../../../server/ingestAdapter";
 import { epubToBooks } from "../../../server/epubToBooks";
 import { EPUB_MAX_BYTES, MAX_INGEST_BODY_BYTES } from "../../../server/limits";
 import { ArticleSchema, type Book, type CanonicalArticle } from "../../../src/content/schema";
@@ -71,6 +73,35 @@ function blockTextOf(article: CanonicalArticle): string {
 async function ingestEpub(bytes: Uint8Array): Promise<IngestionResponse> {
   return ingest({ epub: b64(bytes) });
 }
+
+// ── Issue #235 — the book id never moves when the pipeline takes bytes ───────
+// The id has always been epub-<sha256(base64 request string)>; the expected
+// value is that old derivation, computed here over the whole string.
+describe("ingest — epub id is unchanged through the direct and staged entries (#235)", () => {
+  it("gives the same epub-<hash> id from base64 and from staged bytes", async () => {
+    const bytes = validBookEpub3();
+    const expected = `epub-${createHash("sha256").update(b64(bytes)).digest("hex").slice(0, 12)}`;
+    const direct = expectBookEnvelope(await ingestEpub(bytes));
+    expect(direct.book.id).toBe(expected);
+
+    const PATH = "ingest-uploads/0b8f3c1e-1234-4abc-9def-001122334455-Xy7AbC.epub";
+    const staged = await handleIngestBody(
+      { staged: { format: "epub", pathname: PATH } },
+      {},
+      {
+        read: async () =>
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array(bytes));
+              controller.close();
+            },
+          }),
+        delete: async () => undefined,
+      },
+    );
+    expect(expectBookEnvelope(staged.body).book.id).toBe(expected);
+  });
+});
 
 // ── Happy path — validBookEpub3 through the real orchestrator ────────────────
 

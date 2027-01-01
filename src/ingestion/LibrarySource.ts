@@ -32,7 +32,7 @@ import {
   isStarterRemoved,
 } from "../persistence/starterArticleStore";
 import { db } from "../persistence/db";
-import type { AssetRecordRow } from "../persistence/db";
+import type { AssetRecordRow, KeptFileRecordRow } from "../persistence/db";
 // Issue #245 — the delete-time collection-reference cleanup rides this
 // module's cascade transaction (ADR 0011 — deleting the work removes its
 // references inside the SAME boundary).
@@ -40,7 +40,13 @@ import { removeReferencesToDeletedWork } from "../persistence/collectionReferenc
 // Issue #246 — the shared-completion cleanup rides the same deletion
 // transactions as the #245 reference strip.
 import { removeCompletionsForDeletedWork } from "../persistence/completionsStore";
-import { ArticleSchema, type CanonicalArticle } from "../content/schema";
+import {
+  ArticleSchema,
+  CORRECTIONS_SCHEMA_VERSION,
+  type CanonicalArticle,
+  type Correction,
+  type CorrectionsRecord,
+} from "../content/schema";
 import { bundledFixtures, libraryFixtures } from "../fixtures";
 import type { ArticleRepository } from "../content/repository";
 import type { ValidatedAsset } from "./IngestionClient";
@@ -122,7 +128,7 @@ export class DexieLibrarySource implements ArticleRepository {
    * asset-put failure (e.g. QuotaExceeded) rolls back the article put too.
    * `article` and `assets` are validated by construction (the only producer
    * is IngestionClient's re-validation chain). Throws propagate to the
-   * caller (the add dialog), which surfaces them as "Something went wrong."
+   * caller (addToLibrary), which reports a storage failure as `failed`.
    *
    * Upsert replacement (D20-07): the article's OLD asset rows are
    * range-deleted inside the SAME transaction before the new puts — a
@@ -151,14 +157,42 @@ export class DexieLibrarySource implements ArticleRepository {
   }
 
   /** Insert once under the same write lock as the existence check.
-   * Concurrent ingests cannot replace the winner's content or assets. */
-  async saveIfAbsent(article: CanonicalArticle, assets: ValidatedAsset[] = []): Promise<boolean> {
+   * Concurrent ingests cannot replace the winner's content or assets.
+   *
+   * Issue #208 — the corrections Contents review made (heading edits, ADR
+   * 0014) land in the SAME transaction: the article is never saved without
+   * the changes the reader asked for, nor they without it.
+   *
+   * Issue #234 (ADR 0027) — a PDF added to open in Printed pages keeps its
+   * file: the kept-file row lands in the SAME transaction, so the article
+   * never claims Printed pages without its file. */
+  async saveIfAbsent(
+    article: CanonicalArticle,
+    assets: ValidatedAsset[] = [],
+    corrections: readonly Correction[] = [],
+    keptFile?: KeptFileRecordRow,
+  ): Promise<boolean> {
     const { stamped, rows } = articleRowsForSave(article, assets);
-    return db.transaction("rw", db.articles, db.assets, async () => {
-      if (await db.articles.get(article.id)) return false;
-      await writeArticleRows(stamped, rows);
-      return true;
-    });
+    const record: CorrectionsRecord | null =
+      corrections.length > 0
+        ? {
+            schemaVersion: CORRECTIONS_SCHEMA_VERSION,
+            articleId: article.id,
+            corrections: [...corrections],
+            updatedAt: new Date().toISOString(),
+          }
+        : null;
+    return db.transaction(
+      "rw",
+      [db.articles, db.assets, db.corrections, db.keptFiles],
+      async () => {
+        if (await db.articles.get(article.id)) return false;
+        await writeArticleRows(stamped, rows);
+        if (record !== null) await db.corrections.put(record);
+        if (keptFile !== undefined) await db.keptFiles.put(keptFile);
+        return true;
+      },
+    );
   }
 
   /** Remember a successfully resolved URL without changing article content.
@@ -229,6 +263,7 @@ export class DexieLibrarySource implements ArticleRepository {
         db.notes,
         db.noteDrafts,
         db.articleNotes,
+        db.bookmarks,
         db.articleNoteDrafts,
         db.location,
         db.assets,
@@ -238,6 +273,7 @@ export class DexieLibrarySource implements ArticleRepository {
         db.completions,
         db.pdfRepairs,
         db.corrections,
+        db.keptFiles,
       ],
       async () => {
         // Issue #245 — the collection-reference strip runs FIRST, inside
@@ -264,11 +300,14 @@ export class DexieLibrarySource implements ArticleRepository {
         ).map((k) => (Array.isArray(k) ? k[0] : k));
 
         await db.articleNotes.where("articleId").equals(id).delete();
+        await db.bookmarks.where("articleId").equals(id).delete();
         await db.articleNoteDrafts.where("articleId").equals(id).delete();
         await db.articles.delete(id);
         await db.pdfRepairs.delete(id);
         // Spec #68 / #71 — the article's corrections go with it (ADR 0014).
         await db.corrections.delete(id);
+        // Issue #234 (ADR 0027) — a PDF kept for its Printed pages goes too.
+        await db.keptFiles.delete(id);
         if (id === STARTER_ARTICLE_ID) {
           await db.settings.put({ key: STARTER_CHOICE_KEY, value: true });
         }

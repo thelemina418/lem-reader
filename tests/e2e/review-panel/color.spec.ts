@@ -38,6 +38,8 @@ import {
   type SeedRows,
 } from "../portability/_portability";
 import { resolveQuoteSelector } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const ARTICLE_ID = "review-color-corpus";
 const TITLE = "Signal Lamp Ledger";
@@ -107,15 +109,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** The curate.spec.ts seed shape: schema-declaring reload after the wipe,
- * seed the corpus, then hash-navigate to #/annotations and wait for the h1. */
+ * seed the corpus, then hash-navigate to #/notebook and wait for the h1. */
 async function seedAndOpenReview(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, CORPUS_ROWS);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 /** The <li> carrying one highlight's row (body + curation cluster). */
@@ -181,9 +182,8 @@ test.describe("issue #119 review-panel highlight colors", () => {
 
     // Persistence proof (the sanctioned reload double-check): review still
     // shows the Green stripe from the persisted record.
-    await page.goto(`${BASE}/#/annotations`);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(rowByExcerpt(page, EXCERPT_CONFIDENT)).toHaveClass(/review-item-color-green/);
 
     // Export/import sync: the review edit rides the REAL UI bundle export —
@@ -237,7 +237,7 @@ test.describe("issue #119 review-panel highlight colors", () => {
     await expect(ambigDialog).toBeVisible();
     await ambigDialog.getByRole("button", { name: "Apply slot 2: Yellow" }).click();
     await expect(ambigRow).toHaveClass(/review-item-color-yellow/);
-    await expect(ambigRow.locator(".review-badge-ambiguous")).toHaveText("Uncertain anchor");
+    await expect(ambigRow.locator(".review-badge-ambiguous")).toHaveText("Uncertain placement");
     // The disabled jump keeps its honest name (color-independent — the
     // stripe + color button carry the choice) — the anchor status is
     // derived, never stored, so recoloring cannot move it.
@@ -249,14 +249,14 @@ test.describe("issue #119 review-panel highlight colors", () => {
 
     // Persistence proof for BOTH unresolved rows.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(rowByExcerpt(page, EXCERPT_ORPHAN)).toHaveClass(/review-item-color-pink/);
     await expect(rowByExcerpt(page, AMBIG_SENTENCE)).toHaveClass(/review-item-color-yellow/);
     await expect(rowByExcerpt(page, EXCERPT_ORPHAN).locator(".review-note-preview")).toHaveText(
       NOTE_ORPHAN.text,
     );
     await expect(rowByExcerpt(page, AMBIG_SENTENCE).locator(".review-badge-ambiguous")).toHaveText(
-      "Uncertain anchor",
+      "Uncertain placement",
     );
   });
 });

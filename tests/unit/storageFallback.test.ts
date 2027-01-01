@@ -40,7 +40,6 @@ const settingsGet = vi.mocked(db.settings.get);
 const settingsPut = vi.mocked(db.settings.put);
 
 const validSettings: ReaderSettings = {
-  librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
   highlightSlots: defaultHighlightSlots(),
   defaultHighlightSlotId: "slot-1",
@@ -52,7 +51,8 @@ const validSettings: ReaderSettings = {
   size: 20,
   measure: 58, // D21-01 (POLISH-09): 72 left the union — 58 is the non-default step
   spacing: "spacious",
-  theme: "dark",
+  theme: "reading-room",
+  appearance: "dark",
   readingMode: "paginated",
   rate: 1,
 };

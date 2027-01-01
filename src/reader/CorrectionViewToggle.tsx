@@ -23,9 +23,9 @@ export function CorrectionViewToggle({
       type="button"
       className="mode-toggle correction-toggle"
       aria-pressed={active}
-      aria-label="Correction view"
+      aria-label="Correct article layout"
       aria-keyshortcuts="C"
-      title="Correction view (C)"
+      title="Correct article layout: fix parts the import got wrong (C)"
       onClick={(event) => {
         // macOS WebKit does not focus a clicked <button>; leaving restores
         // focus here, so make the click path match the keyboard path.

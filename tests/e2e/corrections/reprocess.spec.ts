@@ -5,6 +5,7 @@
 // apply the kept hide still holds and the non-fitting correction stays in
 // the corrections list as not applied, never dropped. The ingest endpoint
 // is mocked (the reprocess-url precedent).
+import { openSourceTool } from "../readingDetails";
 import { test, expect } from "@playwright/test";
 import { ArticleSchema, type Correction } from "../../../src/content/schema";
 import { normalizeText } from "../../../src/content/normalizeText";
@@ -80,9 +81,12 @@ test("the Reprocessing preview lists corrections that no longer fit; apply keeps
   await page.reload();
 
   await page
-    .getByRole("button", { name: `Edit metadata for ${saved.provenance.title}`, exact: true })
+    .getByRole("button", {
+      name: `Edit reading details for ${saved.provenance.title}`,
+      exact: true,
+    })
     .click();
-  await page.locator("summary").filter({ hasText: "Reprocess article" }).click();
+  await openSourceTool(page, "Reprocess article");
   await page.getByRole("button", { name: "Preview reprocessing", exact: true }).click();
   const region = page.getByRole("region", { name: "Reprocess preview" });
   await expect(

@@ -45,13 +45,17 @@ function Harness({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
+/** Render with every group showing (one shows at a time in use), so a test
+ * can reach any control without choosing its group first. */
 function renderExpanded(ui: React.ReactElement) {
   const view = render(ui);
-  for (const summary of view.container.querySelectorAll(".settings-group > summary")) {
-    if (!(summary.parentElement as HTMLDetailsElement).open) fireEvent.click(summary);
+  for (const group of view.container.querySelectorAll<HTMLElement>(".settings-group")) {
+    group.hidden = false;
   }
   return view;
 }
+
+beforeEach(() => window.localStorage.removeItem("lem-settings-group"));
 
 describe("SettingsPanel — structure + aria (D2-01)", () => {
   it("renders a native <dialog> with aria-labelledby='settings-title'", () => {
@@ -88,17 +92,28 @@ describe("SettingsPanel — structure + aria (D2-01)", () => {
     for (const name of ["Compact", "Comfortable", "Spacious"]) {
       expect(screen.getByRole("radio", { name })).not.toBeNull();
     }
-    // Issue #120 — the theme group carries the three presets PLUS the two
-    // independently saved custom slots (no single "Custom" radio anymore).
-    for (const name of ["Daylight", "Warm paper", "Night", "Custom light", "Custom dark"]) {
-      expect(screen.getByRole("radio", { name })).not.toBeNull();
-    }
-    // Issue #120 — no single "Custom" THEME radio (the two saved slots
-    // replaced it). Issue #196 — the HIGHLIGHT SLOT editors each carry a
-    // per-slot "Custom" color radio of their own; the theme group itself
-    // still has none, so the claim is scoped to the theme group.
+    // Issue #169 — the theme group lists theme FAMILIES (one radio group);
+    // the Light / Dark / Match system appearance is its own group.
     const themeGroup = screen.getByRole("group", { name: /^Theme/ });
-    expect(within(themeGroup).queryByRole("radio", { name: "Custom" })).toBeNull();
+    expect(
+      within(themeGroup)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Reading Room", "Paper", "Marxism", "High Contrast"]);
+    // Issue #171 — no custom theme until the reader duplicates one.
+    expect(
+      within(themeGroup).getByRole("button", { name: "Duplicate Reading Room" }),
+    ).toBeEnabled();
+    const appearanceGroup = screen.getByRole("group", { name: /^Light or dark/ });
+    expect(
+      within(appearanceGroup)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Light", "Dark", "Match system"]);
+    // A brand-new reader matches the system.
+    expect(appearanceRadio("Match system")).toBeChecked();
+    // The retired pride themes are gone from the picker (ADR 0022).
+    expect(screen.queryByRole("radio", { name: /pride/i })).toBeNull();
   });
 
   it("renders the size and reading-width ranges with the default readouts", () => {
@@ -119,34 +134,48 @@ describe("SettingsPanel — structure + aria (D2-01)", () => {
   });
 });
 
-// ── Issue #164 — pairing is presentation ────────────────────────────────────
-// Complementary light/dark themes share one visual container (.theme-pair);
-// unpaired themes remain standalone rows. Pairing never splits the native
-// radio group, and no theme gains a variant to complete a pair.
-describe("SettingsPanel — theme shelf pairing (#164)", () => {
-  it("complementary themes share a .theme-pair container; unpaired themes stand alone", () => {
+// ── Issue #169 — theme and appearance are independent choices ──────────────
+describe("SettingsPanel — theme × appearance (issue #169)", () => {
+  it("choosing a theme keeps the appearance; choosing an appearance keeps the theme", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    const pairs = Array.from(document.querySelectorAll(".theme-pair"));
-    const expectedPairs = [
-      ["Daylight", "Night"],
-      ["In Defense of Marxism", "In Defense of Marxism (Night)"],
-      ["Custom light", "Custom dark"],
-    ];
-    expect(pairs).toHaveLength(expectedPairs.length);
-    const namesIn = (el: Element) =>
-      Array.from(el.querySelectorAll('input[name="theme"]')).map(
-        (i) => i.closest("label")?.textContent ?? "",
-      );
-    expectedPairs.forEach((names, i) => {
-      expect(namesIn(pairs[i]!)).toEqual(names);
+    act(() => {
+      fireEvent.click(appearanceRadio("Dark"));
     });
-    // The unpaired themes never ride inside a pair container.
-    for (const name of ["Warm paper", "Trans pride", "Bi pride"]) {
-      const radio = screen.getByRole("radio", { name });
-      expect(radio.closest(".theme-pair")).toBeNull();
-    }
-    // The nine radios remain ONE native group (arrow-key walk intact).
-    expect(document.querySelectorAll('input[name="theme"]')).toHaveLength(9);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    act(() => {
+      fireEvent.click(themeRadio("Marxism"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("marxism-dark");
+    expect(appearanceRadio("Dark")).toBeChecked();
+    act(() => {
+      fireEvent.click(appearanceRadio("Light"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("marxism-light");
+    expect(themeRadio("Marxism")).toBeChecked();
+  });
+
+  it("Paper + Dark paints Paper's own Dark version, with no borrowed-version note (#170)", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    act(() => {
+      fireEvent.click(themeRadio("Paper"));
+      fireEvent.click(appearanceRadio("Dark"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("paper-dark");
+    expect(screen.queryByText(/still being made/)).toBeNull();
+  });
+
+  it("High Contrast follows the appearance like every other theme (#170)", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    act(() => {
+      fireEvent.click(themeRadio("High Contrast"));
+      fireEvent.click(appearanceRadio("Light"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("high-contrast-light");
+    act(() => {
+      fireEvent.click(appearanceRadio("Dark"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("high-contrast-dark");
+    expect(themeRadio("High Contrast")).toBeChecked();
   });
 });
 
@@ -216,6 +245,16 @@ describe("SettingsPanel — backdrop scrim dismissal (260908-o0w)", () => {
 // module source as a string at import time.
 import settingsPanelSource from "../../src/reader/SettingsPanel.tsx?raw";
 
+/** Issue #169 — a theme-family radio, scoped to the Theme group (the
+ * progress ribbon also has a "Custom" radio). */
+function themeRadio(name: string) {
+  return within(screen.getByRole("group", { name: /^Theme/ })).getByRole("radio", { name });
+}
+/** A Light / Dark / Match system radio. */
+function appearanceRadio(name: string) {
+  return within(screen.getByRole("group", { name: /^Light or dark/ })).getByRole("radio", { name });
+}
+
 describe("SettingsPanel — focus-restore call site (Pitfall 1)", () => {
   it("contains `triggerRef.current?.focus()` in the close listener", () => {
     expect(settingsPanelSource).toContain("triggerRef.current?.focus()");
@@ -224,118 +263,118 @@ describe("SettingsPanel — focus-restore call site (Pitfall 1)", () => {
   });
 });
 
-// ── Issues #86/#120 — the TWO custom slots + builder ─────────────────────────
+// ── Issues #86/#120/#171 — named custom themes + the side-by-side builder ──
 // jsdom is NOT authoritative for color rendering; these tests pin the
-// APPLICATION wiring only: per-slot seeding/resume semantics, slot
-// independence, the inline token writes applyTheme performs (string-level),
-// the hex commit/draft contract, the contrast guardrail affordances, and the
-// two reset semantics. The real browser proof (labels, focus, visibility,
-// computed colors) lives in tests/e2e/chrome/custom-theme.spec.ts across the
-// three engines.
-describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
+// APPLICATION wiring only: duplicate/rename/delete, the picker listing,
+// version independence, the inline token writes applyTheme performs
+// (string-level), the hex commit/draft contract, the contrast guardrail
+// affordances, and the two reset semantics. The real browser proof (labels,
+// focus, visibility, computed colors) lives in
+// tests/e2e/chrome/custom-theme.spec.ts.
+describe("SettingsPanel — named custom themes + builder (issues #86/#120/#171)", () => {
+  // The settings mirror (localStorage) would otherwise carry one test's
+  // custom themes into the next provider's first render.
+  beforeEach(() => window.localStorage.clear());
+
   const inlineToken = (prop: string) => document.documentElement.style.getPropertyValue(prop);
 
   function builderIn(doc: ParentNode): Element | null {
     return doc.querySelector("details.custom-theme-builder");
   }
 
-  it("activating Custom light seeds from its MATCHING preset and mounts the builder", async () => {
+  /** One version's editor group ("Light version" / "Dark version"). */
+  function version(name: "Light" | "Dark") {
+    return within(screen.getByRole("group", { name: `${name} version` }));
+  }
+
+  /** Duplicate Reading Room in the given appearance and wait for the editor
+   * of the new "Reading Room copy" theme. */
+  async function duplicateReadingRoom(appearance: "Light" | "Dark" = "Light"): Promise<void> {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.click(appearanceRadio(appearance));
+      fireEvent.click(screen.getByRole("button", { name: "Duplicate Reading Room" }));
     });
+    await screen.findByText("Customize colors");
+  }
+
+  it("Duplicate makes a named copy with BOTH versions, lists it after the built-ins, and shows it", async () => {
+    await duplicateReadingRoom("Light");
+    const themeGroup = screen.getByRole("group", { name: /^Theme/ });
+    expect(
+      within(themeGroup)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Reading Room", "Paper", "Marxism", "High Contrast", "Reading Room copy"]);
+    expect(themeRadio("Reading Room copy")).toBeChecked();
     expect(document.documentElement.dataset.theme).toBe("custom-light");
-    // Seeded from the LIGHT preset (issue #120: a slot seeds from its
-    // matching preset, not the previously active theme) — the 5 stored
-    // tokens land inline (decision #73: the inline writes ARE the theme).
+    // Seeded from Reading Room's Light version — the 5 stored tokens land
+    // inline (decision #73: the inline writes ARE the theme).
     expect(inlineToken("--surface")).toBe("#f7f7f5");
     expect(inlineToken("--ink")).toBe("#1c1f1d");
-    expect(inlineToken("--accent")).toBe("#22604a");
-    // Derived tokens resolve too (the 15-prop palette).
     expect(inlineToken("--highlight")).toMatch(/^#[0-9a-f]{6}$/);
-    // Issue #101 — the builder is a lazy chunk now; await its disclosure
-    // (the seeding + inline writes above stay synchronous assertions).
-    expect(await screen.findByText("Customize colors")).not.toBeNull();
-    // The disclosure affordance + the five labeled rows.
-    for (const label of ["Surface", "Raised surface", "Text", "Accent", "Hairline"]) {
-      expect(await screen.findByText(label)).not.toBeNull();
-    }
+    // Both versions are on screen side by side, each from its own seed.
+    expect((version("Light").getByLabelText("Surface hex value") as HTMLInputElement).value).toBe(
+      "#f7f7f5",
+    );
+    expect((version("Dark").getByLabelText("Surface hex value") as HTMLInputElement).value).toBe(
+      "#141a17",
+    );
+    // The fresh duplicate opens its editor with focus in the name field.
+    const name = screen.getByLabelText("Theme name") as HTMLInputElement;
+    expect(name.value).toBe("Reading Room copy");
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    // The appearance never changed.
+    expect(appearanceRadio("Light")).toBeChecked();
   });
 
-  it("activating Custom dark seeds from its MATCHING preset (the slots never share a record)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
-    });
-    expect(document.documentElement.dataset.theme).toBe("custom-dark");
-    expect(inlineToken("--surface")).toBe("#141a17");
-    expect(inlineToken("--ink")).toBe("#e6e9e4");
-    expect(inlineToken("--accent")).toBe("#7cc7a1");
-    expect(await screen.findByText("Customize colors")).not.toBeNull();
-  });
-
-  it("every color picker and hex field carries an accessible name", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    for (const label of ["Surface", "Raised surface", "Text", "Accent", "Hairline"]) {
-      expect(await screen.findByLabelText(`${label} color`)).not.toBeNull();
-      expect(await screen.findByLabelText(`${label} hex value`)).not.toBeNull();
+  it("every color picker and hex field carries an accessible name, in both versions", async () => {
+    await duplicateReadingRoom();
+    for (const which of ["Light", "Dark"] as const) {
+      for (const label of ["Surface", "Raised surface", "Text", "Accent", "Hairline"]) {
+        expect(version(which).getByLabelText(`${label} color`)).not.toBeNull();
+        expect(version(which).getByLabelText(`${label} hex value`)).not.toBeNull();
+      }
     }
   });
 
   // Issue #146/#164 — the chrome rows group under one plainly named fieldset
-  // so the five-row calm holds; every row keeps the A11Y-05 rule (a visible
-  // text label, never the swatch color alone). The legend carries no room
-  // terminology (#164).
-  it("groups the four chrome rows under a 'Frame' fieldset (#146, #164)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    await screen.findByText("Customize colors");
-    const group = document.querySelector("fieldset.custom-theme-group");
-    expect(group).not.toBeNull();
-    expect(group?.querySelector("legend")?.textContent).toBe("Frame");
-    for (const label of [
-      "Header background",
-      "Header text",
-      "Selected background",
-      "Borders and focus",
-    ]) {
-      expect(await screen.findByLabelText(`${label} color`)).not.toBeNull();
-      expect(await screen.findByLabelText(`${label} hex value`)).not.toBeNull();
+  // per version; every row keeps the A11Y-05 rule (a visible text label).
+  it("groups the four chrome rows under a 'Frame' fieldset in each version (#146, #164)", async () => {
+    await duplicateReadingRoom();
+    const groups = document.querySelectorAll("fieldset.custom-theme-group");
+    expect(groups).toHaveLength(2);
+    for (const which of ["Light", "Dark"] as const) {
+      const frame = within(version(which).getByRole("group", { name: "Frame" }));
+      for (const label of [
+        "Header background",
+        "Header text",
+        "Selected background",
+        "Borders and focus",
+      ]) {
+        expect(frame.getByLabelText(`${label} color`)).not.toBeNull();
+        expect(frame.getByLabelText(`${label} hex value`)).not.toBeNull();
+      }
     }
   });
 
   // Issue #164 — the editing UI stays visual: no numerical contrast
   // readouts, no room terminology, and silence while the colors are fine.
   it("shows no contrast numbers or room terminology, and stays silent while colors are fine (#164)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    await screen.findByText("Customize colors");
+    await duplicateReadingRoom();
     const panel = document.querySelector("dialog.settings-panel");
-    expect(panel?.textContent).not.toMatch(/room|lit board|brass|\bband\b/i);
+    // "Reading Room" is a theme NAME (#169), not the builder's room metaphor.
+    expect(panel?.textContent).not.toMatch(/(?<!reading )room|lit board|brass|\bband\b/i);
     expect(panel?.textContent).not.toMatch(/\d:\d/);
-    // Healthy seed colors: no message and no correction affordance —
-    // correction happens only when the reader asks for it.
     expect(screen.queryByText(/hard to read/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Improve readability" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Improve readability/ })).toBeNull();
   });
 
   it("an untouched chrome row shows its DERIVED value; editing stores it (#146 derive-until-edited)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    // The derived band (resolved from the light seeds, not the :root literal).
-    const band = (await screen.findByLabelText("Header background hex value")) as HTMLInputElement;
+    await duplicateReadingRoom();
+    const band = version("Light").getByLabelText("Header background hex value") as HTMLInputElement;
     expect(band.value).toMatch(/^#[0-9a-f]{6}$/);
     expect(band.value).not.toBe("#1d3128"); // derived, not the Daylight literal copied
-    // Editing writes the token through — inline on <html>.
     act(() => {
       fireEvent.change(band, { target: { value: "#223344" } });
     });
@@ -344,44 +383,41 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
   });
 
   it("a non-green accent repaints the band inline — never the preset enamel (#146)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
+    await duplicateReadingRoom();
     const before = inlineToken("--board");
-    const accent = (await screen.findByLabelText("Accent hex value")) as HTMLInputElement;
     act(() => {
-      fireEvent.change(accent, { target: { value: "#a12345" } });
+      fireEvent.change(version("Light").getByLabelText("Accent hex value"), {
+        target: { value: "#a12345" },
+      });
     });
     expect(inlineToken("--accent")).toBe("#a12345");
     const after = inlineToken("--board");
     expect(after).toMatch(/^#[0-9a-f]{6}$/);
-    expect(after).not.toBe(before); // the band followed the accent
-    expect(after).not.toBe("#1d3128"); // ...and is not the preset enamel
+    expect(after).not.toBe(before);
+    expect(after).not.toBe("#1d3128");
   });
 
-  it("warns when colors need attention and Improve readability moves only the metal (#164)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+  it("warns per version and Improve readability moves only the metal (#164)", async () => {
+    await duplicateReadingRoom();
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.change(version("Light").getByLabelText("Raised surface hex value"), {
+        target: { value: "#3a775f" },
+      });
+      fireEvent.change(version("Light").getByLabelText("Borders and focus hex value"), {
+        target: { value: "#3a775f" },
+      });
     });
-    const raised = await screen.findByLabelText("Raised surface hex value");
-    const brass = await screen.findByLabelText("Borders and focus hex value");
-    // With the untouched seed colors no message shows (conditional messaging).
-    expect(screen.queryByText(/hard to read/)).toBeNull();
+    expect(
+      await screen.findByText(/Some color combinations in the Light version may be hard to read\./),
+    ).not.toBeNull();
+    // The Dark version is untouched and stays silent.
+    expect(screen.queryByText(/Dark version may be hard to read/)).toBeNull();
     act(() => {
-      fireEvent.change(raised, { target: { value: "#3a775f" } });
-      fireEvent.change(brass, { target: { value: "#3a775f" } });
-    });
-    expect(await screen.findByText(/Some color combinations may be hard to read\./)).not.toBeNull();
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Improve readability" }));
+      fireEvent.click(screen.getByRole("button", { name: "Improve readability (Light)" }));
     });
     await waitFor(() => {
       expect(screen.queryByText(/hard to read/)).toBeNull();
     });
-    // The reader's chosen raised surface rides untouched; only the metal
-    // moved, and the pair clears the non-text floor again.
     expect(inlineToken("--surface-raised")).toBe("#3a775f");
     expect(inlineToken("--brass")).not.toBe("#3a775f");
     expect(
@@ -389,43 +425,37 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     ).toBeGreaterThanOrEqual(3);
   });
 
-  it("a hard-to-read band pair warns and Improve readability moves the band only (#146, #164)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+  it("a hard-to-read text pair warns; Improve readability restores the offending pair only (#164)", async () => {
+    await duplicateReadingRoom();
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    // Break EXACTLY the band pair: a near-white band under the derived
-    // near-white band text.
-    const band = (await screen.findByLabelText("Header background hex value")) as HTMLInputElement;
-    act(() => {
-      fireEvent.change(band, { target: { value: "#f5f5f0" } });
+      fireEvent.change(version("Light").getByLabelText("Text hex value"), {
+        target: { value: "#f7f7f5" },
+      });
     });
     expect(await screen.findByText(/hard to read/)).not.toBeNull();
-
+    // Correction is never automatic (#164).
+    expect(inlineToken("--ink")).toBe("#f7f7f5");
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Improve readability" }));
+      fireEvent.click(screen.getByRole("button", { name: "Improve readability (Light)" }));
     });
     await waitFor(() => {
       expect(screen.queryByText(/hard to read/)).toBeNull();
     });
-    // The band moved (offender); the band text stayed DERIVED (nothing was
-    // invented); the other policed pairs ride untouched.
-    const fixedBoard = inlineToken("--board");
-    expect(fixedBoard).not.toBe("#f5f5f0");
-    expect(contrastRatio(inlineToken("--board-text"), fixedBoard)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(inlineToken("--brass"), inlineToken("--surface"))).toBeGreaterThanOrEqual(
-      3,
+    expect(contrastRatio(inlineToken("--ink"), inlineToken("--surface"))).toBeGreaterThanOrEqual(
+      4.5,
     );
     expect(inlineToken("--surface")).toBe("#f7f7f5");
     expect(inlineToken("--accent")).toBe("#22604a");
   });
 
-  it("a valid hex commit applies the token inline and snaps the field", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+  it("a valid hex commit applies inline and snaps; an incomplete one keeps the draft only", async () => {
+    await duplicateReadingRoom();
+    const hex = version("Light").getByLabelText("Text hex value") as HTMLInputElement;
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.change(hex, { target: { value: "#12" } });
     });
-    const hex = (await screen.findByLabelText("Text hex value")) as HTMLInputElement;
+    expect(inlineToken("--ink")).toBe("#1c1f1d");
+    expect(hex.value).toBe("#12");
     act(() => {
       fireEvent.change(hex, { target: { value: "#123456" } });
     });
@@ -433,173 +463,149 @@ describe("SettingsPanel — custom theme builder (issues #86/#120)", () => {
     expect(hex.value).toBe("#123456");
   });
 
-  it("an invalid (incomplete) hex leaves the stored token unchanged and keeps the draft", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+  it("the versions are independent: each keeps its own edits; the appearance picks which paints", async () => {
+    await duplicateReadingRoom("Light");
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.change(version("Light").getByLabelText("Text hex value"), {
+        target: { value: "#123456" },
+      });
+      fireEvent.change(version("Dark").getByLabelText("Text hex value"), {
+        target: { value: "#654321" },
+      });
     });
-    const hex = (await screen.findByLabelText("Text hex value")) as HTMLInputElement;
-    act(() => {
-      fireEvent.change(hex, { target: { value: "#12" } });
-    });
-    expect(inlineToken("--ink")).toBe("#1c1f1d");
-    expect(hex.value).toBe("#12");
-  });
-
-  it("switching to a preset and back RESUMES that slot's stored record", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    const hex = await screen.findByLabelText("Text hex value");
-    act(() => {
-      fireEvent.change(hex, { target: { value: "#123456" } });
-    });
-    // To a preset: data-theme flips, the inline palette is REMOVED (the CSS
-    // block owns the preset again), the builder unmounts.
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Daylight" }));
-    });
-    expect(document.documentElement.dataset.theme).toBe("light");
-    expect(inlineToken("--ink")).toBe("");
-    expect(builderIn(document)).toBeNull();
-    // Back to Custom light: the STORED record resumes (edit intact) — not a
-    // re-seed.
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    expect(document.documentElement.dataset.theme).toBe("custom-light");
+    // Light shows: the Dark edit never rode in.
     expect(inlineToken("--ink")).toBe("#123456");
     expect(inlineToken("--surface")).toBe("#f7f7f5");
-  });
-
-  it("the two slots are independent: edits in one never ride into the other", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    // Edit the light slot.
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    let hex = await screen.findByLabelText("Text hex value");
-    act(() => {
-      fireEvent.change(hex, { target: { value: "#123456" } });
-    });
-    // Switch to the dark slot: it seeds from the DARK preset (the light
-    // slot's edit does not bleed in).
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(document.documentElement.dataset.theme).toBe("custom-dark");
-    expect(inlineToken("--ink")).toBe("#e6e9e4");
-    expect(inlineToken("--surface")).toBe("#141a17");
-    // Edit the dark slot too.
-    hex = await screen.findByLabelText("Text hex value");
-    act(() => {
-      fireEvent.change(hex, { target: { value: "#654321" } });
-    });
     expect(inlineToken("--ink")).toBe("#654321");
-    // Back to the light slot: ITS edit resumes untouched.
+    expect(inlineToken("--surface")).toBe("#141a17");
+  });
+
+  it("switching to a built-in and back RESUMES the custom theme's stored versions", async () => {
+    await duplicateReadingRoom();
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
+      fireEvent.change(version("Light").getByLabelText("Text hex value"), {
+        target: { value: "#123456" },
+      });
     });
+    act(() => {
+      fireEvent.click(themeRadio("Paper"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("sepia");
+    expect(inlineToken("--ink")).toBe("");
+    expect(builderIn(document)).toBeNull();
+    act(() => {
+      fireEvent.click(themeRadio("Reading Room copy"));
+    });
+    expect(document.documentElement.dataset.theme).toBe("custom-light");
     expect(inlineToken("--ink")).toBe("#123456");
-    expect(inlineToken("--surface")).toBe("#f7f7f5");
   });
 
-  it("the builder warns when colors need attention and Improve readability restores the offending pair only (#164)", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+  it("Reset Light to base colors restores that version's seed while staying custom", async () => {
+    await duplicateReadingRoom();
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    // Break EXACTLY ONE policed pair: ink = the surface color (text on
-    // surface 1:1). The accent pair still clears AA on the untouched
-    // surface — Improve readability must move the ink only.
-    const hex = await screen.findByLabelText("Text hex value");
-    act(() => {
-      fireEvent.change(hex, { target: { value: "#f7f7f5" } });
-    });
-    expect(await screen.findByText(/hard to read/)).not.toBeNull();
-    // Before any correction request: the reader's chosen colors are kept
-    // exactly as set (#164 — correction is never automatic).
-    expect(inlineToken("--ink")).toBe("#f7f7f5");
-    expect(inlineToken("--surface")).toBe("#f7f7f5");
-    expect(screen.getByRole("button", { name: "Improve readability" })).not.toBeNull();
-    act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Improve readability" }));
-    });
-    await waitFor(() => {
-      expect(screen.queryByText(/hard to read/)).toBeNull();
-    });
-    // The offender moved; its pair now clears AA; the untouched tokens ride.
-    expect(contrastRatio(inlineToken("--ink"), inlineToken("--surface"))).toBeGreaterThanOrEqual(
-      4.5,
-    );
-    expect(inlineToken("--surface")).toBe("#f7f7f5");
-    expect(inlineToken("--accent")).toBe("#22604a");
-    expect(inlineToken("--hairline")).toBe("#d5d8d2");
-  });
-
-  it("Reset to base colors restores the slot's seed tokens while staying custom", async () => {
-    renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    const hex = await screen.findByLabelText("Text hex value");
-    act(() => {
-      fireEvent.change(hex, { target: { value: "#123456" } });
+      fireEvent.change(version("Light").getByLabelText("Text hex value"), {
+        target: { value: "#123456" },
+      });
+      fireEvent.change(version("Dark").getByLabelText("Text hex value"), {
+        target: { value: "#654321" },
+      });
     });
     act(() => {
-      fireEvent.click(screen.getByRole("button", { name: "Reset to base colors" }));
+      fireEvent.click(screen.getByRole("button", { name: "Reset Light to base colors" }));
     });
     expect(document.documentElement.dataset.theme).toBe("custom-light");
     expect(inlineToken("--ink")).toBe("#1c1f1d");
-    expect(inlineToken("--surface")).toBe("#f7f7f5");
+    // The Dark version keeps its edit.
+    expect((version("Dark").getByLabelText("Text hex value") as HTMLInputElement).value).toBe(
+      "#654321",
+    );
   });
 
-  it("the panel-wide Reset drops BOTH slots; each re-activation re-seeds fresh", async () => {
+  it("rename relabels the picker row; an emptied name restores on leaving the field", async () => {
+    await duplicateReadingRoom();
+    const name = screen.getByLabelText("Theme name") as HTMLInputElement;
+    act(() => {
+      fireEvent.change(name, { target: { value: "Evening" } });
+    });
+    expect(themeRadio("Evening")).toBeChecked();
+    act(() => {
+      fireEvent.change(name, { target: { value: "   " } });
+    });
+    expect(themeRadio("Evening")).toBeChecked();
+    act(() => {
+      fireEvent.blur(name);
+    });
+    expect(name.value).toBe("Evening");
+  });
+
+  it("duplicating a custom theme copies both of its versions", async () => {
+    await duplicateReadingRoom();
+    act(() => {
+      fireEvent.change(version("Dark").getByLabelText("Text hex value"), {
+        target: { value: "#654321" },
+      });
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Duplicate Reading Room copy" }));
+    });
+    await waitFor(() => expect(themeRadio("Reading Room copy copy")).toBeChecked());
+    expect((version("Dark").getByLabelText("Text hex value") as HTMLInputElement).value).toBe(
+      "#654321",
+    );
+  });
+
+  it("Delete asks first, then falls back to the source theme with the appearance kept", async () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    let hex = await screen.findByLabelText("Text hex value");
-    act(() => {
-      fireEvent.change(hex, { target: { value: "#123456" } });
+      fireEvent.click(themeRadio("Marxism"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
+      fireEvent.click(screen.getByRole("button", { name: "Duplicate Marxism" }));
     });
-    hex = await screen.findByLabelText("Text hex value");
+    await screen.findByText("Customize colors");
     act(() => {
-      fireEvent.change(hex, { target: { value: "#654321" } });
+      fireEvent.click(screen.getByRole("button", { name: "Delete theme" }));
     });
+    expect(
+      screen.getByText("Delete “Marxism copy”? This device switches to Marxism."),
+    ).not.toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Keep theme" })),
+    );
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+    expect(themeRadio("Marxism")).toBeChecked();
+    expect(document.documentElement.dataset.theme).toBe("marxism-dark");
+    expect(appearanceRadio("Dark")).toBeChecked();
+    expect(builderIn(document)).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Marxism copy" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(themeRadio("Marxism")));
+  });
+
+  it("the panel-wide Reset drops every custom theme (the defaults carry none)", async () => {
+    await duplicateReadingRoom();
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
     });
-    expect(document.documentElement.dataset.theme).toBe("light");
     expect(builderIn(document)).toBeNull();
-    // Re-activation seeds from the matching presets AGAIN (the edited
-    // records were dropped — decision #73: wholesale Reset, re-seed on next
-    // activation).
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom light" }));
-    });
-    expect(inlineToken("--ink")).toBe("#1c1f1d");
-    expect(inlineToken("--surface")).toBe("#f7f7f5");
-    act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Custom dark" }));
-    });
-    expect(inlineToken("--ink")).toBe("#e6e9e4");
-    expect(inlineToken("--surface")).toBe("#141a17");
+    expect(screen.queryByRole("radio", { name: "Reading Room copy" })).toBeNull();
   });
 });
 
 // Verify the SettingsContext integration — a radio change rewrites the token.
 // (Live-apply logic lives in SettingsContext; this asserts the wiring.)
 describe("SettingsPanel — live-apply wiring (D2-03)", () => {
-  it("selecting the 'Dark' radio writes data-theme='dark' on <html>", () => {
+  it("selecting the 'Dark' appearance writes data-theme='dark' (Reading Room Dark) on <html>", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
-    const dark = screen.getByRole("radio", { name: "Night" });
     act(() => {
-      fireEvent.click(dark);
+      fireEvent.click(themeRadio("Reading Room"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
@@ -608,7 +614,8 @@ describe("SettingsPanel — live-apply wiring (D2-03)", () => {
     renderExpanded(<Harness open={true} onClose={() => undefined} />);
     // Perturb state first.
     act(() => {
-      fireEvent.click(screen.getByRole("radio", { name: "Night" }));
+      fireEvent.click(themeRadio("Reading Room"));
+      fireEvent.click(appearanceRadio("Dark"));
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
     act(() => {
@@ -681,24 +688,175 @@ describe("SettingsPanel — read-aloud controls (issue #43, O8)", () => {
   });
 });
 
-it("starts with Reading open and preserves independent disclosure choices while mounted", () => {
-  const { rerender } = render(<Harness open={true} onClose={() => undefined} />);
-  const reading = screen.getByText("Reading", { selector: "summary" })
-    .parentElement as HTMLDetailsElement;
-  const appearance = screen.getByText("Appearance", { selector: "summary" })
-    .parentElement as HTMLDetailsElement;
-  const data = screen.getByText("Your data", { selector: "summary" })
-    .parentElement as HTMLDetailsElement;
-  expect(reading.open).toBe(true);
-  expect(appearance.open).toBe(false);
-  expect(data.open).toBe(false);
-  fireEvent.click(appearance.querySelector("summary")!);
-  expect(appearance.open).toBe(true);
-  expect(reading.open).toBe(true);
-  rerender(<Harness open={false} onClose={() => undefined} />);
-  rerender(<Harness open={true} onClose={() => undefined} />);
-  expect(appearance.open).toBe(true);
-  expect(data.open).toBe(false);
+describe("SettingsPanel — groups and search", () => {
+  const tab = (name: string) => screen.getByRole("tab", { name });
+  const shown = () => screen.getAllByRole("tabpanel").map((panel) => panel.id);
+
+  it("shows one group at a time, Text first, and reopens on the last one", () => {
+    const { rerender, unmount } = render(<Harness open={true} onClose={() => undefined} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Text",
+      "Theme",
+      "Pages",
+      "Keyboard",
+      "Highlights",
+      "Read-aloud",
+      "Library",
+      "Your data",
+    ]);
+    expect(shown()).toEqual(["settings-group-text"]);
+    fireEvent.click(tab("Library"));
+    expect(shown()).toEqual(["settings-group-library"]);
+    expect(tab("Library")).toHaveAttribute("aria-selected", "true");
+    rerender(<Harness open={false} onClose={() => undefined} />);
+    rerender(<Harness open={true} onClose={() => undefined} />);
+    expect(shown()).toEqual(["settings-group-library"]);
+    unmount();
+    render(<Harness open={true} onClose={() => undefined} />);
+    expect(shown()).toEqual(["settings-group-library"]);
+  });
+
+  it("arrows, Home and End move between the groups, around the ends", () => {
+    render(<Harness open={true} onClose={() => undefined} />);
+    tab("Text").focus();
+    for (const [key, name] of [
+      ["ArrowDown", "Theme"],
+      ["ArrowUp", "Text"],
+      ["ArrowUp", "Your data"],
+      ["ArrowRight", "Text"],
+      ["End", "Your data"],
+      ["Home", "Text"],
+    ] as const) {
+      fireEvent.keyDown(document.activeElement!, { key });
+      expect(document.activeElement).toBe(tab(name));
+      expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    }
+  });
+
+  it("search finds settings in every group; Escape clears it; a group leaves it", () => {
+    render(<Harness open={true} onClose={() => undefined} />);
+    const search = screen.getByRole("searchbox", { name: "Search settings" });
+    const missed = (name: string) =>
+      screen.getByRole("group", { name, hidden: true }).closest("[data-search-miss]") !== null;
+    fireEvent.change(search, { target: { value: "scrolling  BLOCK" } });
+    expect(missed("Block stepping in scrolling")).toBe(false);
+    expect(missed("Typeface")).toBe(true);
+    // A group's own name brings all of it.
+    fireEvent.change(search, { target: { value: "library" } });
+    expect(missed("Books shown as")).toBe(false);
+    expect(missed("Review contents before adding")).toBe(false);
+    fireEvent.change(search, { target: { value: "zebra" } });
+    expect(screen.getByText("No settings match “zebra”.")).toBeInTheDocument();
+
+    expect(fireEvent.keyDown(search, { key: "Escape" })).toBe(false);
+    expect(search).toHaveValue("");
+    expect(shown()).toEqual(["settings-group-text"]);
+    expect(missed("Typeface")).toBe(false);
+
+    fireEvent.change(search, { target: { value: "margin" } });
+    fireEvent.click(tab("Theme"));
+    expect(search).toHaveValue("");
+    expect(shown()).toEqual(["settings-group-theme"]);
+    expect(missed("Theme")).toBe(false);
+  });
+
+  it("Enter in the search goes to the first setting found", () => {
+    render(<Harness open={true} onClose={() => undefined} />);
+    const search = screen.getByRole("searchbox", { name: "Search settings" });
+    fireEvent.change(search, { target: { value: "animate page" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("checkbox", { name: "Animate page turns" }),
+    );
+  });
+});
+
+// Issue #198 — the Settings-launch focus targets for the slot editor.
+describe("SettingsPanel — highlight-slot focus targets (issue #198)", () => {
+  const highlightsShown = () =>
+    expect(screen.getAllByRole("tabpanel").map((p) => p.id)).toEqual(["settings-group-highlights"]);
+
+  it('"highlight-slots" expands Highlights and focuses the slot editor heading', () => {
+    render(
+      <SettingsProvider>
+        <SettingsPanel open={true} onClose={() => undefined} initialFocus="highlight-slots" />
+      </SettingsProvider>,
+    );
+    highlightsShown();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Slots" }));
+    // No slot editor is expanded: the reader starts from the list.
+    expect(screen.queryByLabelText("Slot 2 name")).toBeNull();
+  });
+
+  it("{ slotName } expands that slot's editor and focuses its name field", () => {
+    render(
+      <SettingsProvider>
+        <SettingsPanel
+          open={true}
+          onClose={() => undefined}
+          initialFocus={{ slotName: "slot-2" }}
+        />
+      </SettingsProvider>,
+    );
+    highlightsShown();
+    expect(document.activeElement).toBe(screen.getByLabelText("Slot 2 name"));
+  });
+});
+
+// Issue #207 — "Books shown as: Covers | Rows", per device, Covers by default.
+describe("SettingsPanel — books shown as (issue #207)", () => {
+  it("offers Covers and Rows, Covers chosen by default", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Books shown as" });
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Covers", "Rows"]);
+    expect(within(group).getByRole("radio", { name: "Covers" })).toBeChecked();
+    expect(group).toHaveAccessibleDescription(
+      "Covers puts your books on a shelf of covers. Rows lists them one per row, like your articles.",
+    );
+  });
+
+  it("choosing Rows is kept with this device's settings", async () => {
+    window.localStorage.removeItem("lem-settings-mirror-v1");
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Books shown as" });
+    fireEvent.click(within(group).getByRole("radio", { name: "Rows" }));
+    expect(within(group).getByRole("radio", { name: "Rows" })).toBeChecked();
+    expect(within(group).getByRole("radio", { name: "Covers" })).not.toBeChecked();
+    await waitFor(() => {
+      const mirror = JSON.parse(window.localStorage.getItem("lem-settings-mirror-v1") ?? "{}");
+      expect(mirror.booksShownAs).toBe("rows");
+    });
+  });
+});
+
+// Issue #208 — "Review contents before adding: Always | When uncertain |
+// Never", per device, When uncertain by default.
+describe("SettingsPanel — review contents before adding (issue #208)", () => {
+  it("offers three choices, When uncertain chosen by default", () => {
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Review contents before adding" });
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Always", "When uncertain", "Never"]);
+    expect(within(group).getByRole("radio", { name: "When uncertain" })).toBeChecked();
+  });
+
+  it("choosing Always is kept with this device's settings", async () => {
+    window.localStorage.removeItem("lem-settings-mirror-v1");
+    renderExpanded(<Harness open={true} onClose={() => undefined} />);
+    const group = screen.getByRole("group", { name: "Review contents before adding" });
+    fireEvent.click(within(group).getByRole("radio", { name: "Always" }));
+    await waitFor(() => {
+      const mirror = JSON.parse(window.localStorage.getItem("lem-settings-mirror-v1") ?? "{}");
+      expect(mirror.reviewContents).toBe("always");
+    });
+  });
 });
 
 // Issue #161 — the about pages are linked from the panel, which every

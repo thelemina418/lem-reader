@@ -42,11 +42,12 @@ import {
 import { openAddDialog, pickSource, awaitAutoOpened } from "../library/add-dialog";
 import { waitForPaginationSettled } from "../pagination/_harness";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 /** Paste `html` through the Add dialog and wait for the reader to open. */
 async function pasteAndOpen(page: Page, html: string): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await openAddDialog(page);
   await pickSource(page, "paste");
   await page.getByRole("textbox", { name: /paste html/i }).fill(html);
@@ -163,7 +164,7 @@ test.describe("publisher-guided chapter destinations (issue #237)", () => {
     // (offset 0 from the ingest open) flushes on departure and must not
     // overwrite the seeded row — then seed, then reopen.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await putRows(page, {
       highlights: [highlightRow(articleId, anchor, "hl-publisher-01")],
       locations: [
@@ -181,14 +182,23 @@ test.describe("publisher-guided chapter destinations (issue #237)", () => {
     // the publisher chapter and the highlight renders on the page. The
     // restore jump settles ASYNCHRONOUSLY after the first pagination commit
     // (the orientation harness's documented contract) — poll, never sleep.
+    // The orientation label names the chapter in effect at the PAGE's top,
+    // and where a chapter opens on a page is layout, not restore: the
+    // chapter can open mid-page under the previous chapter's tail. So the
+    // restore is proven on the page itself — the chapter's opening heading
+    // and the highlight both show on the page the reader lands on.
     await page.goto(`${BASE}/#/article/${articleId}`);
     await expect(page.getByRole("heading", { level: 1, name: PUBLISHER_WORK_TITLE })).toBeVisible();
-    await expect
-      .poll(async () => (await page.locator(".reading-orientation").textContent()) ?? "", {
-        timeout: 15_000,
-      })
-      .toBe("The Early Benches");
-    await expect(page.locator("mark.highlight").first()).toBeVisible();
+    const landed = page.locator(".page-viewport .page-fragment");
+    await expect(
+      landed.locator('mark.highlight[data-highlight-id="hl-publisher-01"]').first(),
+    ).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(landed.locator("h2", { hasText: /^The Early Benches$/ })).toBeVisible();
+    await expect(page.locator(".reading-orientation")).toHaveText(
+      /^(Foreword for the New Edition|The Early Benches)$/,
+    );
   });
 
   test("an ordinary backup round trip keeps the publisher destinations", async ({ page }) => {

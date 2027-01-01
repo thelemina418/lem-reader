@@ -36,6 +36,7 @@ import { openAddDialog, pickSource } from "./library/add-dialog";
 // (additive import; the cells are additive to the reader cells above).
 import { DESTINATIONS, assertDestinationInvariant, openEdgeDestination } from "./_edge-invariant";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 // 320 CSS px is the WCAG 1.4.10 reflow breakpoint; 800px height gives the
 // pinned paginated-surface + any full-height sheet room to lay out.
@@ -163,7 +164,7 @@ test("Add dialog at 400% zoom + 320px reflow: no overflow at 320px; dialog survi
   page,
 }) => {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
   await openAddDialog(page);
   const dlg = page.locator("dialog.add-dialog");

@@ -31,7 +31,13 @@
 //     javascript:/data: URI). See T-8-12 mitigation in the plan.
 import type { CanonicalArticle } from "../../content/types";
 import type { Book } from "../../content/schema";
-import { effectiveTitle, effectiveAuthor, effectiveSourceUrl } from "./effectiveMetadata";
+import {
+  effectiveTitle,
+  effectiveAuthor,
+  effectiveSourceUrl,
+  effectiveBookTitle,
+  effectiveBookAuthor,
+} from "./effectiveMetadata";
 
 /**
  * `LibraryFilter` — the filter shape consumed by `filterLibrary`. Mirrors the
@@ -110,8 +116,10 @@ export function filterLibrary(
  * (Plan 12-05 — D12-04). A book surfaces when it passes BOTH the tag filter
  * (via `book.tags` — tags live on the Book record) AND the query filter.
  *
- * The book haystack is the lowercase join of [title, ...authors, ...chapter
- * titles] — searching a CHAPTER title surfaces the BOOK row (never a chapter
+ * The book haystack is the lowercase join of [effective title, effective
+ * author, ...chapter titles] — the D17-07 override-only rule extended to
+ * books (issue #220): a renamed book matches its new name, not its old one.
+ * Searching a CHAPTER title surfaces the BOOK row (never a chapter
  * row): "find the essay collection containing the essay" works. Chapter
  * titles arrive as a caller-supplied Map (bookId → titles) so this function
  * stays pure — no Dexie, no article lookups.
@@ -133,9 +141,14 @@ export function filterBooks(
     if (filter.activeTag !== null) {
       if (!(book.tags ?? []).includes(filter.activeTag)) return false;
     }
-    // Search (D12-04 — book title + authors AND chapter titles).
+    // Search (D12-04 — book title + authors AND chapter titles; #220 — the
+    // EFFECTIVE title and author, what you see is what matches).
     if (q.length > 0) {
-      const haystack = [book.title, ...book.authors, ...(chapterTitlesByBook.get(book.id) ?? [])]
+      const haystack = [
+        effectiveBookTitle(book),
+        effectiveBookAuthor(book) ?? "",
+        ...(chapterTitlesByBook.get(book.id) ?? []),
+      ]
         .join(" ")
         .toLowerCase();
       if (!haystack.includes(q)) return false;

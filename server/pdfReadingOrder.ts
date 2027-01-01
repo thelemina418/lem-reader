@@ -77,6 +77,15 @@ export const PDF_READING_ORDER_THRESHOLDS = {
   /** side-by-side running text breaking at the same x on this many rows,
    * with no clean gutter, is two streams the cut could not separate. */
   interleavedRows: 3,
+  /** right-aligned labels (a résumé's dates and places) beside running text
+   * are this short: fewer non-space characters than this … */
+  labelMaxChars: 24,
+  /** … end flush right, their right edges within this × the page's modal
+   * font size of each other … */
+  labelFlushEm: 0.25,
+  /** … and start ragged, their left edges spread at least this × the modal
+   * font size (a column's lines share a left edge). */
+  labelRaggedEm: 1,
   /** two fragments overlapping by this share of the smaller one's area is
    * text set over text — an uncertain page. */
   overlapShare: 0.3,
@@ -464,15 +473,71 @@ function leafChecks(all: Fragment[], ctx: CutContext): void {
     if (inStep.length > widest.rows.length) widest = { at, rows: inStep };
   }
   if (widest.rows.length < T.interleavedRows) return;
+  // Two streams run side by side for several rows with nothing crossing
+  // between them. So the stepping rows are taken in runs that nothing
+  // crosses (#251), and the longest run is judged.
+  const at = widest.at;
+  const runs = uncrossedRuns(widest.rows, all, at);
+  const longest = runs.reduce((a, b) => (b.length > a.length ? b : a));
+  if (longest.length < T.interleavedRows) {
+    // Every run is short: rows step only a pair at a time, with lines
+    // crossing the break between the pairs. A résumé does this with its
+    // employer beside its dates and its title beside its place, entry after
+    // entry, and is read row by row. A column pair whose gutter is crossed
+    // every few rows looks the same, except that its right side is running
+    // text, not right-aligned labels.
+    if (areRightAlignedLabels(widest.rows, fragments, at, ctx)) return;
+    ctx.reasons.add("no-clean-gutter");
+    return;
+  }
   // A row structure (a table's labels beside their descriptions) breaks in
   // step on purpose and is read row by row — not uncertain. Judged on the
-  // stretch of the leaf the stepping rows span, which nothing crosses.
-  const top = Math.max(...widest.rows) + ctx.bandTolerance;
-  const bottom = Math.min(...widest.rows) - ctx.bandTolerance;
+  // stretch of the leaf the run spans. Nothing crosses between its rows; a
+  // line in the band of its first or last row still may.
+  const top = Math.max(...longest) + ctx.bandTolerance;
+  const bottom = Math.min(...longest) - ctx.bandTolerance;
   const stretch = all.filter((f) => f.baseline <= top && f.baseline >= bottom);
-  const crossed = stretch.some((f) => f.minX < widest.at && f.maxX > widest.at);
-  if (!crossed && isRowStructure(stretch, widest.at, ctx)) return;
+  const crossed = stretch.some((f) => crossesAt(f, at));
+  if (!crossed && isRowStructure(stretch, at, ctx)) return;
   ctx.reasons.add("no-clean-gutter");
+}
+
+function crossesAt(f: Fragment, x: number): boolean {
+  return f.minX < x && f.maxX > x;
+}
+
+/** The stepping rows' baselines, top to bottom, split into runs wherever a
+ * fragment between two of them crosses the break at x = `at`. */
+function uncrossedRuns(rowBaselines: number[], all: Fragment[], at: number): number[][] {
+  const crossings = all.filter((f) => crossesAt(f, at)).map((f) => f.baseline);
+  const runs: number[][] = [];
+  for (const y of [...rowBaselines].sort((a, b) => b - a)) {
+    const run = runs[runs.length - 1];
+    const above = run?.[run.length - 1];
+    if (run && above !== undefined && !crossings.some((c) => c < above && c > y)) run.push(y);
+    else runs.push([y]);
+  }
+  return runs;
+}
+
+/** The running-text fragments right of the break on the stepping rows are
+ * right-aligned labels: short, flush right, ragged left. */
+function areRightAlignedLabels(
+  rowBaselines: number[],
+  fragments: Fragment[],
+  at: number,
+  ctx: CutContext,
+): boolean {
+  const labels = fragments.filter(
+    (f) => f.minX >= at && rowBaselines.some((y) => Math.abs(y - f.baseline) <= ctx.bandTolerance),
+  );
+  if (labels.length === 0) return false;
+  const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+  return (
+    labels.every((f) => f.chars < T.labelMaxChars) &&
+    spread(labels.map((f) => f.maxX)) <= T.labelFlushEm * ctx.fontSize &&
+    spread(labels.map((f) => f.minX)) >= T.labelRaggedEm * ctx.fontSize
+  );
 }
 
 // ── Drop caps ────────────────────────────────────────────────────────────────

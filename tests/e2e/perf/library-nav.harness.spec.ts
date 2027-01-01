@@ -30,6 +30,7 @@ import { resolve } from "node:path";
 import { BASE } from "../_base";
 import { seedHeavyLibrary } from "../_heavyLibrary";
 import { HEAVY_LIBRARY_DEFAULTS } from "../../fixtures/heavyLibrary";
+import { LIBRARY_HEADING } from "../_library";
 
 const SAMPLES = 5;
 const OUT_DIR = resolve(process.cwd(), ".perf-interaction-tmp");
@@ -80,7 +81,7 @@ async function openArticle(page: Page, articleId: string): Promise<void> {
 
 async function measureOnce(page: Page): Promise<NavSample> {
   // Arm: capture-phase click stamp + a rAF watcher for the Library.
-  await page.evaluate(() => {
+  await page.evaluate((libraryHeading) => {
     const w = window as unknown as Record<string, unknown>;
     w.__navT0 = undefined;
     w.__navVisible = undefined;
@@ -91,7 +92,7 @@ async function measureOnce(page: Page): Promise<NavSample> {
         const tick = () => {
           const h1 = document.querySelector("h1");
           const rows = document.querySelectorAll(".library-list > li").length;
-          if (h1?.textContent?.includes("Saved articles") && rows > 0) {
+          if (h1?.textContent?.includes(libraryHeading) && rows > 0) {
             w.__navVisible = performance.now();
             return;
           }
@@ -101,7 +102,7 @@ async function measureOnce(page: Page): Promise<NavSample> {
       },
       { capture: true, once: true },
     );
-  });
+  }, LIBRARY_HEADING);
   await page
     .getByRole("navigation", { name: "Primary" })
     .getByRole("link", { name: "Library" })

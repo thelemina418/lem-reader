@@ -3,9 +3,8 @@
 Status: implemented (issue #277); acceptance evidence in
 [docs/verification](../verification/). Companion infrastructure ticket:
 [thelemina418/lemfleet#20](https://github.com/thelemina418/lemfleet/issues/20);
-parent plan: [lemcentre-ci-migration.md](lemcentre-ci-migration.md). Browser
-authority is unchanged: the Mac (`lem-reference`) stays the `e2e-reference`
-producer, and no required check changed.
+parent plan: [lemcentre-ci-migration.md](lemcentre-ci-migration.md). Since
+the #3 cutover this runner also produces `e2e-reference`.
 
 ## Threat model
 

@@ -61,6 +61,7 @@ import {
 import { deriveWorkStructure } from "../../../src/content/structure";
 import { chunkArticleForSpeech } from "../../../src/readaloud/chunks";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 import { settledScrollY } from "../location-readiness";
 import { wipeDatabase } from "../annotations/_fixtures";
 import { seedStoreRows } from "../library/seedStoreRows";
@@ -71,6 +72,8 @@ import {
 } from "../pagination/_harness";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe, readLocationOffset } from "../readaloud/_harness";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoList, listHeading } from "../_lists";
 
 // ── Node-side corpus builders (the chapter-assignments corpus shape) ────────
 
@@ -273,10 +276,9 @@ async function seedCollection(
   return id;
 }
 
-/** Open a collection's detail view and wait for the ready rows. */
+/** Open a list's in-place view and wait for the ready rows. */
 async function openCollection(page: Page, id: string, name: string): Promise<void> {
-  await page.goto(`${BASE}/#/collections/${id}`);
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await gotoList(page, id, name);
   await expect(page.locator(".collection-entry-link").first()).toBeVisible();
 }
 
@@ -338,9 +340,8 @@ test.beforeEach(async ({ page }) => {
   // Remount AFTER the wipe so the app recreates the Dexie schema (raw
   // seeding into a wiped browser context would build a schema-less
   // database — the chapter-assignments precedent).
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedCorpus(page);
 });
 
@@ -483,7 +484,7 @@ test("a one-page assignment does not complete on open; the explicit correction c
 
   // The correction survives a reload.
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Interlude plan" })).toBeVisible();
+  await expect(listHeading(page, "Interlude plan")).toBeVisible();
   await expect(page.locator(".collection-progress")).toHaveText("1 of 1 finished");
 });
 
@@ -514,8 +515,12 @@ test("jumping to a later chapter fabricates nothing; the correction names exactl
   expect(await readCompletions(page)).toEqual([]);
   // The landing position saves while still mounted (unmount cancels
   // pending debounces) — the jump's page anchor, never the work's end-pin.
+  // Opening the work can save its own position (0) first, so wait for the
+  // jump's save rather than for any save.
+  await expect
+    .poll(() => readLocationOffset(page, WORK.id), { timeout: 15_000 })
+    .toBeGreaterThan(0);
   const jumpLanded = await expectSavedLocation(page, WORK.id);
-  expect(jumpLanded).toBeGreaterThan(0);
   expect(jumpLanded).toBeLessThan(WORK_TOTAL);
 
   // The collection still shows honest zero progress.
@@ -554,13 +559,15 @@ test("whole-article corrections agree across collections, library rows, filters,
   await expect(row.locator(".finished-mark")).toBeVisible();
   await expect(page.getByRole("link", { name: "Finished (1)" })).toBeVisible();
   await expect(
-    page.locator(".continue-reading-strip").getByRole("link", { name: /A Chapterless Essay/ }),
+    page
+      .locator(".library-section-continue-reading")
+      .getByRole("link", { name: /A Chapterless Essay/ }),
   ).toHaveCount(0);
   expect(await readLocationOffset(page, ESSAY.id)).toBe(position);
 
   // The library's inverse correction is the same target write, not a
   // deletion of the canonical passage or a competing location override.
-  await row.getByRole("button", { name: "Mark as unread: A Chapterless Essay" }).click();
+  await row.getByRole("button", { name: "Mark unfinished: A Chapterless Essay" }).click();
   await expect(row).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Finished (0)" })).toBeVisible();
   expect(await readLocationOffset(page, ESSAY.id)).toBe(position);
@@ -571,14 +578,15 @@ test("whole-article corrections agree across collections, library rows, filters,
   expect(await readLocationOffset(page, ESSAY.id)).toBe(position);
 });
 
-test("book corrections are reflected by the library row and finished filter", async ({ page }) => {
+test("book corrections are reflected by the shelf tile and finished filter", async ({ page }) => {
   await seedCollection(page, "Shared book", "shared-book", [{ kind: "book", bookId: BOOK.id }]);
   await openCollection(page, "shared-book", "Shared book");
   await completionButton(page, "Mark finished", BOOK.title).click();
   await expect(page.locator(".collection-progress")).toHaveText("1 of 1 finished");
   await page.goto(`${BASE}/#/finished`);
+  // Issue #207 — the finished book sits on the shelf.
   const row = page
-    .locator(".book-row")
+    .locator(".shelf-tile")
     .filter({ has: page.getByRole("heading", { name: BOOK.title, exact: true }) });
   await expect(row.locator(".finished-mark")).toBeVisible();
   await expect(page.getByRole("link", { name: "Finished (1)" })).toBeVisible();
@@ -718,6 +726,32 @@ test("a navigation scroll stream longer than the suppression interval fabricates
   expect(await readCompletions(page)).toEqual([]);
 });
 
+// Issue #296 — a busy page can stop drawing for longer than the 250ms of quiet
+// that ends a navigation glide. The glide is still going when it draws again.
+test("a page that stalls mid-glide fabricates no completion", async ({ page }) => {
+  await seedScrollingMode(page);
+  await page.reload();
+  await page.goto(`${BASE}/#/article/${WORK.id}`);
+  await expect(page.locator(".article-body")).toBeVisible();
+  const chapterEndY = await page
+    .locator(`.article-body [data-block-index="${CH_INTERLUDE!.startBlock}"]`)
+    .evaluate((el) => el.getBoundingClientRect().top + window.scrollY + 1);
+  await page.evaluate(async (endY) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
+    window.scrollTo({ top: endY / 2, behavior: "instant" });
+    await frame();
+    await frame();
+    const stallEnd = performance.now() + 600;
+    while (performance.now() < stallEnd);
+    window.scrollTo({ top: endY, behavior: "instant" });
+    await frame();
+    await frame();
+  }, chapterEndY);
+  await settledScrollY(page);
+  expect(await readCompletions(page)).toEqual([]);
+});
+
 test("a navigation leap proves nothing; a genuine scroll traversal does (DISC-246-08)", async ({
   page,
 }) => {
@@ -796,16 +830,20 @@ test("outside collections, chapter status stays out of the library and the ToC (
       updatedAt: "2026-10-01T12:00:00.000Z",
     }),
   ]);
-  await page.reload();
+  // All keeps the row in view once it is marked read (the Unfinished
+  // landing at #/ would drop it).
+  await gotoThenReload(page, `${BASE}/#/all`);
 
   // The library state action is the direct whole-reading toggle — no
   // Reading status dialog for a chaptered standalone work.
   const row = page.locator(".library-row", { hasText: "The Tide Ledger" });
-  await expect(row.getByRole("button", { name: "Tags for The Tide Ledger" })).toBeVisible();
-  await expect(row.getByRole("button", { name: /^Reading status for / })).toHaveCount(0);
-  await row.getByRole("button", { name: "Mark as read: The Tide Ledger", exact: true }).click();
   await expect(
-    row.getByRole("button", { name: "Mark as unread: The Tide Ledger", exact: true }),
+    row.getByRole("button", { name: "Edit reading details for The Tide Ledger" }),
+  ).toBeVisible();
+  await expect(row.getByRole("button", { name: /^Reading status for / })).toHaveCount(0);
+  await row.getByRole("button", { name: "Mark finished: The Tide Ledger", exact: true }).click();
+  await expect(
+    row.getByRole("button", { name: "Mark unfinished: The Tide Ledger", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect
@@ -817,9 +855,9 @@ test("outside collections, chapter status stays out of the library and the ToC (
       ]),
     );
   expect(await readLocationOffset(page, WORK.id)).toBe(400);
-  await row.getByRole("button", { name: "Mark as unread: The Tide Ledger", exact: true }).click();
+  await row.getByRole("button", { name: "Mark unfinished: The Tide Ledger", exact: true }).click();
   await expect(
-    row.getByRole("button", { name: "Mark as read: The Tide Ledger", exact: true }),
+    row.getByRole("button", { name: "Mark finished: The Tide Ledger", exact: true }),
   ).toBeVisible();
 
   // The ToC carries no finished labels and no completion controls.

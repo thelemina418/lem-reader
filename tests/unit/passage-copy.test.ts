@@ -54,19 +54,21 @@ function span(
   return { position: { start, end }, exact: text.slice(start, end) };
 }
 
+const stored = (exact: string) => ({ quote: { prefix: "", exact, suffix: "" } });
+
 describe("passagePlainText (#194 clipboard derivation)", () => {
   it("returns a single-block passage verbatim — no newlines introduced", () => {
     const a = article();
     const { position, exact } = span(a, "Opening paragraph", "Opening paragraph words.");
     expect(exact).toBe("Opening paragraph words.");
-    expect(passagePlainText(exact, a, position)).toBe(exact);
+    expect(passagePlainText(stored(exact), a, position)).toBe(exact);
   });
 
   it("renders a verified multi-block separator as a paragraph break", () => {
     const a = article();
     const { position, exact } = span(a, "Opening paragraph", "Middle paragraph words.");
     expect(exact).toBe("Opening paragraph words.\nMiddle paragraph words.");
-    expect(passagePlainText(exact, a, position)).toBe(
+    expect(passagePlainText(stored(exact), a, position)).toBe(
       "Opening paragraph words.\n\nMiddle paragraph words.",
     );
   });
@@ -75,22 +77,22 @@ describe("passagePlainText (#194 clipboard derivation)", () => {
     const a = article();
     const { position, exact } = span(a, "const a", "const c = 3;");
     expect(exact).toBe("const a = 1;\nconst b = 2;\nconst c = 3;");
-    expect(passagePlainText(exact, a, position)).toBe(exact);
+    expect(passagePlainText(stored(exact), a, position)).toBe(exact);
   });
 
   it("converts block separators around a code block while keeping its line breaks", () => {
     const a = article();
     const { position, exact } = span(a, "Middle paragraph", "Final paragraph words.");
-    expect(passagePlainText(exact, a, position)).toBe(
+    expect(passagePlainText(stored(exact), a, position)).toBe(
       "Middle paragraph words.\n\nconst a = 1;\nconst b = 2;\nconst c = 3;\n\nFinal paragraph words.",
     );
   });
 
   it("passes the stored text through verbatim without an article or position", () => {
     const exact = "Opening paragraph words.\nMiddle paragraph words.";
-    expect(passagePlainText(exact)).toBe(exact);
-    expect(passagePlainText(exact, article(), undefined)).toBe(exact);
-    expect(passagePlainText(exact, article(), null)).toBe(exact);
+    expect(passagePlainText(stored(exact))).toBe(exact);
+    expect(passagePlainText(stored(exact), article(), undefined)).toBe(exact);
+    expect(passagePlainText(stored(exact), article(), null)).toBe(exact);
   });
 
   it("passes the stored text through verbatim when the position no longer reproduces it", () => {
@@ -98,6 +100,6 @@ describe("passagePlainText (#194 clipboard derivation)", () => {
     const exact = "Opening paragraph words.\nMiddle paragraph words.";
     // Drifted anchor: the position covers different text than the stored quote.
     const drifted = { start: 0, end: 10 };
-    expect(passagePlainText(exact, a, drifted)).toBe(exact);
+    expect(passagePlainText(stored(exact), a, drifted)).toBe(exact);
   });
 });

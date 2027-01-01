@@ -18,6 +18,7 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { setOpenAfterAdding, awaitQuietClosed } from "../library/add-dialog";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The narrow-phone cell — the "visible text link even at narrow widths"
  * condition (the shell-nav NARROW discipline) and the reflow cell. */
@@ -137,25 +138,37 @@ async function timelineTitles(page: Page): Promise<string[]> {
   return raw.map((title) => title.replace(" (opens in a new tab)", ""));
 }
 
-test.describe("Discover (issues #121 + #123)", () => {
+test.describe("Feed (formerly Discover — issues #121 + #123)", () => {
   test.beforeEach(async ({ page }) => {
     await wipeDatabase(page);
   });
 
-  test("the Discover nav link is visible TEXT in the 320px Menu, carries aria-current on #/discover, and the empty state invites the first action", async ({
+  test("an old #/discover link lands on Feed with the URL normalized, adding no history entry", async ({
+    page,
+  }) => {
+    await page.goto(`${BASE}/`);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
+    await page.goto(`${BASE}/#/discover`);
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+    await expect(page).toHaveURL(/#\/feed$/);
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
+  });
+
+  test("the Feed nav link is visible TEXT in the 320px Menu, carries aria-current on #/feed, and the empty state invites the first action", async ({
     page,
   }) => {
     await page.setViewportSize(NARROW);
-    await page.goto(`${BASE}/#/discover`);
-    await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeVisible();
+    await page.goto(`${BASE}/#/feed`);
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
 
     // At narrow width the destinations sit behind the Menu disclosure
     // (issue #19); opened, the link is a visible text link (never icon-only).
     await primaryNav(page).getByRole("button", { name: "Menu" }).click();
-    const link = primaryNav(page).getByRole("link", { name: "Discover" });
+    const link = primaryNav(page).getByRole("link", { name: "Feed" });
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("aria-current", "page");
-    await expect(link).toHaveAttribute("href", "#/discover");
+    await expect(link).toHaveAttribute("href", "#/feed");
 
     // The empty state: title at the surface's outline level + one sentence.
     await expect(page.getByRole("heading", { name: "No subscriptions yet." })).toBeVisible();
@@ -165,12 +178,12 @@ test.describe("Discover (issues #121 + #123)", () => {
     await expect(page.getByRole("button", { name: "Subscribe" })).toBeVisible();
   });
 
-  test("keyboard: Enter on the shell Discover link navigates; the form is the next focus stop after the nav", async ({
+  test("keyboard: Enter on the shell Feed link navigates; the form is the next focus stop after the nav", async ({
     page,
   }) => {
     await page.setViewportSize(NARROW);
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Keyboard: open the narrow Menu (issue #19), then activate the text
     // link — it navigates to the destination.
@@ -178,14 +191,14 @@ test.describe("Discover (issues #121 + #123)", () => {
     await menu.focus();
     await page.keyboard.press("Enter");
     await expect(menu).toHaveAttribute("aria-expanded", "true");
-    await primaryNav(page).getByRole("link", { name: "Discover" }).focus();
+    await primaryNav(page).getByRole("link", { name: "Feed" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/#\/discover$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeVisible();
+    await expect(page).toHaveURL(/#\/feed$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
 
     // The in-app arrival moves focus to the h1 (the view-switch announce
     // discipline); the next Tab stop is the subscribe input.
-    await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("textbox", { name: "Subscribe to a feed" })).toBeFocused();
   });
@@ -194,7 +207,7 @@ test.describe("Discover (issues #121 + #123)", () => {
     page,
   }) => {
     await stubIngestByFeed(page, { "https://journal.example.com/feed.xml": FEED_OK });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await expect(page.getByRole("heading", { name: "No subscriptions yet." })).toBeVisible();
 
     await subscribe(page, "https://journal.example.com/feed.xml");
@@ -249,7 +262,7 @@ test.describe("Discover (issues #121 + #123)", () => {
       "https://journal.example.com/feed.xml": FEED_OK,
       "https://other.example.com/rss.xml": FEED_OTHER,
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
     await subscribe(page, "https://other.example.com/rss.xml");
 
@@ -299,15 +312,15 @@ test.describe("Discover (issues #121 + #123)", () => {
     const ingest = await stubIngestByFeed(page, {
       "https://journal.example.com/feed.xml": FEED_OK,
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
 
     // Leave and come back (in-app): the remount's opening refresh fires
     // exactly once. (Calls so far: the subscribe fetch + this reopen's
     // refresh — subscribing does NOT re-fetch the feed it just fetched.)
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-    await primaryNav(page).getByRole("link", { name: "Discover" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
+    await primaryNav(page).getByRole("link", { name: "Feed" }).click();
     await expect(page.getByRole("heading", { level: 2, name: "Latest articles" })).toBeVisible();
     await expect(page.locator(".discover-timeline .discover-item").first()).toBeVisible();
     expect(ingest.calls()).toBe(2);
@@ -328,7 +341,7 @@ test.describe("Discover (issues #121 + #123)", () => {
     await stubIngestByFeed(page, {
       "https://journal.example.com/feed.xml": FEED_OK,
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
     await expect(
       page.getByRole("link", {
@@ -346,7 +359,7 @@ test.describe("Discover (issues #121 + #123)", () => {
       return route.abort("failed");
     });
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await primaryNav(page).getByRole("link", { name: "Discover" }).click();
+    await primaryNav(page).getByRole("link", { name: "Feed" }).click();
 
     // The stale state: the ONE catalog's reason copy, the honest
     // last-known-good stamp, Retry — and the cached previews + the feed
@@ -386,7 +399,7 @@ test.describe("Discover (issues #121 + #123)", () => {
     page,
   }) => {
     await stubIngestByFeed(page, { "https://journal.example.com/feed.xml": FEED_OK });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
 
     // The refresh path now fails server-side.
@@ -427,7 +440,7 @@ test.describe("Discover (issues #121 + #123)", () => {
     page,
   }) => {
     await stubIngestByFeed(page, { "https://journal.example.com/feed.xml": FEED_OK });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
     await expect(
       page.getByRole("heading", { level: 3, name: "The Calm Reader Journal" }),
@@ -455,7 +468,7 @@ test.describe("Discover (issues #121 + #123)", () => {
         reason: "feed-unreadable",
       },
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     const input = page.getByRole("textbox", { name: "Subscribe to a feed" });
     await input.fill("https://journal.example.com/broken.xml");
     await page.getByRole("button", { name: "Subscribe" }).click();
@@ -476,7 +489,7 @@ test.describe("Discover (issues #121 + #123)", () => {
     page,
   }) => {
     await stubIngestByFeed(page, { "https://journal.example.com/feed.xml": FEED_OK });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
     await expect(
       page.getByRole("heading", { level: 3, name: "The Calm Reader Journal" }),
@@ -539,13 +552,13 @@ test.describe("Discover (issues #121 + #123)", () => {
         confidence: { state: "confident" },
       },
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
 
     // Add the article from the feed's domain through the Library view's
     // Add dialog (D16-02 — the Add trigger lives beside the library h1).
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await page.getByRole("button", { name: "Add to Library" }).click();
     const addDlg = page.locator("dialog.add-dialog");
     await addDlg
@@ -560,7 +573,7 @@ test.describe("Discover (issues #121 + #123)", () => {
     await awaitQuietClosed(page);
 
     // Remove the subscription that "provided" it.
-    await primaryNav(page).getByRole("link", { name: "Discover" }).click();
+    await primaryNav(page).getByRole("link", { name: "Feed" }).click();
     await page.getByRole("button", { name: "Remove The Calm Reader Journal" }).click();
     await page
       .locator("dialog.discover-remove-confirm")
@@ -570,7 +583,7 @@ test.describe("Discover (issues #121 + #123)", () => {
 
     // The saved article is untouched in the library.
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByRole("link", { name: "A kept essay" })).toBeVisible();
   });
 
@@ -582,7 +595,7 @@ test.describe("Discover (issues #121 + #123)", () => {
       ingestCalls += 1;
       return fulfillJson(route, FEED_OK);
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     // A type=url input blocks form submission on a non-URL value natively;
     // drive the normalized-refusal path with a non-http scheme.
     const input = page.getByRole("textbox", { name: "Subscribe to a feed" });
@@ -603,7 +616,7 @@ test.describe("Discover (issues #121 + #123)", () => {
       "https://other.example.com/rss.xml": FEED_OTHER,
     });
     await page.setViewportSize(NARROW);
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
     await subscribe(page, "https://other.example.com/rss.xml");
 
@@ -665,7 +678,7 @@ test.describe("Discover (issues #121 + #123)", () => {
         "The page should not move under the reader's eye.",
       ),
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
 
     const save = page.getByRole("button", { name: "Save On stable reading positions" });
@@ -692,7 +705,7 @@ test.describe("Discover (issues #121 + #123)", () => {
     await expect(
       page.getByRole("link", { name: "Open On stable reading positions" }),
     ).toHaveAttribute("href", "#/article/journal-example-com-stable-positions");
-    await expect(page).toHaveURL(/#\/discover$/);
+    await expect(page).toHaveURL(/#\/feed$/);
 
     await expect(
       page.getByRole("link", { name: "Open On stable reading positions" }),
@@ -704,11 +717,12 @@ test.describe("Discover (issues #121 + #123)", () => {
       page.getByRole("heading", { level: 1, name: "On stable reading positions" }),
     ).toBeVisible();
 
-    // Back to the library: the addition is listed under Unread (a
-    // never-opened addition — reading it here WOULD have moved it).
+    // Back to the library: the addition is listed under Unfinished (an
+    // unread addition — the retired Unread view folded into Unfinished,
+    // issue #240).
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-    await page.getByRole("link", { name: /^Unread \(\d+\)$/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
+    await page.getByRole("link", { name: /^Unfinished \(\d+\)$/ }).click();
     await expect(page.getByRole("link", { name: "On stable reading positions" })).toBeVisible();
   });
 
@@ -740,7 +754,7 @@ test.describe("Discover (issues #121 + #123)", () => {
         "The page should not move under the reader's eye.",
       ),
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
     await subscribe(page, "https://other.example.com/rss.xml");
 
@@ -765,7 +779,7 @@ test.describe("Discover (issues #121 + #123)", () => {
 
     // The shared saved state survives a fresh reload (the snapshot
     // derivation, not session state): both copies still read In library.
-    await primaryNav(page).getByRole("link", { name: "Discover" }).click();
+    await primaryNav(page).getByRole("link", { name: "Feed" }).click();
     await page.reload();
     await expect(page.locator(".discover-item .discover-item-open")).toHaveCount(2);
     await expect(page.locator(".discover-item .discover-item-saved")).toHaveCount(2);
@@ -820,7 +834,7 @@ test.describe("Discover (issues #121 + #123)", () => {
         "Rewritten copy that must never land.",
       ),
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
     await subscribe(page, "https://other.example.com/rss.xml");
 
@@ -887,7 +901,7 @@ test.describe("Discover (issues #121 + #123)", () => {
       }
       return fulfillJson(route, { ok: false, reason: "fetch-failed" }, 200);
     });
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
 
     // The calm page-voice refusal — not an error, no crash; the + remains.
@@ -913,7 +927,7 @@ test.describe("Discover (issues #121 + #123)", () => {
       "https://journal.example.com/feed.xml": FEED_OK,
     });
     await page.setViewportSize(NARROW);
-    await page.goto(`${BASE}/#/discover`);
+    await page.goto(`${BASE}/#/feed`);
     await subscribe(page, "https://journal.example.com/feed.xml");
 
     await expect(

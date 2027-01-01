@@ -26,6 +26,7 @@ import {
 // proven visible + actually focused BEFORE keys are sent (the Plan 13-10
 // silent-focus incident happened exactly where this guard now stands).
 import { tabWalkFrom } from "./_keyboard";
+import { readAloudEntry } from "./readaloud/_harness";
 import {
   confidentHighlightOn,
   highlightRow,
@@ -59,6 +60,9 @@ import type { CanonicalArticle } from "../../src/content/types";
 import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
+import { showBooksAsRows } from "./library/booksAsRows";
+import { LIBRARY_HEADING, openRowMenu } from "./_library";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] as const;
 // Pure-string SVG stub (see open-every-fixture.spec.ts for rationale).
@@ -112,8 +116,8 @@ test("a11y #84: the Highlights destination with the header Add icon is axe-clean
   page,
 }) => {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   const trigger = page.locator("button.add-trigger");
   await expect(trigger).toBeVisible();
   await expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
@@ -150,8 +154,8 @@ test("a11y #121: the Discover destination is axe-clean (empty state and subscrip
 }) => {
   await wipeDatabase(page);
   // Empty state.
-  await page.goto(`${BASE}/#/discover`);
-  await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeVisible();
+  await page.goto(`${BASE}/#/feed`);
+  await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No subscriptions yet." })).toBeVisible();
   const emptyResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
   expect(
@@ -200,73 +204,71 @@ test("a11y #121: the Discover destination is axe-clean (empty state and subscrip
   ).toEqual([]);
 });
 
-// Issue #242 — the Collections destinations get the SAME axe bar, in ALL
-// of their states: the no-content list (empty store), the populated list,
-// the OPEN add dialog, the populated detail view, and the OPEN rename
-// dialog — the same WCAG 2.2 AA serious-violations gate every other
-// destination carries.
-test("a11y #242: the Collections destinations are axe-clean (list states + empty detail)", async ({
+// Issue #242 / #246 — lists get the SAME axe bar, in ALL of their states:
+// the OPEN Add to list dialog (first-list state), the library with the
+// lists strip, the empty and populated in-place list view, the OPEN add
+// readings dialog, and the OPEN rename dialog — the same WCAG 2.2 AA
+// serious-violations gate every other destination carries.
+test("a11y #246: lists are axe-clean (Add to list, strip, in-place list view, dialogs)", async ({
   page,
 }) => {
   await wipeDatabase(page);
-  // Empty list (the no-content state).
-  await page.goto(`${BASE}/#/collections`);
-  await expect(page.getByRole("heading", { level: 1, name: "Collections" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "No collections yet." })).toBeVisible();
-  const emptyResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(emptyResults),
-    JSON.stringify(seriousViolations(emptyResults), null, 2),
-  ).toEqual([]);
+  await gotoThenReload(page, `${BASE}/#/`);
+  const scan = async () => {
+    const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
+    expect(seriousViolations(results), JSON.stringify(seriousViolations(results), null, 2)).toEqual(
+      [],
+    );
+  };
+  // No list yet: no strip. Add to list from the starter row's ⋯ menu.
+  await page
+    .getByRole("button", { name: "More actions for Getting started with Keepbook" })
+    .click();
+  await page.getByRole("button", { name: /^Add to list…/ }).click();
+  const addToList = page.getByRole("dialog", { name: "Add to list" });
+  await expect(addToList.getByLabel("Name your first list")).toBeFocused();
+  await scan();
+  await addToList.getByLabel("Name your first list").fill("Morning queue");
+  await addToList.getByRole("button", { name: "Create and add" }).click();
+  await expect(addToList.getByRole("checkbox", { name: "Morning queue" })).toBeChecked();
+  await scan();
+  await addToList.getByRole("button", { name: "Done" }).click();
 
-  // The populated list: create through the REAL keyboard flow, then scan.
-  await page.fill("#collections-new-name", "Morning queue");
-  await page.press("#collections-new-name", "Enter");
-  await expect(page.getByRole("link", { name: "Morning queue" })).toBeVisible();
-  const listResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(listResults),
-    JSON.stringify(seriousViolations(listResults), null, 2),
-  ).toEqual([]);
+  // The library with the strip.
+  const strip = page.getByRole("navigation", { name: "Lists" });
+  await expect(strip).toBeVisible();
+  await scan();
 
-  // The populated detail view: add the bundled starter article through the
-  // REAL dialog flow, then scan the ordered-entries surface.
-  await page.getByRole("link", { name: "Morning queue" }).click();
-  await expect(
-    page.getByRole("heading", { level: 2, name: "No readings in this collection yet." }),
-  ).toBeVisible();
+  // The populated in-place list view.
+  await strip.getByRole("link", { name: /^Morning queue/ }).click();
+  await expect(page.getByRole("heading", { level: 3, name: "Readings in order" })).toBeVisible();
+  await scan();
+
+  // The OPEN add readings dialog.
   await page.getByRole("button", { name: "Add readings" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Add readings" });
   await expect(dialog).toBeVisible();
-  // The OPEN add dialog itself gets the axe bar.
-  const dialogResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(dialogResults),
-    JSON.stringify(seriousViolations(dialogResults), null, 2),
-  ).toEqual([]);
-  await page.fill("#add-reading-search", "Getting started with Keepbook");
-  await dialog.getByRole("button", { name: "Add Getting started with Keepbook" }).click();
-  await expect(dialog.getByText("Added", { exact: true })).toBeVisible();
+  await scan();
   await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Readings in order" })).toBeVisible();
-  const detailResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(detailResults),
-    JSON.stringify(seriousViolations(detailResults), null, 2),
-  ).toEqual([]);
 
-  // The OPEN rename dialog gets the same bar (reached through the list's
-  // Rename button).
-  await page.goto(`${BASE}/#/collections`);
-  await page.getByRole("button", { name: "Rename" }).click();
-  const renameDialog = page.getByRole("dialog");
+  // The OPEN rename dialog.
+  await page.getByRole("button", { name: "Rename list" }).click();
+  const renameDialog = page.getByRole("dialog", { name: "Rename list" });
   await expect(renameDialog).toBeVisible();
-  const renameResults = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
-  expect(
-    seriousViolations(renameResults),
-    JSON.stringify(seriousViolations(renameResults), null, 2),
-  ).toEqual([]);
+  await scan();
   await renameDialog.getByRole("button", { name: "Cancel" }).click();
+
+  // An empty list in place (made from the strip's New list).
+  await strip.getByRole("button", { name: "New list" }).click();
+  await page.getByRole("dialog", { name: "New list" }).getByLabel("Name").fill("Evening queue");
+  await page
+    .getByRole("dialog", { name: "New list" })
+    .getByRole("button", { name: "Create" })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "No readings in this list yet." }),
+  ).toBeVisible();
+  await scan();
 });
 
 test("a11y #84: the Add dialog transcript-swap state is axe-clean", async ({ page }) => {
@@ -384,12 +386,28 @@ test("a11y #163: the book quiet landing (skip sentence live) is axe-clean", asyn
 // corpus (addressable by id even though only the starter is on the shelf).
 // Iterating the starter-only list silently narrowed this gate to one
 // article from 2026-09-07 until #34.
+// #205: an open is covered (".reader-cover", with the loading card fading in
+// after a short delay) until the surface has prepared the chapter; the page
+// fragments already exist underneath it. Scan the reader at rest, not mid-fade.
+async function readerAtRest(page: Page) {
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector(
+        ".page-fragment [data-block-index], .article-body:not(.article-body-measurement) [data-block-index]",
+      ),
+    undefined,
+    { timeout: 10_000 },
+  );
+  await expect(page.locator(".reader-cover, .reader-loading-card")).toHaveCount(0);
+}
+
 for (const article of bundledFixtures) {
   test.describe(`a11y ${article.id}`, () => {
     test("zero serious/critical violations; no heading-order or list violations (Pitfall 10)", async ({
       page,
     }) => {
       await page.goto(`${BASE}/#/article/${article.id}`);
+      await readerAtRest(page);
       const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
       const serious = seriousViolations(results);
       const ids = serious.map((v) => v.id);
@@ -420,10 +438,11 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
     undefined,
     { timeout: 10_000 },
   );
+  await readerAtRest(page);
   const bar = page.locator(".readaloud-bar");
-  await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+  await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 
-  // Idle: the collapsed quiet entry is in the tree and axe-clean.
+  // Idle: the band's Read aloud tool is in the tree and axe-clean (no bar).
   const idle = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
   const idleSerious = seriousViolations(idle);
   const idleIds = idleSerious.map((v) => v.id);
@@ -434,7 +453,7 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
   // Start a session via KEYBOARD (focus + Enter — no pointer), wait for the
   // probe, then scan the EXPANDED transport (skips, jump, Stop, follow
   // text, rate all in the tree).
-  await bar.getByRole("button", { name: "Read aloud" }).focus();
+  await readAloudEntry(page).focus();
   await page.keyboard.press("Enter");
   await expect(bar.getByText(FOLLOW_LABELS.word)).toBeVisible({
     timeout: 10_000,
@@ -447,7 +466,7 @@ test("a11y 90: read-aloud bar idle AND session-active is axe-clean", async ({ pa
   expect(activeSerious).toEqual([]);
 
   await bar.getByRole("button", { name: "Stop" }).click();
-  await expect(bar.getByRole("button", { name: "Read aloud" })).toBeVisible();
+  await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
 });
 
 // ── A11Y-03 single-content-tree: settings panel open ─────────────────────────
@@ -460,6 +479,7 @@ test("a11y 02-01 single-content-tree: article is rendered exactly once while pan
   page,
 }) => {
   await page.goto(`${BASE}/#/article/essay-long-form`);
+  await readerAtRest(page);
 
   // Open the settings panel via the gear.
   await page.getByRole("button", { name: "Reading settings" }).click();
@@ -553,7 +573,7 @@ test("a11y ACPT-02 #2: note popover open is a modal dialog + axe-clean + single-
   expect(isModal, "note popover is modal (:modal — showModal opened it)").toBe(true);
 });
 
-// ── Phase 10 (RECV-01.i): the #/annotations axe gate on a seeded non-empty panel ──
+// ── Phase 10 (RECV-01.i): the #/notebook axe gate on a seeded non-empty panel ──
 // Plan 10-06 Task 2 — the review panel route held to the SAME bar as the
 // fixture list + article views: zero serious/critical WCAG 2.2 AA
 // violations plus the Pitfall-8 guards (the one-h1 "Highlights" +
@@ -563,7 +583,7 @@ test("a11y ACPT-02 #2: note popover open is a modal dialog + axe-clean + single-
 // structure — quote, note preview, date, curation cluster. The two
 // manual-only SR rows in 10-VALIDATION.md stay queued for manual
 // verification (axe reports only automatable issues).
-test("review panel #/annotations: zero serious/critical WCAG 2.2 AA violations (seeded non-empty panel)", async ({
+test("review panel #/notebook: zero serious/critical WCAG 2.2 AA violations (seeded non-empty panel)", async ({
   page,
 }) => {
   // Deterministic first-run state (the shared e2e harness discipline).
@@ -572,9 +592,8 @@ test("review panel #/annotations: zero serious/critical WCAG 2.2 AA violations (
   // harness fix (a hash-only goto is same-document; without the reload,
   // seedRows' raw indexedDB.open recreates a store-less v1 DB whose open
   // connection blocks Dexie's v4 upgrade).
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once the repository read completed — the
   // deterministic "Dexie is open + schema declared" signal.
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
@@ -604,8 +623,8 @@ test("review panel #/annotations: zero serious/critical WCAG 2.2 AA violations (
       },
     ],
   });
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   // The seeded row rendered (the panel's load effect settled) before axe
   // samples the tree — an empty panel would silently weaken the gate.
   await expect(page.getByRole("link", { name: /^Go to highlight:/ }).first()).toBeVisible();
@@ -667,9 +686,8 @@ test("a11y #115/#125: the library under a non-default sort is axe-clean (mixed c
   page,
 }) => {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
 
   const corpus = ["mizzen", "augarde", "kestrel"].map((seed, i) =>
@@ -684,8 +702,8 @@ test("a11y #115/#125: the library under a non-default sort is axe-clean (mixed c
   await seedRows(page, { articles: corpus });
 
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
-  const sortSelect = page.locator("#library-sort");
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
+  const sortSelect = page.locator("#library-sort-articles");
   await expect(sortSelect).toBeVisible();
   await sortSelect.selectOption({ label: "Title" });
   await expect(sortSelect).toHaveValue("title");
@@ -708,7 +726,7 @@ test.describe("compact navigation (320px)", () => {
 
   test("a11y #125: the narrow library chrome is axe-clean", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     // Issue #19: at the narrow cell the destinations sit behind the Menu
     // disclosure. Scan BOTH states — closed (the band as a reader first
     // meets it) and open (the destination list visible, asserted before
@@ -719,7 +737,7 @@ test.describe("compact navigation (320px)", () => {
     for (const state of ["closed", "open"] as const) {
       if (state === "open") {
         await menu.click();
-        await expect(nav.getByRole("link", { name: "Discover" })).toBeVisible();
+        await expect(nav.getByRole("link", { name: "Feed" })).toBeVisible();
       }
       const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
       const serious = seriousViolations(results);
@@ -732,8 +750,8 @@ test.describe("compact navigation (320px)", () => {
 
   test("a11y #125: narrow Discover is axe-clean (empty state)", async ({ page }) => {
     await wipeDatabase(page);
-    await page.goto(`${BASE}/#/discover`);
-    await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeVisible();
+    await page.goto(`${BASE}/#/feed`);
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No subscriptions yet." })).toBeVisible();
     const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS]).analyze();
     const serious = seriousViolations(results);
@@ -769,7 +787,8 @@ async function uploadEbook(page: Page): Promise<void> {
 /** Wipe + upload + remount the library with the book row visible. */
 async function seedBookLibrary(page: Page): Promise<void> {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
+  // Issue #207 — these scans cover the book ROW; books default to covers.
+  await showBooksAsRows(page);
   await uploadEbook(page);
   // Issue #163 — the book success CLOSES onto the library (the quiet
   // landing): the library interactions below are not blocked by the
@@ -777,7 +796,7 @@ async function seedBookLibrary(page: Page): Promise<void> {
   await awaitQuietClosed(page);
   await expect(page.locator("li.book-row")).toBeVisible({ timeout: 15_000 });
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.locator("li.book-row")).toBeVisible({ timeout: 10_000 });
@@ -886,7 +905,7 @@ test.describe("a11y 12-06 — library with a book", () => {
     expect(guarded.media).toContain("prefers-reduced-motion: no-preference");
   });
 
-  test("keyboard walkthrough: chevron aria-expanded via keyboard; Tab order reaches Resume, chapter links, Remove; focus ring visible", async ({
+  test("keyboard walkthrough: chapter toggle aria-expanded via keyboard; Tab order reaches Resume, chapter links, Remove; focus ring visible", async ({
     page,
   }) => {
     await seedBookLibrary(page);
@@ -947,27 +966,29 @@ test.describe("a11y 12-06 — library with a book", () => {
     );
     // Remount so LibraryView's load picks the location up.
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.locator("li.book-row")).toBeVisible({ timeout: 10_000 });
 
     // Keyboard-order proof (issue #67 — the TITLE is the resume affordance):
-    // the book title link is the focusable IMMEDIATELY before the chevron in
+    // the book title link is the focusable IMMEDIATELY before the chapter
+    // toggle (issue #201 — the labelled "Book · N chapters" button) in
     // DOM order — focus it (focusability, ALL engines), then ONE real Tab
-    // must land on the chevron (the DOM-order claim on chromium + firefox;
+    // must land on the toggle (the DOM-order claim on chromium + firefox;
     // webkit skips links in sequential nav — the 09-06 engine-divergence
-    // precedent). The selector scopes to the book row's main-column h2 —
+    // precedent). The selector scopes to the book row's main-column title
+    // (h3 under the Books section's h2 — issue #241) —
     // chapter sub-row links share the .library-card-link class but live
     // inside the (hidden) disclosure region.
-    const resume = "li.book-row .book-card > .library-row-main > h2 .library-card-link";
+    const resume = "li.book-row .book-card > .library-row-main > h3 .library-card-link";
     await expect(page.locator(resume)).toBeVisible({ timeout: 10_000 });
     await page.locator(resume).focus();
     await expect(page.locator(resume)).toBeFocused();
     if (tabOrderFollowsDom()) {
       expect(
         await tabWalkFrom(page, resume, "li.book-row .book-toggle", 2),
-        "Tab from the title (resume) link must reach the book chevron (adjacent focusables)",
+        "Tab from the title (resume) link must reach the chapter toggle (adjacent focusables)",
       ).toBe(true);
       // Keyboard focus → the global :focus-visible ring (UI-SPEC §4): a
       // Tab-originated focus matches :focus-visible, so the computed
@@ -981,6 +1002,11 @@ test.describe("a11y 12-06 — library with a book", () => {
       expect(focusRing.style).not.toBe("none");
     }
 
+    // Issue #201 — the labelled toggle keeps the row standard's 44px
+    // (--touch) target, all engines.
+    const toggleBox = await page.locator("li.book-row .book-toggle").boundingBox();
+    expect(toggleBox?.height ?? 0, "chapter toggle target height").toBeGreaterThanOrEqual(44);
+
     // aria-expanded toggles via KEYBOARD (Enter on the focused button) —
     // ALL engines (button activation, not sequential navigation).
     await page.locator("li.book-row .book-toggle").focus();
@@ -992,7 +1018,7 @@ test.describe("a11y 12-06 — library with a book", () => {
       "false",
     );
 
-    // Sane order — DOM order: the title (resume) link BEFORE the chevron,
+    // Sane order — DOM order: the title (resume) link BEFORE the toggle,
     // chapter open links + the cluster trash AFTER it.
     const bookRow = page.locator("li.book-row");
     await expect(page.locator(resume)).toBeVisible();
@@ -1009,7 +1035,7 @@ test.describe("a11y 12-06 — library with a book", () => {
     expect(resumeIndex).toBeGreaterThan(-1);
     expect(toggleIndex).toBeGreaterThan(resumeIndex);
 
-    // Expand again, then walk forward from the (still-focused) chevron
+    // Expand again, then walk forward from the (still-focused) toggle
     // through the region: the chapter open link and the Remove button are
     // keyboard-reachable in DOM order after the toggle (chromium + firefox;
     // on webkit the structural DOM-order indices above + focus() +
@@ -1024,21 +1050,33 @@ test.describe("a11y 12-06 — library with a book", () => {
           "li.book-row .book-chapter-list a[href^='#/article/']",
           6,
         ),
-        "Tab from the chevron must reach the chapter sub-row open link",
+        "Tab from the chapter toggle must reach the chapter sub-row open link",
       ).toBe(true);
-      // Continue the walk to the Remove book trigger (issue #67 — the
-      // cluster trash icon; chapter sub-rows carry no cluster, so this is
-      // the row's only remove affordance).
+      // Continue the walk to the book's own actions button (issue #245 —
+      // Remove sits in the book row's ⋯ menu; chapter sub-rows have their
+      // own ⋯ inside the chapter list, so the selector names the book's).
       expect(
         await tabWalkFrom(
           page,
           "li.book-row .book-chapter-list a[href^='#/article/']",
-          "li.book-row .library-row-remove",
+          "li.book-row > .book-card > .library-row-actions .overflow-menu-trigger",
           12,
         ),
-        "Tab must reach the Remove book button",
+        "Tab must reach the Book actions button",
       ).toBe(true);
-      // The focused Remove button also carries the visible focus ring.
+      // Enter opens the menu; Tab moves on into it and reaches Remove.
+      await page.keyboard.press("Enter");
+      expect(
+        await tabWalkFrom(
+          page,
+          "li.book-row > .book-card > .library-row-actions .overflow-menu-trigger",
+          "li.book-row > .book-card > .library-row-actions .book-actions-remove",
+          // A begun book also offers Mark unread before Remove (issue #259).
+          6,
+        ),
+        "Tab must reach the Remove book item",
+      ).toBe(true);
+      // The focused Remove item also carries the visible focus ring.
       const removeRing = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el) return "none";
@@ -1231,8 +1269,9 @@ test.describe("a11y 12-06 — chapter reading (both modes)", () => {
     await waitForReadingSurface(page);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect(page.locator("a.chapter-next")).toBeVisible();
-    // The settings gear is the LAST header focusable; the flow order is
-    // header → Back to library → prev nav → body → next nav, so a short
+    // The reading-mode toggle is the reader bar's LAST focusable (issue #212 —
+    // Back to library now leads the bar); the flow order is reader bar →
+    // prev nav → body → next nav, so a short
     // walk reaches it. (Originally the header export button; the export
     // action moved into the annotations drawer — Plan 13-10 — and the old
     // selector targeted a hidden button whose focus() silently no-oped, so
@@ -1245,7 +1284,12 @@ test.describe("a11y 12-06 — chapter reading (both modes)", () => {
     // body's own focusables).
     if (tabOrderFollowsDom()) {
       expect(
-        await tabWalkFrom(page, ".gear-button", "a.chapter-next", 6),
+        await tabWalkFrom(
+          page,
+          ".reader-bar .mode-toggle:not(.correction-toggle)",
+          "a.chapter-next",
+          6,
+        ),
         "Tab must reach the Next chapter link in scrolling mode",
       ).toBe(true);
     } else {
@@ -1280,7 +1324,12 @@ test.describe("a11y 12-06 — chapter reading (both modes)", () => {
     await expect(page.locator("a.chapter-prev")).toBeVisible();
     if (tabOrderFollowsDom()) {
       expect(
-        await tabWalkFrom(page, ".gear-button", "a.chapter-prev", 4),
+        await tabWalkFrom(
+          page,
+          ".reader-bar .mode-toggle:not(.correction-toggle)",
+          "a.chapter-prev",
+          4,
+        ),
         "Tab must reach the Previous chapter link in scrolling mode",
       ).toBe(true);
     } else {
@@ -1306,7 +1355,7 @@ test("a11y 16-04: open Add dialog is axe-clean; picker arrow-key walkthrough; vi
   page,
 }) => {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
   // Open the focused Add dialog (the shared helper — ADD-01).
   await openAddDialog(page);
@@ -1377,6 +1426,9 @@ test("expanded book chapter highlight actions fit at 320px", async ({ page }) =>
   await page.reload();
   await page.setViewportSize({ width: 320, height: 800 });
   await page.locator("li.book-row .book-toggle").click();
+  // Issue #245 — the chapter's review entry sits in its ⋯ menu.
+  const chapterRow = page.locator("li.book-row .book-chapter-list > li").first();
+  await openRowMenu(chapterRow);
   const link = page.getByRole("link", { name: /Review 1 highlight for Chapter 1/ });
   await expect(link).toBeVisible();
   const geometry = await page.evaluate(() => ({

@@ -139,23 +139,45 @@ describe("slot list operations (issue #41)", () => {
     slot({ id: "c", name: "Three" }),
   ];
 
-  it("addSlot appends an unnamed Neutral slot with no tags and a fresh identity", () => {
-    const next = addSlot(three);
+  it("addSlot appends an unnamed copy of the default slot with a fresh identity (issue #198)", () => {
+    const withDefault = [
+      slot({ id: "a", name: "One" }),
+      slot({
+        id: "b",
+        name: "Two",
+        color: "green",
+        customColor: "#123456",
+        customColorActive: true,
+        tags: ["question", "follow-up"],
+      }),
+      slot({ id: "c", name: "Three" }),
+    ];
+    const next = addSlot(withDefault, "b");
     expect(next).toHaveLength(4);
     const added = next[3]!;
-    expect(added).toMatchObject({
+    expect(added).toEqual({
+      id: added.id,
       name: "",
-      color: "default",
-      customColorActive: false,
-      tags: [],
+      color: "green",
+      customColor: "#123456",
+      customColorActive: true,
+      tags: ["question", "follow-up"],
     });
+    // A copy, never a shared reference.
+    expect(added.tags).not.toBe(withDefault[1]!.tags);
     expect(["a", "b", "c"]).not.toContain(added.id);
-    expect(addSlot(three)[3]!.id).not.toBe(added.id);
+    expect(addSlot(withDefault, "b")[3]!.id).not.toBe(added.id);
+  });
+
+  it("addSlot copies a default without a hex without inventing one", () => {
+    const added = addSlot(three, "a")[3]!;
+    expect(added).toMatchObject({ name: "", color: "yellow", customColorActive: false, tags: [] });
+    expect("customColor" in added).toBe(false);
   });
 
   it("addSlot refuses beyond ten (returns the same list)", () => {
     const ten = Array.from({ length: 10 }, (_, i) => slot({ id: `s-${i}` }));
-    expect(addSlot(ten)).toBe(ten);
+    expect(addSlot(ten, "s-0")).toBe(ten);
   });
 
   it("the default follows its identity when its slot moves", () => {

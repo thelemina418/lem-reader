@@ -19,6 +19,9 @@
 //     so the shell's Read destination re-derives live — in-reader progress
 //     and finishes roll the header link without a page reload. The write
 //     LANDS first (the .then side); a failed write broadcasts nothing.
+//     Issue #204: a write that changed only its location row publishes
+//     that row (publishLocationSaved) so the snapshot hooks patch in place
+//     instead of reloading the whole library.
 //
 // Offset computation: walks the rendered block elements in document order,
 // finds the topmost visible block (the last whose top edge has scrolled past
@@ -40,7 +43,10 @@ import { classifyStorageError } from "../persistence/errors";
 // zero-dependency split (librarySnapshotBus.ts) precisely so a reader-side
 // seam can fire the ONE invalidation without importing the snapshot graph
 // (the stores, the folds, the grapheme pass) onto the reader's import chain.
-import { invalidateLibrarySnapshot } from "../ingestion/library/librarySnapshotBus";
+import {
+  invalidateLibrarySnapshot,
+  publishLocationSaved,
+} from "../ingestion/library/librarySnapshotBus";
 import { isSameText, textStamp } from "../content/sameText";
 
 /** Debounce window for location writes (02-RESEARCH Open Question #2). */
@@ -72,13 +78,6 @@ export interface UseScrollSaveReturn {
   saveLocationNow: ScheduleLocationSave;
 }
 
-/**
- * Approximate header height in CSS pixels — used to identify the "topmost
- * visible block" as the last block whose top edge has scrolled past the
- * header line. Mirrors SectionAnnouncer's HEADER_PX.
- */
-const HEADER_PX = 48;
-
 interface UseScrollSaveOptions {
   /**
    * Invoked when a save fails (STATE-05). When provided, ArticleView wires
@@ -98,6 +97,12 @@ interface UseScrollSaveOptions {
    * S2); callers that leave the excursion on purpose end it first.
    */
   heldOffset?: () => number | null;
+  /**
+   * Issue #257 — while it returns true, a window scroll saves nothing: the
+   * scroll is a Reading mode switch's own (the surface change, the landing),
+   * not the reader's. Scheduled saves from other sources are unaffected.
+   */
+  holdScrollSave?: () => boolean;
 }
 
 /**
@@ -150,7 +155,11 @@ export function useScrollSave(
     const articleEl = articleElRef.current;
     if (!articleEl) return 0;
     const blocks = queryBlocks(articleEl);
-    return computeTopVisibleOffset(article, blocks, HEADER_PX);
+    // The "topmost visible block" is the last block whose top has crossed
+    // the reading line (computeTopVisibleOffset's default — issue #215: the
+    // line under the sticky chrome a Contents jump lands on, shared with
+    // the section spy).
+    return computeTopVisibleOffset(article, blocks);
   }
 
   /**
@@ -176,7 +185,9 @@ export function useScrollSave(
    * measures, and the gate was re-run green with this broadcast live.
    * Stale-while-revalidate belongs to the consumer hook
    * (useDeferredLibrarySnapshot never clears the settled snapshot), so the
-   * broadcast causes no flash/collapse.
+   * broadcast causes no flash/collapse. Issue #204: the broadcast is the
+   * position channel (publishLocationSaved — an in-place patch of the
+   * location folds) unless the write may also have recorded a completion.
    */
   function flush() {
     const loc = pendingRef.current;
@@ -192,14 +203,22 @@ export function useScrollSave(
     // pin, fromLegacyEndPin) as the finish it was.
     const textEnd = sameArticle ? graphemeLength(current) : undefined;
     saveLocation(loc, { mainTextEnd, textEnd })
-      .then(() => {
+      .then(({ saved, completionMayHaveChanged }) => {
         // Two failure domains, kept separate: the .catch below routes WRITE
         // failures to STATE-05 — the broadcast is not a write, so a throwing
         // subscriber must never surface as a storage failure (the write
         // landed; the calm fallback is simply a stale snapshot, the exact
         // pre-#102 behavior).
+        //
+        // Issue #204 — a save that wrote only its location row publishes
+        // that row, and the snapshot hooks patch their location folds in
+        // place: a full invalidation re-read and re-validated every article
+        // with its full content, twice (shell + reader), ~1.2 s after every
+        // chapter open. A save that may also have recorded a completion
+        // (the main-text → notes carry-over) keeps the full reload.
         try {
-          invalidateLibrarySnapshot();
+          if (completionMayHaveChanged) invalidateLibrarySnapshot();
+          else publishLocationSaved(saved);
         } catch {
           // deliberately swallowed — see the failure-domain note above
         }
@@ -295,6 +314,7 @@ export function useScrollSave(
       // it): window scrolls are not reading progress, so nothing is saved
       // until a reading surface is back.
       if (!articleElRef.current) return;
+      if (optionsRef.current?.holdScrollSave?.()) return;
       // 260908-oht scroll-bottom pin: at (or within BOTTOM_EPSILON_PX of)
       // the document bottom, persist the ONE end-pin (endPinOffset — Issue
       // #2's readingPosition module) so a fully-read article crosses the

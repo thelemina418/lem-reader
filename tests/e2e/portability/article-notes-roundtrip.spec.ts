@@ -12,7 +12,7 @@
 //   machine B: prepareFreshPage (the wipe) → Settings → setInputFiles(path)
 //              → preview counts the note → Import → status line
 //   truth:     raw IndexedDB row byte-equal; the Annotations review
-//              (#/annotations) renders the row with its badge, the editor
+//              (#/notebook) renders the row with its badge, the editor
 //              shows the traveled tag chips, an edit re-saves, and the
 //              explicit Open article action navigates to the associated
 //              article
@@ -137,14 +137,14 @@ test.describe("article notes ride the export/import workflow (issue #211)", () =
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 collections.",
+      "This bundle contains 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 lists.",
     );
     // No detached-note warning: the note's article rides the bundle.
     await expect(preview).not.toContainText("article note will be skipped");
 
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 collections.",
+      "Imported 1 article, 0 highlights, 0 notes, 1 article note, 0 reading positions, and 0 lists.",
       { timeout: 15_000 },
     );
     // Close the modal settings panel — everything behind a showModal()
@@ -165,7 +165,7 @@ test.describe("article notes ride the export/import workflow (issue #211)", () =
     });
 
     // ── The review surface renders the imported note ─────────────────────
-    await pageB.goto(`${BASE}/#/annotations`);
+    await pageB.goto(`${BASE}/#/notebook`);
     const row = pageB.locator(`li[data-article-note-id="${NOTE_ID}"]`);
     await expect(row).toBeVisible();
     await expect(row).toContainText(NOTE_TEXT);

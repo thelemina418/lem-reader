@@ -44,6 +44,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { BASE, wipeDatabase } from "../annotations/_fixtures";
 import { validBookEpub3, corruptNotEpub } from "../../unit/server/epub-fixtures";
 import { openAddDialog, pickSource, setOpenAfterAdding, awaitQuietClosed } from "./add-dialog";
+import { showBooksAsRows } from "./booksAsRows";
+import { LIBRARY_HEADING } from "../_library";
 
 /** A small .md pick for the remove-before-upload case. Never submitted —
  * the content only needs to be a valid picker selection. */
@@ -80,11 +82,13 @@ async function uploadEpub(page: Page, name: string, bytes: Uint8Array): Promise<
 /** Open the library surface (the saved-articles list on #/). */
 async function openLibrary(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // Issue #207 — these landings are asserted on the book ROW.
+  await showBooksAsRows(page);
 });
 
 test("Remove file clears a queued pick before upload", async ({ page }) => {

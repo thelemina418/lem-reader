@@ -20,7 +20,7 @@
 //      promotion); the position-voiced sorts trail article notes after the
 //      positioned highlights.
 //   4. Direct editing: the shared plain-text editor opens INLINE (the URL
-//      never leaves #/annotations — no navigation, no reading position),
+//      never leaves #/notebook — no navigation, no reading position),
 //      always-visible tags commit with Enter, Escape peels one layer per
 //      press (suggestion list → uncommitted text → close), Done returns
 //      focus to the opening control, and the edit survives a full reload
@@ -49,6 +49,8 @@ import {
 } from "../portability/_portability";
 import { LocationRecordSchema } from "../../../src/content/schema";
 import { graphemeLength } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const A_ID = "ann-alpha-corpus";
 const B_ID = "ann-beta-corpus";
@@ -123,13 +125,12 @@ const CORPUS_ROWS = {
 /** The listing.spec harness: wipe → goto+reload (schema re-declared) →
  * seed → hash-navigate. Returns after the review is interactive. */
 async function seedAndOpenReview(page: Page, rows: typeof CORPUS_ROWS): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 /** The visible quote/note lines in DOM order — the row-order probe (the
@@ -297,7 +298,7 @@ test("edit an article note inline from review: tags, layered Escape, focus retur
   await editButton.click();
 
   // Inline: the URL never left the review; the editor is in the row.
-  expect(new URL(page.url()).hash).toBe("#/annotations");
+  expect(new URL(page.url()).hash).toBe("#/notebook");
   const text = page.getByRole("textbox", { name: "Article note", exact: true });
   await expect(text).toBeFocused();
   const tagInput = page.locator("input#article-note-tags-input");
@@ -328,7 +329,7 @@ test("edit an article note inline from review: tags, layered Escape, focus retur
   await expect(tagInput).toHaveValue("");
   await page.keyboard.press("Escape"); // layer 3: close the editor safely
   await expect(text).toHaveCount(0);
-  expect(new URL(page.url()).hash).toBe("#/annotations");
+  expect(new URL(page.url()).hash).toBe("#/notebook");
 
   // Focus returns to the opening control.
   await expect(editButton).toBeFocused();
@@ -340,7 +341,7 @@ test("edit an article note inline from review: tags, layered Escape, focus retur
   // The seeded "theme" tag survives; the commit lands alongside it.
   expect(rows[0]?.tags).toEqual(["theme", "philosophy"]);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   await expect(page.locator("li", { hasText: "directly edited reflection" })).toBeVisible();
 });
 
@@ -348,9 +349,8 @@ test("edit an article note inline from review: tags, layered Escape, focus retur
 
 test("Open article navigates to the saved canonical reading position", async ({ page }) => {
   await wipeDatabase(page);
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await seedRows(page, {
     ...CORPUS_ROWS,
     // A MID-article saved location: the canonical restore owns the arrival.
@@ -364,8 +364,8 @@ test("Open article navigates to the saved canonical reading position", async ({ 
       }),
     ],
   });
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 
   await page.getByRole("link", { name: /^Open article:/ }).click();
 
@@ -408,7 +408,7 @@ test("deleting an article note from review confirms, announces, and stays delete
   // Persistent outcome: the store row is gone; a reload keeps it gone.
   expect(await readArticleNoteRows(page)).toEqual([]);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   await expect(page.locator(".review-badge-note")).toHaveCount(0);
 });
 
@@ -427,6 +427,38 @@ test("the reader header's annotation count stays highlight-only while the review
   const trigger = page.getByRole("button", { name: /^Highlights and notes/ });
   await expect(trigger).toBeVisible({ timeout: 10_000 });
   // 2 highlights on this article — the article NOTES do not join this count.
+  await expect(trigger).toHaveAttribute("aria-label", "Highlights and notes, 2");
+});
+
+test("the reader header's count arrives when highlights load after the page has settled", async ({
+  page,
+}) => {
+  await wipeDatabase(page);
+  await seedAndOpenReview(page, CORPUS_ROWS);
+
+  // Hold every read of the highlights store back until the reader is at rest,
+  // so nothing but the highlights themselves can bring the count in.
+  await page.evaluate(() => {
+    const success = Object.getOwnPropertyDescriptor(IDBRequest.prototype, "onsuccess")!;
+    Object.defineProperty(IDBRequest.prototype, "onsuccess", {
+      ...success,
+      set(this: IDBRequest, handler: ((event: Event) => void) | null) {
+        const { source } = this;
+        const store = source instanceof IDBIndex ? source.objectStore : source;
+        const held = store instanceof IDBObjectStore && store.name === "highlights";
+        success.set!.call(
+          this,
+          handler && held
+            ? (event: Event) => setTimeout(() => handler.call(this, event), 2_000)
+            : handler,
+        );
+      },
+    });
+  });
+
+  await page.goto(`${BASE}/#/article/${A_ID}`);
+  const trigger = page.getByRole("button", { name: /^Highlights and notes/ });
+  await expect(trigger).toHaveAttribute("aria-label", "Highlights and notes");
   await expect(trigger).toHaveAttribute("aria-label", "Highlights and notes, 2");
 });
 

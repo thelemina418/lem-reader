@@ -1,6 +1,7 @@
+import { showSettingsGroup } from "../settings";
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { openArticle } from "./_harness";
+import { openArticle, readAloudEntry } from "./_harness";
 
 /** One persisted reader-prefs field, read straight from Dexie (raw
  * IndexedDB). Settings saves are debounced (400 ms) and then written
@@ -41,7 +42,7 @@ test("Firefox explains the audio limitation without starting synthesis", async (
     });
   });
   await page.reload();
-  await expect(page.getByRole("button", { name: "Read aloud", exact: true })).toHaveCount(0);
+  await expect(readAloudEntry(page)).toHaveCount(0);
   await expect(
     page.getByRole("status").filter({ hasText: "only supported in Chromium" }),
   ).toBeVisible();
@@ -61,21 +62,20 @@ test("Firefox explains the audio limitation without starting synthesis", async (
 test("read-aloud controls can be hidden and restored in settings", async ({ page }) => {
   await openArticle(page, "word");
   await page.getByRole("button", { name: "Reading settings", exact: true }).click();
-  await page
-    .locator(".settings-group > summary")
-    .filter({ hasText: /^Read-aloud$/ })
-    .click();
+  await showSettingsGroup(page, "Read-aloud");
   const toggle = page.getByRole("checkbox", { name: "Show read-aloud controls" });
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
-  await expect(page.getByRole("button", { name: "Read aloud", exact: true })).toHaveCount(0);
+  await expect(readAloudEntry(page)).toHaveCount(0);
   await expect.poll(() => persistedPref(page, "showReadAloud")).toBe(false);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Read aloud", exact: true })).toHaveCount(0);
+  await expect(readAloudEntry(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Reading settings", exact: true }).click();
-  const group = page.locator(".settings-group > summary").filter({ hasText: /^Read-aloud$/ });
-  if (!(await group.evaluate((el) => (el.parentElement as HTMLDetailsElement).open)))
-    await group.click();
+  // Settings reopens on the group it was left on, a reload included.
+  await expect(page.getByRole("tab", { name: "Read-aloud" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await toggle.check();
-  await expect(page.getByRole("button", { name: "Read aloud", exact: true })).toBeAttached();
+  await expect(readAloudEntry(page)).toBeAttached();
 });

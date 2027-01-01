@@ -5,7 +5,8 @@
 // from a deferred (time-sliced) render, and lets offscreen cards skip
 // rendering (content-visibility). None of that may change what a keyboard
 // or screen-reader user can reach:
-//   - every annotation still renders as a row, in one list;
+//   - every annotation still renders as a row, in one list (once every
+//     "Show more" batch is drawn);
 //   - EVERY row's controls are keyboard-reachable: in the tab order (not
 //     inert, hidden or tabindex=-1), they take focus, and focus brings
 //     them on screen; Tab crosses from one article's section to the next;
@@ -30,13 +31,34 @@ const OPTIONS = {
   locations: 0,
 };
 
+/** Rows per "Show more" batch (ReviewView's LIST_BATCH). */
+const BATCH = 50;
+
 async function openAnnotations(page: Page): Promise<number> {
   test.setTimeout(240_000);
   const lib = await seedHeavyLibrary(page, OPTIONS);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
   const expected = lib.highlights.length + lib.articleNotes.length;
-  await expect(page.locator("li.review-item")).toHaveCount(expected, { timeout: 60_000 });
+  // The list draws in "Show more" batches; this file proves the whole long
+  // list, so draw every batch first. The button is absent while rows are
+  // still being checked (ReviewView `pending`), so its absence never means
+  // "all drawn" (issue #280): the row count decides, and each press waits
+  // for the button. Pressed by key, not pointer: a pointer jumps to the end
+  // of a long list, where WebKit is still giving the skipped cards their
+  // real height, and the button can move between mouse down and mouse up.
+  const more = page.locator(".review-show-more button");
+  let drawn = BATCH;
+  await expect(rows(page)).toHaveCount(drawn, { timeout: 60_000 });
+  while (drawn < expected) {
+    await more.press("Enter");
+    const firstNew = rows(page).nth(drawn);
+    drawn = Math.min(drawn + BATCH, expected);
+    await expect(rows(page)).toHaveCount(drawn, { timeout: 60_000 });
+    // The list hands focus to the first new row; the next press takes it back.
+    await expect(firstNew.locator("a, button").first()).toBeFocused();
+  }
+  await expect(more).toHaveCount(0);
   // A long list: offscreen cards skip rendering — the path this file proves.
   await expect(page.locator(".review-list")).toHaveClass(/\breview-list-long\b/);
   return expected;
@@ -49,6 +71,11 @@ test.describe("Annotations destination — large library (issue #102)", () => {
     page,
   }) => {
     const expected = await openAnnotations(page);
+    // The in-page pass below focuses ~1,300 controls; on hosted WebKit it
+    // alone runs close to four minutes (it waits frames for WebKit's focus
+    // reveal), so this test gets more room than openAnnotations' 240s.
+    // (Set after openAnnotations, whose own setTimeout would replace it.)
+    test.setTimeout(480_000);
     await expect(page.locator(".review-count")).toHaveText(`${expected} annotations`);
     // Nothing honest is hidden while the list settles: no empty-state copy.
     await expect(page.getByText("No annotations match these filters.")).toHaveCount(0);
@@ -187,8 +214,9 @@ test.describe("Annotations destination — large library (issue #102)", () => {
       expect(focused, "the jump arrives focused on the far row's passage").toBe(highlightId);
     }).toPass({ timeout: 30_000 });
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
-    await expect(rows(page)).toHaveCount(expected, { timeout: 60_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
+    // A fresh visit draws one batch again (the Notebook keeps no return state).
+    await expect(rows(page)).toHaveCount(50, { timeout: 60_000 });
     const search = page.getByRole("searchbox", { name: "Search annotations" });
     await search.fill("harbor");
     await expect

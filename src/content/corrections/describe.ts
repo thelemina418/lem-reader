@@ -77,6 +77,10 @@ const DESCRIBERS: { [K in Correction["kind"]]: Describer<K> } = {
     done: `Moved “${excerpt(c.words.exact)}” to the ${c.direction === "next" ? "next" : "previous"} block`,
   }),
   "own-paragraph": (c) => ({ done: `Made “${excerpt(c.words.exact)}” its own paragraph` }),
+  // #208 — the heading's old words and its new ones.
+  "rename-heading": (c) => ({
+    done: `Renamed the heading “${excerpt(c.target.quote.exact)}” to “${excerpt(c.text)}”`,
+  }),
 };
 
 /** "Hid the paragraph “Share this article”" — one sentence, no full stop. */

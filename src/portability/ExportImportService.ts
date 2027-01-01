@@ -37,16 +37,22 @@ import {
   isStarterRemoved,
   isStarterRemovedAfterImport,
 } from "../persistence/starterArticleStore";
+import {
+  LIBRARY_NAME_KEY,
+  libraryNameToImport,
+  loadLibraryName,
+} from "../persistence/libraryNameStore";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { bundledFixtures } from "../fixtures";
 import { dexieLibrarySource } from "../ingestion/LibrarySource";
 import { db } from "../persistence/db";
-import type { AssetRecordRow, LocationRecordRow } from "../persistence/db";
+import type { AssetRecordRow, KeptFileRecordRow, LocationRecordRow } from "../persistence/db";
 import { listBooks } from "../persistence/booksStore";
 import { requestPersistentStorageOnce } from "../persistence/persistentStorage";
 import { loadAllHighlights } from "../persistence/highlightsStore";
 import { loadAllNotes } from "../persistence/notesStore";
 import { loadAllArticleNotes } from "../persistence/articleNotesStore";
+import { loadAllBookmarks } from "../persistence/bookmarksStore";
 import { loadAllLocations } from "../persistence/locationStore";
 import { loadAllReadingSessions } from "../persistence/readingSessionsStore";
 import { loadAllSubscriptions } from "../persistence/subscriptionsStore";
@@ -55,20 +61,30 @@ import { listCollections } from "../persistence/collectionsStore";
 import { loadAllCollectionActiveEntries } from "../persistence/collectionActiveEntriesStore";
 import { loadAllCorrectionRecords } from "../persistence/correctionsStore";
 import { loadSettings } from "../persistence/settingsStore";
-import { MAX_ARTICLE_ASSET_BYTES, MAX_ASSET_BYTES } from "../ingestion/types";
+import { MAX_ARTICLE_ASSET_BYTES, MAX_ASSET_BYTES, PDF_MAX_BYTES } from "../ingestion/types";
 import { DEFAULT_SETTINGS } from "../settings/defaults";
-import { migrateReaderSettings } from "../settings/settingsMigration";
+import {
+  hasLegacyLibrarySort,
+  hasLegacyTheme,
+  migrateReaderSettings,
+} from "../settings/settingsMigration";
 import { BUNDLE_WRITER_VERSION, ExportBundleSchema } from "./bundle";
 // Issue #45 — the build identity (version + commit) lives with the channel.
 import { resolveAppVersion } from "../channel/channel";
-import type { ExportBundle, AssetExportMeta } from "./bundle";
+import type { ExportBundle, AssetExportMeta, KeptFileExportMeta } from "./bundle";
 import { computeManifest, emptyBlockHash, sha256Hex } from "./manifest";
 import type { Manifest } from "./manifest";
 import { isSafeEntryName } from "./zipSlip";
 import { stampLegacyTextIds } from "./legacyTextIds";
-import type { ResolvedImportPlan, ValidatedImportAsset } from "./conflicts";
+import type {
+  ResolvedImportPlan,
+  ValidatedImportAsset,
+  ValidatedImportKeptFile,
+} from "./conflicts";
 import { loadAllAssets } from "../persistence/assetsStore";
 import { backupItemCount } from "../ingestion/library/readerContent";
+import { loadAllKeptFiles, pdfFingerprint } from "../persistence/keptFilesStore";
+import { bookCoverAssetIds } from "../ingestion/library/effectiveMetadata";
 
 // ── Export side (PORT-01) ────────────────────────────────────────────────────
 
@@ -128,6 +144,9 @@ export async function buildBundle(): Promise<ExportBuild> {
     completions,
     collectionActiveEntries,
     correctionRecords,
+    keptFileRows,
+    libraryName,
+    bookmarks,
   ] = await Promise.all([
     dexieLibrarySource.list(), // Dexie articles ONLY — fixtures never ride
     loadAllHighlights(),
@@ -174,6 +193,13 @@ export async function buildBundle(): Promise<ExportBuild> {
     // Spec #68 / #77 — corrections ride the v12 bundle beside their
     // originals. Validated whole-table read with calm corrupt-row drops.
     loadAllCorrectionRecords(),
+    // Issue #234 (ADR 0027) — PDFs kept for Printed pages ride the v18
+    // bundle (the assets read discipline: corrupt rows dropped calmly).
+    loadAllKeptFiles(),
+    // Issue #243 — the Library name rides the v19 bundle (null = unnamed;
+    // the field is then left out — the default is never exported).
+    loadLibraryName(),
+    loadAllBookmarks(),
   ]);
   const preferences = settingsResult.ok ? settingsResult.settings : DEFAULT_SETTINGS;
   // Writers ALWAYS emit the books field on v2 (empty array on a book-free
@@ -187,6 +213,9 @@ export async function buildBundle(): Promise<ExportBuild> {
   // outside any transaction (there is none on the export path; the note
   // keeps the 09-04 no-crypto-in-closures rule explicit for future edits).
   const articleIds = new Set(articles.map((a) => a.id));
+  // Issue #207 — a book's cover is an asset owned by the BOOK id; it rides
+  // with its book exactly as figures ride with their article.
+  for (const book of books) articleIds.add(book.id);
   const exportAssetRows = assetRows.filter((row) => articleIds.has(row.articleId));
   const assetEntries: Record<string, Uint8Array> = {};
   const assets: AssetExportMeta[] = [];
@@ -209,6 +238,32 @@ export async function buildBundle(): Promise<ExportBuild> {
     });
   }
 
+  // Issue #234 (ADR 0027) — a kept PDF rides with the article or book that
+  // keeps it, and only while Printed pages are on for it (a stray row for a
+  // removed owner, or one whose owner turned them off, drops here — the
+  // assets minimization precedent). The bytes ride the zip at a
+  // SERVICE-GENERATED name built from the regex-locked owner id.
+  const printedOwners = new Set<string>([
+    ...articles.filter((a) => a.printedPages === true).map((a) => a.id),
+    ...books.filter((b) => b.printedPages === true).map((b) => b.id),
+  ]);
+  const keptFileEntries: Record<string, Uint8Array> = {};
+  const keptFiles: KeptFileExportMeta[] = [];
+  for (const row of keptFileRows) {
+    if (!printedOwners.has(row.ownerId)) continue;
+    const bytes = new Uint8Array(await row.data.arrayBuffer());
+    const entry = `files/${row.ownerId}.pdf`;
+    keptFileEntries[entry] = bytes;
+    keptFiles.push({
+      ownerId: row.ownerId,
+      contentType: row.contentType,
+      fingerprint: row.fingerprint,
+      byteLength: bytes.byteLength,
+      sha256: await sha256Hex(bytes),
+      entry,
+    });
+  }
+
   // fixtureIds: referenced article ids ∩ bundled fixture ids. Issue #211:
   // an article note references its article DIRECTLY (no owning highlight —
   // never a synthesized passage attachment), so its articleId joins the
@@ -223,6 +278,7 @@ export async function buildBundle(): Promise<ExportBuild> {
   for (const h of highlights) referenced.add(h.articleId);
   for (const l of locations) referenced.add(l.articleId);
   for (const an of articleNotes) referenced.add(an.articleId);
+  for (const b of bookmarks) referenced.add(b.articleId);
   for (const n of notes) {
     const owner = highlightById.get(n.highlightId);
     if (owner !== undefined) referenced.add(owner.articleId);
@@ -285,7 +341,12 @@ export async function buildBundle(): Promise<ExportBuild> {
     // ALWAYS present on v12 writes (empty array on a correction-free
     // library) — the presence-is-the-contract precedent.
     corrections,
+    // ALWAYS present on v18+ writes (empty array when no PDF is kept).
+    keptFiles,
     starterRemoved,
+    ...(libraryName !== null ? { libraryName } : {}),
+    // ALWAYS present on v21+ writes (empty array when there are none).
+    bookmarks,
   });
 
   const manifest = await computeManifest(bundle);
@@ -296,6 +357,7 @@ export async function buildBundle(): Promise<ExportBuild> {
     "bundle.json": strToU8(JSON.stringify(bundle, null, 2)),
     "manifest.json": strToU8(JSON.stringify(manifest)),
     ...assetEntries,
+    ...keptFileEntries,
   });
   return {
     bytes,
@@ -306,7 +368,7 @@ export async function buildBundle(): Promise<ExportBuild> {
 
 // ── Import validation side (PORT-02, pre-write) ──────────────────────────────
 
-/** The six calm-reportable refusal kinds (09-RESEARCH Code Examples). The
+/** The seven calm-reportable refusal kinds (09-RESEARCH Code Examples). The
  * 09-05 UI maps each kind to one locked .status string — this union is the
  * entire failure vocabulary of the import pipeline. */
 export type ImportRefusal =
@@ -315,7 +377,10 @@ export type ImportRefusal =
   | { kind: "missing-entry"; name: string }
   | { kind: "newer-schema-version"; bundleVersion: number }
   | { kind: "invalid"; issues: string[] } // ALL Zod issues, never just the first (Pitfall 11 #2)
-  | { kind: "corrupted"; failedBlocks: string[] }; // manifest mismatches, by block name
+  | { kind: "corrupted"; failedBlocks: string[] } // manifest mismatches, by block name
+  // Issue #235 (ADR 0028) — a kept PDF over this build's cap: a newer build
+  // exported it (a stale tab or offline copy is importing). Not corruption.
+  | { kind: "kept-file-too-large"; byteLength: number };
 
 /** validateBundle's result: the validated bundle + recomputed manifest + the
  * per-asset rows that verified against their zip entries (Phase 20 20-05 —
@@ -326,7 +391,14 @@ export type ImportRefusal =
  * locationStore discriminated-result convention (never throw to the
  * reader). */
 export type BundleValidationResult =
-  | { ok: true; bundle: ExportBundle; manifest: Manifest; assets: ValidatedImportAsset[] }
+  | {
+      ok: true;
+      bundle: ExportBundle;
+      manifest: Manifest;
+      assets: ValidatedImportAsset[];
+      /** Issue #234 — the kept PDFs whose zip entries verified. */
+      keptFiles: ValidatedImportKeptFile[];
+    }
   | { ok: false; refusal: ImportRefusal };
 
 /** Decompression-bomb cap (T-9-02): an entry DECLARING an uncompressed
@@ -409,7 +481,8 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //    (structure-snapshot-capable) parse. Issue #248: > 9 → > 10 — v10
   //    bundles (collection-capable) parse. Issue #41: > 10 → > 11 — v11
   //    bundles (ordered-slot preferences) parse. Issue #77: the threshold is
-  //    BUNDLE_WRITER_VERSION (14 — text-identity-capable, #144); v15+ refuses.
+  //    BUNDLE_WRITER_VERSION (21 — bookmarks and skipped sections, after
+  //    v20's Mark unread stamp, #259); v22+ refuses.
   let raw: unknown;
   try {
     raw = JSON.parse(strFromU8(bundleBytes));
@@ -438,7 +511,11 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   //       maps into the two-slot shape (dark-seeded → custom-dark,
   //       otherwise custom-light; the other slot seeded from its matching
   //       preset) so an old bundle re-imports instead of failing the theme
-  //       enum.
+  //       enum;
+  //     - issue #169: a pre-#169 flat theme value splits into family +
+  //       pinned appearance (the retired Trans/Bi pride themes land on
+  //       Reading Room with the one-time notice armed), so every older
+  //       bundle keeps importing.
   //     Bounded transforms: anything else passes through untouched so
   //     garbage still fails parse → the invalid refusal below (STATE-04 /
   //     V5 / T-21-01). Both flags also gate the manifest legacy-shape
@@ -484,9 +561,33 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     (Object.hasOwn(rawPrefs, "defaultHighlightSlot") ||
       (Array.isArray(rawPrefs.highlightSlots) &&
         rawPrefs.highlightSlots.some((slot) => isRecord(slot) && !Object.hasOwn(slot, "id"))));
+  // Issue #169 — every pre-v10 preferences block carries a flat theme (a
+  // pre-#120 "custom" one reaches the split through the #120 mapping).
+  const legacyThemeApplied =
+    isRecord(rawPrefs) &&
+    !Object.hasOwn(rawPrefs, "appearance") &&
+    (hasLegacyTheme(rawPrefs) || legacyCustomApplied);
+  // Issue #171 — a pre-v16 preferences block carries Custom's two version
+  // records (customLightTheme / customDarkTheme, or the pre-#120 one-slot
+  // customTheme that becomes them). They merge pre-parse into ONE named
+  // custom theme "Custom", a missing version filled from Reading Room's.
+  const legacyCustomMergeApplied =
+    isRecord(rawPrefs) &&
+    !Object.hasOwn(rawPrefs, "customThemes") &&
+    (rawPrefs.customLightTheme !== undefined ||
+      rawPrefs.customDarkTheme !== undefined ||
+      legacyCustomApplied);
+  // Issue #241 — every pre-#241 preferences block carries the single
+  // librarySort; it moves pre-parse onto articleSort.
+  const legacyLibrarySortApplied = isRecord(rawPrefs) && hasLegacyLibrarySort(rawPrefs);
   if (
     isRecord(rawPrefs) &&
-    (legacyMeasureApplied || legacyCustomApplied || legacySlotIdentityApplied)
+    (legacyMeasureApplied ||
+      legacyCustomApplied ||
+      legacySlotIdentityApplied ||
+      legacyThemeApplied ||
+      legacyCustomMergeApplied ||
+      legacyLibrarySortApplied)
   ) {
     raw = {
       ...(raw as object),
@@ -566,6 +667,23 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   if (claimedBlocks.corrections === undefined && parsed.data.schemaVersion < 12) {
     claimedBlocks.corrections = emptyHash;
   }
+  // Issue #234: v1..v17 claimed manifests predate the keptFiles block —
+  // the same absent-key shim (a v18 bundle with kept files still
+  // mismatches — tampering stays detected).
+  if (claimedBlocks.keptFiles === undefined && parsed.data.schemaVersion < 18) {
+    claimedBlocks.keptFiles = emptyHash;
+  }
+  // Issue #243: v1..v18 claimed manifests predate the libraryName block —
+  // the same absent-key shim (a v19 bundle whose name was edited still
+  // mismatches — tampering stays detected).
+  if (claimedBlocks.libraryName === undefined && parsed.data.schemaVersion < 19) {
+    claimedBlocks.libraryName = emptyHash;
+  }
+  // v1..v20 claimed manifests predate the bookmarks block — the same
+  // absent-key shim (a v21 bundle with bookmarks still mismatches).
+  if (claimedBlocks.bookmarks === undefined && parsed.data.schemaVersion < 21) {
+    claimedBlocks.bookmarks = emptyHash;
+  }
   // D21-03 (POLISH-09) + issues #120/#163/#195 manifest legacy-shape
   // tolerance: when the pre-parse normalization mapped a legacy value/shape
   // (the measure clamp and/or the custom-slot migration), parsing adds
@@ -585,32 +703,50 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
   if (
     (legacyMeasureApplied ||
       legacyCustomApplied ||
+      legacyThemeApplied ||
+      legacyCustomMergeApplied ||
       legacyOpenAfterAddAbsent ||
       legacySlotFieldsAbsent ||
       legacySlotIdentityApplied ||
       legacySpeechPrefsAbsent ||
-      legacyMarginNotesAbsent) &&
+      legacyMarginNotesAbsent ||
+      legacyLibrarySortApplied) &&
     claimedBlocks.preferences !== recomputed.blocks.preferences
   ) {
     const p = parsed.data.preferences;
+    // Issue #171 — the export-era Light / Dark records are the merged
+    // theme's versions (the merge is the ONLY custom theme such a block
+    // can carry).
+    const merged = legacyCustomMergeApplied ? p.customThemes?.[0] : undefined;
+    const legacyLight = merged?.light;
+    const legacyDark = merged?.dark;
     const legacyView: Record<string, unknown> = {
       schemaVersion: p.schemaVersion,
       font: p.font,
       size: p.size,
       measure: legacyMeasureApplied ? 72 : p.measure,
       spacing: p.spacing,
-      theme: legacyCustomApplied ? rawPrefs.theme : p.theme,
+      // Issue #169 — the export-era flat theme (no appearance key, no
+      // retired-theme notice, no Custom version the migration seeded).
+      theme: legacyCustomApplied || legacyThemeApplied ? rawPrefs.theme : p.theme,
+      ...(legacyThemeApplied ? {} : { appearance: p.appearance }),
+      // Issue #171 — a pre-v16 block carried the two records the merge
+      // consumed (only the ones it actually carried — a version the
+      // migration filled from Reading Room was never in the export); a v16
+      // block carries the named themes and the device's choice.
       ...(legacyCustomApplied
         ? {
             customTheme:
               isRecord(rawPrefs.customTheme) && rawPrefs.customTheme.baseTheme === "dark"
-                ? p.customDarkTheme
-                : p.customLightTheme,
+                ? legacyDark
+                : legacyLight,
           }
-        : {
-            customLightTheme: p.customLightTheme,
-            customDarkTheme: p.customDarkTheme,
-          }),
+        : legacyCustomMergeApplied
+          ? {
+              customLightTheme: rawPrefs.customLightTheme === undefined ? undefined : legacyLight,
+              customDarkTheme: rawPrefs.customDarkTheme === undefined ? undefined : legacyDark,
+            }
+          : { customThemes: p.customThemes, customThemeId: p.customThemeId }),
       animatePageTurns: p.animatePageTurns,
       readingMode: p.readingMode,
       ...(rawPrefs.showReadAloud === undefined ? {} : { showReadAloud: p.showReadAloud }),
@@ -619,7 +755,9 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
         : { speechNoticeDismissed: p.speechNoticeDismissed }),
       voice: p.voice,
       rate: p.rate,
-      librarySort: p.librarySort,
+      // Issue #241 — the export-era librarySort, verbatim (it moved onto
+      // articleSort pre-parse).
+      librarySort: rawPrefs.librarySort,
       ...(legacyOpenAfterAddAbsent ? {} : { openAfterAdd: p.openAfterAdd }),
       // Issue #195 — the slot fields ride the export-era shape only when the
       // export actually carried them (pre-v7 blocks omit both; a claimed-v7
@@ -646,6 +784,59 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
               : { defaultHighlightSlotId: p.defaultHighlightSlotId }),
           }),
       ...(legacyMarginNotesAbsent ? {} : { showMarginNotes: p.showMarginNotes }),
+      // Issue #168 — the ribbon fields are additive optionals: present in
+      // the export-era block only when the export carried them.
+      progressRibbonThickness: p.progressRibbonThickness,
+      progressRibbonColor: p.progressRibbonColor,
+      progressRibbonCustomColor: p.progressRibbonCustomColor,
+      progressRibbonVisible: p.progressRibbonVisible,
+      showCorrectionButton: p.showCorrectionButton,
+      ...(legacyThemeApplied ? {} : { retiredThemeNotice: p.retiredThemeNotice }),
+      reviewDetailsAfterAdd: p.reviewDetailsAfterAdd,
+      // Issue #196 — the slider thickness and placement: additive optionals,
+      // present only when the export carried them.
+      progressRibbonThicknessPx: p.progressRibbonThicknessPx,
+      progressRibbonPlacement: p.progressRibbonPlacement,
+      // Issue #197 — the read-aloud marker looks: additive optionals,
+      // present only when the export carried them.
+      spokenWordStyle: p.spokenWordStyle,
+      spokenWordColor: p.spokenWordColor,
+      spokenWordCustomColor: p.spokenWordCustomColor,
+      spokenSentenceVisible: p.spokenSentenceVisible,
+      spokenSentenceStyle: p.spokenSentenceStyle,
+      spokenSentenceColor: p.spokenSentenceColor,
+      spokenSentenceCustomColor: p.spokenSentenceCustomColor,
+      // Issue #206 — the progress measure: an additive optional, present
+      // only when the export carried it.
+      progressMeasure: p.progressMeasure,
+      // Issue #207 — how the library shows books: an additive optional,
+      // present only when the export carried it.
+      booksShownAs: p.booksShownAs,
+      // Issue #208 — when Contents review opens before adding: an additive
+      // optional, present only when the export carried it.
+      reviewContents: p.reviewContents,
+      // Issue #211 — Block stepping on/off: an additive optional, present
+      // only when the export carried it.
+      blockStepping: p.blockStepping,
+      // ADR 0025 — Highlights and notes docked: an additive optional,
+      // present only when the export carried it.
+      highlightsAndNotesDocked: p.highlightsAndNotesDocked,
+      highlightsAndNotesCompact: p.highlightsAndNotesCompact,
+      // The reader bar's look: an additive optional, present only when the
+      // export carried it.
+      readerBarLook: p.readerBarLook,
+      // Block stepping's scroll placement: an additive optional, present
+      // only when the export carried it.
+      blockStepScroll: p.blockStepScroll,
+      // Issue #241 — the section orders and collapsed sections: additive
+      // optionals. A block that carried librarySort predates them, so its
+      // articleSort is the migration's, never the export's.
+      bookSort: p.bookSort,
+      articleSort: legacyLibrarySortApplied ? undefined : p.articleSort,
+      collapsedLibrarySections: p.collapsedLibrarySections,
+      // Issue #244 — the shelf's cover size: an additive optional, present
+      // only when the export carried it.
+      shelfCoverSize: p.shelfCoverSize,
     };
     const legacyHash = await sha256Hex(new TextEncoder().encode(JSON.stringify(legacyView)));
     if (claimedBlocks.preferences === legacyHash) {
@@ -708,10 +899,46 @@ export async function validateBundle(file: File): Promise<BundleValidationResult
     });
   }
 
-  // 7. Issue #144 — legacy records (saved before the textId stamp) take the
+  // 8. Issue #234 (ADR 0027) — per-kept-file validation, the asset order:
+  //    canonical name → size cap → presence → byteLength → sha256 → the
+  //    source fingerprint the row claims. Damage refuses as corrupted, an
+  //    over-cap file as kept-file-too-large (issue #235); a
+  //    MISSING entry (never present, or bomb-filtered) is not corruption:
+  //    the article arrives without its file and says so on this device.
+  const keptFiles: ValidatedImportKeptFile[] = [];
+  for (const meta of parsed.data.keptFiles ?? []) {
+    if (meta.entry !== `files/${meta.ownerId}.pdf`) {
+      return { ok: false, refusal: { kind: "corrupted", failedBlocks: ["keptFiles"] } };
+    }
+    // Over the cap is not damage: a build with a higher cap made the bundle
+    // (issue #235). Refused whole, like any bad kept-file entry, but named
+    // honestly so the reader knows reloading fixes it.
+    if (meta.byteLength > PDF_MAX_BYTES) {
+      return { ok: false, refusal: { kind: "kept-file-too-large", byteLength: meta.byteLength } };
+    }
+    const entryBytes = entries[meta.entry];
+    if (entryBytes === undefined) continue; // the "arrived without its file" state owns it
+    const bytes = new Uint8Array(entryBytes);
+    if (
+      bytes.byteLength !== meta.byteLength ||
+      (await sha256Hex(bytes)) !== meta.sha256 ||
+      (await pdfFingerprint(bytes)) !== meta.fingerprint
+    ) {
+      return { ok: false, refusal: { kind: "corrupted", failedBlocks: ["keptFiles"] } };
+    }
+    keptFiles.push({ ownerId: meta.ownerId, fingerprint: meta.fingerprint, bytes });
+  }
+
+  // 9. Issue #144 — legacy records (saved before the textId stamp) take the
   //    text identity of the article they travelled with, AFTER the manifest
   //    check (the manifest covers the bundle as exported).
-  return { ok: true, bundle: stampLegacyTextIds(parsed.data), manifest: recomputed, assets };
+  return {
+    ok: true,
+    bundle: stampLegacyTextIds(parsed.data),
+    manifest: recomputed,
+    assets,
+    keptFiles,
+  };
 }
 
 // ── Import apply side (PORT-02, atomic) ──────────────────────────────────────
@@ -785,10 +1012,35 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
   // never linger, and an incoming asset-free winner clears stale local
   // rows exactly like re-ingest does).
   const assetArticleIds = [...new Set(plan.articlesToWrite.map((a) => a.id))];
+  // Issue #207 — a written book's own asset rows (its covers) are replaced
+  // too, except the rows the written book row still names: a local
+  // reader-chosen cover the import kept (keep mine) has no incoming row to
+  // replace it, so deleting it would strand the name.
+  const bookAssetKeeps = plan.booksToWrite.map((b) => ({
+    bookId: b.id,
+    keep: new Set(bookCoverAssetIds(b)),
+  }));
+  // Issue #234 (ADR 0027) — kept-file rows build before the transaction
+  // too. A written owner with Printed pages off loses any local kept file
+  // (Keepbook keeps a PDF only while they are on); one with them on keeps
+  // a local file the bundle did not carry.
+  const keptFileRows: KeptFileRecordRow[] = plan.keptFilesToWrite.map((file) => ({
+    ownerId: file.ownerId,
+    contentType: "application/pdf",
+    fingerprint: file.fingerprint,
+    byteLength: file.bytes.byteLength,
+    data: new Blob([new Uint8Array(file.bytes)], { type: "application/pdf" }),
+    keptAt: assetCreatedAt,
+  }));
+  const keptFileDeletes = [
+    ...plan.articlesToWrite.filter((a) => a.printedPages !== true).map((a) => a.id),
+    ...plan.booksToWrite.filter((b) => b.printedPages !== true).map((b) => b.id),
+  ];
 
   // The puts-only closure, defined once. It is passed to whichever explicit
   // db.transaction overload matches the plan's touched-store set: db.settings
-  // joins ONLY when plan.applyPreferences is true (the
+  // joins ONLY when plan.applyPreferences is true, or the plan carries a
+  // starter choice or a Library name (issue #243) (the
   // DexieLibrarySource.remove cascade precedent, extended with db.settings);
   // db.books always joins (Phase 12 — books are record data); db.assets
   // always joins (Phase 20 — assets are record data, riding their
@@ -833,8 +1085,29 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     for (const articleId of assetArticleIds) {
       await db.assets.where("articleId").equals(articleId).delete();
     }
+    for (const { bookId, keep } of bookAssetKeeps) {
+      await db.assets
+        .where("articleId")
+        .equals(bookId)
+        .filter((row) => !keep.has(row.assetId))
+        .delete();
+    }
     for (const row of assetRows) {
       await db.assets.put(row);
+    }
+    // Issue #234 — kept PDFs follow their written owner (see above), and a
+    // local owner adopts Printed pages with its file.
+    for (const ownerId of keptFileDeletes) {
+      await db.keptFiles.delete(ownerId);
+    }
+    for (const row of keptFileRows) {
+      await db.keptFiles.put(row);
+    }
+    for (const articleId of plan.printedPagesAdopted.articleIds) {
+      await db.articles.update(articleId, { printedPages: true });
+    }
+    for (const bookId of plan.printedPagesAdopted.bookIds) {
+      await db.books.update(bookId, { printedPages: true });
     }
     for (const highlight of plan.highlightsToWrite) {
       await db.highlights.put(highlight);
@@ -848,6 +1121,9 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     // ArticleNote shape (identical field-for-field to the bundle's rows).
     for (const note of plan.articleNotesToWrite) {
       await db.articleNotes.put(note);
+    }
+    for (const bookmark of plan.bookmarksToWrite) {
+      await db.bookmarks.put(bookmark);
     }
     for (const location of plan.locationsToWrite) {
       // LocationRecordRow shape — Dexie derives [articleId+revision].
@@ -911,9 +1187,20 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
     if (plan.applyPreferences && plan.preferences !== undefined) {
       await db.settings.put({ key: READER_PREFS_KEY, value: plan.preferences });
     }
+    // Issue #243 — the Library name is library data, so it never waits on
+    // the preferences choice; a library the reader already named keeps its
+    // name, an unnamed one adopts the bundle's.
+    const importedName = await libraryNameToImport(plan.libraryName);
+    if (importedName !== undefined) {
+      await db.settings.put({ key: LIBRARY_NAME_KEY, value: importedName });
+    }
   };
 
-  if (plan.applyPreferences || plan.starterRemoved !== undefined) {
+  if (
+    plan.applyPreferences ||
+    plan.starterRemoved !== undefined ||
+    plan.libraryName !== undefined
+  ) {
     // FOURTEEN tables (articles/highlights/notes/articleNotes/location/
     // readingSessions/settings/books/assets/subscriptions/collections/
     // completions/collectionActiveEntries/corrections) — the readonly-array overload
@@ -926,6 +1213,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
         db.highlights,
         db.notes,
         db.articleNotes,
+        db.bookmarks,
         db.location,
         db.readingSessions,
         db.settings,
@@ -936,6 +1224,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
         db.completions,
         db.collectionActiveEntries,
         db.corrections,
+        db.keptFiles,
       ],
       applyPuts,
     );
@@ -948,6 +1237,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
         db.highlights,
         db.notes,
         db.articleNotes,
+        db.bookmarks,
         db.location,
         db.readingSessions,
         db.books,
@@ -957,6 +1247,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
         db.completions,
         db.collectionActiveEntries,
         db.corrections,
+        db.keptFiles,
       ],
       applyPuts,
     );

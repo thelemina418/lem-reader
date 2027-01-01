@@ -6,12 +6,17 @@
 // lengthsOf identity lookup, boundary-named cases).
 //
 // Truth rows pinned here (14-01-PLAN.md must_haves):
-//   - D14-18: no location → unread; ANY location (even offset 0) → started.
+//   - Issue #240 (superseding D14-18): no location → unread; a location at
+//     offset 0 (merely opened) → still unread; in progress takes real
+//     reading — offset > 0 or IN_PROGRESS_MINIMUM_SECONDS of Time read.
 //   - D14-19: a 39/40-chapter book is honestly in-progress, never finished.
 //   - D14-21: a book with a missing chapter row (unknown text length) can
 //     never read finished — it stays honestly in-progress.
 //   - D14-24: countByState folds BOTH derivations so counts cannot disagree
 //     with membership; each book counts exactly once.
+//   - Issue #259: after Mark unread the reading is unread until real reading
+//     happens again — Time read from visits begun before the stamp no longer
+//     counts (stats keep it); a book with every chapter reset is unread.
 //
 // Issue #8 — bookReadingState/countByState take the ONE precomputed
 // latest-location fold (snapshot.latestLocationByArticleId): tests fold
@@ -22,12 +27,17 @@ import {
   articleReadingState,
   bookReadingState,
   countByState,
+  countsTowardInProgress,
+  IN_PROGRESS_MINIMUM_SECONDS,
+  inProgressSecondsByArticle,
 } from "../../../src/ingestion/library/readingState";
+import { deriveReadingStats } from "../../../src/ingestion/library/readingStats";
 import { latestLocationByArticle } from "../../../src/reader/readingPosition";
 import {
   CompletionRecordSchema,
   BookSchema,
   LocationRecordSchema,
+  ReadingSessionRecordSchema,
 } from "../../../src/content/schema";
 import type { Book, LocationRecord } from "../../../src/content/schema";
 
@@ -127,15 +137,62 @@ describe("shared completion corrections (#246)", () => {
   });
 });
 
-describe("articleReadingState (D14-18 — opened = in-progress; unread = never opened)", () => {
-  it("no location → unread (D14-18)", () => {
+describe("articleReadingState (#240 — in progress means real reading)", () => {
+  const opened = loc("art-a", 0, "2026-01-02T00:00:00.000Z");
+
+  it("no location → unread", () => {
     expect(articleReadingState(undefined, 100)).toBe("unread");
   });
 
-  it("location at offset 0 with total > 0 → in-progress (D14-18 opened = started)", () => {
-    expect(articleReadingState(loc("art-a", 0, "2026-01-02T00:00:00.000Z"), 100)).toBe(
+  it("offset 0 and no Time read → unread (opening, e.g. after adding, is not reading)", () => {
+    expect(articleReadingState(opened, 100)).toBe("unread");
+    expect(articleReadingState(opened, 100, undefined, 0)).toBe("unread");
+  });
+
+  it("offset 0 and Time read just under the threshold → unread", () => {
+    expect(articleReadingState(opened, 100, undefined, IN_PROGRESS_MINIMUM_SECONDS - 1)).toBe(
+      "unread",
+    );
+  });
+
+  it("offset 0 and 31 s of Time read → in-progress", () => {
+    expect(IN_PROGRESS_MINIMUM_SECONDS).toBe(30);
+    expect(articleReadingState(opened, 100, undefined, 31)).toBe("in-progress");
+    expect(articleReadingState(opened, 100, undefined, IN_PROGRESS_MINIMUM_SECONDS)).toBe(
       "in-progress",
     );
+  });
+
+  it("offset > 0 → in-progress, with no Time read", () => {
+    expect(articleReadingState(loc("art-a", 1, "2026-01-02T00:00:00.000Z"), 100)).toBe(
+      "in-progress",
+    );
+  });
+
+  it("a finished correction wins over an opening position and no Time read", () => {
+    const record = CompletionRecordSchema.parse({
+      schemaVersion: 1,
+      target: { kind: "article", articleId: "art-a" },
+      targetKey: "article:art-a",
+      finished: true,
+      source: "reader",
+      updatedAt: "2026-01-03T00:00:00.000Z",
+    });
+    expect(articleReadingState(opened, 100, record)).toBe("finished");
+    expect(articleReadingState(opened, 100, record, 600)).toBe("finished");
+  });
+
+  it("an unfinished correction on a merely opened article stays unread; real reading makes it in-progress", () => {
+    const record = CompletionRecordSchema.parse({
+      schemaVersion: 1,
+      target: { kind: "article", articleId: "art-a" },
+      targetKey: "article:art-a",
+      finished: false,
+      source: "reader",
+      updatedAt: "2026-01-03T00:00:00.000Z",
+    });
+    expect(articleReadingState(opened, 100, record)).toBe("unread");
+    expect(articleReadingState(opened, 100, record, 45)).toBe("in-progress");
   });
 
   it("offset = total → finished", () => {
@@ -179,6 +236,48 @@ describe("bookReadingState (D14-19/D14-21 — honest book-level states)", () => 
         }),
       ),
     ).toBe("unread");
+  });
+
+  it("book with chapters merely opened (offset 0, no Time read) → unread (#240)", () => {
+    const ids = ["epub-book000111-c00", "epub-book000111-c01"];
+    const book = makeBook(ids);
+    const lengths = lengthsOf({ [ids[0]!]: 100, [ids[1]!]: 100 });
+    const locations = latestOf([loc(ids[0]!, 0, "2026-01-02T00:00:00.000Z")]);
+    expect(bookReadingState(book, locations, lengths)).toBe("unread");
+    expect(bookReadingState(book, locations, lengths, new Map(), new Map([[ids[0]!, 10]]))).toBe(
+      "unread",
+    );
+  });
+
+  it("book with an opened chapter that accrued 31 s of Time read → in-progress (#240)", () => {
+    const ids = ["epub-book000111-c00", "epub-book000111-c01"];
+    const book = makeBook(ids);
+    const lengths = lengthsOf({ [ids[0]!]: 100, [ids[1]!]: 100 });
+    const locations = latestOf([loc(ids[0]!, 0, "2026-01-02T00:00:00.000Z")]);
+    expect(bookReadingState(book, locations, lengths, new Map(), new Map([[ids[0]!, 31]]))).toBe(
+      "in-progress",
+    );
+  });
+
+  it("book with one chapter finished by correction (no positions) → in-progress (#240)", () => {
+    const ids = ["epub-book000111-c00", "epub-book000111-c01"];
+    const book = makeBook(ids);
+    const record = CompletionRecordSchema.parse({
+      schemaVersion: 1,
+      target: { kind: "article", articleId: ids[0]! },
+      targetKey: `article:${ids[0]!}`,
+      finished: true,
+      source: "reader",
+      updatedAt: "2026-01-03T00:00:00.000Z",
+    });
+    expect(
+      bookReadingState(
+        book,
+        latestOf([]),
+        lengthsOf({ [ids[0]!]: 100, [ids[1]!]: 100 }),
+        new Map([[record.targetKey, record]]),
+      ),
+    ).toBe("in-progress");
   });
 
   it("book with some chapters opened, none finished → in-progress", () => {
@@ -265,9 +364,13 @@ describe("countByState (D14-24 — counts cannot disagree with membership)", () 
       "epub-book000333-c00": 100,
     });
 
+    const opened = loc("art-opened", 0, "2026-01-02T00:00:00.000Z");
+    const lingered = loc("art-lingered", 0, "2026-01-02T00:00:00.000Z");
     const counts = countByState(
       [
         { id: "art-fresh", total: 100 }, // no location → unread
+        { id: "art-opened", location: opened, total: 100 }, // offset 0, no time → unread
+        { id: "art-lingered", location: lingered, total: 100, secondsRead: 31 }, // in-progress
         { id: "art-mid", location: locations[0], total: 100 }, // in-progress
         { id: "art-done", location: locations[1], total: 100 }, // finished
       ],
@@ -277,12 +380,12 @@ describe("countByState (D14-24 — counts cannot disagree with membership)", () 
     );
 
     expect(counts).toEqual({
-      unread: 2, // 1 standalone + 1 book — the book counts ONCE
-      "in-progress": 2, // 1 standalone + 1 book
+      unread: 3, // 2 standalone + 1 book — the book counts ONCE
+      "in-progress": 3, // 2 standalone + 1 book
       finished: 2, // 1 standalone + 1 book
     });
-    // The fold's totals sum to the corpus size (3 standalone + 3 books).
-    expect(counts.unread + counts["in-progress"] + counts.finished).toBe(6);
+    // The fold's totals sum to the corpus size (5 standalone + 3 books).
+    expect(counts.unread + counts["in-progress"] + counts.finished).toBe(8);
   });
 });
 
@@ -333,5 +436,151 @@ describe("a saved position inside the notes (spec #66 S1)", () => {
     expect(articleReadingState(loc("art-a", 100, "2026-01-02T00:00:00.000Z"), 100)).toBe(
       "finished",
     );
+  });
+});
+
+describe("crossesInProgressTime (issue #242)", () => {
+  it("is true only for the step that reaches the threshold", async () => {
+    const { crossesInProgressTime, IN_PROGRESS_MINIMUM_SECONDS: min } =
+      await import("../../../src/ingestion/library/readingState");
+    expect(crossesInProgressTime(min - 1, min)).toBe(true);
+    expect(crossesInProgressTime(0, min + 20)).toBe(true);
+    expect(crossesInProgressTime(min, min + 5)).toBe(false);
+    expect(crossesInProgressTime(0, min - 1)).toBe(false);
+  });
+});
+
+// Issue #259 (CONTEXT.md "Mark unread") — the truth rows after a reading is
+// marked unread: its place is back at the opening (offset 0), its
+// completion row is unfinished and stamped markedUnreadAt, and the
+// in-progress Time read fold leaves out visits begun before the stamp. The
+// stats fold keeps every visit.
+describe("after Mark unread (issue #259)", () => {
+  const markedAt = "2026-03-01T00:00:00.000Z";
+  const marked = CompletionRecordSchema.parse({
+    schemaVersion: 1,
+    targetKey: "article:a",
+    target: { kind: "article", articleId: "a" },
+    finished: false,
+    source: "reader",
+    updatedAt: "2026-03-01T00:00:00.001Z",
+    markedUnreadAt: markedAt,
+  });
+  const session = (id: string, articleId: string, startedAt: string, activeSeconds: number) =>
+    ReadingSessionRecordSchema.parse({
+      schemaVersion: 1,
+      id,
+      articleId,
+      startedAt,
+      endedAt: startedAt,
+      startOffset: 0,
+      endOffset: 0,
+      activeSeconds,
+    });
+  const before = session("v1", "a", "2026-02-01T00:00:00.000Z", 600);
+  const known = new Set(["a", "b"]);
+  const stampOf = (id: string) => (id === "a" ? markedAt : undefined);
+
+  it("countsTowardInProgress: visits begun before the stamp do not count; at or after it they do", () => {
+    expect(countsTowardInProgress(before, markedAt)).toBe(false);
+    expect(countsTowardInProgress({ startedAt: markedAt }, markedAt)).toBe(true);
+    expect(countsTowardInProgress(before, undefined)).toBe(true);
+  });
+
+  it("10 min read before the mark, place at the opening → unread (stats keep the 10 min)", () => {
+    const seconds = inProgressSecondsByArticle([before], known, stampOf);
+    expect(seconds.get("a") ?? 0).toBe(0);
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, seconds.get("a") ?? 0)).toBe(
+      "unread",
+    );
+    // The stats fold is untouched by the stamp.
+    expect(deriveReadingStats([before], known).secondsByArticleId.get("a")).toBe(600);
+  });
+
+  it("a finished reading marked unread → unread (the stamped row is unfinished and newest)", () => {
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, 0)).toBe("unread");
+  });
+
+  it("new Time read just under the threshold after the mark → still unread", () => {
+    const after = session("v2", "a", "2026-03-02T00:00:00.000Z", IN_PROGRESS_MINIMUM_SECONDS - 1);
+    const seconds = inProgressSecondsByArticle([before, after], known, stampOf);
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, seconds.get("a")!)).toBe(
+      "unread",
+    );
+  });
+
+  it("30 s of new Time read after the mark → in-progress again", () => {
+    const after = session("v2", "a", "2026-03-02T00:00:00.000Z", IN_PROGRESS_MINIMUM_SECONDS);
+    const seconds = inProgressSecondsByArticle([before, after], known, stampOf);
+    expect(seconds.get("a")).toBe(IN_PROGRESS_MINIMUM_SECONDS);
+    expect(articleReadingState(loc("a", 0, markedAt), 100, marked, seconds.get("a")!)).toBe(
+      "in-progress",
+    );
+  });
+
+  it("moving past the opening after the mark → in-progress again", () => {
+    expect(articleReadingState(loc("a", 5, "2026-03-02T00:00:00.000Z"), 100, marked, 0)).toBe(
+      "in-progress",
+    );
+  });
+
+  it("another article's visits and orphan visits are unaffected", () => {
+    const other = session("v3", "b", "2026-02-01T00:00:00.000Z", 45);
+    const orphan = session("v4", "gone", "2026-02-01T00:00:00.000Z", 45);
+    const seconds = inProgressSecondsByArticle([before, other, orphan], known, stampOf);
+    expect(seconds.get("b")).toBe(45);
+    expect(seconds.has("gone")).toBe(false);
+  });
+
+  it("a book with every chapter marked unread → unread; new reading in any chapter → in-progress", () => {
+    const book = makeBook(["c1", "c2"]);
+    const chapterRow = (articleId: string) =>
+      CompletionRecordSchema.parse({
+        ...marked,
+        targetKey: `article:${articleId}`,
+        target: { kind: "article", articleId },
+      });
+    const completions = new Map([
+      ["article:c1", chapterRow("c1")],
+      ["article:c2", chapterRow("c2")],
+      [
+        "book:epub-book000111",
+        CompletionRecordSchema.parse({
+          schemaVersion: 1,
+          targetKey: "book:epub-book000111",
+          target: { kind: "book", bookId: "epub-book000111" },
+          finished: false,
+          source: "reader",
+          updatedAt: "2026-03-01T00:00:00.001Z",
+        }),
+      ],
+    ]);
+    const stamps = (id: string) => completions.get(`article:${id}`)?.markedUnreadAt;
+    const sessions = [
+      session("v1", "c1", "2026-02-01T00:00:00.000Z", 900),
+      session("v2", "c2", "2026-02-02T00:00:00.000Z", 900),
+    ];
+    const reset = latestOf([loc("c1", 0, markedAt), loc("c2", 0, "2026-02-28T23:59:59.999Z")]);
+    const lengths = lengthsOf({ c1: 100, c2: 100 });
+    const chapters = new Set(["c1", "c2"]);
+    expect(
+      bookReadingState(
+        book,
+        reset,
+        lengths,
+        completions,
+        inProgressSecondsByArticle(sessions, chapters, stamps),
+      ),
+    ).toBe("unread");
+    const readAgain = [...sessions, session("v3", "c2", "2026-03-03T00:00:00.000Z", 40)];
+    expect(
+      bookReadingState(
+        book,
+        reset,
+        lengths,
+        completions,
+        inProgressSecondsByArticle(readAgain, chapters, stamps),
+      ),
+    ).toBe("in-progress");
   });
 });

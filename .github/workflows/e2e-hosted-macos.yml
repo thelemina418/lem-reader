@@ -1,0 +1,65 @@
+# Hosted macOS evidence: the PR suite (`npm run test:e2e:pr`) on GitHub-hosted
+# macOS, one job per engine. Since the #3 cutover the gate runs on Linux, so
+# this is the only macOS/WebKit-on-Mac evidence. It is never a required check
+# and never runs per PR: evidence.yml calls it on the `nightly` ref, and it
+# can be dispatched on demand against any branch except main (#226).
+name: e2e-hosted-macos
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-hosted:
+    name: e2e-hosted (${{ matrix.project }})
+    if: github.ref_name != 'main'
+    runs-on: macos-15
+    # Firefox is the slowest engine: 81 and 85 min in the nightlies of
+    # 2026-12-22 and 2026-12-23, then cut off at the old 90 min limit on
+    # 2026-12-24 (run 51612143128) after its tests had passed.
+    timeout-minutes: 120
+    strategy:
+      # One red engine must not hide the others' outcomes.
+      fail-fast: false
+      matrix:
+        project: [chromium, firefox, webkit]
+    env:
+      LEM_E2E_BASE: http://localhost:15173
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install ${{ matrix.project }}
+      # Duration and flake interpretation need the runner image and load.
+      - name: Record test environment
+        run: |
+          git rev-parse HEAD
+          printf 'Runner image: %s %s\n' "$ImageOS" "$ImageVersion"
+          sw_vers
+          uname -m
+          node --version
+          npx playwright --version
+          uptime
+      - name: PR suite (${{ matrix.project }})
+        run: npm run test:e2e:pr -- --project=${{ matrix.project }} --reporter=line,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: .test-reports/functional-${{ matrix.project }}.json
+      - name: Upload Playwright results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts-hosted-${{ matrix.project }}
+          include-hidden-files: true
+          path: |
+            test-results/
+            .test-reports/functional-${{ matrix.project }}.json
+          retention-days: 7
+          if-no-files-found: ignore

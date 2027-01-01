@@ -47,9 +47,11 @@
 // Only the `Block` / `InlineRun` types cross from src (erased by tsc), so the
 // client bundle does not grow.
 import { extractTextItems, getDocumentProxy, getMeta, type StructuredTextItem } from "unpdf";
-import type { Block, InlineRun, OutlineChapter } from "../src/content/schema";
+import type { Block, InlineRun, OutlineChapter, UnplacedOutlineEntry } from "../src/content/schema";
+import type { PdfOutlineEntry } from "../src/ingestion/types";
 import { IngestionError } from "./errors";
 import { MAX_IMAGE_PIXELS, PDF_EXTRACTION_TIMEOUT_MS, PDF_MAX_PAGES } from "./limits";
+import { clampHeadingLevel, levelsFromFontTiers, type HeadingLevel } from "./pdfHeadingTiers";
 import { orderPage, type PageGeometry } from "./pdfReadingOrder";
 
 /** The pdfjs document proxy type without importing pdfjs internals — derived
@@ -578,7 +580,10 @@ export interface OutlineTarget {
   /** XYZ top y in PDF user space (y-UP), or null for Fit/no-y dests —
    * treated as "top of page". */
   destY: number | null;
-  level: 2 | 3 | 4 | 5 | 6;
+  level: HeadingLevel;
+  /** Issue #208 — the entry's depth in the outline tree (top level = 0),
+   * unclamped: the Contents review's "Chapters from: level 1 / 2 / 3". */
+  depth: number;
   /** Issue #121 — a chapter entry: top level, or a child of the one
    * top-level entry when that single entry wraps the whole document (the
    * EPUB table-of-contents rule). Deeper entries are sections, never
@@ -639,12 +644,13 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
     if (!dest || dest.length === 0) continue;
     try {
       const pageIndex = await pdf.getPageIndex(dest[0]);
-      const level = Math.max(2, Math.min(6, depth + 2)) as 2 | 3 | 4 | 5 | 6;
+      const level = clampHeadingLevel(depth + 2);
       targets.push({
         title: entry.title,
         pageIndex,
         destY: destTopY(dest),
         level,
+        depth,
         chapter: depth === chapterDepth,
       });
     } catch {
@@ -661,7 +667,7 @@ export async function outlineHeadingTargets(pdf: OutlineCapablePdf): Promise<Out
  * fontSize, the page's modal line delta). */
 interface DraftBlock {
   kind: "paragraph" | "heading" | "unsupported";
-  level?: 2 | 3 | 4 | 5 | 6;
+  level?: HeadingLevel;
   /** paragraph/heading body text (inline runs are built at emit time). */
   text?: string;
   /** unsupported diagnostics. */
@@ -695,6 +701,98 @@ const SECTION_TITLE_TEXT = /^[A-Za-z][A-Za-z0-9\s&'/,-]*$/;
  * section number followed by the title ("5.3 Metaphysics: …"). The dot
  * separates real section headings from table rows and footnote markers. */
 const NUMBERED_SECTION_TEXT = /^\d+(\.\d+)+\s+\S/;
+
+// ── Letter furniture and front matter (issue #183) ───────────────────────────
+// A book of collected letters sets each letter's date, salutation, closing
+// and signature on short lines of their own, so the standalone-line and
+// display-size heading rules promoted them into the contents. These shapes
+// are general letter conventions, not one book's: a section title never
+// opens "Dear …", is never a bare date, and a short body-size title never
+// ends in a comma.
+const MONTH =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+const ORDINAL_DAY = "\\d{1,2}(?:st|nd|rd|th)?";
+/** A line that is only a date: "January 9, 1940", "9 January 1940",
+ * "Jan. 3, 1940", "1940-01-09" (an optional trailing full stop). */
+const DATE_LINE = new RegExp(
+  `^(?:${MONTH}\\s+${ORDINAL_DAY},?\\s+\\d{4}|${ORDINAL_DAY}\\s+${MONTH},?\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2})\\.?$`,
+  "i",
+);
+/** A salutation opens with "Dear" (or "My dear"), comma or not. */
+const SALUTATION = /^(?:my\s+)?dear\b/i;
+
+/** A letter's date, salutation or closing ("Yours fraternally,") — judged
+ * on short body-size lines. At display size only the date and salutation
+ * shapes count (settleHeadings). */
+function isLetterFurniture(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.endsWith(",") || SALUTATION.test(trimmed) || DATE_LINE.test(trimmed);
+}
+
+/** A bare section numeral: roman I–XXXIX (either case) or a short arabic
+ * number, with an optional full stop. Never a heading on its own. */
+const BARE_NUMERAL =
+  /^(?:(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})|(?=[IVX])X{0,3}(?:IX|IV|V?I{0,3})|\d{1,3})\.?$/;
+
+/** A line that stops on a word a title cannot end with — the lead-in to a
+ * quotation ("You say that"). Applied to body-size lines only. */
+const DANGLING_END =
+  /\b(?:a|an|the|and|or|but|nor|of|to|in|on|at|by|for|with|from|that|which|who|as|than|if|because|is|are|was|were)$/i;
+
+/** Bookmark titles and block text compared ignoring case, punctuation and
+ * quote styles. */
+function normalizeTitle(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLocaleLowerCase("und")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** Where an outline entry landed, as a draft index: null when its
+ * destination landed on no block, -1 when its block was dropped since. */
+type Landing = number | null;
+
+const isLiveLanding = (landing: Landing): landing is number => landing !== null && landing >= 0;
+
+/**
+ * Issue #187 — correct early outline landings forward to the printed heading.
+ * LaTeX/hyperref `\chapter*` + `\addcontentsline` PDFs commonly point each
+ * bookmark at the PREVIOUS anchor (a footnote, the last section, the
+ * contents page, the previous chapter's opening), so a chapter would start
+ * before its heading — often pages before it. When an entry's landing block
+ * does not read as its title, the first heading or paragraph after the
+ * landing that does is taken instead. The search stops before the block
+ * where the next entry landed (the end of the document for the last one), so
+ * a correction only ever moves a start later, within the span the
+ * destination alone gave it, and entries keep their outline order. An entry
+ * that landed on no block searches from the start of its destination page.
+ * Without an exact title match the positional landing stands (ADR 0016).
+ */
+function correctedLandings(
+  targets: readonly OutlineTarget[],
+  positional: readonly Landing[],
+  drafts: readonly DraftBlock[],
+): Landing[] {
+  const titleOf = (i: number) => normalizeTitle(drafts[i]?.text ?? "");
+  return targets.map((target, t) => {
+    const landing = positional[t] ?? null;
+    const title = normalizeTitle(target.title);
+    // A title with no letters ("1", "IV") is no evidence: bare numerals are
+    // too common in running text to identify a heading.
+    if (!/\p{L}/u.test(title)) return landing;
+    if (landing !== null && (!isLiveLanding(landing) || titleOf(landing) === title)) return landing;
+    const start =
+      landing === null ? drafts.findIndex((d) => d.pageIndex >= target.pageIndex) : landing + 1;
+    if (start < 0) return landing;
+    const end = positional.slice(t + 1).find(isLiveLanding) ?? drafts.length;
+    for (let i = start; i < end; i += 1) {
+      const kind = drafts[i]!.kind;
+      if ((kind === "paragraph" || kind === "heading") && titleOf(i) === title) return i;
+    }
+    return landing;
+  });
+}
 
 /** Assemble ONE page into ordered draft blocks, region by region in reading
  * order (ADR 0016 — `orderPage`). A page with one region is read top to
@@ -1116,6 +1214,178 @@ function assembleRegion(
   return { drafts, firstIndented, usesIndents };
 }
 
+// ── Heading settling (issue #183) ─────────────────────────────────────────────
+interface SettleContext {
+  bodyFontSize: number;
+  /** Headings the outline vouched for — never demoted or joined away. */
+  outlineCoerced: ReadonlySet<DraftBlock>;
+  /** The bookmarks' titles, in outline order ([] when there is no outline). */
+  outlineTitles: readonly string[];
+  /** Records each draft joined into a neighbour (removed → kept). */
+  mergedInto: Map<DraftBlock, DraftBlock>;
+}
+
+/** A paragraph of at least this many words, at body size, is running prose:
+ * its page is part of the work, not a title page or contents list. */
+const FRONT_MATTER_PROSE_WORDS = 30;
+/** Dot leaders between a contents entry and its page number. */
+const DOT_LEADER = /(?:\.\s?){4,}/;
+
+/** Lines of one display title sit at most this × their font size apart,
+ * baseline to baseline (title leading runs 1.1–1.4; a second title at the
+ * same size sits further off). */
+const TITLE_LINE_STEP_RATIO = 1.5;
+
+/** Where a draft ended up after the settling pass joined it away. */
+function followMerges(draft: DraftBlock, mergedInto: ReadonlyMap<DraftBlock, DraftBlock>) {
+  let current = draft;
+  for (let next = mergedInto.get(current); next; next = mergedInto.get(current)) current = next;
+  return current;
+}
+
+/** Settle the heading rules' output with what only the neighbours show
+ * (issue #183). In order:
+ * 1. A display title broken over lines is one heading: the standalone-
+ *    line rule cuts a title's first line off as its own group, and the
+ *    size rule then makes each part a heading. A date or salutation set
+ *    large is then demoted.
+ * 2. A bare numeral is never a heading on its own: set just above a title
+ *    it joins the title ("IV The Theory of Blocs"); otherwise it is body
+ *    text, kept where it stands.
+ * 3. A short body-size line that closes a letter is a signature, not a
+ *    section title: it follows the closing ("Yours fraternally,"), or
+ *    introduces nothing — the next block is a larger heading, or nothing.
+ * 4. Front matter: when the PDF has an outline and its first bookmark's
+ *    title is set as a heading, the title page and contents before it are
+ *    not part of the work's structure. The title, not the bookmark's page,
+ *    says where the work starts — some producers' bookmarks point a page or
+ *    two off.
+ * Every demoted line stays in the body as a paragraph: nothing is dropped. */
+function settleHeadings(drafts: DraftBlock[], ctx: SettleContext): DraftBlock[] {
+  const isDisplay = (d: DraftBlock): boolean =>
+    d.fontSize >= ctx.bodyFontSize * PDF_THRESHOLDS.headingFontRatio;
+  const free = (d: DraftBlock): boolean => d.kind === "heading" && !ctx.outlineCoerced.has(d);
+  const isRunningProse = (d: DraftBlock): boolean => {
+    const text = d.text ?? "";
+    const words = text.split(/\s+/).filter((word) => /\p{L}/u.test(word)).length;
+    return (
+      words >= FRONT_MATTER_PROSE_WORDS &&
+      !DOT_LEADER.test(text) &&
+      d.fontSize >= ctx.bodyFontSize * 0.95 &&
+      !isDisplay(d)
+    );
+  };
+  const demote = (d: DraftBlock): void => {
+    d.kind = "paragraph";
+    delete d.level;
+  };
+
+  // 1 — rejoin a broken display title: consecutive display-size headings
+  // on one page, at one size, whose baselines sit within one title line
+  // step of each other. A change of size is a new heading (a part title
+  // over a chapter title, a title over its byline). The joined heading
+  // keeps the first line's place; the step is measured from the last line
+  // joined so far.
+  let out: DraftBlock[] = [];
+  let tail: { baseline: number } | null = null;
+  for (const draft of drafts) {
+    const prev = out[out.length - 1];
+    const baseline = draft.topY - draft.fontSize;
+    const step = tail === null ? 0 : tail.baseline - baseline;
+    const joins =
+      prev !== undefined &&
+      tail !== null &&
+      prev.kind === "heading" &&
+      draft.kind === "heading" &&
+      !ctx.outlineCoerced.has(draft) &&
+      isDisplay(prev) &&
+      prev.fontSize === draft.fontSize &&
+      prev.pageIndex === draft.pageIndex &&
+      !draft.pageTop &&
+      step > 0 &&
+      step <= TITLE_LINE_STEP_RATIO * draft.fontSize;
+    if (joins) {
+      prev.text = joinLines(prev.text ?? "", draft.text ?? "");
+      ctx.mergedInto.set(draft, prev);
+    } else {
+      out.push(draft);
+    }
+    tail = { baseline };
+  }
+
+  // A date or salutation set at display size is still letter furniture —
+  // judged on the rejoined title. A trailing comma is not judged here: at
+  // display size it is far more often a broken title's line ("SCHOOL,")
+  // than a closing, which letters set at body size.
+  for (const draft of out) {
+    const text = (draft.text ?? "").trim();
+    if (free(draft) && (DATE_LINE.test(text) || SALUTATION.test(text))) demote(draft);
+  }
+
+  // 2 — bare numerals. The joined heading is the title's draft, so a
+  // bookmark landing on the title stays on it.
+  drafts = out;
+  out = [];
+  for (const [i, draft] of drafts.entries()) {
+    const text = (draft.text ?? "").trim();
+    const numeral =
+      draft.kind !== "unsupported" &&
+      !ctx.outlineCoerced.has(draft) &&
+      (draft.kind === "heading" || draft.standalone === true || draft.pageTop === true) &&
+      BARE_NUMERAL.test(text);
+    if (!numeral) {
+      out.push(draft);
+      continue;
+    }
+    const next = drafts[i + 1];
+    if (next && next.kind === "heading" && next.pageIndex === draft.pageIndex) {
+      next.text = `${text} ${(next.text ?? "").trim()}`;
+      ctx.mergedInto.set(draft, next);
+      continue;
+    }
+    if (draft.kind === "heading") demote(draft);
+    out.push(draft);
+  }
+
+  // 3 — signatures.
+  for (const [i, draft] of out.entries()) {
+    if (!free(draft) || isDisplay(draft)) continue;
+    const prev = out[i - 1];
+    const next = out[i + 1];
+    const afterClosing =
+      prev !== undefined &&
+      prev.kind === "paragraph" &&
+      prev.standalone === true &&
+      (prev.text ?? "").trim().endsWith(",");
+    const introducesNothing =
+      next === undefined || (next.kind === "heading" && next.fontSize > draft.fontSize);
+    if (afterClosing || introducesNothing) demote(draft);
+  }
+
+  // 4 — front matter: the opening run of pages without running prose (a
+  // title page, a colophon, a contents list), ending at the first bookmarked
+  // title. The first page of running prose ends the front matter, so a
+  // preface or introduction keeps its headings. A heading in the front
+  // matter that a bookmark names stays too; one the outline coerced for its
+  // size alone, at a bookmark that points a page off, does not.
+  const titles = new Set(ctx.outlineTitles.map(normalizeTitle));
+  const firstTitle = ctx.outlineTitles[0] === undefined ? "" : normalizeTitle(ctx.outlineTitles[0]);
+  if (/\p{L}/u.test(firstTitle)) {
+    const start = out.findIndex(
+      (d) => d.kind === "heading" && normalizeTitle(d.text ?? "") === firstTitle,
+    );
+    const prose = out.findIndex((d) => d.kind === "paragraph" && isRunningProse(d));
+    const firstProsePage = prose === -1 ? Infinity : out[prose]!.pageIndex;
+    for (const draft of out.slice(0, Math.max(start, 0))) {
+      if (draft.pageIndex >= firstProsePage) break;
+      if (draft.kind === "heading" && !titles.has(normalizeTitle(draft.text ?? ""))) {
+        demote(draft);
+      }
+    }
+  }
+  return out;
+}
+
 // ── Title sanity (D11-07 helper half) ─────────────────────────────────────────
 /** Producer-garbage Info-title patterns (RESEARCH Example 2; A1 — corpus-
  * verified during calibration). Matches run against the TRIMMED title. */
@@ -1165,6 +1435,21 @@ export interface PdfToBlocksResult {
    * outline order: the block index (into `blocks`) and the outline's title.
    * [] when the PDF has no outline or no chapter entry landed. */
   outlineChapters: OutlineChapter[];
+  /** Issue #208 — every outline entry that landed on a block, at every
+   * depth, in outline order: the evidence a PDF added as a book is divided
+   * by (Contents review). [] without an outline. Never stored on the
+   * article: it rides the ingest response only. */
+  outlineEntries: PdfOutlineEntry[];
+  /** Issue #191 — every outline entry (any depth, outline order) that
+   * landed on no block, or whose block was dropped since: its title and
+   * depth. The orchestrator stores it as
+   * ingest evidence. [] when every entry landed or there is no outline. */
+  unplacedOutlineEntries: UnplacedOutlineEntry[];
+  /** Issue #208 — the 1-based page each block came from (one per block),
+   * so a chapter of a PDF book keeps the reading-order flags of its own
+   * pages. Since issue #234 the orchestrator also stores it as ingest
+   * evidence (`ingestionMeta.blockPages`, ADR 0027). */
+  blockPages: number[];
 }
 
 /**
@@ -1269,15 +1554,20 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
     // identify the original first text block, even after another bookmark
     // has matched it; duplicates must not redirect to neighboring prose.
     const coerced = new Set<DraftBlock>();
-    // Issue #121 — where each chapter entry landed. A destination is position
-    // evidence: the chapter starts there whether or not the block is
-    // corroborated as a heading below.
-    const chapterLandings: { draft: DraftBlock; title: string }[] = [];
+    // Where each entry's destination landed, one per target in outline order
+    // (null when it landed on no block). A destination is position evidence:
+    // the chapter (#121) or entry (#208) starts there whether or not the
+    // block is corroborated as a heading below — unless the printed title
+    // shows the destination is early (#187, `correctedLandings`).
+    const positionalLandings: (DraftBlock | null)[] = [];
     for (const target of outlineTargets) {
       const candidates = drafts.filter(
         (d) => (d.kind === "paragraph" || d.kind === "heading") && d.pageIndex === target.pageIndex,
       );
-      if (candidates.length === 0) continue;
+      if (candidates.length === 0) {
+        positionalLandings.push(null);
+        continue;
+      }
       let chosen: DraftBlock | null = null;
       if (target.destY === null) {
         chosen = candidates[0] ?? null; // Fit-style dest → top of page
@@ -1299,19 +1589,10 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
           chosen = candidates[0] ?? null; // dest at/above page content
         }
       }
-      if (target.chapter && chosen !== null) {
-        // The cap is the schema's; a real outline title is far shorter.
-        chapterLandings.push({ draft: chosen, title: target.title.trim().slice(0, 1000) });
-      }
+      positionalLandings.push(chosen);
       // Resolve geometry against the original candidates, including already
       // matched blocks. Duplicate bookmarks must not drift into later prose.
       // A destination is location evidence, not evidence of heading semantics.
-      const normalizeTitle = (text: string): string =>
-        text
-          .normalize("NFKC")
-          .toLocaleLowerCase("und")
-          .replace(/[^\p{L}\p{N}]+/gu, " ")
-          .trim();
       const title = normalizeTitle(target.title);
       const meaningfulAgreement =
         /\p{L}/u.test(title) && title === normalizeTitle(chosen?.text ?? "");
@@ -1324,8 +1605,14 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       }
     }
 
+    // Headings the outline vouched for; the #183 settling pass below never
+    // second-guesses them.
+    const outlineCoerced = new Set(coerced);
+
     // Independent display-size evidence also works without bookmarks.
     // Length is not a semantic veto: a genuine long heading stays a heading.
+    // (Letter furniture set large is settled after broken titles rejoin —
+    // settleHeadings, #183.)
     for (const draft of drafts) {
       if (draft.kind !== "paragraph" || coerced.has(draft)) continue;
       const words = (draft.text ?? "").trim().split(/\s+/).filter(Boolean).length;
@@ -1357,6 +1644,10 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
         words > 0 &&
         words <= PDF_THRESHOLDS.sectionTitleMaxWords &&
         SECTION_TITLE_TEXT.test(text) &&
+        // #183 — a letter's date, salutation or closing, or a sentence
+        // fragment leading into a quotation, is a short standalone line too.
+        !isLetterFurniture(text) &&
+        !DANGLING_END.test(text) &&
         draft.fontSize >= bodyFontSize * 0.95 &&
         draft.fontSize < bodyFontSize * PDF_THRESHOLDS.headingFontRatio
       ) {
@@ -1394,6 +1685,30 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       }
     }
 
+    const mergedInto = new Map<DraftBlock, DraftBlock>();
+    drafts = settleHeadings(drafts, {
+      bodyFontSize,
+      outlineCoerced,
+      outlineTitles: outlineTargets.map((target) => target.title),
+      mergedInto,
+    });
+
+    // Issue #190 — the level of every heading the outline did not level,
+    // from its font tier (the size rules above set them all at h2). The
+    // outline's headings take part in the tiering, so the levels agree
+    // with the outline's; they keep their own.
+    const headingDrafts = drafts.filter((d) => d.kind === "heading");
+    const tierLevels = levelsFromFontTiers(
+      headingDrafts.map((d) =>
+        outlineCoerced.has(d) && d.level !== undefined
+          ? { fontSize: d.fontSize, pageIndex: d.pageIndex, outlineLevel: d.level }
+          : { fontSize: d.fontSize, pageIndex: d.pageIndex },
+      ),
+    );
+    headingDrafts.forEach((draft, i) => {
+      if (!outlineCoerced.has(draft)) draft.level = tierLevels[i];
+    });
+
     const blocks: Block[] = drafts.map((draft): Block => {
       if (draft.kind === "heading") {
         return {
@@ -1412,15 +1727,45 @@ export async function pdfToBlocks(pdfBytes: Uint8Array): Promise<PdfToBlocksResu
       return { kind: "paragraph", content: [{ text: draft.text ?? "", marks: [] }] };
     });
 
-    // Drafts map to blocks one to one, so a draft's index is its block's.
-    const outlineChapters = chapterLandings.map(({ draft, title }) => ({
-      blockIndex: drafts.indexOf(draft),
-      title,
+    // Drafts map to blocks one to one, so a draft's index is its block's. A
+    // landing on a line the settling pass joined into its neighbour follows
+    // the line into the joined heading.
+    const landings = correctedLandings(
+      outlineTargets,
+      positionalLandings.map((draft) =>
+        draft === null ? null : drafts.indexOf(followMerges(draft, mergedInto)),
+      ),
+      drafts,
+    );
+    // The cap is the schema's; a real outline title is far shorter.
+    const landed = outlineTargets.map((target, i) => ({
+      target,
+      blockIndex: landings[i] ?? null,
+      title: target.title.trim().slice(0, 1000),
     }));
+    // Only a live landing places an entry. One that landed on no block, or
+    // whose line no block holds any more (-1), offers no chapter start in
+    // Contents or Contents review; it is recorded in unplacedOutlineEntries
+    // below instead (#191), so the same entry is never both placed and not.
+    const outlineChapters = landed.flatMap(({ target, blockIndex, title }) =>
+      target.chapter && isLiveLanding(blockIndex) ? [{ blockIndex, title }] : [],
+    );
+    const outlineEntries = landed.flatMap(({ target, blockIndex, title }) =>
+      isLiveLanding(blockIndex) ? [{ blockIndex, title, depth: target.depth }] : [],
+    );
+    // Issue #191 — the complement of outlineEntries: an entry that found no
+    // block is recorded, never dropped without trace (Honesty).
+    const unplacedOutlineEntries = landed.flatMap(({ target, blockIndex, title }) =>
+      isLiveLanding(blockIndex) ? [] : [{ title, depth: target.depth }],
+    );
+    const blockPages = drafts.map((draft) => draft.pageIndex + 1);
 
     return {
       blocks,
       outlineChapters,
+      outlineEntries,
+      unplacedOutlineEntries,
+      blockPages,
       footnotes: [], // PDF footnotes are body text in Phase 11 (Pattern 1)
       lang: "en", // English-only corpus per Pitfall 5 scope note
       provenancePartial:

@@ -16,10 +16,11 @@ import {
   turnToPage,
   wipeDatabase,
 } from "./annotations/_fixtures";
-import { clearAllRows } from "./readaloud/_harness";
+import { clearAllRows, pressReadAloudEntry } from "./readaloud/_harness";
 import { installFakeSpeech } from "./readaloud/_speech";
 import { FOLLOW_LABELS } from "../../src/reader/ReadAloudBar";
 import { bundledFixtures } from "../../src/fixtures";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIXTURE = "embed-case";
 const ARTICLE = bundledFixtures.find((a) => a.id === FIXTURE)!;
@@ -33,8 +34,8 @@ const LONG_POST_PARAGRAPHS = (() => {
 })();
 
 async function ensureMode(page: Page, mode: "paginated" | "scrolling"): Promise<void> {
-  const label = await modeToggle(page).getAttribute("aria-label");
-  if (!label?.endsWith(mode)) await switchMode(page);
+  const pressed = await modeToggle(page).getAttribute("aria-pressed");
+  if (pressed !== String(mode === "paginated")) await switchMode(page);
 }
 
 /** The live reading surface's card with this group name (never the hidden
@@ -101,12 +102,10 @@ test.describe("post cards (spec #81, issue #84)", () => {
     await expect(mark).toHaveText("the same ten-minute film");
 
     await drawerTrigger(page).click();
-    await expect(page.locator("dialog.annotations-drawer")).toContainText(
-      "the same ten-minute film",
-    );
+    await expect(page.locator(".hn-panel")).toContainText("the same ten-minute film");
 
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.getByText("the same ten-minute film").first()).toBeVisible();
   });
 
@@ -215,14 +214,13 @@ test.describe("post cards (spec #81, issue #84)", () => {
   }) => {
     await installFakeSpeech(page, "word");
     await page.goto(`${BASE}/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await clearAllRows(page);
     await page.goto(`${BASE}/#/article/${FIXTURE}`);
     const bar = page.locator(".readaloud-bar");
-    await expect(bar).toBeVisible();
-    await bar.getByRole("button", { name: "Read aloud" }).click();
+    await pressReadAloudEntry(page);
     await expect(bar.getByText(FOLLOW_LABELS.word)).toBeVisible({ timeout: 10_000 });
 
     // Drain utterances from the top until the paragraph after the card.

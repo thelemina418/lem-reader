@@ -41,9 +41,9 @@ export function giantProseArticle() {
   });
 }
 
-/** The giant-ATOMIC variant (issue #233's honest-failure control): a code
- * block past the window capacity has no intra-block split semantic, so the
- * article keeps the legacy path and its explicit typed fallback. */
+/** A multi-line code block past the window capacity. Since issue #214 a
+ * code block splits between source lines, so this work is admitted to
+ * intra-block continuations like giant prose. */
 export function giantCodeArticle() {
   return ArticleSchema.parse({
     id: "giant-code-work",
@@ -63,6 +63,40 @@ export function giantCodeArticle() {
           (_, n) => `const value${n} = compute(${n}); // a steady line of source`,
         ).join("\n"),
         lang: "js",
+      },
+      { kind: "paragraph", content: [{ text: "A calm closing passage.", marks: [] }] },
+    ],
+  });
+}
+
+/** The giant-ATOMIC variant (issue #233's honest-failure control): a figure
+ * whose caption runs past the window capacity has no intra-block split
+ * semantic, so the article keeps the legacy path and its explicit typed
+ * fallback. (Issue #214 made code splittable, so a figure carries this.) */
+export function giantAtomicArticle() {
+  return ArticleSchema.parse({
+    id: "giant-atomic-work",
+    revision: 1,
+    lang: "en",
+    provenance: {
+      title: "The enormous caption",
+      retrievedAt: "2026-01-01T00:00:00Z",
+      originalHtmlHash: "synthetic-giant-atomic-work-v1",
+    },
+    blocks: [
+      { kind: "heading", level: 2, content: [{ text: "Plate", marks: [] }] },
+      {
+        kind: "figure",
+        alt: "A plate that could not be kept",
+        caption: [
+          {
+            text: Array.from(
+              { length: 300 },
+              (_, n) => `Caption sentence ${n} describes the plate at steady length.`,
+            ).join(" "),
+            marks: [],
+          },
+        ],
       },
       { kind: "paragraph", content: [{ text: "A calm closing passage.", marks: [] }] },
     ],

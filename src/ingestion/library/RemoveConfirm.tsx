@@ -198,15 +198,15 @@ export function RemoveConfirm({
           <p>Remove this article? Your highlights and notes for it will also be removed.</p>
           {affectedCollectionNames.length > 0 && (
             <div className="library-remove-affected">
-              <p>It appears in these collections:</p>
+              <p>It appears in these lists:</p>
               <ul>
                 {affectedCollectionNames.map((name, index) => (
                   <li key={`${name}-${index}`}>{name}</li>
                 ))}
               </ul>
               <p>
-                Entries that point at this article or one of its chapters will be removed. The
-                collections themselves stay.
+                Entries that point at this article or one of its chapters will be removed. The lists
+                themselves stay.
               </p>
             </div>
           )}
@@ -221,8 +221,8 @@ export function RemoveConfirm({
           {writeError && <p>Couldn't remove this article. Try again.</p>}
           {!writeError && collectionsCheckFailed && (
             <p>
-              Couldn&apos;t check your collections. If you confirm, entries that point at this
-              article or its chapters will still be removed.
+              Couldn&apos;t check your lists. If you confirm, entries that point at this article or
+              its chapters will still be removed.
             </p>
           )}
         </StatusRegion>

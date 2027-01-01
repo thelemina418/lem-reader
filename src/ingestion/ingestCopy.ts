@@ -11,7 +11,7 @@
 // Plan 16-03 deleted the original three-form control along with its
 // LibraryView mount; AddDialog (Plan 16-02 Task 2) is the sole consumer
 // of this pair — no fork.
-import type { IngestionFailureReason } from "./types";
+import { PDF_MAX_BYTES, type IngestionFailureReason } from "./types";
 
 /**
  * mapReasonToCopy — D7-04 honest-failure copy mapping. Every
@@ -132,6 +132,15 @@ function retryWait(seconds: number | undefined): string {
 }
 
 /**
+ * STORAGE_SAVE_FAILED_COPY — issue #250: the browser's storage refused a
+ * library save. Error copy, not a refusal: it names the app's own failure,
+ * says nothing was added, and gives a next step other than trying again.
+ * Every surface that adds to the library shows this one sentence pair.
+ */
+export const STORAGE_SAVE_FAILED_COPY =
+  "Keepbook couldn't save this in this browser's storage, so nothing was added. Freeing up space or using another browser may help.";
+
+/**
  * mapFeedReasonToCopy — the Discover surface's feed-aware copy mapping
  * (issue #121). Delegates EVERY cataloged reason to mapReasonToCopy except
  * the ones whose shipped phrases assume an article page or an add:
@@ -157,6 +166,45 @@ export function mapFeedReasonToCopy(
     default:
       return mapReasonToCopy(reason);
   }
+}
+
+const MB = 1024 * 1024;
+
+/**
+ * pdfTooLargeDetail — issue #235 (ADR 0028): the detail line every PDF
+ * byte-cap check gives with `pdf-too-large`, in the shape of the page cap's
+ * ("This PDF has N pages; the limit is 1500."). Sizes round to whole MB; a
+ * size that would round to the limit shows one decimal (never below the
+ * limit + 0.1), so an over-cap file never reads as "100 MB; the limit is 100 MB".
+ */
+export function pdfTooLargeDetail(byteLength: number): string {
+  return `This PDF is ${pdfSizeMb(byteLength)}; the limit is ${pdfSizeMb(PDF_MAX_BYTES)}.`;
+}
+
+/** A PDF's size for reader copy, by the pdfTooLargeDetail rounding rule. */
+export function pdfSizeMb(byteLength: number): string {
+  const limit = Math.round(PDF_MAX_BYTES / MB);
+  const whole = Math.round(byteLength / MB);
+  const size =
+    whole === limit && byteLength > PDF_MAX_BYTES
+      ? Math.max(Math.round((byteLength / MB) * 10) / 10, limit + 0.1).toFixed(1)
+      : String(whole);
+  return `${size} MB`;
+}
+
+/** The `pdf-too-large` refusal copy followed by its size detail. */
+export function pdfTooLargeCopy(byteLength: number): string {
+  return `${mapReasonToCopy("pdf-too-large")} ${pdfTooLargeDetail(byteLength)}`;
+}
+
+/** A refusal's copy, followed by its detail line when it carries one. */
+export function ingestionRefusalCopy(refusal: {
+  reason: IngestionFailureReason;
+  detail?: string;
+  retryAfterSeconds?: number | undefined;
+}): string {
+  const copy = mapReasonToCopy(refusal.reason, refusal.retryAfterSeconds);
+  return refusal.detail !== undefined ? `${copy} ${refusal.detail}` : copy;
 }
 
 /**

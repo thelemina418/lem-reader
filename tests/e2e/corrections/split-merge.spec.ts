@@ -88,10 +88,10 @@ async function caretAfter(page: Page, text: string, characters: number) {
 async function readsInBothModes(page: Page, check: () => Promise<void>) {
   await page.keyboard.press("c");
   await expect(view(page)).toBeHidden();
-  await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+  await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
   await check();
   await switchMode(page);
-  await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+  await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
   await check();
 }
 

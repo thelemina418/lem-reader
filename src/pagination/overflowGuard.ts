@@ -52,7 +52,12 @@ import {
   graphemeClusters,
 } from "../content/normalizeText";
 import type { LineBox, PageFragment, SourceCursor } from "./types";
-import { blockSliceBoundary, classifyBlock, footnoteBodyBlock } from "./splitBlock";
+import {
+  blockSliceBoundary,
+  classifyBlock,
+  footnoteBodyBlock,
+  snapCodeLineStart,
+} from "./splitBlock";
 import { applyLineWidowOrphan, SPLIT_WIDOW_LINES } from "./widowRules";
 import { blockNormalizedText, charOffsetToGrapheme, readLineBoxes } from "./lineBoxes";
 
@@ -277,7 +282,13 @@ export function refragmentOverflowingPage(opts: RefragmentOptions): PageFragment
   // The live line walk can land inside an atomic descendant of a list or
   // quotation. Its start is an earlier (therefore fitting) legal boundary;
   // never repeat the whole child on both sides of a repair.
-  const blockLevelSplit = blockSliceBoundary(offendingBlock, candidateSplit, opts.article.lang);
+  // Issue #214 — a code line box may address the previous line's newline;
+  // snap it to the line it opens before rounding to a legal source-line cut.
+  const blockLevelSplit = blockSliceBoundary(
+    offendingBlock,
+    snapCodeLineStart(offendingBlock, candidateSplit, opts.article.lang),
+    opts.article.lang,
+  );
   const clampedSplit = blockLevelSplit - offendingEntry.startGrapheme;
 
   // Defensive (Rule 1 — empty-slice guard): if the chosen split lands at the

@@ -37,8 +37,10 @@
 //      tripwire could never see it.
 // The giant-article test synthesizes a deterministic ~170k-char article
 // (no network, no fixture bloat) and runs the full reader flow with a
-// 250ms longtask budget (observed post-fix dev max: ~141ms; the regression
-// class this guards against produces 6,000-12,000ms tasks — 25-50× budget).
+// 300ms longtask budget. The regression class this guards against produces
+// 6,000-12,000ms tasks, 20-40x that. It was 250ms until #284: healthy CI runs
+// measured 228-248ms and one failed at 253/261ms with no reader change. At
+// 300ms it no longer catches a small slip like #303's (237-291ms).
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
 
@@ -46,8 +48,8 @@ const FIXTURE = "essay-long-form";
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 const LONGTASK_BUDGET_MS = 150;
 
-/** Giant-flow budget: observed dev max ~141ms post-fix; regression class is 6-12s. */
-const GIANT_LONGTASK_BUDGET_MS = 250;
+/** Giant-flow budget: healthy CI max 228-261ms (#284); regression class is 6-12s. */
+const GIANT_LONGTASK_BUDGET_MS = 300;
 
 // Wall-clock budgets: `npm run test:e2e` / `test:e2e:pr` run @timing tests in
 // a one-worker pass after the parallel pass, so other workers cannot eat the
@@ -177,7 +179,7 @@ test.describe("longtask smoke — time-sliced measurement pass (260820-beo)", TI
     expect(pageErrors, "no uncaught errors during cold + warm passes").toEqual([]);
   });
 
-  test("giant-article open/scroll/mode-switch/turn flow produces no longtask over 250ms (260820 freeze class)", async ({
+  test("giant-article open/scroll/mode-switch/turn flow produces no longtask over 300ms (260820 freeze class)", async ({
     page,
   }) => {
     // The full reader flow on a ~170k-char / ~570-block article needs more

@@ -82,6 +82,51 @@ const TOC_ARTICLE: CanonicalArticle = ArticleSchema.parse({
   ],
 });
 
+// Issue #189 — an article (not a book) with its author's own chapters, from
+// a PDF outline: a foreword before the first chapter, a chapter whose
+// printed heading reads as its outline title (the row stands for it), and a
+// chapter that opens on prose (the row starts there).
+const WORK_CHAPTERS_ARTICLE: CanonicalArticle = ArticleSchema.parse({
+  id: "toc-work-chapters",
+  revision: 1,
+  lang: "en",
+  provenance: {
+    sourceUrl: "https://example.org/toc-work-chapters.pdf",
+    title: "Work Chapters Demo",
+    retrievedAt: "2026-12-16T00:00:00.000Z",
+    originalHtmlHash: `sha256:${"0".repeat(64)}`,
+  },
+  blocks: [
+    heading(2, "Foreword"), // 0
+    filler(1),
+    filler(2),
+    heading(2, "Chapter One: The Weir"), // 3
+    filler(3),
+    filler(4),
+    filler(5),
+    heading(3, "Downstream"), // 7
+    filler(6),
+    filler(7),
+    para("Chapter two opens on prose, with no printed heading of its own."), // 10
+    filler(8),
+    filler(9),
+    filler(10),
+    heading(3, "Platforms"), // 14
+    filler(11),
+    filler(12),
+  ],
+  ingestionMeta: {
+    source: "pdf",
+    originalHtmlHash: `sha256:${"0".repeat(64)}`,
+    extractionConfidence: "high",
+    extractionWarnings: [],
+    outlineChapters: [
+      { blockIndex: 3, title: "Chapter One. The weir" },
+      { blockIndex: 10, title: "Night Trains" },
+    ],
+  },
+});
+
 // A headingless article (D18-13): the trigger never plays peekaboo — the
 // panel opens with the Top entry + the honest note.
 const HEADINGLESS_ARTICLE = makeArticle({
@@ -102,6 +147,7 @@ test.beforeEach(async ({ page }) => {
     articles: [
       TOC_ARTICLE as unknown as Record<string, unknown>,
       HEADINGLESS_ARTICLE as unknown as Record<string, unknown>,
+      WORK_CHAPTERS_ARTICLE as unknown as Record<string, unknown>,
     ],
   });
 });
@@ -217,7 +263,7 @@ async function expectFocusOnTrigger(page: Page): Promise<void> {
  *  test that positions the page before it lands would capture a stale
  *  offset). */
 async function toggleMode(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /Reading mode:/ }).click();
+  await page.getByRole("button", { name: "Paginated reading" }).click();
   await page.waitForFunction(
     () =>
       !!document.querySelector(
@@ -623,7 +669,8 @@ test.describe("TOC navigation (18-04 — corpus extension)", () => {
     await expect(tocTrigger(page)).toHaveAttribute("aria-expanded", "false");
     await openToc(page);
     const nav = page.getByRole("navigation", { name: "Table of contents" });
-    await expect(nav.getByRole("link", { name: "Top of article" })).toBeVisible();
+    // Issue #181: a chapter's Top entry names the chapter it stays inside.
+    await expect(nav.getByRole("link", { name: "Top of chapter" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Moorings" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "The ferry at dawn" })).toBeVisible();
 
@@ -683,7 +730,8 @@ test.describe("TOC navigation (18-04 — corpus extension)", () => {
     // Scroll down past "Beta section": the current entry FOLLOWS the spy
     // (the panel stays open — the rail is a persistent companion at this
     // viewport, so the change is observable live). Block-start alignment
-    // puts the heading ABOVE the 48px sentinel the spy measures against.
+    // lands the heading on the reading line, inside the sentinel band the
+    // spy measures against (issue #215).
     const beta = articleHeading(page, "Beta section");
     await beta.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await expect.poll(currentEntryText, { timeout: 3_000 }).toContain("Beta section");
@@ -921,5 +969,276 @@ test.describe("TOC reopen-restore aria-current (headingless-page regression)", (
         { timeout: 3_000 },
       )
       .toContain("Gamma section");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Outside dismissal (the reader-menu consolidation, PR a): the panel is a
+// dropdown at every width, not a persistent rail. A pointerdown outside it
+// closes it; on the page that gesture ONLY closes (no page turn, no
+// selection), while in the header band it closes AND reaches its control.
+// ═══════════════════════════════════════════════════════════════════════════
+
+test.describe("TOC outside dismissal (every width)", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  test("a click on the page closes the panel and does nothing else — no page turn", async ({
+    page,
+  }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+    const pageBefore = await page.locator(".page-indicator").textContent();
+
+    await openToc(page);
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+    await expect(tocTrigger(page)).toHaveAttribute("aria-expanded", "false");
+    expect(await page.locator(".page-indicator").textContent()).toBe(pageBefore);
+
+    // The NEXT click is ordinary again: it turns the page.
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator(".page-indicator")).not.toHaveText(pageBefore ?? "");
+  });
+
+  test("a drag across the text that closes the panel starts no selection", async ({ page }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await toggleMode(page); // paginated → scrolling: a plain text column
+    await openToc(page);
+
+    const para = articleHeading(page, "Alpha section");
+    const box = await para.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + 4, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width - 4, box!.y + box!.height / 2, { steps: 8 });
+    await page.mouse.up();
+
+    await expect(page.locator(".toc-panel")).toBeHidden();
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+    await expect(page.locator(".selection-toolbar")).toHaveCount(0);
+  });
+
+  test("a click on another header tool closes the panel and opens that tool", async ({ page }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await openToc(page);
+    await page.getByRole("button", { name: "Reading settings" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Reading settings" })).toBeVisible();
+  });
+});
+
+// Issue #215 — where a Contents jump lands (CONTEXT.md **Contents entry**):
+// scrolling brings the heading into view just below the sticky chrome, never
+// under it; pages turn to the page holding the heading and mark it there,
+// with no change to the page breaks.
+test.describe("Contents jump landing (#215)", () => {
+  test("scrolling: the heading lands below the sticky header and ribbon, and is the current entry", async ({
+    page,
+  }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+    await toggleMode(page); // paginated → scrolling
+
+    await openToc(page);
+    await page
+      .getByRole("navigation", { name: "Table of contents" })
+      .getByRole("link", { name: "Gamma section" })
+      .click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const landing = () =>
+      page.evaluate(() => {
+        const heading = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "[data-block-index]:not(.article-body-measurement [data-block-index])",
+          ),
+        ).find((el) => el.textContent?.includes("Gamma section"));
+        // Issue #212 — the sticky chrome ends at the reader bar.
+        const header = document.querySelector(".reader-bar");
+        const ribbon = document.querySelector(".progress-hairline-viewport");
+        if (!heading || !header) return null;
+        const ribbonRect = ribbon?.getBoundingClientRect();
+        // The sticky chrome's bottom: the reader bar, or the ribbon under it.
+        const chromeBottom = Math.max(
+          header.getBoundingClientRect().bottom,
+          ribbonRect && ribbonRect.top < window.innerHeight / 2 ? ribbonRect.bottom : 0,
+        );
+        return {
+          top: heading.getBoundingClientRect().top,
+          chromeBottom,
+          focused: document.activeElement === heading,
+        };
+      });
+
+    await expect.poll(async () => (await landing())?.focused ?? false).toBe(true);
+    const landed = await landing();
+    expect(landed).not.toBeNull();
+    expect(landed!.top, "the heading clears the sticky chrome").toBeGreaterThanOrEqual(
+      landed!.chromeBottom,
+    );
+    expect(landed!.top, "with only a small margin below it").toBeLessThanOrEqual(
+      landed!.chromeBottom + 24,
+    );
+
+    // The scroll save and the section spy read the same line: the landed
+    // heading is the reader's current place, not the section before it.
+    await openToc(page);
+    await expect
+      .poll(
+        () =>
+          page
+            .getByRole("navigation", { name: "Table of contents" })
+            .locator('[aria-current="true"]')
+            .textContent(),
+        { timeout: 3_000 },
+      )
+      .toContain("Gamma section");
+  });
+
+  test("pages: the destination heading is on the visible page and marked, and the page breaks hold", async ({
+    page,
+  }) => {
+    await openArticle(page, TOC_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+
+    await openToc(page);
+    await page
+      .getByRole("navigation", { name: "Table of contents" })
+      .getByRole("link", { name: "Nested under beta" })
+      .click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const destination = articleHeading(page, "Nested under beta");
+    await expect(destination).toBeVisible();
+    await expect(destination).toBeFocused();
+    await expect(destination).toHaveClass(/\bdestination-mark\b/);
+
+    const pageState = () =>
+      page.evaluate(() => {
+        const fragment = document.querySelector(".page-fragment");
+        return {
+          indicator: document.querySelector(".page-indicator")?.textContent ?? "",
+          blocks: Array.from(
+            fragment?.querySelectorAll<HTMLElement>("[data-block-index]") ?? [],
+            (el) => el.dataset.blockIndex,
+          ).join(","),
+        };
+      });
+    const marked = await pageState();
+
+    // On the visible page, and painted distinctly: a shape (the rule along
+    // its foot) as well as a tint — not colour alone.
+    const paint = await destination.evaluate((el) => {
+      const viewport = el.closest(".page-viewport")!.getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        inside: rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1,
+        boxShadow: style.boxShadow,
+        background: style.backgroundColor,
+      };
+    });
+    expect(paint.inside, "the heading sits on the visible page").toBe(true);
+    expect(paint.boxShadow).not.toBe("none");
+    expect(paint.background).not.toBe("rgba(0, 0, 0, 0)");
+
+    // The mark leaves with the jump's focus, and marking changed no page
+    // break: the same page holds the same blocks with and without it.
+    await destination.evaluate((el) => el.blur());
+    await expect(destination).not.toHaveClass(/\bdestination-mark\b/);
+    expect(await pageState()).toEqual(marked);
+  });
+});
+
+// Issue #189 — an article's own chapters (CONTEXT.md **Contents entry**):
+// chapter rows in order with their headings nested, front matter at the top
+// level, and choosing a chapter row lands at its start exactly like a
+// heading jump, in both modes.
+test.describe("Contents lists an article's own chapters (#189)", () => {
+  const nav = (page: Page) => page.getByRole("navigation", { name: "Table of contents" });
+  const current = (page: Page) => nav(page).locator('[aria-current="true"]').textContent();
+
+  test("chapter rows nest their headings; a chapter stands for its printed heading", async ({
+    page,
+  }) => {
+    await openArticle(page, WORK_CHAPTERS_ARTICLE.id);
+    await openToc(page);
+    const links = await nav(page).getByRole("link").allTextContents();
+    expect(links).toEqual([
+      "Top of article",
+      "Foreword",
+      "Chapter One. The weir",
+      "Downstream",
+      "Night Trains",
+      "Platforms",
+    ]);
+    // The same nested-list shape a book's Contents has: each chapter's
+    // headings are a list inside the chapter's item.
+    const chapterOne = nav(page).locator("li", {
+      has: page.getByRole("link", { name: "Chapter One. The weir", exact: true }),
+    });
+    await expect(chapterOne.locator(":scope > ul").getByRole("link")).toHaveText(["Downstream"]);
+    const foreword = nav(page).locator(":scope > ul > li", {
+      has: page.getByRole("link", { name: "Foreword", exact: true }),
+    });
+    await expect(foreword).toHaveCount(1);
+  });
+
+  test("scrolling: a chapter row lands its start below the reader bar and marks the chapter", async ({
+    page,
+  }) => {
+    await openArticle(page, WORK_CHAPTERS_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+    await toggleMode(page); // paginated → scrolling
+
+    await openToc(page);
+    await nav(page).getByRole("link", { name: "Night Trains" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const start = articleHeading(page, "Chapter two opens on prose");
+    await expect(start).toBeFocused();
+    const landed = await start.evaluate((el) => {
+      const header = document.querySelector(".reader-bar")!.getBoundingClientRect();
+      const ribbon = document.querySelector(".progress-hairline-viewport")?.getBoundingClientRect();
+      const chromeBottom = Math.max(
+        header.bottom,
+        ribbon && ribbon.top < window.innerHeight / 2 ? ribbon.bottom : 0,
+      );
+      return { top: el.getBoundingClientRect().top, chromeBottom };
+    });
+    expect(landed.top, "the start clears the sticky chrome").toBeGreaterThanOrEqual(
+      landed.chromeBottom,
+    );
+    expect(landed.top, "with only a small margin below it").toBeLessThanOrEqual(
+      landed.chromeBottom + 24,
+    );
+
+    // Inside the chapter before its first heading: the chapter row is the
+    // reader's place, and the only one marked.
+    await openToc(page);
+    await expect.poll(() => current(page), { timeout: 3_000 }).toBe("Night Trains");
+    await expect(nav(page).locator('[aria-current="true"]')).toHaveCount(1);
+  });
+
+  test("pages: a chapter row turns to the page holding its start and marks it there", async ({
+    page,
+  }) => {
+    await openArticle(page, WORK_CHAPTERS_ARTICLE.id);
+    await expect(page.locator(".page-fragment").first()).toBeVisible();
+
+    await openToc(page);
+    await nav(page).getByRole("link", { name: "Night Trains" }).click();
+    await expect(page.locator(".toc-panel")).toBeHidden();
+
+    const start = articleHeading(page, "Chapter two opens on prose");
+    await expect(start).toBeVisible();
+    await expect(start).toBeFocused();
+    await expect(start).toHaveClass(/\bdestination-mark\b/);
+
+    await openToc(page);
+    await expect.poll(() => current(page), { timeout: 3_000 }).toBe("Night Trains");
+    await expect(nav(page).locator('[aria-current="true"]')).toHaveCount(1);
   });
 });

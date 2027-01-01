@@ -150,6 +150,15 @@ describe("addCardTranscript — addToLibrary's outcome as the action's outcome",
     },
   );
 
+  it("a failed library save names the browser's storage", async () => {
+    addToLibraryMock.mockResolvedValue({ outcome: "failed", cause: "storage" });
+    expect(await addCardTranscript(card({}))).toEqual({
+      outcome: "failed",
+      message:
+        "Keepbook couldn't save this in this browser's storage, so nothing was added. Freeing up space or using another browser may help.",
+    });
+  });
+
   it("a thrown request failure is a calm failure, never a throw", async () => {
     addToLibraryMock.mockRejectedValue(new Error("boom"));
     expect(await addCardTranscript(card({}))).toEqual({

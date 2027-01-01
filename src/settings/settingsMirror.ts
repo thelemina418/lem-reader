@@ -24,6 +24,7 @@
 import { ReaderSettingsSchema } from "../content/schema";
 import type { ReaderSettings } from "../content/schema";
 import { migrateReaderSettings } from "./settingsMigration";
+import { settleCustomThemeChoice } from "./customThemes";
 
 /** The localStorage key carrying the mirrored ReaderSettings record.
  * Versioned so a future mirror shape change can migrate or invalidate
@@ -49,7 +50,8 @@ export function readSettingsMirror(): ReaderSettings | null {
     // useful hint (not null → Dexie double-work). Null-on-doubt holds for
     // every other invalid value.
     const parsed = ReaderSettingsSchema.safeParse(migrateReaderSettings(value));
-    return parsed.success ? parsed.data : null;
+    // Issue #171 — the same custom-theme settling the Dexie read applies.
+    return parsed.success ? settleCustomThemeChoice(parsed.data) : null;
   } catch {
     // Corrupt JSON, blocked storage — anything. The mirror is a hint;
     // null-on-doubt (never throw past this seam).

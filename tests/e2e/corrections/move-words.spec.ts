@@ -115,7 +115,7 @@ test.describe("Move words to the next block — the caption example (#73)", () =
     page,
   }) => {
     await openReader(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await selectStrayWords(page);
 
     // The shortcuts are listed in the view.
@@ -184,7 +184,7 @@ test.describe("Move words to the next block — the caption example (#73)", () =
     await expect
       .poll(() =>
         page.evaluate(() => {
-          const header = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+          const header = document.querySelector(".reader-bar")?.getBoundingClientRect().bottom ?? 0;
           const blocks = Array.from(
             document.querySelectorAll<HTMLElement>(".article-body [data-block-index]"),
           ).filter((el) => !el.closest(".article-body-measurement"));

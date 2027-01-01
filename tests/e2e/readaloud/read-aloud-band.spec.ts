@@ -12,22 +12,26 @@
 // Idle publishes nothing (the 48px calm inset already covers the quiet
 // entry) and the property is un-published at session end.
 //
-// Narrow 375×667 on purpose: the full transport wraps there, so the band
+// Narrow 375px on purpose: the full transport wraps there, so the band
 // is at its tallest — the worst case the PR's own manual check calls for.
+// 760px tall: the wrapped band (~370px) plus the reader bar's top chrome
+// (issue #212) must still leave a page that holds the fixture's blocks;
+// at 667px the remaining ~140px page honestly falls back to scrolling.
 // Harness cloned from read-aloud.spec.ts (REUSE-DO-NOT-FORK): controllable
 // fake speech + image stub + raw IndexedDB reset.
 import { test, expect, type Page } from "@playwright/test";
 import { libraryFixtures } from "../../../src/fixtures";
 import { installFakeSpeech, type SpeechMode } from "./_speech";
-import { BASE, clearAllRows, playAndAwaitProbe } from "./_harness";
+import { BASE, clearAllRows, playAndAwaitProbe, readAloudEntry } from "./_harness";
 // The published property name is asserted LIVE from the component (one
 // rename site — same discipline as FOLLOW_LABELS).
 import { READALOUD_HEIGHT_VAR } from "../../../src/reader/ReadAloudBar";
+import { LIBRARY_HEADING } from "../_library";
 
 const ARTICLE = libraryFixtures[0]!;
 const ARTICLE_HREF = `#/article/${ARTICLE.id}`;
 
-test.use({ viewport: { width: 375, height: 667 } });
+test.use({ viewport: { width: 375, height: 760 } });
 
 test.beforeEach(async ({ page }) => {
   await page.route(/\.(png|jpe?g|gif|webp|svg)(\?|$)/, (route) =>
@@ -38,7 +42,7 @@ test.beforeEach(async ({ page }) => {
 async function openArticle(page: Page, mode: SpeechMode): Promise<Page> {
   await installFakeSpeech(page, mode);
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);
@@ -68,6 +72,9 @@ async function bandGeometry(page: Page): Promise<{
     let paginatedLeafBottom: number | null = null;
     for (const el of document.querySelectorAll(".page-viewport *")) {
       if (el.children.length > 0) continue;
+      // Visually hidden announcers (the page-turn status) are not text
+      // boxes: they sit, clipped, at their static position after the page.
+      if (el.closest(".visually-hidden")) continue;
       const bottom = el.getBoundingClientRect().bottom;
       paginatedLeafBottom =
         paginatedLeafBottom === null ? bottom : Math.max(paginatedLeafBottom, bottom);
@@ -90,7 +97,7 @@ test.describe("Issue #90 — the expanded-band reservation", () => {
     await openArticle(page, "word");
     // The default is paginated; flip to scrolling via the shared header
     // toggle (the mode-switch-anchor.spec.ts precedent).
-    await page.getByRole("button", { name: /Reading mode:/ }).click();
+    await page.getByRole("button", { name: "Paginated reading" }).click();
     await expect(page.locator("#main")).not.toHaveClass(/paginated-main/);
 
     // Idle publishes nothing — the quiet entry fits the calm inset.
@@ -116,9 +123,7 @@ test.describe("Issue #90 — the expanded-band reservation", () => {
 
     // Session end un-publishes — idle reserves nothing again.
     await page.locator(".readaloud-bar").getByRole("button", { name: "Stop" }).click();
-    await expect(
-      page.locator(".readaloud-bar").getByRole("button", { name: "Read aloud" }),
-    ).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
     expect(await publishedHeight(page)).toBe("");
   });
 
@@ -155,9 +160,7 @@ test.describe("Issue #90 — the expanded-band reservation", () => {
     expect(playing.surfaceBottom!).toBeLessThan(idleSurfaceBottom!);
 
     await page.locator(".readaloud-bar").getByRole("button", { name: "Stop" }).click();
-    await expect(
-      page.locator(".readaloud-bar").getByRole("button", { name: "Read aloud" }),
-    ).toBeVisible();
+    await expect(readAloudEntry(page)).toHaveAttribute("aria-pressed", "false");
     expect(await publishedHeight(page)).toBe("");
   });
 });

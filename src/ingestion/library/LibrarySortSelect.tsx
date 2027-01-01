@@ -1,47 +1,53 @@
 // src/ingestion/library/LibrarySortSelect.tsx
-// Issue #115 — the library sort control. A controlled native <select> in the
-// ONE toolbar band (the .library-toolbar group beside the view switcher,
-// search, and tag filter), offering the three merged-list orders:
-// Recently added (the shipped #114 default), Title, and Recently opened.
+// Issue #115 — a library sort control; since issue #241 each library
+// section (Books, Articles) carries its own in its header, offering that
+// section's orders (librarySections.ts). A controlled native <select>:
+// LibraryView owns the value and writes the choice through
+// SettingsContext.update, so it survives visits and travels in the
+// export/import bundle's preferences block.
 //
-// The choice lives in ReaderSettings.librarySort (the schema owns the closed
-// enum); LibraryView threads the persisted value in and lifts changes
-// through SettingsContext.update — so the choice survives visits (Dexie +
-// the localStorage mirror) and travels in the export/import bundle's
-// always-present preferences block (D9-12). This component is STATELESS
-// (the LibrarySearch controlled-input discipline): parent owns the value
-// via `sort` + `onSortChange`.
-//
-// Accessibility: a visually-hidden <label> gives the select its accessible
-// name (the LibrarySearch "Search your library" precedent); the native
-// select owns keyboard operation, the closed option list, and the platform
-// announcement of the current value — no custom listbox, no ARIA to get
-// wrong. Changing the value reorders the list below; the reordering is
-// visible in place (no focus move, no announcement — the control's own
-// value change IS the feedback, the D14-09 focus-landing discipline).
-import type { LibrarySortKind } from "./libraryOrder";
+// Accessibility: a visually-hidden <label> names the select ("Sort books
+// by"); the native select owns keyboard operation and the announcement of
+// its value — no custom listbox. Changing the value reorders the section in
+// place (no focus move, no announcement — the value change IS the feedback,
+// the D14-09 focus-landing discipline).
 
-interface LibrarySortSelectProps {
-  /** The persisted sort choice (ReaderSettings.librarySort). */
-  sort: LibrarySortKind;
-  /** Lifts the new choice to LibraryView (which writes the preference). */
-  onSortChange: (next: LibrarySortKind) => void;
+interface LibrarySortSelectProps<T extends string> {
+  /** The select's id (unique on the page — one control per section). */
+  id: string;
+  /** The visually-hidden label, e.g. "Sort books by". */
+  label: string;
+  options: ReadonlyArray<{ id: T; label: string }>;
+  sort: T;
+  onSortChange: (next: T) => void;
 }
 
-export function LibrarySortSelect({ sort, onSortChange }: LibrarySortSelectProps) {
+export function LibrarySortSelect<T extends string>({
+  id,
+  label,
+  options,
+  sort,
+  onSortChange,
+}: LibrarySortSelectProps<T>) {
   return (
     <div className="library-sort">
-      <label htmlFor="library-sort" className="visually-hidden">
-        Sort library by
+      <label htmlFor={id} className="visually-hidden">
+        {label}
       </label>
       <select
-        id="library-sort"
+        id={id}
         value={sort}
-        onChange={(e) => onSortChange(e.target.value as LibrarySortKind)}
+        onChange={(e) => {
+          // The value can only be one of the options rendered below.
+          const next = options.find((option) => option.id === e.target.value);
+          if (next !== undefined) onSortChange(next.id);
+        }}
       >
-        <option value="recently-added">Recently added</option>
-        <option value="title">Title</option>
-        <option value="recently-opened">Recently opened</option>
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
       </select>
     </div>
   );

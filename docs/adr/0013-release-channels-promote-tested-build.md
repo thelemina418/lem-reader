@@ -1,5 +1,7 @@
 # Two channels, Next and Production; a release promotes the exact build Next ran
 
+_Partly superseded by [ADR 0030](0030-try-channel-for-unmerged-branches.md): a third channel, Try, now serves unmerged branches. Next and Production are unchanged._
+
 Lem Reader is served on two channels. **Next** (`next.reader.thelemina.dev`) is deployed on every push to `main`. **Production** (`reader.thelemina.dev`, plus the legacy domain `lem-reader.vercel.app`) moves only when a GitHub Release is published (not a draft or a pre-release) with a `vX.Y.Z` tag that matches `package.json`. Publishing a release does not rebuild. It promotes the deployment Next already built from that commit, and fails if Next never built it, so readers get exactly what was tested. Because one build can serve either channel, the channel is taken from the hostname at runtime. The version and commit SHA are built in. All deploys run from GitHub Actions on a GitHub-hosted runner, using the CLI launcher with a raised stack. Vercel's git integration stays off, and nobody, human or agent, deploys by hand.
 
 ## Considered options

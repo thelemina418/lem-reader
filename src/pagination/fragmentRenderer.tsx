@@ -23,11 +23,11 @@
 // react/no-danger enforces statically. The renderer slices the same Block
 // model the scrolling ArticleBody renders — no new injection surface.
 //
-// D4-02/#296 atomic kinds (figure, code-block, footnote-reference,
-// unsupported) NEVER split — the engine always emits whole-block ranges for
-// them. The renderer short-circuits these to a direct BlockView render.
-// Splitting kinds (paragraph + blockquote + bulleted-list + numbered-list)
-// carry the D4-01 slicing path; for paragraphs the slicer is splitParagraphRuns
+// D4-02/#296 atomic kinds (figure, footnote-reference, unsupported) NEVER
+// split — the engine always emits whole-block ranges for them. The renderer
+// short-circuits these to a direct BlockView render. Splitting kinds
+// (paragraph + blockquote + bulleted-list + numbered-list, and code-block
+// between source lines — issue #214) carry the D4-01 slicing path; for paragraphs the slicer is splitParagraphRuns
 // (the project's InlineRun primitive); for container kinds the renderer walks
 // children/items recursively. The MVP engine assumes a 1:1 article.blocks ↔
 // querySelectorAll mapping and currently trips a block-element-mismatch
@@ -35,6 +35,7 @@
 // container slicing path is implemented but not yet exercised by the engine;
 // Plan 05's corpus matrix lands container coverage and proves the recursive
 // slicing path.
+import { memo } from "react";
 import type { CanonicalArticle } from "../content/types";
 import { BlockView, FootnoteBodyContent } from "../content/render/BlockRenderer";
 import type { ArticleBodyHighlight } from "../content/render/BlockRenderer";
@@ -67,8 +68,9 @@ import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
 // Issue #42: the synthetic spoken-word marker entry — appended to the SAME
 // per-entry highlight translation the annotation highlights ride, then
 // rendered (via the InlineRenderer/BlockView branch on the reserved id) as
-// the aria-hidden spoken-word mark.
-import { spokenMarkerEntry } from "../annotations/spokenMarker";
+// the aria-hidden spoken-word mark. Issue #197: the spoken sentence's pieces
+// ride the same path (mark.spoken-sentence).
+import { spokenMarkerEntries } from "../annotations/spokenMarker";
 import type { PageFragment } from "./types";
 
 /**
@@ -108,15 +110,19 @@ import type { PageFragment } from "./types";
  *                  HighlightOverlay context; absent/empty → no marks (the
  *                  pre-Phase-5 path, byte-unchanged so existing tests regress
  *                  nothing).
+ *
+ * Exported memoized as {@link PageFragmentView} (issue #182).
  */
-export function PageFragmentView({
+function PageFragmentViewImpl({
   fragment,
   pageIndex,
   article,
   lang,
   highlights,
   spokenRange,
+  spokenSentenceRange,
   style,
+  preflight = false,
 }: {
   fragment: PageFragment;
   pageIndex: number;
@@ -133,6 +139,11 @@ export function PageFragmentView({
    */
   spokenRange?: GraphemeRange | null;
   /**
+   * Issue #197: the spoken sentence's range, drawn beneath the spoken word
+   * (mark.spoken-sentence) through the same path. Null/absent → no band.
+   */
+  spokenSentenceRange?: GraphemeRange | null;
+  /**
    * Plan 13-04 (Option A): optional style pass-through. The surface sets
    * the page-1 fragment's flow height to calc(100% - firstPageReservedPx)
    * so the article-top metadata spot and page-1 content share .page-
@@ -140,6 +151,13 @@ export function PageFragmentView({
    * full .page-fragment height from app.css.
    */
   style?: React.CSSProperties;
+  /**
+   * Issue #205 — a hidden copy laid out only for the up-front overflow check
+   * (PagePreflight). Same block anatomy and geometry; no page landmark, no
+   * data-block-index, no footnote ids or tab stops — nothing a selection,
+   * restore, focus or test query could mistake for the page on screen.
+   */
+  preflight?: boolean;
 }): React.ReactElement {
   // Plan 19-04 (Pitfall 2 / T-19-10 — per-page first-occurrence id pass):
   // ONE PageFragmentView is mounted at a time (PaginatedSurface), so a
@@ -161,9 +179,25 @@ export function PageFragmentView({
   // Homogeneous pages: body entries render through BlockView here; footnote
   // entries render ONLY in the footnotes region below.
   const bodyEntries = fragment.blocks.filter((entry) => entry.footnoteIndex === undefined);
+  // Issue #42 / #197: the page's annotation highlights plus the read-aloud
+  // markers (the sentence cut around the word and the annotations).
+  const pageHighlights: readonly ArticleBodyHighlight[] =
+    spokenRange != null || spokenSentenceRange != null
+      ? [
+          ...(highlights ?? []),
+          ...spokenMarkerEntries(
+            { word: spokenRange ?? null, sentence: spokenSentenceRange ?? null },
+            highlights ?? [],
+          ),
+        ]
+      : (highlights ?? []);
   return (
     <LegacyReferenceAnchorsContext.Provider value={legacyReferenceAnchorIds(article)}>
-      <section className="page-fragment" aria-label={`Page ${pageIndex + 1}`} style={style}>
+      <section
+        className={preflight ? "page-fragment-preflight" : "page-fragment"}
+        aria-label={preflight ? undefined : `Page ${pageIndex + 1}`}
+        style={style}
+      >
         {bodyEntries.map((entry, i) => {
           const sourceBlock = article.blocks[entry.blockIndex]!;
           const resolved = resolveBlockSlice(
@@ -184,12 +218,9 @@ export function PageFragmentView({
           // the article-global translation is exact, and the slicer's per-kind
           // output is byte-identical to the scrolling twin's.)
           let unified: ReturnType<typeof sliceBlockHighlights> = null;
-          // Issue #42: the spoken marker rides the same intersection path —
-          // one synthetic entry appended to the page's annotation highlights.
-          const entryHighlights: readonly ArticleBodyHighlight[] =
-            spokenRange != null
-              ? [...(highlights ?? []), spokenMarkerEntry(spokenRange)]
-              : (highlights ?? []);
+          // Issue #42: the spoken markers ride the same intersection path —
+          // synthetic entries appended to the page's annotation highlights.
+          const entryHighlights = pageHighlights;
           if (entryHighlights.length > 0) {
             const entrySlices = sliceHighlightsForEntry(
               entryHighlights,
@@ -264,8 +295,9 @@ export function PageFragmentView({
               // block start offset so capture can offset the intra-block range
               // (the slice's textContent is a substring of the full block;
               // without this offset the raw→norm map would misalign).
-              data-block-index={entry.blockIndex}
-              data-block-grapheme-start={entry.startGrapheme}
+              data-block-index={preflight ? undefined : entry.blockIndex}
+              data-block-grapheme-start={preflight ? undefined : entry.startGrapheme}
+              measurementProjection={preflight || undefined}
               highlightSlices={highlightSlices}
               childHighlightSlices={childHighlightSlices}
               itemHighlightSlices={itemHighlightSlices}
@@ -283,12 +315,9 @@ export function PageFragmentView({
                   entry={entry}
                   article={article}
                   lang={lang}
-                  highlights={
-                    spokenRange != null
-                      ? [...(highlights ?? []), spokenMarkerEntry(spokenRange)]
-                      : (highlights ?? [])
-                  }
+                  highlights={pageHighlights}
                   seenHighlightIds={seenHighlightIds}
+                  preflight={preflight}
                 />
               ))}
             </ol>
@@ -298,6 +327,28 @@ export function PageFragmentView({
     </LegacyReferenceAnchorsContext.Provider>
   );
 }
+
+/**
+ * Issue #182 — the mounted page, memoized (the ArticleBody discipline): it is
+ * the article body in paginated mode, and the reader shell re-renders for
+ * reasons that never touch it (the contents panel opening, the section spy,
+ * the per-turn page-state mirror). Props compare by identity, except
+ * `style`, which the surface rebuilds per render and compares by height.
+ * Context updates (live highlights) still propagate.
+ */
+export const PageFragmentView = memo(
+  PageFragmentViewImpl,
+  (prev, next) =>
+    prev.fragment === next.fragment &&
+    prev.pageIndex === next.pageIndex &&
+    prev.article === next.article &&
+    prev.lang === next.lang &&
+    prev.highlights === next.highlights &&
+    prev.spokenRange === next.spokenRange &&
+    prev.spokenSentenceRange === next.spokenSentenceRange &&
+    prev.style?.height === next.style?.height &&
+    prev.preflight === next.preflight,
+);
 
 /**
  * One footnote entry of a mounted page (issue #235): the SAME accessible
@@ -316,12 +367,14 @@ function FootnoteEntryView({
   lang,
   highlights,
   seenHighlightIds,
+  preflight,
 }: {
   entry: PageFragment["blocks"][number];
   article: CanonicalArticle;
   lang: string;
   highlights: readonly ArticleBodyHighlight[];
   seenHighlightIds: Set<string>;
+  preflight: boolean;
 }): React.ReactElement {
   const footnoteIndex = entry.footnoteIndex!;
   const fn = article.footnotes[footnoteIndex]!;
@@ -370,8 +423,8 @@ function FootnoteEntryView({
   }
   return (
     <li
-      id={fn.id}
-      tabIndex={-1}
+      id={preflight ? undefined : fn.id}
+      tabIndex={preflight ? undefined : -1}
       data-footnote-index={footnoteIndex}
       data-footnote-grapheme-start={entry.startGrapheme}
     >
@@ -448,7 +501,11 @@ function sliceHighlightsForEntry(
   // page seams, for every split offset (the wrap-sweep differential pins
   // this). Interior separators need no special casing: the slicer's child
   // windows account for them via BLOCK_SEPARATOR arithmetic.
-  const windowLen = entryEndGrapheme - entryStartGrapheme;
+  // Issue #214 — a code-block slice renders its edge whitespace verbatim
+  // (indentation, the closing newline), so its visible window is the whole
+  // entry window: no clip.
+  const verbatim = row === undefined && article.blocks[blockIndex]?.kind === "code-block";
+  const windowLen = verbatim ? 0 : entryEndGrapheme - entryStartGrapheme;
   let lead = 0;
   while (lead < windowLen && isWhitespaceCluster(windowClusters[entryStartGrapheme + lead] ?? "")) {
     lead++;
@@ -489,6 +546,7 @@ function sliceHighlightsForEntry(
         // too (same visual-only discipline; the tint was derived at the
         // mapping site against the active theme).
         ...(h.customColor !== undefined ? { customColor: h.customColor, tint: h.tint } : {}),
+        ...(h.skip !== undefined ? { skip: h.skip } : {}),
       });
     }
   }
@@ -526,7 +584,7 @@ export { claimCodeSegmentsFirstOccurrence as _test_claimCodeSegmentsFirstOccurre
  */
 function claimSlicesFirstOccurrence(slices: readonly HighlightSlice[], seen: Set<string>): void {
   for (const slice of slices) {
-    if (slice.highlightId === null) continue;
+    if (slice.highlightId === null || slice.skip !== undefined) continue;
     if (seen.has(slice.highlightId)) {
       slice.isFirst = false;
     } else {
@@ -566,7 +624,7 @@ function claimCodeSegmentsFirstOccurrence(
   seen: Set<string>,
 ): void {
   for (const segment of segments) {
-    if (segment.entry === null) continue;
+    if (segment.entry === null || segment.entry.skip !== undefined) continue;
     if (seen.has(segment.entry.id)) {
       segment.isFirst = false;
     } else {

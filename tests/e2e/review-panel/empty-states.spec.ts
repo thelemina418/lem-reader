@@ -29,6 +29,8 @@ import {
   seedRows,
   type SeedRows,
 } from "../portability/_portability";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const A_ID = "review-empty-alpha";
 const B_ID = "review-empty-zeta";
@@ -69,15 +71,14 @@ test.beforeEach(async ({ page }) => {
 
 /** The listing.spec.ts seed shape: schema-declaring reload after the wipe,
  * seed (articles only, or the full corpus), then hash-navigate
- * #/annotations. */
+ * #/notebook. */
 async function seedAndOpenReview(page: Page, rows: SeedRows): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 test.describe("RECV-01.g review-panel empty states (10-04 both branches)", () => {
@@ -114,7 +115,7 @@ test.describe("RECV-01.g review-panel empty states (10-04 both branches)", () =>
     await articleInput.fill(TITLE_B);
     await articleInput.press("Enter");
     await expect(page.locator(".review-scope-chip")).toBeVisible();
-    await page.getByLabel("Anchor confidence", { exact: true }).selectOption("orphan");
+    await page.getByLabel("Placement", { exact: true }).selectOption("orphan");
 
     await expect(page.locator(".review-row")).toHaveCount(0);
     await expect(page.locator("main > [role='status']")).toContainText(
@@ -141,7 +142,7 @@ test.describe("RECV-01.g review-panel empty states (10-04 both branches)", () =>
     // copy happens inside the live region itself (this corpus has no
     // orphan rows, so confidence=Orphan alone matches nothing).
     await expect(status).not.toContainText("No annotations match");
-    await page.getByLabel("Anchor confidence", { exact: true }).selectOption("orphan");
+    await page.getByLabel("Placement", { exact: true }).selectOption("orphan");
     await expect(status).toContainText("No annotations match these filters.");
   });
 });

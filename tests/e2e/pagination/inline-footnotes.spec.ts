@@ -261,7 +261,7 @@ test("reading on through the notes after an excursion does not finish the articl
 
   await page.goto(`${BASE}/`);
   const row = page.locator(".library-row").filter({ hasText: twice.provenance.title });
-  await expect(row.getByRole("button", { name: /^Mark as read:/ })).toBeVisible();
+  await expect(row.getByRole("button", { name: /^Mark finished:/ })).toBeVisible();
   await expect(row.getByText("Finished", { exact: true })).toHaveCount(0);
 });
 

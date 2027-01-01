@@ -10,7 +10,7 @@
 // record's color may match no slot), no inert Custom pill. Activating one
 // applies the slot through the ONE applyHighlightSlot seam — the highlight's
 // color changes to the slot's ACTIVE source (a dormant hex never paints) and
-// the slot's tags JOIN the existing ones, never remove (the additive union).
+// the slot's tags replace the old slot's, keeping the reader's own (swapSlotTags).
 //
 // Success is the visible color + tag change itself — there is no "Slot
 // applied." status card (the field-feedback round: the panel was too tall).
@@ -32,6 +32,8 @@ import { SlotSwatch } from "./SlotSwatch";
 import type { HighlightTintBases } from "../../settings/highlightTint";
 // Issue #41 — the ONE label vocabulary (an unnamed slot reads "Slot 6 · Neutral").
 import { slotDisplayName } from "../../annotations/highlightSlots";
+import { SLOTS_FULL_COPY } from "./useSlotEditing";
+import { GearIcon, PlusIcon } from "../../ui/icons";
 
 /** "Apply slot 2: Yellow" / "Apply Slot 6 · Neutral" — the pill's name. */
 function applyLabel(slot: HighlightSlot, index: number): string {
@@ -57,6 +59,15 @@ interface HighlightSlotEntryProps {
    * fields back before this resolves.
    */
   onApply: (slot: HighlightSlot) => Promise<void>;
+  /** Issue #198 — "Edit slots…": the host closes itself the normal way,
+   * then Settings opens at the slot editor. Absent: not offered. */
+  onEditSlots?: () => void;
+  /** Issue #198 — "New slot…" (the annotation panel only). Absent: not
+   * offered. */
+  onNewSlot?: () => void;
+  /** Issue #198 — all ten slots are in use: New slot… stays visible but
+   * unavailable, and says why. */
+  slotsFull?: boolean;
 }
 
 /**
@@ -72,10 +83,14 @@ export function HighlightSlotEntry({
   bases,
   onApply,
   compact = false,
+  onEditSlots,
+  onNewSlot,
+  slotsFull = false,
 }: HighlightSlotEntryProps) {
   const [statusCopy, setStatusCopy] = useState<string | null>(null);
   const { activeLabel, inspectionProps } = useActionInspection();
   const labelId = useId();
+  const fullId = useId();
 
   async function commit(slot: HighlightSlot) {
     setStatusCopy(null);
@@ -100,6 +115,9 @@ export function HighlightSlotEntry({
             className="highlight-slot-choice"
             aria-label={applyLabel(slot, i)}
             aria-describedby={compact ? labelId : undefined}
+            // The annotation panel's slot tap: the digit naming this slot
+            // (0 for slot 10) applies it. Review dialogs take no digits.
+            aria-keyshortcuts={compact ? String((i + 1) % 10) : undefined}
             {...(compact
               ? inspectionProps(applyLabel(slot, i), () => void commit(slot))
               : { onClick: () => void commit(slot) })}
@@ -114,7 +132,79 @@ export function HighlightSlotEntry({
             {!compact && <span className="highlight-slot-name">{slotDisplayName(slot, i)}</span>}
           </button>
         ))}
+        {/* Issue #198 field feedback — in the compact panel, New slot and
+            Edit slots are icon actions ON the pill row (their own text row
+            made the form clunky). Named the pills' way: aria-label plus the
+            shared floating label on hover, focus, or touch inspection. At
+            ten slots New slot stays focusable (aria-disabled) and its
+            reason is the description and the floating label. */}
+        {compact && onNewSlot && (
+          <button
+            type="button"
+            className="highlight-slot-choice highlight-slot-tool highlight-slot-entry-new"
+            aria-label="New slot"
+            aria-disabled={slotsFull ? true : undefined}
+            aria-describedby={slotsFull ? fullId : labelId}
+            {...inspectionProps(slotsFull ? SLOTS_FULL_COPY : "New slot", () => {
+              if (!slotsFull) onNewSlot();
+            })}
+          >
+            <span className="highlight-slot-tool-ring" aria-hidden="true">
+              <PlusIcon />
+            </span>
+          </button>
+        )}
+        {compact && onEditSlots && (
+          <button
+            type="button"
+            className="highlight-slot-choice highlight-slot-tool highlight-slot-entry-edit"
+            aria-label="Edit slots"
+            aria-describedby={labelId}
+            {...inspectionProps("Edit slots", onEditSlots)}
+          >
+            <GearIcon />
+          </button>
+        )}
+        {compact && onNewSlot && slotsFull && (
+          <span className="visually-hidden" id={fullId}>
+            {`${SLOTS_FULL_COPY}.`}
+          </span>
+        )}
       </div>
+      {!compact && (onEditSlots || onNewSlot) && (
+        <div className="highlight-slot-entry-actions">
+          {onNewSlot && (
+            // Issue #198 — at ten slots it stays visible and focusable
+            // (aria-disabled, never `disabled` — the slot editor's bound
+            // discipline) with its reason shown beside it.
+            <button
+              type="button"
+              className="btn btn-quiet highlight-slot-entry-new"
+              aria-disabled={slotsFull ? true : undefined}
+              aria-describedby={slotsFull ? fullId : undefined}
+              onClick={() => {
+                if (!slotsFull) onNewSlot();
+              }}
+            >
+              New slot…
+            </button>
+          )}
+          {onEditSlots && (
+            <button
+              type="button"
+              className="btn btn-quiet highlight-slot-entry-edit"
+              onClick={onEditSlots}
+            >
+              Edit slots…
+            </button>
+          )}
+          {onNewSlot && slotsFull && (
+            <span className="settings-help" id={fullId}>
+              {SLOTS_FULL_COPY}
+            </span>
+          )}
+        </div>
+      )}
       {compact && (
         <div
           id={labelId}

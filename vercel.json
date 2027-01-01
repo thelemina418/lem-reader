@@ -11,6 +11,9 @@
       "destination": "https://api.vercel.com/bot-protection/v1/proxy/:path*"
     }
   ],
+  "functions": {
+    "api/ingest.js": { "memory": 2048 }
+  },
   "headers": [
     {
       "source": "/(.*)",

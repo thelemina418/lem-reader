@@ -39,6 +39,7 @@ import {
   makeArticle,
   seedRows,
 } from "./portability/_portability";
+import { LIBRARY_HEADING } from "./_library";
 
 // Re-export the reusable harness so every edge spec imports from ONE place
 // (mirrors annotations/_fixtures.ts re-exporting FIXTURES). These are the
@@ -134,7 +135,7 @@ export async function assertEdgeInvariant(
     `${label}: settings button missing`,
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /^Reading mode:/ }),
+    page.getByRole("button", { name: "Paginated reading" }),
     `${label}: mode-toggle button missing`,
   ).toBeVisible();
 
@@ -268,7 +269,7 @@ export async function assertCorrectionViewInvariant(
     audit.viewClientW + 1,
   );
   await expect(
-    page.getByRole("button", { name: "Correction view" }),
+    page.getByRole("button", { name: "Correct article layout" }),
     `${label}: Correction view toggle missing`,
   ).toBeVisible();
   await expect(
@@ -336,7 +337,7 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
   // wipeDatabase's own goto left the app mounted against the deleted DB —
   // reload so Dexie re-declares the schema before any seeding (10-03).
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   // Library readiness gate before seeding (the RECV-01.i discipline): the
   // composite list must have actually loaded its rows — the first bundled
   // fixture's title is the deterministic sentinel.
@@ -358,7 +359,7 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
     // row joins the composite list (the 08-05 openLibrary discipline:
     // page.reload() forces the remount after a Dexie seed).
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("The Harbor Master's Ledger").first()).toBeVisible();
     return;
   }
@@ -367,8 +368,8 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
     // Issue #121 — the real navigation path (the shell-nav Discover link,
     // never a bare deep link); the wiped library shows the no-content
     // state under the always-visible subscribe form.
-    await clickShellDestination(page, "Discover");
-    await expect(page.getByRole("heading", { level: 1, name: "Discover" })).toBeVisible();
+    await clickShellDestination(page, "Feed");
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No subscriptions yet." })).toBeVisible();
     return;
   }
@@ -387,8 +388,8 @@ export async function openEdgeDestination(page: Page, destination: EdgeDestinati
       articles: [article],
       highlights: [highlightRow("edge-dest-review", anchor, "hl-edge-dest-review-1")],
     });
-    await clickShellDestination(page, "Annotations");
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await clickShellDestination(page, "Notebook");
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.getByRole("link", { name: /^Go to highlight:/ }).first()).toBeVisible();
     return;
   }
@@ -442,7 +443,7 @@ export async function assertDestinationInvariant(
   const required: Array<{ desc: string; locator: Locator; shellNav?: true }> = [];
   if (destination === "library") {
     await expect(
-      page.getByRole("heading", { level: 1, name: "Saved articles" }),
+      page.getByRole("heading", { level: 1, name: LIBRARY_HEADING }),
       `${label}: library h1 missing`,
     ).toBeVisible();
     required.push(
@@ -475,7 +476,7 @@ export async function assertDestinationInvariant(
         shellNav: true,
         locator: page
           .getByRole("navigation", { name: "Primary" })
-          .getByRole("link", { name: "Annotations" }),
+          .getByRole("link", { name: "Notebook" }),
       },
     );
   } else if (destination === "discover") {
@@ -485,7 +486,7 @@ export async function assertDestinationInvariant(
     // the invariant below holds over the EMPTY surface (the strictest
     // reflow condition).
     await expect(
-      page.getByRole("heading", { level: 1, name: "Discover" }),
+      page.getByRole("heading", { level: 1, name: "Feed" }),
       `${label}: discover h1 missing`,
     ).toBeVisible();
     required.push(
@@ -509,12 +510,12 @@ export async function assertDestinationInvariant(
         shellNav: true,
         locator: page
           .getByRole("navigation", { name: "Primary" })
-          .getByRole("link", { name: "Annotations" }),
+          .getByRole("link", { name: "Notebook" }),
       },
     );
   } else if (destination === "highlights") {
     await expect(
-      page.getByRole("heading", { level: 1, name: "Annotations" }),
+      page.getByRole("heading", { level: 1, name: "Notebook" }),
       `${label}: highlights h1 missing`,
     ).toBeVisible();
     required.push(
@@ -524,7 +525,7 @@ export async function assertDestinationInvariant(
       },
       {
         desc: "anchor-confidence filter combobox",
-        locator: page.getByRole("combobox", { name: "Anchor confidence" }),
+        locator: page.getByRole("combobox", { name: "Placement" }),
       },
       {
         desc: "sort select",

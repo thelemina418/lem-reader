@@ -86,6 +86,9 @@ test.describe("embed card thumbnails (issue #86)", () => {
       browserName === "webkit",
       "WebKit cannot store Blob values in IndexedDB (deferred-items.md) — persisted-asset seeding is engine-skipped",
     );
+    // Default 1280x720 on purpose: under the header and the reader bar
+    // (issue #212) that leaves a ~520px page, and the ~392px card must still
+    // stay paginated within the 85% oversize threshold.
     const jpeg = registrySample("jpeg");
     const article = cardArticle("embed-thumb-dexie-e2e", jpeg.assetId, jpeg.width, jpeg.height);
     const dataBytes = await sampleBytes(jpeg);

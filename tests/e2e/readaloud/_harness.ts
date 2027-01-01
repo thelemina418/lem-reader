@@ -11,6 +11,7 @@ import { FOLLOW_LABELS } from "../../../src/reader/ReadAloudBar";
 import { libraryFixtures } from "../../../src/fixtures";
 import { BASE } from "../_base";
 import { installFakeSpeech, type SpeechMode } from "./_speech";
+import { LIBRARY_HEADING } from "../_library";
 export { BASE };
 
 /** The fixture article every read-aloud leg reads (one rename site). */
@@ -41,13 +42,35 @@ export async function clearAllRows(page: Page): Promise<void> {
   });
 }
 
+/** The band's Read aloud tool — the read-aloud ENTRY (aria-pressed while a
+ * session exists; the reader-band critique moved it off the page). From
+ * 640px up it sits inline in the band; below, it folds behind the "More
+ * reading tools" disclosure, so this locator is by class (it resolves
+ * whether or not the panel is open — assert state via aria-pressed). */
+export function readAloudEntry(page: Page) {
+  return page.locator(".reader-bar .readaloud-trigger");
+}
+
+/** Press the band's Read aloud tool, opening the phone overflow first when
+ * the tool is folded away. */
+export async function pressReadAloudEntry(page: Page): Promise<void> {
+  const entry = readAloudEntry(page);
+  await expect(entry).toBeAttached({ timeout: 10_000 });
+  if (!(await entry.isVisible())) {
+    await page.getByRole("button", { name: "More reading tools" }).click();
+  }
+  await expect(entry).toHaveAccessibleName("Read aloud");
+  await entry.click();
+}
+
 /** Press the idle entry and wait until the voice probe resolves — every
  * session-dependent assertion runs after this, never against the settle
  * window. */
 export async function playAndAwaitProbe(page: Page): Promise<void> {
   const bar = page.locator(".readaloud-bar");
-  await expect(bar).toBeVisible();
-  await bar.getByRole("button", { name: "Read aloud" }).click();
+  // The idle entry is the band's Read aloud tool (the reader-band critique);
+  // the transport bar mounts only once the session starts.
+  await pressReadAloudEntry(page);
   await expect(bar.getByText(FOLLOW_LABELS.word)).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(150); // the post-cancel settle before chunk 1
 }
@@ -69,7 +92,7 @@ export async function openArticle(
   // New document: the stub installs, the app boots at the library, and the
   // first load constructs the Dexie schema for the raw-IndexedDB seam below.
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await clearAllRows(page);

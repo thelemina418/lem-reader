@@ -95,3 +95,28 @@ export async function awaitQuietClosed(
   await expect(page.locator("dialog.add-dialog")).not.toBeVisible();
   await expect(page.locator(".library-add-notice")).toContainText(notice);
 }
+
+/**
+ * skipContentsReview — issue #208: after Add file on a PDF, Contents review
+ * opens by itself when the PDF's headings are uncertain (no outline, or an
+ * unsure reading order — the "When uncertain" default). Specs that are
+ * about something else choose "Add now", which saves exactly the article
+ * an add without review saves. Waits until the add has settled one way:
+ * the dialog closed (saved), the review shown (skipped here), or the
+ * submit no longer busy (a refusal, left for the caller to assert).
+ */
+export async function skipContentsReview(page: Page): Promise<void> {
+  const dialog = page.locator("dialog.add-dialog");
+  const review = dialog.getByRole("heading", { name: "Review contents" });
+  const busy = dialog.locator(".add-dialog-submit[aria-busy='true']");
+  await expect
+    .poll(
+      async () =>
+        !(await dialog.isVisible()) || (await review.isVisible()) || (await busy.count()) === 0,
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  if (await review.isVisible()) {
+    await dialog.getByRole("button", { name: "Add now" }).click();
+  }
+}

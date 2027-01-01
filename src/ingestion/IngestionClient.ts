@@ -14,9 +14,10 @@
 //      `.reason` drawn from `IngestionFailureReasonEnum` (the 11-reason
 //      catalog from 07-02). The UI maps each reason to a calm DOC-06 phrase
 //      in the `.status` live region (D7-04 — zero new chrome).
-//   3. Same-origin POST: `fetch("/api/ingest", ...)` — the SPA's CSP
-//      `connect-src 'self'` is the load-bearing boundary. No cross-origin
-//      hops, no proxy.
+//   3. Same-origin POST: `fetch("/api/ingest", ...)`. The one exception is
+//      a large PDF/EPUB, which the browser uploads to the private staging
+//      store first (ADR 0026, ./stagedUpload) with a token the same-origin
+//      route signed for that one pathname.
 //
 // Threat register (07-06-PLAN.md `<threat_model>`):
 //   - T-7-25 (Tampering, malformed IngestionResponse) → ArticleSchema.parse
@@ -28,11 +29,13 @@ import { z } from "zod";
 import { ArticleSchema, type CanonicalArticle } from "../content/schema";
 import type { Book } from "../content/schema";
 import { sha256Hex } from "../portability/manifest";
+import { downscaleCover } from "./coverImage";
 import {
   AssetEnvelopeSchema,
   FeedPreviewSchema,
   IngestionResponseSchema,
   MAX_PREFERRED_LANGUAGES,
+  PdfEvidenceSchema,
   RetryAfterSecondsSchema,
 } from "./types";
 import type {
@@ -40,9 +43,12 @@ import type {
   FeedPreview,
   IngestionFailureReason,
   IngestionResponse,
+  PdfEvidence,
 } from "./types";
 import { base64ToBytes } from "./ingestCopy";
 import { botCheckClient } from "./botCheckClient";
+import { binaryIngestBody } from "./stagedUpload";
+import type { StagedUploadRequest } from "./types";
 
 /**
  * IngestionError — the client-side mirror of server/errors.ts. Carries the
@@ -52,17 +58,21 @@ import { botCheckClient } from "./botCheckClient";
  */
 export class IngestionError extends Error {
   readonly reason: IngestionFailureReason;
+  /** A reader-facing detail line that follows the reason's copy, e.g. a
+   * PDF's size and the limit (issue #235). See ingestionRefusalCopy. */
+  readonly detail?: string;
   /** Issue #157 — how long to wait before retrying (a `rate-limited` refusal). */
   readonly retryAfterSeconds: number | undefined;
 
   constructor(
     reason: IngestionFailureReason,
     message?: string,
-    options: { retryAfterSeconds?: number } = {},
+    options: { detail?: string; retryAfterSeconds?: number } = {},
   ) {
     super(message ?? reason);
     this.name = "IngestionError";
     this.reason = reason;
+    if (options.detail !== undefined) this.detail = options.detail;
     this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
@@ -97,6 +107,44 @@ export interface IngestionSuccess {
   article: CanonicalArticle;
   confidence: { state: "confident" | "low" };
   assets: ValidatedAsset[];
+  /** Issue #208 — a PDF's book evidence (outline landings at every depth,
+   * the page of each block), re-validated against the article it came
+   * with. Absent for every other source. Never saved on the article. */
+  pdf?: PdfEvidence;
+}
+
+/**
+ * pdfEvidenceFor — Zod-parse the response's PDF evidence and check it
+ * against the article it rides with: every landing must name one of the
+ * article's blocks and there must be one page per block. Evidence that does
+ * not fit is dropped whole (the PDF can still be added; as a book it is then
+ * divided by its headings, as a PDF with no outline would be), never
+ * trusted in part.
+ */
+export function pdfEvidenceFor(raw: unknown, article: CanonicalArticle): PdfEvidence | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = PdfEvidenceSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const blockCount = article.blocks.length;
+  if (parsed.data.blockPages.length !== blockCount) return undefined;
+  if (parsed.data.outline.some((entry) => entry.blockIndex >= blockCount)) return undefined;
+  return parsed.data;
+}
+
+/**
+ * withCheckedBlockPages — issue #234 (ADR 0027): a PDF article's page
+ * evidence must name exactly one page per block. Evidence that does not fit
+ * is dropped on purpose, never trusted in part: the article still saves and
+ * reads; Printed pages then open on the first page instead of the reader's
+ * place, as for a PDF added before the evidence existed.
+ */
+export function withCheckedBlockPages(article: CanonicalArticle): CanonicalArticle {
+  const meta = article.ingestionMeta;
+  if (meta?.blockPages === undefined || meta.blockPages.length === article.blocks.length) {
+    return article;
+  }
+  const { blockPages: _dropped, ...rest } = meta;
+  return { ...article, ingestionMeta: rest };
 }
 
 /** ValidatedAsset — one envelope asset that crossed the network boundary and
@@ -224,7 +272,8 @@ export async function ingestMarkdown(
  * this wrapper does NOT fork it.
  */
 export async function ingestPdf(pdfBase64: string, filename?: string): Promise<IngestionSuccess> {
-  return ingest({ pdf: pdfBase64, filename });
+  // ADR 0026 — a body past the host's request cap is staged, not posted.
+  return ingest(await binaryIngestBody("pdf", pdfBase64, filename));
 }
 
 /**
@@ -318,10 +367,15 @@ export interface EpubIngestionSuccess {
   articles: CanonicalArticle[];
   skippedCount: number;
   assets: ValidatedAsset[];
+  /** Issue #207 — the book's declared cover, re-validated like every asset
+   * and scaled to the stored cover height (coverImage.ts). When present,
+   * `book.coverAssetId` names it; it is stored as an asset of the BOOK. */
+  cover?: ValidatedAsset;
 }
 
 /**
- * ingestEpub — POST {epub, filename?} to /api/ingest?format=epub and
+ * ingestEpub — POST {epub, filename?} (or, past the host's body cap, the
+ * staged `{staged, filename?}` body — ADR 0026) to /api/ingest?format=epub and
  * re-validate the book envelope (Phase 12 ING-05). The base64 encoding
  * mirrors ingestPdf (the add dialog's chunked bytesToBase64); `filename`
  * is a title-fallback hint ONLY — the book + chapter ids are content-hash
@@ -349,7 +403,11 @@ export async function ingestEpub(
   epubBase64: string,
   filename?: string,
 ): Promise<EpubIngestionSuccess> {
-  const res = await postIngest("/api/ingest?format=epub", { epub: epubBase64, filename });
+  // ADR 0026 — a body past the host's request cap is staged, not posted.
+  const res = await postIngest(
+    "/api/ingest?format=epub",
+    await binaryIngestBody("epub", epubBase64, filename),
+  );
   const json = await readIngestResponse(res);
 
   // T-12-10 layer 1: the envelope parse. Unlike the single-article
@@ -388,11 +446,21 @@ export async function ingestEpub(
   // container extraction emits chapter assets.
   const assets = await validateEnvelopeAssets(parsed.assets);
 
+  // Issue #207 — the cover rides the SAME transport gate (decode + length
+  // re-check + id re-hash; a tampered cover fails the whole ingest like any
+  // asset), then the ingest-time size cap. The server's book row never
+  // names a cover itself: the id is the STORED bytes' id, known only here.
+  const { coverAssetId: _untrusted, ...book } = parsed.book;
+  const validatedCover =
+    parsed.cover !== undefined ? (await validateEnvelopeAssets([parsed.cover]))[0] : undefined;
+  const cover = validatedCover !== undefined ? await downscaleCover(validatedCover) : undefined;
+
   return {
-    book: parsed.book,
+    book: cover !== undefined ? { ...book, coverAssetId: cover.assetId } : book,
     articles,
     skippedCount: parsed.skippedCount,
     assets,
+    ...(cover !== undefined ? { cover } : {}),
   };
 }
 
@@ -499,6 +567,8 @@ async function ingest(
     | { html: string }
     | { markdown: string; filename?: string }
     | { pdf: string; filename?: string }
+    | StagedUploadRequest
+    | { epub: string; filename?: string }
     | { transcript: { text: string; title: string; url?: string } },
 ): Promise<IngestionSuccess> {
   const res = await postIngest("/api/ingest", body);
@@ -529,7 +599,7 @@ async function ingest(
   // malformed article; the caller's catch-all surfaces "Something went
   // went wrong. Try again." (server-error copy). This is the load-bearing
   // defense against a tampered or buggy server response.
-  const article = ArticleSchema.parse(json.article);
+  const article = withCheckedBlockPages(ArticleSchema.parse(json.article));
 
   // Phase 20 (20-02 Task 3) — the SAME discipline for the asset envelope:
   // the single-article path narrows by key (it never runs the full
@@ -538,6 +608,7 @@ async function ingest(
   // (decode + byteLength + assetId re-hash — Pitfall 10) before exposure.
   const envelopeAssets = z.array(AssetEnvelopeSchema).parse(json.assets ?? []);
   const assets = await validateEnvelopeAssets(envelopeAssets);
+  const pdf = pdfEvidenceFor((json as { pdf?: unknown }).pdf, article);
 
-  return { article, confidence: json.confidence, assets };
+  return { article, confidence: json.confidence, assets, ...(pdf !== undefined ? { pdf } : {}) };
 }

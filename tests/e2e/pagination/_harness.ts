@@ -37,6 +37,10 @@
 //     signal; pair with termination/fallback specs, which own that path.
 import { expect, test, type Page } from "@playwright/test";
 import { BASE } from "../_base";
+import type { CanonicalArticle } from "../../../src/content/types";
+import { articleGraphemeIndex } from "../../../src/content/normalizeText";
+import { pageStartGlobalOffset } from "../../../src/pagination/anchor";
+import type { PageFragment } from "../../../src/pagination/types";
 import type { Viewport } from "./fixtures-matrix";
 // The trail's serializable shape — the ONE source of truth in
 // src/reader/paginationTrail.ts (type-only import; erased at runtime).
@@ -320,4 +324,33 @@ export async function attachPaginationTrail(
     contentType: "application/json",
     body: Buffer.from(JSON.stringify(snapshot, null, 2), "utf-8"),
   });
+}
+
+/** Issue #213 — the committed page fragments (heavy: read at window crossings
+ * only, never per turn). Empty before the first commit. */
+export async function readPublishedPages(page: Page): Promise<PageFragment[]> {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __lemPagination?: { pages?: PageFragment[] | null } }).__lemPagination
+        ?.pages ?? [],
+  );
+}
+
+/**
+ * Issue #213 — the article-global source span [start, end) a body-only
+ * publication covers. A page that ends a block owns the separator after it,
+ * so a seamless next window starts exactly at `end` (ADR 0024: a layout
+ * window edge never ends a page early or starts one).
+ */
+export function publishedSpan(
+  article: CanonicalArticle,
+  pages: readonly PageFragment[],
+): { start: number; end: number } {
+  const index = articleGraphemeIndex(article);
+  const last = pages.at(-1)!.blocks.at(-1)!;
+  const end =
+    last.endGrapheme === index.perBlockLengths[last.blockIndex]
+      ? index.blockStartOffsets[last.blockIndex + 1]!
+      : index.blockStartOffsets[last.blockIndex]! + last.endGrapheme;
+  return { start: pageStartGlobalOffset(article, pages[0]!), end };
 }

@@ -73,7 +73,13 @@ import {
 import { locationSaveMarker, waitForLocationSaved, restoredScrollY } from "./location-readiness";
 // Plan 16-03 — the shared dialog-opening helper (the forms live behind the
 // header Add button's modal since the add-section dissolution).
-import { openAddDialog, pickSource, awaitAutoOpened } from "./library/add-dialog";
+import {
+  openAddDialog,
+  pickSource,
+  awaitAutoOpened,
+  skipContentsReview,
+} from "./library/add-dialog";
+import { LIBRARY_HEADING } from "./_library";
 
 /** Load a committed synthetic PDF fixture's bytes (11-01 corpus). */
 function pdfFixture(name: string): Buffer {
@@ -109,7 +115,12 @@ function ingestStatus(page: Page, text: string): import("@playwright/test").Loca
 /** Open the Add dialog on the file source, attach a PDF to the picker, and
  * submit via the Add file button (every drive goes through the real header
  * button — ADD-01). */
-async function uploadPdf(page: Page, name: string, bytes: Buffer): Promise<void> {
+async function uploadPdf(
+  page: Page,
+  name: string,
+  bytes: Buffer,
+  { skipReview = true }: { skipReview?: boolean } = {},
+): Promise<void> {
   await openAddDialog(page);
   await pickSource(page, "file");
   await page.locator("input#ingest-file").setInputFiles({
@@ -117,13 +128,24 @@ async function uploadPdf(page: Page, name: string, bytes: Buffer): Promise<void>
     mimeType: "application/pdf",
     buffer: bytes,
   });
+  // These flows add the PDF as one article. An outlined PDF suggests Book
+  // once its outline is read, which can land before or after the click
+  // (it did in WebKit CI). Only a reader's own choice holds against a late
+  // suggestion, and checking Article while it is still the default changes
+  // nothing, so it records no choice: the suggestion then switched the add
+  // to Book. Choosing Book, then Article, is an explicit choice either way.
+  await page.getByRole("radio", { name: "Book", exact: true }).check();
+  await page.getByRole("radio", { name: "Article", exact: true }).check();
   await page.getByRole("button", { name: /add file/i }).click();
+  // Issue #208 — a PDF with uncertain headings opens Contents review first;
+  // these flows are about the article itself, so they add it as read.
+  if (skipReview) await skipContentsReview(page);
 }
 
 /** Upload the single-column fixture and wait for the article to settle. */
 async function uploadAndOpen(page: Page): Promise<void> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF);
   // Issue #112 — "Open article" on the result screen navigates.
   await awaitAutoOpened(page, /#\/article\/pdf-/);
@@ -163,6 +185,14 @@ async function waitForOpenedArticle(page: Page): Promise<void> {
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // The wipe deletes the database under the running app, and every test's
+  // first navigation (#/) is a same-document hash change — so without this
+  // the app would go on with the Dexie connection the delete force-closed.
+  // On WebKit the upload's save through that connection intermittently
+  // fails ("Something went wrong. Try again." with the dialog left open — the
+  // webkit deleteDatabase race other specs dodge with clear-rows). Leaving
+  // the document makes each test's first goto a fresh load on a fresh DB.
+  await page.goto("about:blank");
 });
 
 test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
@@ -170,15 +200,24 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
-
-    await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // The submitting state announces "Reading file…" while the binary read +
     // base64 + POST + server-side parse run (markdown-upload L168-171 shape).
-    await expect(
-      page.locator("dialog.add-dialog .status").filter({ hasText: "Reading file…" }),
-    ).toBeVisible();
+    // Issue #281 — this small PDF can finish before the check first looks, so
+    // the request is held open until the announcement has been seen.
+    let release!: () => void;
+    const seen = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/ingest", async (route) => {
+      await seen;
+      await route.continue();
+    });
+    await uploadPdf(page, "calm-report.pdf", SINGLE_COLUMN_PDF, { skipReview: false });
+    await expect(ingestStatus(page, "Reading file…")).toBeVisible();
+    release();
+    // Issue #208 — this PDF has no outline, so Contents review opens; "Add
+    // now" saves the article exactly as read.
+    await skipContentsReview(page);
 
     // Issue #112 — "Open article" on the result screen navigates (the
     // pdf- prefix asserts the content-hash id shape).
@@ -224,15 +263,54 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(pdfLibraryRows(page)).toHaveCount(1);
+  });
+
+  test("the outline sentence arriving mid-press does not cost the reader the click (issue #281)", async ({
+    page,
+  }) => {
+    // Hold the dialog's own outline read (the first file read) so it finishes
+    // while the pointer is down on Add file.
+    await page.addInitScript(() => {
+      const read = File.prototype.arrayBuffer;
+      let held = false;
+      File.prototype.arrayBuffer = function (this: File) {
+        if (held) return read.call(this);
+        held = true;
+        return new Promise<ArrayBuffer>((resolve) => {
+          (window as unknown as { __finishOutlineRead: () => void }).__finishOutlineRead = () =>
+            resolve(read.call(this));
+        });
+      };
+    });
+    await page.goto(`${BASE}/#/`);
+    await openAddDialog(page);
+    await pickSource(page, "file");
+    await page.locator("input#ingest-file").setInputFiles({
+      name: "calm-report.pdf",
+      mimeType: "application/pdf",
+      buffer: SINGLE_COLUMN_PDF,
+    });
+    const add = page.getByRole("button", { name: /add file/i });
+    await add.hover();
+    const pressedAt = await add.boundingBox();
+    await page.mouse.down();
+    // The outline read and its parse both finish under the press.
+    await page.evaluate(async () => {
+      (window as unknown as { __finishOutlineRead: () => void }).__finishOutlineRead();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+    expect(await add.boundingBox(), "Add file stays under the pointer").toEqual(pressedAt);
+    await page.mouse.up();
+    await expect(page.getByRole("heading", { name: "Review contents" })).toBeVisible();
   });
 
   test("outline admission (11-07): sparse outline PDF → h2 section headings from bookmarks + one PDF row", async ({
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Same D11-09 filename discipline as the ingest regression: the
     // synthetic fixtures carry no /Info title, so the title chain lands on
@@ -268,7 +346,9 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     let secondSectionFound = false;
     for (let target = 0; target < total; target++) {
       await turnToPage(page, target);
-      const heading = page.getByRole("heading", { name: "Second Section" });
+      // exact: the visually hidden page-start heading names the section too
+      // ("Page 2 begins — Second Section") once it opens the page.
+      const heading = page.getByRole("heading", { name: "Second Section", exact: true });
       if ((await heading.count()) > 0) {
         await expect(heading).toBeVisible();
         secondSectionFound = true;
@@ -281,7 +361,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(pdfLibraryRows(page)).toHaveCount(1);
   });
 
@@ -289,7 +369,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadPdf(page, "scanned-document.pdf", SCANNED_PDF);
 
@@ -310,7 +390,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadPdf(page, "journal-spread.pdf", TWO_COLUMN_PDF);
     await awaitAutoOpened(page, /#\/article\/pdf-/);
@@ -333,7 +413,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
 
   test("corrupt refusal: non-PDF bytes refuse with the unreadable copy", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadPdf(page, "broken.pdf", CORRUPT_PDF);
 
@@ -352,7 +432,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // First upload — succeeds; "Open article" navigates to #/article/pdf-<id>
     // (issue #112 result screen).
@@ -365,7 +445,7 @@ test.describe("ING-04 — PDF upload intake (SC#1–SC#3 + D7-07)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS + 1);
 
     // Second upload — IDENTICAL buffer (content-hash id collides; the

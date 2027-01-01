@@ -18,7 +18,7 @@ const config = JSON.parse(readFileSync(path.resolve(__dirname, "../../vercel.jso
   redirects?: unknown[];
 };
 
-/** The BotID proxy path (issue #157, ADR 0023) carries its own path-keyed
+/** The BotID proxy path (issue #157, ADR 0033) carries its own path-keyed
  * header rule; every other header rule is host-keyed. */
 const BOTID_PROXY = "/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3";
 const hostRules = (config.headers ?? []).filter((rule) => !rule.source.startsWith(BOTID_PROXY));

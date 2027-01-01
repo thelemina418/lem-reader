@@ -49,6 +49,7 @@ import { correctedOutlineChapters, correctedStructure } from "./correctedStructu
 import { setTypeHandler } from "./setType";
 import type { Block, CanonicalArticle, InlineRun } from "../types";
 import { moveWords, ownParagraph } from "./moveWords";
+import { renameHeading } from "./renameHeading";
 import {
   BLOCK_KIND_NOUN,
   blockPathKey,
@@ -442,6 +443,8 @@ const KINDS: { [K in Correction["kind"]]: Handler<K> } = {
       },
     };
   },
+  // Issue #208 (ADR 0023) — Contents review's "Rename" (./renameHeading.ts).
+  "rename-heading": (state, correction) => renameHeading(state, correction),
   "set-type": setTypeHandler,
   // Issue #73 (./moveWords.ts). Called lazily: the module cycle is safe.
   "move-words": (state, correction) => moveWords(state, correction),

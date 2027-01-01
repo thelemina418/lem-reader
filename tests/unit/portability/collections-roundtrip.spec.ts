@@ -92,7 +92,8 @@ const preferences = {
   size: 18 as const,
   measure: 58 as const,
   spacing: "comfortable" as const,
-  theme: "sepia" as const,
+  theme: "paper" as const,
+  appearance: "light" as const,
   readingMode: "paginated" as const,
 };
 
@@ -104,6 +105,7 @@ const ALL_SKIP: Overrides = {
   "highlight-id": "skip",
   "note-id": "skip",
   "article-note-id": "skip",
+  "bookmark-id": "skip",
   location: "skip",
 };
 

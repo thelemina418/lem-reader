@@ -48,7 +48,7 @@ import type {
   CorrectionLanding,
   TypeChoiceCommand,
 } from "./CorrectionView";
-import { isFormField } from "./PageTurnControls";
+import { keyIsTaken } from "./readerKeys";
 import { useCorrectionChanges } from "./useCorrectionChanges";
 
 /** Each block command's words: its button, its consequences dialog title,
@@ -293,7 +293,7 @@ export function useCorrectionCommands({
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       if (event.key !== "z" && event.key !== "Z") return;
-      if (isFormField(event.target)) return;
+      if (keyIsTaken(event)) return;
       event.preventDefault();
       if (event.shiftKey) changesRef.current.redo();
       else changesRef.current.undo();

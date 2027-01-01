@@ -95,7 +95,6 @@ vi.mock("../../../src/persistence/notesStore", () => ({
 vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   loadTagStats: vi.fn().mockResolvedValue([]),
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
   setHighlightTags: vi.fn(async (_id: string, tags: string[]) => tags),
   deriveTagStats: vi.fn().mockReturnValue([]),
 }));
@@ -219,7 +218,7 @@ describe("annotation panel slot pills (issue #222)", () => {
     expect(within(surface).queryAllByRole("radio")).toEqual([]);
   });
 
-  it("shows tag names as pills and + Tag swaps the slot row for the field in place", async () => {
+  it("shows tag names as pills and + Tag opens the field while the slot row stays", async () => {
     const user = userEvent.setup();
     renderControls();
     const surface = await findSurface();
@@ -229,13 +228,15 @@ describe("annotation panel slot pills (issue #222)", () => {
     await user.click(within(surface).getByRole("button", { name: "Add tag" }));
     const input = within(surface).getByRole("combobox");
     await waitFor(() => expect(input).toBe(document.activeElement));
-    expect(surface.querySelector(".highlight-slot-picker")).toBeNull();
-    await user.click(within(surface).getByRole("button", { name: "Done adding tags" }));
+    // Issue #262 — the slots stay visible and usable while tagging.
+    expect(surface.querySelector(".highlight-slot-picker")).not.toBeNull();
+    expect(within(pills).getByText("reading")).toBeTruthy();
+    await user.keyboard("{Escape}");
     expect(within(surface).queryByRole("combobox")).toBeNull();
     expect(surface.querySelector(".highlight-slot-picker")).not.toBeNull();
   });
 
-  it("names the icon actions on hover and keeps Copy, Delete, Add note, and Done in pinned groups", async () => {
+  it("names the note actions on hover and keeps Copy, Delete, Add note, and Done in pinned groups", async () => {
     const user = userEvent.setup();
     renderControls();
     const surface = await findSurface();
@@ -253,11 +254,11 @@ describe("annotation panel slot pills (issue #222)", () => {
     ).toEqual(["Add note", "Done"]);
     const copy = within(surface).getByRole("button", { name: "Copy highlight" });
     await user.hover(copy);
-    expect(copy.parentElement?.querySelector(".annotation-icon-label")?.textContent).toBe(
+    expect(copy.parentElement?.querySelector(".action-button-tip")?.textContent).toBe(
       "Copy highlight",
     );
     await user.unhover(copy);
-    expect(copy.parentElement?.querySelector(".annotation-icon-label")).toHaveAttribute("hidden");
+    expect(copy.parentElement?.querySelector(".action-button-tip")).toHaveAttribute("hidden");
   });
 
   it("reveals full slot action labels on focus and hover", async () => {
@@ -319,7 +320,7 @@ describe("annotation panel slot pills (issue #222)", () => {
   });
 
   it("a pill paints its ACTIVE source: the derived tint while active, the named fill while dormant", async () => {
-    const bases = highlightBases({ theme: "sepia" });
+    const bases = highlightBases({ theme: "paper" }, "light");
     renderControls(bases);
     const surface = await findSurface();
 

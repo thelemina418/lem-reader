@@ -47,6 +47,11 @@ import { OVERLAP_REFUSAL_COPY } from "./HighlightOverlay";
 import { SlotSwatch } from "./SlotSwatch";
 // Issue #41 — the ONE label vocabulary (an unnamed slot reads "Slot 6 · Neutral").
 import { slotDisplayName, slotLabel } from "../../annotations/highlightSlots";
+// Issue #198 — New slot ("+"): its icon and the full-list explanation.
+import { PlusIcon } from "../../ui/icons";
+import { SLOTS_FULL_COPY } from "./useSlotEditing";
+// Issue #261 — the N cue in the Highlight + note name.
+import { withShortcutLetter } from "../../ui/ShortcutLetter";
 
 /** The visible hold label ("Save as 2: Yellow"; an unnamed slot already
  * carries its number — "Save as Slot 6 · Neutral", never a doubled one). */
@@ -56,6 +61,9 @@ function saveAsLabel(slot: HighlightSlot, index: number, isDefault: boolean): st
   return `${base}${isDefault ? " — default slot" : ""}`;
 }
 import type { HighlightTintBases } from "../../settings/highlightTint";
+
+/** The Highlight + note button's name (accessible and floating). */
+const HIGHLIGHT_AND_NOTE_LABEL = "Highlight + note";
 
 export interface SelectionToolbarProps {
   /**
@@ -107,6 +115,15 @@ export interface SelectionToolbarProps {
    * clears anything.
    */
   onFocusExit: () => void;
+  /**
+   * Issue #198 — New slot ("+", after the pills, before Highlight + note):
+   * saves the highlight at once with a new slot (a copy of the default),
+   * then Settings opens on that slot. Absent: not offered.
+   */
+  onNewSlot?: () => void;
+  /** Issue #198 — all ten slots are in use: "+" stays visible but
+   * unavailable, its label giving the reason. */
+  slotsFull?: boolean;
 }
 
 function readViewport() {
@@ -128,6 +145,8 @@ export function SelectionToolbar({
   bases,
   onActivateSlot,
   onFocusExit,
+  onNewSlot,
+  slotsFull = false,
 }: SelectionToolbarProps): React.ReactElement | null {
   // Measure the toolbar's rendered size for position computation. A ref +
   // state bridge: the first render places at (0,0) off-screen, we measure, then
@@ -312,12 +331,30 @@ export function SelectionToolbar({
             })}
           </div>
           <div className="selection-toolbar-main">
+            {onNewSlot && (
+              // Issue #198 — at ten slots it stays visible and focusable
+              // (aria-disabled, never `disabled`), its hover label and
+              // description giving the reason.
+              <button
+                type="button"
+                className="selection-toolbar-button selection-toolbar-new-slot"
+                aria-label="New slot"
+                aria-disabled={slotsFull ? true : undefined}
+                aria-describedby={slotsFull ? `${descriptionId}-full` : undefined}
+                {...inspectionProps(slotsFull ? SLOTS_FULL_COPY : "New slot", () => {
+                  if (!slotsFull) onNewSlot();
+                })}
+              >
+                <PlusIcon />
+              </button>
+            )}
             <button
               type="button"
               className="selection-toolbar-button"
               aria-label="Highlight + note"
               aria-describedby={descriptionId}
-              {...inspectionProps("Highlight + note", onHighlightAndNote)}
+              aria-keyshortcuts="N"
+              {...inspectionProps(HIGHLIGHT_AND_NOTE_LABEL, onHighlightAndNote)}
             >
               <svg
                 width="20"
@@ -338,6 +375,11 @@ export function SelectionToolbar({
           <span id={`${descriptionId}-default`} className="visually-hidden">
             Default slot.
           </span>
+          {onNewSlot && slotsFull && (
+            <span id={`${descriptionId}-full`} className="visually-hidden">
+              {SLOTS_FULL_COPY}.
+            </span>
+          )}
           <div
             className="selection-toolbar-label"
             aria-hidden="true"
@@ -349,7 +391,17 @@ export function SelectionToolbar({
                 {saveAsLabel(slot, i, i === defaultSlotIndex)}
               </span>
             ))}
-            <span className="selection-toolbar-label-text">{activeLabel}</span>
+            {onNewSlot && (
+              <span className="selection-toolbar-label-measure">
+                {slotsFull ? SLOTS_FULL_COPY : "New slot"}
+              </span>
+            )}
+            <span className="selection-toolbar-label-text">
+              {/* Issue #261 — N, the one visible key cue, is underlined. */}
+              {activeLabel === HIGHLIGHT_AND_NOTE_LABEL
+                ? withShortcutLetter(activeLabel, "N")
+                : activeLabel}
+            </span>
           </div>
         </>
       ) : (

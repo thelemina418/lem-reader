@@ -120,15 +120,29 @@ export async function loadLocation(
  * article's whole length, graphemeLength) lets that carry-over read a
  * pre-#66 finish at the end of the notes (fromLegacyEndPin) as a finish.
  *
- * Returns silently on success. A throw propagates to the caller (useScrollSave),
+ * Issue #204 — resolves with what was written: the row exactly as stored
+ * (`saved`, the shape loadAllLocations reads back) and whether the save also
+ * consulted the completions store (`completionMayHaveChanged` — the
+ * main-text → notes carry-over above). The reader's flush patches the
+ * library snapshot in place from `saved` when nothing else changed, and
+ * falls back to a full snapshot reload when a completion may have.
+ *
+ * A throw propagates to the caller (useScrollSave),
  * which catches it and routes via the onStorageError callback so the
  * StorageBanner surfaces location-save failures too (D2-13/STATE-05) —
  * never throws to the reader.
  */
+export interface SaveLocationOutcome {
+  /** The row as stored — equal to what loadAllLocations reads back. */
+  saved: LocationRecord;
+  /** True when the save also read (and may have written) a completion. */
+  completionMayHaveChanged: boolean;
+}
+
 export async function saveLocation(
   loc: LocationRecord,
   options: { mainTextEnd?: number; textEnd?: number } = {},
-): Promise<void> {
+): Promise<SaveLocationOutcome> {
   // Dexie constructs the compound primary key from articleId + revision
   // automatically — the row does NOT carry a "[articleId+revision]" field.
   const row: LocationRecordRow = {
@@ -146,7 +160,7 @@ export async function saveLocation(
   const mainEnd = options.mainTextEnd;
   if (mainEnd === undefined || !inNotesOffset(loc.graphemeOffset, mainEnd)) {
     await db.location.put(row);
-    return;
+    return { saved: row, completionMayHaveChanged: false };
   }
   await db.transaction("rw", db.location, db.completions, async () => {
     const parsed = LocationRecordSchema.safeParse(
@@ -174,6 +188,7 @@ export async function saveLocation(
     }
     await db.location.put(row);
   });
+  return { saved: row, completionMayHaveChanged: true };
 }
 
 /** Set the library's explicit reading state using the existing location model.

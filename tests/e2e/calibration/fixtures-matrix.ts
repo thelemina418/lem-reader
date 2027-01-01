@@ -132,7 +132,6 @@ export const ACTIVE_MATRIX: readonly TypographyVariant[] = process.env.LEM_FULL_
  * orthogonal to measurement — calibration does not vary it).
  */
 export const DEFAULT_CALIBRATION_SETTINGS: ReaderSettings = {
-  librarySort: "recently-added", // issue #115 — the additive preference
   openAfterAdd: true,
   showMarginNotes: true, // issue #127
   highlightSlots: defaultHighlightSlots(),
@@ -144,7 +143,8 @@ export const DEFAULT_CALIBRATION_SETTINGS: ReaderSettings = {
   size: 18,
   measure: 64,
   spacing: "comfortable",
-  theme: "sepia",
+  theme: "paper",
+  appearance: "light",
   rate: 1,
   readingMode: "paginated",
 };

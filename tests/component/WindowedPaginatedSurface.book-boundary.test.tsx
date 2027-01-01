@@ -39,14 +39,17 @@ vi.mock("../../src/measurement/useMeasurement", () => ({
   },
 }));
 
-// One page per window — the paginator covers the whole measured scope, so
-// every window boundary is ALSO a page boundary (the sharpest version of
-// the window-vs-chapter classification the seam must get right).
+// Two pages per measured scope, split at its midpoint. Issue #213: a
+// window's last page is never published while a successor exists — its
+// source flows into the next window (seamWindows) — so the first window
+// publishes one page and the terminal window two. Window boundaries are
+// still crossed internally; that is the classification under test.
 vi.mock("../../src/pagination/fragment", () => ({
   paginateDocument: ({ measurement }: { measurement: MeasurementResult }) => {
     const scope = measurement.scope!;
     const start = scope.startGrapheme ?? 0;
     const end = scope.endGrapheme ?? 16000;
+    const mid = start + Math.floor((end - start) / 2);
     return {
       schemaVersion: 1,
       status: "ok",
@@ -54,7 +57,12 @@ vi.mock("../../src/pagination/fragment", () => ({
         {
           schemaVersion: 1,
           pageIndex: 0,
-          blocks: [{ blockIndex: 0, startGrapheme: start, endGrapheme: end }],
+          blocks: [{ blockIndex: 0, startGrapheme: start, endGrapheme: mid }],
+        },
+        {
+          schemaVersion: 1,
+          pageIndex: 1,
+          blocks: [{ blockIndex: 0, startGrapheme: mid, endGrapheme: end }],
         },
       ],
     };
@@ -130,10 +138,14 @@ beforeEach(() => {
 describe("windowed surface — window ends are not chapter ends (issue #238)", () => {
   it("delegates directly at the end of a complete whole-article publication", async () => {
     const view = mount({ wholeArticle: true, hasNextWindow: true });
-    await waitFor(() => expect(view.ref.current?.getState()?.total).toBe(1));
+    await waitFor(() => expect(view.ref.current?.getState()?.total).toBe(2));
     expect(view.ref.current!.getState()?.scopeLabel).toBeUndefined();
-    expect(view.ref.current!.getState()?.atEnd).toBe(true);
     expect(view.ref.current!.containsOffset!(9000)).toBe(true);
+    // The whole-article scope has no successor: both pages publish.
+    await act(async () => {
+      await view.ref.current!.turnAsync!("next");
+    });
+    expect(view.ref.current!.getState()?.atEnd).toBe(true);
     let result: Awaited<ReturnType<NonNullable<PaginatedSurfaceHandle["turnAsync"]>>>;
     await act(async () => {
       result = await view.ref.current!.turnAsync!("next");
@@ -152,12 +164,10 @@ describe("windowed surface — window ends are not chapter ends (issue #238)", (
       next = view.ref.current!.turnAsync!("next");
     });
     const result = await act(async () => await next);
-    // The internal crossing moved the canonical anchor into window 2 — the
-    // terminal window's only page, so pageAnchorOffset's shipped end-pin
-    // rule reports the work end (16000), not the page start (anchor.ts:
-    // "a one-page terminal window of a multi-window work can finish the
-    // work"). The coordinate claim is: the reader LEFT window 1.
-    expect(view.ref.current!.getCurrentAnchorOffset()).toBe(16000);
+    // The internal crossing moved the canonical anchor into window 2, which
+    // begins where window 1's dropped last page began (issue #213: 4000,
+    // not the source tile edge at 8000). The reader LEFT window 1.
+    expect(view.ref.current!.getCurrentAnchorOffset()).toBe(4000);
     expect(view.ref.current!.containsOffset!(0)).toBe(false);
     // …and never consulted the chapter/book seam.
     expect(view.onBoundaryTurn).not.toHaveBeenCalled();
@@ -167,12 +177,15 @@ describe("windowed surface — window ends are not chapter ends (issue #238)", (
   it("at the TRUE chapter end the turn delegates outward instead of moving", async () => {
     const view = mount({ hasNextWindow: true });
     await waitFor(() => expect(view.ref.current?.getState()?.total).toBe(1));
-    // Walk to the last window's only page.
-    let step!: ReturnType<NonNullable<PaginatedSurfaceHandle["turnAsync"]>>;
-    act(() => {
-      step = view.ref.current!.turnAsync!("next");
-    });
-    await act(async () => await step);
+    // Walk to the last window's last page (across the window edge, then
+    // one page within the terminal window).
+    for (let turn = 0; turn < 2; turn++) {
+      let step!: ReturnType<NonNullable<PaginatedSurfaceHandle["turnAsync"]>>;
+      act(() => {
+        step = view.ref.current!.turnAsync!("next");
+      });
+      await act(async () => await step);
+    }
     // The terminal window's page pins the work end (pageAnchorOffset —
     // anchor.ts) while atEnd marks the true chapter end.
     expect(view.ref.current!.getCurrentAnchorOffset()).toBe(16000);
@@ -227,11 +240,13 @@ describe("windowed surface — window ends are not chapter ends (issue #238)", (
   it("without book-level availability the true end stays a no-op (back-compat)", async () => {
     const view = mount({});
     await waitFor(() => expect(view.ref.current?.getState()?.total).toBe(1));
-    let step!: ReturnType<NonNullable<PaginatedSurfaceHandle["turnAsync"]>>;
-    act(() => {
-      step = view.ref.current!.turnAsync!("next");
-    });
-    await act(async () => await step);
+    for (let turn = 0; turn < 2; turn++) {
+      let step!: ReturnType<NonNullable<PaginatedSurfaceHandle["turnAsync"]>>;
+      act(() => {
+        step = view.ref.current!.turnAsync!("next");
+      });
+      await act(async () => await step);
+    }
     let last!: ReturnType<NonNullable<PaginatedSurfaceHandle["turnAsync"]>>;
     act(() => {
       last = view.ref.current!.turnAsync!("next");

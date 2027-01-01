@@ -14,7 +14,7 @@
 //      fixture's provenance.title as <h1> (the load-bearing invariant).
 //   3. The ArticleView renders at least one paragraph in the body (the
 //      article body mounted, not just the header chrome).
-//   4. Browser back returns to #/ and the Saved articles heading is visible
+//   4. Browser back returns to #/ and the library heading is visible
 //      (the hash router handles the list route gracefully).
 //
 // Mirrors tests/e2e/open-every-fixture.spec.ts (the original v1.0 spec) but
@@ -22,7 +22,7 @@
 // link) rather than navigating directly to the deep #/article/<id> URL. This
 // proves the full reader path: list → row → open → read.
 //
-// Pitfall 8-5 reference: the byte-stable elements (<h1>Saved articles</h1>,
+// Pitfall 8-5 reference: the byte-stable elements (<h1>My library</h1>,
 // <a href="#/article/{id}">Open article</a>, <h1>{title}</h1> inside
 // ArticleView, <article> body region) are the regression target surface.
 // LibraryView is a SUPERSET of FixtureList — the new chrome (SourceBadge,
@@ -30,6 +30,7 @@
 import { test, expect } from "@playwright/test";
 import { libraryFixtures } from "../../../src/fixtures";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 const PIXEL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
 
@@ -63,7 +64,7 @@ for (const article of libraryFixtures) {
     }) => {
       // 1. Mount LibraryView at #/.
       await page.goto(`${BASE}/#/`);
-      await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
       // 2. The fixture's Open-article link is present on #/ (byte-stable <a>
       //    with aria-labelledby — Pitfall 8-5). Clicking it mounts ArticleView.
@@ -94,10 +95,10 @@ for (const article of libraryFixtures) {
         `${article.id}: expected at least one paragraph in the article body`,
       ).toBeGreaterThan(0);
 
-      // 6. Browser back returns to #/ and the Saved articles heading is
+      // 6. Browser back returns to #/ and the library heading is
       //    visible again (the hash router handles the list route gracefully).
       await page.goBack();
-      await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     });
   });
 }

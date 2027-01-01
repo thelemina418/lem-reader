@@ -17,12 +17,17 @@
 //   - Focus NEVER moves: turnToPage and scrollIntoView are focus-free; the
 //     jump keeps the reader where they are and confirms through the ONE
 //     polite transport region (the notice).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CanonicalArticle } from "../content/types";
 import type { GraphemeRange } from "../annotations/unifiedHighlightSlicer";
-import type { TransportState } from "../readaloud/types";
+import type { FollowLevel, TransportState } from "../readaloud/types";
 import { transportIsActive } from "../readaloud/types";
-import { paginatedFollowDecision, scrollingFollowDecision } from "../readaloud/follow";
+import {
+  paginatedFollowDecision,
+  scrollingFollowDecision,
+  spokenMarkersFor,
+} from "../readaloud/follow";
+import type { SpokenMarkerDisplay } from "../readaloud/follow";
 import { fragmentContainingOffset } from "../pagination/anchor";
 import type { PaginatedSurfaceHandle } from "./PaginatedSurface";
 import { findScrollTarget, queryBlocks } from "./restoreLocation";
@@ -43,6 +48,13 @@ export interface UseReadAloudFollowOptions {
   /** The transport's polite announcement — the jump notice yields to it so
    * the ONE region always reflects the freshest event. */
   announcement: string | null;
+  /** Issue #197 — the voice's follow level (useReadAloud): a word-level
+   * voice draws the spoken word; any other level draws the spoken sentence
+   * as the one indicator. */
+  followLevel: FollowLevel;
+  /** Issue #197 — the reader's "Show the spoken sentence" device setting
+   * (honored for a word-level voice). */
+  showSpokenSentence: boolean;
 }
 
 export interface UseReadAloudFollow {
@@ -51,6 +63,11 @@ export interface UseReadAloudFollow {
   spokenRange: GraphemeRange | null;
   /** Feed for useReadAloud's onListenSpoken (drops zero-width sentinels). */
   updateSpokenRange(range: GraphemeRange): void;
+  /** Issue #197 — feed for useReadAloud's onListenSpokenSentence. */
+  updateSpokenSentence(range: GraphemeRange): void;
+  /** Issue #197 — the markers the render twins draw (spokenMarkersFor):
+   * identities stable while their ranges are. */
+  spokenMarkers: SpokenMarkerDisplay;
   /** A manual page turn (PaginatedSurface.onUserTurn) suspends the follower. */
   suspend(): void;
   /**
@@ -79,13 +96,25 @@ const GLIDE_SPAN_SLACK_PX = 4;
 const NOTICE_TTL_MS = 4000;
 
 export function useReadAloudFollow(options: UseReadAloudFollowOptions): UseReadAloudFollow {
-  const { state, isPaginated, isPaginatedRef, article, articleEl, surfaceRef, announcement } =
-    options;
+  const {
+    state,
+    isPaginated,
+    isPaginatedRef,
+    article,
+    articleEl,
+    surfaceRef,
+    announcement,
+    followLevel,
+    showSpokenSentence,
+  } = options;
 
   // The spoken-word marker: the canonical [start, end) grapheme range the
   // voice is currently inside. The ref mirror serves handler reads (jump).
   const [spokenRange, setSpokenRange] = useState<GraphemeRange | null>(null);
   const spokenRangeRef = useRef<GraphemeRange | null>(null);
+  // Issue #197 — the chunk being spoken (the spoken sentence's range).
+  const [spokenSentence, setSpokenSentence] = useState<GraphemeRange | null>(null);
+  const spokenSentenceRef = useRef<GraphemeRange | null>(null);
   // "Never fight the reader": a manual page turn or manual scroll suspends
   // the follower; it silently re-acquires when speech re-enters the reader's
   // current view (the pure policy in readaloud/follow.ts owns the decision).
@@ -110,6 +139,8 @@ export function useReadAloudFollow(options: UseReadAloudFollowOptions): UseReadA
       if (!article || !articleEl) return null;
       return (
         articleEl.querySelector<HTMLElement>("mark.spoken-word") ??
+        // Issue #197 — a voice without words draws only the sentence.
+        articleEl.querySelector<HTMLElement>("mark.spoken-sentence") ??
         findScrollTarget(article, queryBlocks(articleEl), range.start)
       );
     },
@@ -149,6 +180,13 @@ export function useReadAloudFollow(options: UseReadAloudFollowOptions): UseReadA
     setSpokenRange(range);
   }, []);
 
+  /** Issue #197 — the spoken-sentence setter (an empty chunk draws nothing). */
+  const updateSpokenSentence = useCallback((range: GraphemeRange) => {
+    if (range.end <= range.start) return;
+    spokenSentenceRef.current = range;
+    setSpokenSentence(range);
+  }, []);
+
   const suspend = useCallback(() => {
     followSuspendedRef.current = true;
   }, []);
@@ -168,6 +206,10 @@ export function useReadAloudFollow(options: UseReadAloudFollowOptions): UseReadA
     if (spokenRangeRef.current !== null) {
       spokenRangeRef.current = null;
       setSpokenRange(null);
+    }
+    if (spokenSentenceRef.current !== null) {
+      spokenSentenceRef.current = null;
+      setSpokenSentence(null);
     }
     followSuspendedRef.current = false;
   }, [state]);
@@ -331,5 +373,25 @@ export function useReadAloudFollow(options: UseReadAloudFollowOptions): UseReadA
     showNotice("Jumped to spoken position.");
   }, [article, scrollSpokenIntoView, showNotice, isPaginatedRef, surfaceRef]);
 
-  return { spokenRange, updateSpokenRange, suspend, reacquire, jumpToSpoken, notice };
+  const spokenMarkers = useMemo(
+    () =>
+      spokenMarkersFor({
+        followLevel,
+        spokenRange,
+        sentenceRange: spokenSentence,
+        showSentence: showSpokenSentence,
+      }),
+    [followLevel, spokenRange, spokenSentence, showSpokenSentence],
+  );
+
+  return {
+    spokenRange,
+    updateSpokenRange,
+    updateSpokenSentence,
+    spokenMarkers,
+    suspend,
+    reacquire,
+    jumpToSpoken,
+    notice,
+  };
 }

@@ -7,7 +7,8 @@
 // each. Ordinary blocks keep the block-aligned grouping — a capacity flush
 // never cuts mid-block, so existing works keep their exact windows.
 // Continuations are windows like any other: each is measured and paginated
-// on its own, the article's block identities/offsets are untouched, and the
+// on its own (its edges then move to page starts — issue #213, seamWindows
+// below), the article's block identities/offsets are untouched, and the
 // window sequence covers every source grapheme exactly once in order.
 //
 // Issue #235 — footnote bodies participate in the SAME traversal. A work's
@@ -694,6 +695,118 @@ export function refineWindow(
     ...(window.endGrapheme !== undefined ? { endGrapheme: window.endGrapheme } : {}),
   };
   return [prefix, tail];
+}
+
+/**
+ * Issue #213 / ADR 0024 — page-aligned window edges (the "seam").
+ *
+ * Layout windows bound measurement work, but their edges must be invisible:
+ * a window's last page ends wherever the window's source happens to stop,
+ * so it is usually short. The windowed surface therefore never publishes an
+ * open-ended window's last page. Instead the page's start cursor becomes the
+ * window edge: the window keeps the pages before it, and the dropped page's
+ * source flows into the NEXT window, which lays it out again from that page
+ * start and keeps filling. Pagination restarts only at a page start, so the
+ * next window's pages are exactly the pages one pass over both windows would
+ * produce. Applied window after window, the published pages match a
+ * single-pass layout from wherever the chain began (see ADR 0024's
+ * Consequences for deep jumps).
+ *
+ * seamWindows moves the edge between the window whose measurement starts
+ * where `scope` starts and its successor to `cursor` (the dropped page's
+ * start), returning the re-partitioned list — the SAME array when the edge
+ * already sits there (an idempotent re-measure), or null when no seam
+ * applies: no successor, a successor of another kind (body pages never share
+ * a page with note pages, so the body→notes edge is a true page end), or an
+ * illegal cut. A cursor at the window's own start (a one-page window) merges
+ * the window into its successor. The windows still cover every source
+ * grapheme exactly once, in order: only edge positions move.
+ */
+export function seamWindows(
+  article: CanonicalArticle,
+  windows: readonly BlockWindow[],
+  scope: BlockWindow,
+  cursor: SourceCursor,
+): readonly BlockWindow[] | null {
+  const start = windowGlobalStart(article, scope);
+  const i = windows.findIndex((w) => windowGlobalStart(article, w) === start);
+  const current = windows[i];
+  const next = windows[i + 1];
+  if (!current || !next || current.includeFootnotes || next.includeFootnotes) return null;
+  if ((current.startFootnote === undefined) !== (next.startFootnote === undefined)) return null;
+  // The cursor must address the same row kind as the windows it re-cuts.
+  if ((cursor.footnoteIndex === undefined) !== (current.startFootnote === undefined)) return null;
+  if (windowGlobalEnd(article, current) !== windowGlobalStart(article, next)) return null;
+  let cut: number;
+  try {
+    cut = cursorGlobalOffset(article, cursor);
+  } catch {
+    return null; // a cursor naming no canonical row cannot cut anything
+  }
+  if (cut < start || cut >= windowGlobalEnd(article, scope)) return null;
+  if (cut === windowGlobalEnd(article, current)) return windows;
+  const union = joinWindows(current, next);
+  const before = windows.slice(0, i);
+  const after = windows.slice(i + 2);
+  if (cut === start) return [...before, union, ...after];
+  const refined = refineWindow(article, union, cursor);
+  return refined ? [...before, ...refined, ...after] : null;
+}
+
+/**
+ * Issue #213 — a windowed host's answer to "will you move this window's
+ * trailing edge to the last page's start?" (null: no). `holdsPassage` says
+ * the passage the host is resolving (a pending jump, or the reading
+ * position) lies on that dropped page: the host re-resolves it in the next
+ * window, so a first or scope-changing publication shows nothing yet rather
+ * than a page the reader is about to leave.
+ */
+export interface SeamPlan {
+  holdsPassage: boolean;
+}
+
+/**
+ * Issue #213 — the publication side of the seam: the last page's start
+ * cursor, and the pages to publish without that page. The last page is
+ * dropped deliberately, never lost: its source is the next window's head,
+ * which lays it out again from this very cursor. A one-page window keeps
+ * its page (the host merges the window into its successor and re-measures).
+ */
+export function trailingPageSeam(
+  pages: readonly PageFragment[],
+): { pages: PageFragment[]; cursor: SourceCursor } | null {
+  const head = pages.at(-1)?.blocks[0];
+  if (!head) return null;
+  const cursor: SourceCursor = {
+    blockIndex: head.blockIndex,
+    startGrapheme: head.startGrapheme,
+    ...(head.footnoteIndex !== undefined ? { footnoteIndex: head.footnoteIndex } : {}),
+  };
+  return { pages: pages.length > 1 ? pages.slice(0, -1) : [...pages], cursor };
+}
+
+/** Two ADJACENT windows of the same row kind as one window (seamWindows). */
+function joinWindows(first: BlockWindow, second: BlockWindow): BlockWindow {
+  if (first.startFootnote !== undefined) {
+    return {
+      startBlock: first.startBlock,
+      endBlock: first.endBlock,
+      startFootnote: first.startFootnote,
+      endFootnote: second.endFootnote!,
+      ...(first.startFootnoteGrapheme !== undefined
+        ? { startFootnoteGrapheme: first.startFootnoteGrapheme }
+        : {}),
+      ...(second.endFootnoteGrapheme !== undefined
+        ? { endFootnoteGrapheme: second.endFootnoteGrapheme }
+        : {}),
+    };
+  }
+  return {
+    startBlock: first.startBlock,
+    ...(first.startGrapheme !== undefined ? { startGrapheme: first.startGrapheme } : {}),
+    endBlock: second.endBlock,
+    ...(second.endGrapheme !== undefined ? { endGrapheme: second.endGrapheme } : {}),
+  };
 }
 
 export function sameWindow(a: BlockWindow, b: BlockWindow): boolean {

@@ -414,6 +414,13 @@ describe("sniffImageAsset typed refusals (never throws — D20-05)", () => {
     expect(sniffImageAsset(new Uint8Array(32).fill(0x41))).toBe("type");
   });
 
+  it('refuses an ICNS file with a zero-length entry with "type" (image-size 2.0.2 looped on it forever)', () => {
+    // "icns", file length 64, then an "ic07" entry that claims length 0.
+    const bytes = new Uint8Array(64);
+    bytes.set(fromHex("69636e730000004069633037"));
+    expect(sniffImageAsset(bytes)).toBe("type");
+  });
+
   it('refuses a declared pixel bomb with "pixels" (65,000×65,000 PNG — T-20-03)', () => {
     expect(sniffImageAsset(PIXEL_BOMB_PNG)).toBe("pixels");
   });

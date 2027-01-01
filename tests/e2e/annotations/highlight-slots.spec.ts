@@ -15,8 +15,8 @@
 //      still uses slot 2).
 //   C. Applying a slot to an EXISTING highlight (the annotation panel's
 //      Apply slot — issue #220 retired the toolbar's saved-state apply)
-//      changes color and ADDS the slot's tags without removing existing
-//      ones; direct color editing changes ONLY color; an edit retires the
+//      changes color and swaps the old slot's tags for the new slot's,
+//      keeping the reader's own; direct color editing changes ONLY color; an edit retires the
 //      undo grace — Escape never deletes the edited highlight.
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -333,7 +333,7 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     }
   });
 
-  test("applying a slot to an existing highlight adds tags without removing; direct color edits only color; editing retires the undo grace", async ({
+  test("applying a slot to an existing highlight swaps the old slot's tags and keeps the reader's own; editing retires the undo grace", async ({
     page,
   }) => {
     await openArticle(page, FIXTURE);
@@ -379,8 +379,7 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     await controls2.getByRole("button", { name: "Add tag", exact: true }).click();
     await controls2.locator("input#highlight-tags-input").fill("manual");
     await controls2.locator("input#highlight-tags-input").press("Enter");
-    // Close the field so the slot row returns for the application below.
-    await controls2.getByRole("button", { name: "Done adding tags" }).click();
+    // Issue #262 — the slot row stays usable while the field is open.
     await expect(
       controls2.getByLabel("Highlight tags", { exact: true }).getByText("manual", { exact: true }),
     ).toBeVisible();
@@ -392,12 +391,12 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     let rowTags = ((await readHighlightRows(page))[0]?.tags ?? []).map((t) => t.toLowerCase());
     expect(rowTags.sort()).toEqual(["key-idea", "manual"]);
 
-    // Applying another slot changes ONLY the color — tags untouched (the
-    // named pills row is gone; the pills are the only color control).
+    // Changing to another slot swaps: slot 2's tag leaves with it, the
+    // hand-added tag stays.
     await slotEntry.getByRole("button", { name: "Apply slot 5: Pink" }).click();
     await expect.poll(async () => (await readHighlightRows(page))[0]?.color).toBe("pink");
     rowTags = ((await readHighlightRows(page))[0]?.tags ?? []).map((t) => t.toLowerCase());
-    expect(rowTags.sort()).toEqual(["key-idea", "manual"]);
+    expect(rowTags).toEqual(["manual"]);
   });
 
   test("compact actions and labels remain inside the viewport after narrow/short resizing", async ({
@@ -435,10 +434,14 @@ test.describe("highlight slots in the reader (issue #195)", () => {
           }),
         )
         .toBe(true);
+      // Sub-pixel float tolerance only: a 44px button at a fractional y
+      // (Firefox: top 48.2000007, bottom 92.1999969) reports a 43.999996
+      // height from the coordinate subtraction, not a smaller target.
+      const minTarget = 44 - 0.01;
       for (const button of await toolbar.getByRole("button").all()) {
         const box = (await button.boundingBox())!;
-        expect(box.width).toBeGreaterThanOrEqual(44);
-        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(minTarget);
+        expect(box.height).toBeGreaterThanOrEqual(minTarget);
         expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       }
       const slotBox = (await slot.boundingBox())!;
@@ -482,17 +485,23 @@ test.describe("highlight slots in the reader (issue #195)", () => {
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(320);
-    // Compact controls keep all six actions in one row at the reflow target.
+    // Compact controls keep the five slot pills in one row at the reflow
+    // target. Issue #198 — with New slot ("+") the seven 44px actions no
+    // longer fit one 320px row: the "+ / Highlight + note" group wraps
+    // below as a whole (the .selection-toolbar-main contract), every target
+    // full-size and inside the viewport.
     const buttons = toolbar.getByRole("button");
     const boxes = await buttons.evaluateAll((elements) =>
       elements.map((el) => {
         const rect = el.getBoundingClientRect();
-        return { top: rect.top, width: rect.width, height: rect.height };
+        return { top: rect.top, right: rect.right, width: rect.width, height: rect.height };
       }),
     );
-    expect(boxes).toHaveLength(6);
-    expect(new Set(boxes.map((rect) => Math.round(rect.top))).size).toBe(1);
+    expect(boxes).toHaveLength(7);
+    expect(new Set(boxes.slice(0, 5).map((rect) => Math.round(rect.top))).size).toBe(1);
+    expect(new Set(boxes.slice(5).map((rect) => Math.round(rect.top))).size).toBe(1);
     for (const rect of boxes) {
+      expect(rect.right).toBeLessThanOrEqual(320);
       expect(rect.width).toBeGreaterThanOrEqual(44);
       expect(rect.height).toBeGreaterThanOrEqual(44);
     }

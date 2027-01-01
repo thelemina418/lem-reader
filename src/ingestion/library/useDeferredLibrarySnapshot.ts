@@ -43,8 +43,9 @@
 // broadcast bumps generation and the load runs immediately — a write implies
 // the reader is already past first paint. No window where this surface and
 // an eagerly-subscribed one can diverge.
-import { useEffect, useState } from "react";
-import { onLibrarySnapshotInvalidated } from "./librarySnapshotBus";
+import { useEffect, useRef, useState } from "react";
+import type { LocationRecord } from "../../content/schema";
+import { onLibraryLocationSaved, onLibrarySnapshotInvalidated } from "./librarySnapshotBus";
 import { whenFontsReady } from "../../measurement/fontGate";
 import type { LibrarySnapshot } from "./librarySnapshot";
 import type { LibrarySnapshotStatus } from "./useLibrarySnapshot";
@@ -81,6 +82,26 @@ export function useDeferredLibrarySnapshot(): UseDeferredLibrarySnapshotResult {
   // return is the cleanup — idempotent under StrictMode.
   useEffect(() => onLibrarySnapshotInvalidated(() => setGeneration((g) => g + 1)), []);
 
+  // Issue #204 — a landed position save patches the settled snapshot's
+  // location folds in place (the eager hook's discipline) instead of a
+  // whole-library reload ~1.2 s after every chapter open. The patch module
+  // arrives with the deferred arm; before the first load settles there is
+  // nothing to patch. Saves landing during a load are re-applied to its
+  // result so a read that began before the write cannot roll it back.
+  const patchRef = useRef<typeof import("./librarySnapshot").withSavedLocation | null>(null);
+  const savedDuringLoadRef = useRef<LocationRecord[] | null>(null);
+  useEffect(
+    () =>
+      onLibraryLocationSaved((saved) => {
+        savedDuringLoadRef.current?.push(saved);
+        const patch = patchRef.current;
+        if (patch !== null) {
+          setSnapshot((current) => (current === null ? current : patch(current, saved)));
+        }
+      }),
+    [],
+  );
+
   useEffect(() => {
     let cancelled = false;
     let cancelSchedule: () => void = () => {};
@@ -98,7 +119,9 @@ export function useDeferredLibrarySnapshot(): UseDeferredLibrarySnapshotResult {
       return () => window.clearTimeout(t);
     };
 
+    const savedDuringLoad: LocationRecord[] = [];
     const run = () => {
+      savedDuringLoadRef.current = savedDuringLoad;
       // The ONE deferred import: the snapshot module (and everything it
       // composes) enters the graph HERE, post-fonts/post-idle, together
       // with the pure derivation modules. The snapshot module is a data
@@ -117,8 +140,12 @@ export function useDeferredLibrarySnapshot(): UseDeferredLibrarySnapshotResult {
           });
           return snapshotModule
             .loadLibrarySnapshot()
-            .then((next) => {
+            .then((loaded) => {
               if (cancelled) return;
+              if (savedDuringLoadRef.current === savedDuringLoad) savedDuringLoadRef.current = null;
+              const patch = snapshotModule.withSavedLocation;
+              const next = savedDuringLoad.reduce(patch, loaded);
+              patchRef.current = patch;
               setSnapshot(next);
               setStatus("ready");
             })

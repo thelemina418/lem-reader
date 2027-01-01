@@ -1,0 +1,10 @@
+{
+  "commands": {
+    "e2e": {
+      "containerCommand": ["npm", "run", "test:e2e:container", "--"],
+      "localCommand": ["npx", "playwright", "test"],
+      "artifacts": ["test-results", "playwright-report"],
+      "hostCannotRun": ["webkit"]
+    }
+  }
+}

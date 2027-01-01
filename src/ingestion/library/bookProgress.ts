@@ -24,11 +24,13 @@
 // articleReadingState: not finished).
 //
 // Contracts (12-05-PLAN.md §must_haves truths):
-//   - deriveBookProgress (D12-03): chapters-finished ratio — count(chapter
-//     locations finished per isFinishedOffset) ÷ chapterArticleIds.length.
-//     A chapter with NO location is unfinished; a chapter whose text length
-//     is UNKNOWN (article row missing — partial import) is unfinished. 0
-//     when the chapter list is empty.
+//   - deriveBookProgress (D12-03, redefined by issue #206): book progress
+//     as text read — the finished chapters' grapheme lengths plus the
+//     position in the resume chapter, over the book's grapheme length
+//     (bookTextProgress, the algebra the reader's indicator shares). A
+//     chapter whose text length is UNKNOWN (partial import) adds nothing.
+//     0 when the chapter list is empty. (It was a chapters-finished count
+//     before #206; finishedness itself lives in content/completion.)
 //   - resolveResumeChapterId (D12-07): the chapter id (within
 //     chapterArticleIds) whose LocationRecord has the MAX savedAt —
 //     last-read wins, even mid-chapter or re-skimmed earlier. null when no
@@ -47,41 +49,87 @@ import type { Book, CanonicalArticle, LocationRecord } from "../../content/schem
 import { inNotesOffset, isFinishedOffset } from "../../reader/readingPosition";
 
 /**
- * deriveBookProgress (D12-03) — chapters-finished ratio in [0, 1].
+ * bookTextProgress (issue #206, CONTEXT.md "Book progress") — how much of a
+ * book's text has been read, in [0, 1]: the grapheme lengths of the
+ * finished chapters plus the position in the current chapter, over the
+ * whole book's grapheme length. Measured in text, never in pages, so it
+ * does not change with type size. The ONE algebra the library (via
+ * deriveBookProgress) and the reader's page indicator both run, so the
+ * figure is the same everywhere.
  *
- * @param book              The Book record (its ordered chapterArticleIds
- *                          are the denominator).
+ * - A chapter is finished on the same predicate as everywhere else
+ *   (isFinishedOffset, never from inside its notes — spec #66); it counts
+ *   its whole length.
+ * - The current chapter, when unfinished, counts its position (clamped to
+ *   its length — a position in its notes reads as the main text's end).
+ * - Every other chapter counts nothing, even when opened: progress is the
+ *   finished chapters plus the current place, not every glance.
+ * - A chapter whose length is unknown (partial import) adds nothing to
+ *   either side: there is no text to measure.
+ *
+ * @param chapterIds        The book's ordered chapter ids (the denominator).
+ * @param offsetOf          A chapter's latest grapheme offset, undefined
+ *                          when it was never opened. The reader passes its
+ *                          live position for the open chapter.
+ * @param textLengthOf      A chapter's main-text grapheme total (the
+ *                          snapshot's totalsByArticleId), undefined when
+ *                          unknown.
+ * @param currentChapterId  The chapter being read (the open chapter in the
+ *                          reader, the resume chapter in the library), or
+ *                          null.
+ * @returns 0 when the book has no measurable text.
+ */
+export function bookTextProgress(
+  chapterIds: readonly string[],
+  offsetOf: (articleId: string) => number | undefined,
+  textLengthOf: (articleId: string) => number | undefined,
+  currentChapterId: string | null,
+): number {
+  let read = 0;
+  let total = 0;
+  for (const chapterId of chapterIds) {
+    const len = textLengthOf(chapterId);
+    if (len === undefined) continue;
+    total += len;
+    const offset = offsetOf(chapterId);
+    if (offset === undefined) continue; // never opened
+    if (!inNotesOffset(offset, len) && isFinishedOffset(offset, len)) {
+      read += len;
+    } else if (chapterId === currentChapterId) {
+      read += Math.min(len, Math.max(0, offset));
+    }
+  }
+  return total === 0 ? 0 : Math.min(1, read / total);
+}
+
+/**
+ * deriveBookProgress (D12-03, issue #206) — the library's book progress in
+ * [0, 1]: bookTextProgress over the latest saved locations, with the
+ * D12-07 resume chapter (the last-read one) as the current chapter. The
+ * reader's page indicator runs the same algebra over its live position, so
+ * a book shows the same figure in both places.
+ *
+ * @param book              The Book record (its ordered chapterArticleIds).
  * @param latestByArticleId THE latest-location fold (max savedAt per
  *                          articleId) — pass snapshot.latestLocationByArticleId,
  *                          never raw rows (the snapshot already folded them).
- * @param textLengthOf      Lookup for a chapter's normalized-text grapheme
- *                          total (`graphemeClusters(normalizeText(article),
- *                          lang).length`). Returns undefined when the
+ * @param textLengthOf      Lookup for a chapter's main-text grapheme total
+ *                          (snapshot.totalsByArticleId). Undefined when the
  *                          chapter article row is absent (partial import) —
- *                          such chapters count as UNFINISHED, never as
- *                          errors.
- * @returns finished-chapters ÷ chapterArticleIds.length; 0 when the book
- *                   declares no chapters.
+ *                          such chapters add nothing, never an error.
+ * @returns 0 when the book declares no chapters or none is measurable.
  */
 export function deriveBookProgress(
   book: Book,
   latestByArticleId: ReadonlyMap<string, LocationRecord>,
   textLengthOf: (articleId: string) => number | undefined,
 ): number {
-  const total = book.chapterArticleIds.length;
-  if (total === 0) return 0;
-  let finished = 0;
-  for (const chapterId of book.chapterArticleIds) {
-    const loc = latestByArticleId.get(chapterId);
-    if (!loc) continue; // never opened → unfinished
-    const len = textLengthOf(chapterId);
-    if (len === undefined) continue; // unknown text length → unfinished
-    // Spec #66 — a chapter position inside its notes never finishes it.
-    if (!inNotesOffset(loc.graphemeOffset, len) && isFinishedOffset(loc.graphemeOffset, len)) {
-      finished += 1;
-    }
-  }
-  return finished / total;
+  return bookTextProgress(
+    book.chapterArticleIds,
+    (articleId) => latestByArticleId.get(articleId)?.graphemeOffset,
+    textLengthOf,
+    resolveResumeChapterId(book, latestByArticleId),
+  );
 }
 
 /**

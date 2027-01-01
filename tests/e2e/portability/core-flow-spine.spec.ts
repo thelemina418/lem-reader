@@ -77,6 +77,7 @@ import {
   settingsStatus,
 } from "./_portability";
 import { BUNDLE_WRITER_VERSION } from "../../../src/portability/bundle";
+import { LIBRARY_HEADING } from "../_library";
 
 /** The DEV pagination hook's committed shape (corpus-spec precedent). */
 interface PaginationDev {
@@ -164,9 +165,9 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
     // scrolling through the header toggle, then scroll (persistence.spec
     // precedent). The toggle also persists readingMode into reader-prefs,
     // giving the settings row that must travel byte-equal.
-    const toggleA = pageA.getByRole("button", { name: /^Reading mode:/ });
+    const toggleA = pageA.getByRole("button", { name: "Paginated reading" });
     await toggleA.click();
-    await expect(toggleA).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(toggleA).toHaveAttribute("aria-pressed", "false");
     await expect
       .poll(
         async () =>
@@ -236,11 +237,11 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
     const preview = pageB.locator("dialog.import-preview");
     await expect(preview).toBeVisible({ timeout: 15_000 });
     await expect(preview).toContainText(
-      "This bundle contains 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 collections.",
+      "This bundle contains 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 lists.",
     );
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     await expect(settingsStatus(pageB)).toContainText(
-      "Imported 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 collections.",
+      "Imported 1 article, 1 highlight, 0 notes, 0 article notes, 1 reading position, and 0 lists.",
       { timeout: 15_000 },
     );
 
@@ -292,8 +293,13 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
     // precedent), and open the article FROM THE LIBRARY row link.
     await pageB.keyboard.press("Escape");
     await expect(panelB).not.toBeVisible();
+    // The traveled article may read as finished here; All (#/all) lists it
+    // either way (the Unfinished landing at #/ drops finished readings).
+    await pageB.evaluate(() => {
+      window.location.hash = "#/all";
+    });
     await pageB.reload();
-    await expect(pageB.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+    await expect(pageB.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // The row-title contract (Plan 12-05, kept by the variant-A anatomy):
@@ -395,7 +401,7 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
     // for overflow-guard split drift) — an absolute page-index assertion
     // would be wrong for a short article whose deepest restoreable passage
     // still begins on page 1.
-    const toggleB = pageB.getByRole("button", { name: /^Reading mode:/ });
+    const toggleB = pageB.getByRole("button", { name: "Paginated reading" });
     const restoredPassage = await pageB.evaluate(() => {
       const blocks = Array.from(
         document.querySelectorAll(
@@ -412,7 +418,7 @@ test("ACPT-06 — ingest .md, read, highlight, export, re-import: nothing lost a
     });
     expect(restoredPassage, "a restored in-viewport passage must exist").not.toBeNull();
     await toggleB.click();
-    await expect(toggleB).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(toggleB).toHaveAttribute("aria-pressed", "true");
     await expect
       .poll(
         async () => {

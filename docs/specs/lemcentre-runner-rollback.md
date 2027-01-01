@@ -1,121 +1,94 @@
-# Lemcentre runner rollback runbook (issues #277 / #283)
+# Lemcentre outage runbook
 
-Status: **procedure reviewed, not yet exercised end-to-end in this exact
-shape** — the runner-availability phase below was proved during #277
-provisioning (see `docs/verification/2026-11-10-277-runner-boundary.md`);
-the enforcement-layer commands and post-cutover variants are documented
-from the recorded state (`ops/lemcentre-runner/verify-enforcement.mjs`
-re-reads it read-only). The first live rehearsal should follow this runbook
-verbatim and record deltas.
+Status: written for the state after the #3 cutover; **not yet rehearsed**.
+The first live use should follow it step by step and record what differed.
 
-Rolling back is a **deliberate owner decision, never automatic**. There is
-no standing laptop fallback and no automatic check relaxation anywhere in
-the automation: if the Lemcentre plane is unavailable, required checks
-**pend or fail** until it is repaired or this runbook is executed by a
-human (migration plan failure policy). Nothing here weakens required
-checks; the enforcement phase only _repairs_ them to the canonical sets.
+Lemcentre produces two of the three required checks: `e2e-reference` and
+`factory-validation`. While it is down they stay queued and merges are
+blocked. That is the intended behavior
+([ADR 0029](../adr/0029-linux-is-the-only-reference-platform.md)). There is
+no standby machine and no automatic fallback, and the Mac is not an option:
+it has left CI.
 
-Companion sources: [ops/lemcentre-runner/README.md](../../ops/lemcentre-runner/README.md)
-(rollforward + provisioning), `ops/lemcentre-runner/verify-enforcement.mjs`
-(read-only enforcement verifier used in phase E), the migration plan
-([lemcentre-ci-migration.md](lemcentre-ci-migration.md)).
+There are two answers, in this order:
 
-## 0. Preflight — what must be true before rollback is safe
+1. **Repair Lemcentre** (phase A). This is the normal one.
+2. **Switch `e2e-reference` to hosted macOS** (phase B), only when the owner
+   decides that repair will take too long. Record who decided, when and why
+   in the incident issue.
 
-Every item must hold before phase A. If any fails, STOP: the rollback
-would trade a degraded-but-honest state for a broken one.
+Never remove or rename a required check to get a merge through.
 
-- [ ] **An owner decided to roll back.** Name, date, and reason recorded
-      (incident, maintenance window, or acceptance failure). "Returning to
-      the Mac" is a separate, additional decision (phase D) — rolling back
-      the secured runner does not by itself move reference authority.
-- [ ] **No factory-validation job is in flight**: `pgrep -f Runner.Worker`
-      is empty on lemcentre, and no `factory-validation` workflow run on
-      GitHub is in progress for open PRs. In-flight work dies with the
-      runner switch; its check must be re-run afterwards either way.
-- [ ] **The rollback target still exists**: `/home/lem/.factory-ci/`
-      `runner.migrated-277` is present (the preserved desktop-user runner
-      registration). If it is gone, this runbook cannot restore runner
-      availability — a fresh runner registration (owner, on GitHub) is
-      needed first.
-- [ ] **Exactly one runner identity will serve `runs-on:
-[self-hosted, lemcentre]`** — the confined unit must be fully
-      stopped (phase A) before the desktop-user unit starts; both share
-      one registration and must never listen simultaneously.
-- [ ] **The desktop user is present or will be** (rollback re-couples CI
-      to an interactive login session for the runner's user service — the
-      #277 accepted-exposure state returns by design).
-- [ ] **Post-cutover only**: decide the `e2e-reference` producer BEFORE
-      phase A (phase D). If the Mac is NOT being brought back, the
-      reference check will pend until the Linux cutover is re-accepted or
-      the Mac returns — that block is the intended failure policy, not a
-      fault to fix by editing enforcement.
-- [ ] **A canary PR is ready** (phase E) and the owner can watch it.
+## A. Repair
 
-## A. Runner availability — restore the desktop-user runner
+On Lemcentre, both checks are read-only:
 
 ```bash
-# 1. stop + disable the confined system plane (all of it: runner, spool
-#    watch, safety sweep timer, and the static driver service)
-sudo systemctl disable --now lemcentre-runner.service lemcentre-factory.path lemcentre-factory-sweep.timer
-sudo systemctl stop lemcentre-factory.service
-
-# 2. optional inhibitor, if it was enabled
-sudo systemctl disable --now lemcentre-awake.service 2>/dev/null || true
-
-# 3. restore the preserved desktop-user runner (registration survived the
-#    move: .runner/.credentials are file-based)
-sudo mv /home/lem/.factory-ci/runner.migrated-277 /home/lem/.factory-ci/runner
-sudo chown -R lem:lem /home/lem/.factory-ci/runner
-runuser -u lem -- env XDG_RUNTIME_DIR=/run/user/1000 \
-  systemctl --user enable --now lemcentre-runner.service
+sudo bash ops/lemcentre-runner/verify-recovery.sh    # services, timers, lease
+sudo bash ops/lemcentre-runner/verify-boundary.sh    # accounts, launchers, pin
+gh api repos/thelemina418/lem-reader/actions/runners \
+  --jq '.runners[] | {name, status, busy}'
 ```
 
-Notes:
+Reinstalling and provisioning are covered by
+[ops/lemcentre-runner/README.md](../../ops/lemcentre-runner/README.md).
+Queued jobs start by themselves once the runner reconnects.
 
-- The trusted control plane (`/usr/local/libexec/factory-ci`, `/opt/factory`)
-  becomes inert once no workflow references it. Keep it for a fast
-  re-roll-forward; remove only with a full-uninstall decision
-  (`rm -rf /usr/local/libexec/factory-ci /opt/factory`).
-- `ops/lemcentre-runner/verify-recovery.sh` is expected to FAIL after this
-  phase — it verifies the secured plane's desired state, which rollback
-  deliberately removed. Its failure here is confirmation, not an alarm.
-- Driver-plane state left behind: any spool stragglers under
-  `/var/lib/lem-ci/factory-jobs` (`*.job`, `*.running`, `*.result`) are
-  unreachable from the F5-era wrapper path (which has no spool). Record
-  their list before disabling, and clear them only when the canary PR
-  (phase E) shows the gate green: `sudo ls -la /var/lib/lem-ci/factory-jobs`.
+## B. Switch `e2e-reference` to hosted macOS
 
-## B. Workflow routing — point the checks at the old producers
+Open a PR that changes only the routing:
 
-1. **factory-validation** (always, this runbook's scope): make
-   `.github/workflows/factory-validation.yml` execute the F5-era wrapper
-   again — replace the step
-   `/usr/local/libexec/factory-ci/factory-validate "$HEAD_SHA" "$GITHUB_WORKSPACE"`
-   with `/home/lem/.factory-ci/bin/factory-validate "$HEAD_SHA" "$GITHUB_WORKSPACE"`
-   (or simply revert the boundary PR that changed it, if the tree is
-   otherwise current). In-flight PRs need a factory-validation re-run.
-2. **e2e-reference** (post-cutover rollback only — see phase D): revert
-   the `runs-on:` of the `e2e-reference` job in `.github/workflows/ci.yml`
-   to `[self-hosted, macOS, reference]`.
-3. Any shadow-lane or dispatch-only workflows added during migration
-   (e.g. `browser-guest-smoke.yml`) can stay — they are never required
-   checks; remove them only as cleanup.
+1. In `.github/workflows/ci.yml`, replace the `e2e-reference-shard` and
+   `e2e-reference` jobs with a call to the hosted workflow and an aggregator
+   that keeps the required name:
 
-## C. Enforcement layers — repair to the canonical sets
+   ```yaml
+   e2e-reference-macos:
+     uses: ./.github/workflows/e2e-hosted-macos.yml
 
-Normally rollback does **not** touch enforcement: the required checks stay
-`checks` + `e2e-reference` + `factory-validation` (classic) and
-`checks` + `e2e-reference` (ruleset "main guardrails") in both the secured
-and the rolled-back arrangement. Use this phase only if an incident (or a
-botched cutover attempt) actually changed them. Both layers must be
-repaired together — a change to one layer silently redefines the gate.
+   e2e-reference:
+     needs: e2e-reference-macos
+     # Without always(), a red run would SKIP this job, and GitHub counts a
+     # skipped required check as passing.
+     if: always()
+     runs-on: ubuntu-latest
+     steps:
+       - env:
+           RESULT: ${{ needs.e2e-reference-macos.result }}
+         run: |
+           echo "hosted macOS: $RESULT"
+           test "$RESULT" = "success"
+   ```
 
-Read the current state (read-only, also the phase E verifier):
+2. `tests/unit/ops/e2e-reference-lane.test.ts` asserts the Linux routing, and
+   it runs in the required `checks` job. Skip it in the same PR, with a
+   comment that names the incident issue.
+
+What to expect while the switch is in place:
+
+- The PR tests its own routing: its `e2e-reference` comes from hosted macOS.
+- The hosted job skips itself on `main` (#226), so `e2e-reference` is red on
+  `main` after each merge. PRs are what it gates.
+- `factory-validation` still needs Lemcentre and stays queued. Only classic
+  protection requires it, so the owner's admin bypass can merge without it;
+  the ruleset still enforces `checks` and `e2e-reference`. Each such merge is
+  the owner's own decision. Run `npm run test:unit -- --run` on the merge
+  candidate first.
+- `verify-enforcement.mjs` fails on the producer of `e2e-reference`. That is
+  deliberate: this is not the canonical state.
+
+## C. Enforcement layers: repair to the canonical sets
+
+Neither an outage nor phase B needs an enforcement change: the required
+checks stay `checks`, `e2e-reference` and `factory-validation` (classic), and
+`checks` and `e2e-reference` (ruleset "main guardrails"). Use this phase only
+if something changed them. Repair both layers together, because a change to
+one silently redefines the gate.
+
+Read the current state (read-only):
 
 ```bash
-node ops/lemcentre-runner/verify-enforcement.mjs            # pre-cutover producer set
-node ops/lemcentre-runner/verify-enforcement.mjs --expect-linux   # only post-cutover
+node ops/lemcentre-runner/verify-enforcement.mjs
 gh api repos/thelemina418/lem-reader/branches/main/protection
 gh api repos/thelemina418/lem-reader/rulesets
 gh api repos/thelemina418/lem-reader/rulesets/27907308
@@ -184,58 +157,20 @@ Recorded deliberate state (verify-enforcement asserts both):
 - `factory-validation` lives in the classic layer only — do NOT add it to
   the ruleset.
 
-## D. Returning to the Mac — explicit owner decision
+## D. Return to Lemcentre
 
-Reference authority (`e2e-reference`) returns to the Mac only by decision,
-recorded like any other rollback reason. It is never triggered by
-Lemcentre unavailability, and nothing automatic points work at the laptop.
+1. Finish phase A until both verifiers pass.
+2. Revert the phase B PR. The revert's own `e2e-reference` runs on Lemcentre
+   and proves the route.
+3. `node ops/lemcentre-runner/verify-enforcement.mjs` exits 0 from `main`.
+4. Re-run `factory-validation` on open PRs that queued during the outage.
+5. Record the incident: dates, reason, runs, merges made without
+   `factory-validation`, and anything this runbook got wrong.
 
-- **Before Mac retirement** (the runner is still registered as
-  `lem-reference`): phase B.2 is sufficient — revert the job's `runs-on`
-  and let a canary PR prove it.
-- **After Mac retirement** (registration removed): an owner must
-  re-register a self-hosted runner with labels
-  `[self-hosted, macOS, reference]` on the Mac (GitHub → Settings →
-  Actions → Runners → New self-hosted runner; the heavy-lease contract of
-  `docs/agents/test-discipline.md` applies on that box as before). Until
-  it is online, `e2e-reference` pends and merges stay blocked — do not
-  "unblock" by editing enforcement.
-- After the flip, verify with `verify-enforcement.mjs` **without**
-  `--expect-linux` (the Mac producer is the expected state again).
+## History
 
-## E. Verification after rollback
-
-1. **Enforcement holds** (read-only): `node ops/lemcentre-runner/
-verify-enforcement.mjs` exits 0 — canonical sets in both layers,
-   `e2e-reference` mapped to the producer phase B/D chose, no bypass
-   surprises.
-2. **Boundary probe** (the residual-exposure demonstration for the
-   rolled-back shape): run the hostile probe as the desktop user from a
-   checkout — `bash ops/lemcentre-runner/boundary-probe.sh` — and record
-   that the expected-allows match the F5-era accepted exposure (desktop
-   account reachable by PR-controlled workflow code: that exposure is the
-   reason the secured plane exists; rollback re-accepts it).
-3. **Canary PR**: open a PR from a throwaway branch with a trivial,
-   non-product change (e.g. a comment). Confirm on GitHub:
-   - `checks` green (hosted ubuntu),
-   - `factory-validation` green through the OLD wrapper path (log shows
-     `~/.factory-ci/bin/factory-validate`, not
-     `/usr/local/libexec/factory-ci/factory-validate`),
-   - `e2e-reference` green from the producer chosen in phase B/D.
-     Close the canary without merging (admin bypass permits closing; do not
-     merge throwaway content into main).
-4. **Runner hygiene**: `gh api repos/thelemina418/lem-reader/actions/runners`
-   shows exactly one `lemcentre` runner online (the desktop-user one), not
-   two. If both appear, the confined unit was not fully disabled — redo
-   phase A step 1 before anything else.
-5. Record the rollback in the issue (#277/#283 or the incident ticket):
-   date, reason, phases executed, canary run links, deviations from this
-   runbook.
-
-## What is explicitly NOT part of rollback
-
-- Removing or renaming required checks to make a merge pass.
-- Any automatic or standing fallback to the laptop.
-- Relaxing the sweep timer/constants or boundary verifiers while the
-  secured plane is down (they are inert once disabled; re-roll-forward
-  reinstalls them via `provision.sh recovery`).
+Until the cutover this runbook covered returning to the Mac, and to the
+desktop-user runner that preceded #277. Both are gone as targets: the Mac has
+left CI, and the desktop-user runner exposed the desktop account to PR code
+and cannot run the browser guest. The old procedure is in this file's git
+history.

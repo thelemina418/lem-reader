@@ -16,6 +16,8 @@
 // fade is already gated on prefers-reduced-motion; the scroll effect picks
 // behavior "auto" vs "smooth") — the decision itself is motion-free.
 
+import type { FollowLevel } from "./types";
+
 /** What the route should do for one spoken-position update, and the
  * suspension state the caller must persist for the next update. */
 export interface FollowDecision {
@@ -63,4 +65,31 @@ export function scrollingFollowDecision(input: {
     return { action: "none", suspended: true };
   }
   return { action: "scroll", suspended: false };
+}
+
+/** Issue #197 — the two read-aloud markers to draw (CONTEXT.md "Spoken
+ * word", "Spoken sentence"); null draws nothing. */
+export interface SpokenMarkerDisplay {
+  word: { start: number; end: number } | null;
+  sentence: { start: number; end: number } | null;
+}
+
+/**
+ * Issue #197 — which markers show for one spoken update. A word-level voice
+ * draws the spoken word, plus the spoken sentence beneath it only when the
+ * reader turned it on. Any other follow level reports no words, so the
+ * spoken range already IS the chunk being spoken: it draws as the spoken
+ * sentence, the one indicator, whatever the setting — the spoken word never
+ * covers more than one word. Returns the input range objects themselves, so
+ * the render memo comparators see stable identities.
+ */
+export function spokenMarkersFor(input: {
+  followLevel: FollowLevel;
+  spokenRange: { start: number; end: number } | null;
+  sentenceRange: { start: number; end: number } | null;
+  showSentence: boolean;
+}): SpokenMarkerDisplay {
+  const { followLevel, spokenRange, sentenceRange, showSentence } = input;
+  if (followLevel !== "word") return { word: null, sentence: spokenRange };
+  return { word: spokenRange, sentence: showSentence ? sentenceRange : null };
 }

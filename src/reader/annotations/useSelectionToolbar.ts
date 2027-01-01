@@ -9,7 +9,7 @@
 //     jumping); keyboard selections show it immediately.
 //   - the Gecko/WebKit focus-containment hold + saved-range restore
 //     (Plan 13-11 G6 — .planning/debug/flowc-selection-toolbar-nvda.md),
-//   - the keyboard routing matrix (Enter/Space on <mark>, Tab routing onto
+//   - the keyboard routing matrix (Enter on <mark>, Tab routing onto
 //     the toolbar, Tab-past dismissal, H/N shortcuts),
 //   - focus-exit dismissal,
 //   - issue #197/#220 — the ARMED slot-hold creation gesture: a slot digit (1–9, 0 for slot 10)
@@ -17,8 +17,9 @@
 //     creation fires on pointer-up regardless of digit/pointer release
 //     order. Escape mid-drag cancels; a new pointerdown re-arms after a
 //     cancel. While armed during the sweep, the native selection is tinted
-//     live with the slot's derived color (the route paints `heldSlotTint`
-//     onto the reading root; the ::selection rule lives in app.css).
+//     live with the slot's derived color (SelectionToolbarHost paints
+//     `heldSlotTintFor(view.paintSlot)` onto the reading root; the
+//     ::selection rule lives in app.css).
 //   - issue #220 — the undo grace: every creation path arms a ~4s window in
 //     which Escape deletes the just-created, UNEDITED highlight (one shot).
 //     Retired by expiry, an edit to that highlight (retireGraceFor), a
@@ -28,28 +29,142 @@
 //     trap focus into the isFormField bail) → undo grace → fresh toolbar
 //     (dismiss + collapse + return focus to the reading surface) → armed
 //     hold (cancel) → nothing.
+//   - issue #261 — the Current highlight (CONTEXT.md; currentHighlight.ts):
+//     every creation path and highlight stepping (setCurrentHighlight) put
+//     the reader's attention on a highlight, and Block stepping's current
+//     block carries its own. It ends on a new selection, a page turn
+//     (endCurrentHighlight; in scrolling, the highlight leaving the screen),
+//     a step, another creation, or a dialog opening — no timer. Plain N with
+//     nothing selected opens its annotation panel with the note ready to
+//     write, ahead of creating anything over the current block.
 //
-// The route renders <SelectionToolbar> purely from the returned state and
-// handlers; every lifecycle invariant is testable at hook level (jsdom
-// component tests) without mounting the whole reader. Layout truth stays in
+// The route renders <SelectionToolbarHost> purely from the returned view
+// store and handlers; every lifecycle invariant is testable at hook level
+// (jsdom component tests) without mounting the whole reader. Issue #177: the
+// toolbar's render state (rect, capture result, armed-hold paint slot) lives
+// in that small external store, NOT in React state of the hook's caller — so
+// a toolbar mounting, unmounting, or a hold starting re-renders only the
+// host that subscribes, never the whole article route. Layout truth stays in
 // the Playwright annotation specs (jsdom is not authoritative for layout).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import type { CanonicalArticle } from "../../content/types";
 import type { HighlightSlot } from "../../content/schema";
 import { MAX_HIGHLIGHT_SLOTS, defaultHighlightSlots } from "../../content/schema";
 // Issue #195 — the ONE slot→creation-preset vocabulary (normalizeTags-backed).
-import { slotPreset } from "../../annotations/highlightSlots";
+import { slotLabel, slotPreset } from "../../annotations/highlightSlots";
 import type { HighlightSlotPreset } from "../../annotations/highlightSlots";
 // Issue #220 — the ONE slot→selection-tint derivation (same as the mark).
 import { slotSelectionTint } from "../../settings/highlightTint";
 import type { HighlightTintBases } from "../../settings/highlightTint";
-import { isFormField } from "../PageTurnControls";
+import { keyIsTaken } from "../readerKeys";
+import type { BlockStepTarget } from "../blockStepping";
+// Issue #261 — the Current highlight's pure half.
+import {
+  highlightCoveringBlock,
+  highlightOnBlock,
+  resolveCurrentHighlight,
+} from "./currentHighlight";
+import type { CurrentHighlightMark } from "./currentHighlight";
+import { visibleHighlightRect } from "./notePlacement";
 import type {
   CreateFromSelectionResult,
   HighlightOverlayValue,
   ToolbarCaptureResult,
 } from "./HighlightOverlay";
+
+/**
+ * Issue #177 — the toolbar's render state. Kept in an external store (not
+ * the hook caller's React state) so updating it re-renders only the
+ * component that subscribes (useSelectionToolbarView).
+ */
+export interface SelectionToolbarView {
+  /** Live selection rect (position:fixed geometry). Null → toolbar hidden. */
+  selectionRect: DOMRect | null;
+  /** Enriched capture result. Null → toolbar hidden; !ok → hint variant. */
+  captureResult: ToolbarCaptureResult | null;
+  /**
+   * Issue #220 — the armed slot (0-based) whose tint paints the native
+   * selection while the sweep is live (armed + pointer down), or null.
+   */
+  paintSlot: number | null;
+}
+
+/** Read side of the view store (useSyncExternalStore-shaped). */
+export interface SelectionToolbarViewStore {
+  getSnapshot: () => SelectionToolbarView;
+  subscribe: (listener: () => void) => () => void;
+}
+
+interface WritableViewStore extends SelectionToolbarViewStore {
+  /** Merge `patch`; notifies only when a field actually changed. */
+  set: (patch: Partial<SelectionToolbarView>) => void;
+}
+
+function createViewStore(): WritableViewStore {
+  let view: SelectionToolbarView = { selectionRect: null, captureResult: null, paintSlot: null };
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => view,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (patch) => {
+      const changed = (Object.keys(patch) as Array<keyof SelectionToolbarView>).some(
+        (key) => !Object.is(patch[key], view[key]),
+      );
+      if (!changed) return;
+      view = { ...view, ...patch };
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+/** Subscribe to the toolbar's render state (re-renders the caller only). */
+export function useSelectionToolbarView(store: SelectionToolbarViewStore): SelectionToolbarView {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+}
+
+/**
+ * Issue #220 — the CSS value for the reading root's `--held-slot-tint`
+ * while an armed hold paints the native selection, or null. Derived at
+ * render time from the CURRENT slots/bases, so a theme or slot edit
+ * mid-hold re-derives like every other paint site — the same derivation
+ * the eventual mark uses, so the release is seamless.
+ */
+export function heldSlotTintFor(
+  paintSlot: number | null,
+  slots: HighlightSlot[],
+  bases?: HighlightTintBases,
+): string | null {
+  return paintSlot !== null ? slotSelectionTint(slots[paintSlot] ?? slots[0]!, bases) : null;
+}
+
+/** Issue #211 — a bare key (the block path never rides a chord). */
+function noModifiers(event: KeyboardEvent): boolean {
+  return !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
+/** Issue #261 — the highlight is still there, placed in the reading, and on
+ * the reader's screen (in scrolling, leaving the screen ends it; in pages,
+ * only the page on screen has marks). */
+function isLiveHighlight(api: HighlightOverlayValue, id: string): boolean {
+  const h = api.highlights.find((candidate) => candidate.record.id === id);
+  if (!h || h.status === "ambiguous" || h.status === "orphan" || !h.resolvedPosition) return false;
+  return visibleHighlightRect(id) !== null;
+}
+
+/** Every highlight's extent in the reading (null when it isn't placed). */
+function placedHighlights(api: HighlightOverlayValue) {
+  return api.highlights.map((h) => ({
+    id: h.record.id,
+    start: h.resolvedPosition?.start ?? null,
+    end: h.resolvedPosition?.end ?? null,
+  }));
+}
 
 /** The shipped-slot fallback for callers without settings (the unit harness;
  * any caller that omits the args keeps the pre-#195 behavior byte-for-byte). */
@@ -109,12 +224,16 @@ export interface UseSelectionToolbarArgs {
    */
   defaultHighlightSlotIndex?: number;
   /**
-   * Issue #220 — the active theme's surface + ink pair, so the armed-hold
-   * live paint derives a custom slot's tint against the SAME bases the
-   * reader marks derive against (release = visually seamless). Optional:
-   * absent (unit tests) falls back to the Default token for custom slots.
+   * Issue #211 — Block stepping's current block (read at event time). With
+   * NOTHING selected, the highlight keys act on it: a digit tap creates
+   * with that slot over the whole block, H with the default slot, N with
+   * Highlight + note, and Enter selects the block's text so the toolbar
+   * shows. Any live selection (or a mounted toolbar) wins — the existing
+   * behavior is untouched. Absent → no block path (the unit harness).
    */
-  highlightBases?: HighlightTintBases;
+  blockTargetRef?: RefObject<BlockStepTarget | null>;
+  /** The reading's polite status line (a slot tap on a highlighted block). */
+  announce?: (message: string) => void;
 }
 
 /**
@@ -125,23 +244,19 @@ export interface UseSelectionToolbarArgs {
  * onFocusExit prop), the armed-hold live paint, and the undo-grace wiring.
  */
 export interface SelectionToolbarController {
-  /** Live selection rect (position:fixed geometry). Null → toolbar hidden. */
-  selectionRect: DOMRect | null;
-  /** Enriched capture result. Null → toolbar hidden; !ok → hint variant. */
-  captureResult: ToolbarCaptureResult | null;
+  /**
+   * Issue #177 — the toolbar's render state (rect, capture result, armed
+   * paint slot) as an external store. The caller does NOT re-render when it
+   * changes; the component rendering the toolbar subscribes
+   * (SelectionToolbarHost → useSelectionToolbarView).
+   */
+  view: SelectionToolbarViewStore;
   /**
    * Issue #195 — the resolved five-slot configuration the toolbar renders
    * (the settings' slots, or the shipped fallback). The route renders the
    * slot row from THIS value so the toolbar stays purely controller-driven.
    */
   slots: HighlightSlot[];
-  /**
-   * Issue #220 — the CSS value for the reading root's `--held-slot-tint`
-   * while an armed hold paints the native selection (armed + pointer down),
-   * or null. The route composes the `held-slot-armed` root class + this
-   * inline custom property; the ::selection rule lives in app.css.
-   */
-  heldSlotTint: string | null;
   /** Activate "Highlight" (bare) — toolbar button + H shortcut. */
   handleHighlight: () => void;
   /**
@@ -162,8 +277,23 @@ export interface SelectionToolbarController {
   retireGraceFor: (id: string) => void;
   /** Activate "Highlight + note" — toolbar button + N shortcut. */
   handleHighlightAndNote: () => void;
+  /** Issue #198 — save the selection as a highlight with a new slot's
+   * payload, no undo grace; resolves its id (null: nothing saved). */
+  createWithNewSlot: (slot: HighlightSlot) => Promise<string | null>;
   /** Focus-exit dismissal (the toolbar's focusout → this). */
   dismissFromFocusExit: () => void;
+  /** Issue #261 — highlight stepping landed on `id`: it becomes the current
+   * highlight (CONTEXT.md). */
+  setCurrentHighlight: (id: string) => void;
+  /** Issue #261 — a page turn ends the current highlight. */
+  endCurrentHighlight: () => void;
+}
+
+/** Issue #220 — the highlight Escape would undo. `saving` until its first
+ * save finishes (issue #309). */
+interface UndoGrace {
+  id: string;
+  saving: boolean;
 }
 
 export function useSelectionToolbar({
@@ -174,13 +304,17 @@ export function useSelectionToolbar({
   surfaceKey,
   highlightSlots,
   defaultHighlightSlotIndex = 0,
-  highlightBases,
+  blockTargetRef,
+  announce,
 }: UseSelectionToolbarArgs): SelectionToolbarController {
+  const announceRef = useRef(announce);
+  announceRef.current = announce;
   // The live selection rect + enriched capture result for the current
   // selection (ok / overlap / empty / empty-span / ineligible /
   // boundary-ineligible / measurement-body — Phase 19 vocabulary).
-  const [selectionRect, setSelectionRect] = useState<DOMRect | null>(null);
-  const [captureResult, setCaptureResult] = useState<ToolbarCaptureResult | null>(null);
+  // Issue #177 — held in an external store, so these updates never
+  // re-render the hook's caller (the article route).
+  const [view] = useState(createViewStore);
   // Event-time refs shared by the listeners (registered once per article
   // mount; every read happens at EVENT time, never from a stale closure):
   //   pendingSavesRef — in-flight pointer-path persistence (creation
@@ -198,15 +332,39 @@ export function useSelectionToolbar({
   const generationRef = useRef(0);
   const lastValidRangeRef = useRef<Range | null>(null);
   // Issue #220 — the undo grace: the most recent UNEDITED creation, one
-  // Escape-shot. Ref mirror for event-time ladder reads; the state drives
-  // the expiry timer + re-renders. A newer creation REPLACES the target
-  // (fresh timer); retirement is expiry / edit / dialog-open (focusin).
-  const [grace, setGrace] = useState<{ id: string } | null>(null);
-  // Dialog focus retires pending creations too, even if the dialog closes
-  // before persistence finishes. Each creation captures this generation.
-  const dialogGenerationRef = useRef(0);
-  const graceRef = useRef(grace);
-  graceRef.current = grace;
+  // Escape-shot. The ref is what event-time reads use; the state drives the
+  // expiry timer. updateGrace is their only writer. A newer creation REPLACES
+  // the target (fresh timer); retirement is expiry / edit / dialog-open
+  // (focusin).
+  // Issue #309 — it starts when the highlight is shown, not when its save
+  // finishes: in between, Escape would do nothing, or undo an older highlight.
+  // The expiry window only starts once the save has finished.
+  const [grace, setGrace] = useState<UndoGrace | null>(null);
+  const graceRef = useRef<UndoGrace | null>(null);
+  const updateGrace = useCallback((next: UndoGrace | null): void => {
+    graceRef.current = next;
+    setGrace(next);
+  }, []);
+  // The highlight Escape undid while it was still being saved: its creation
+  // must not open a note for it afterwards.
+  const undoneWhileSavingRef = useRef<string | null>(null);
+  // Issue #261 — the Current highlight's last event (currentHighlight.ts),
+  // stamped with Block stepping's move count; read at N time.
+  const currentMarkRef = useRef<CurrentHighlightMark>(null);
+  /** Block stepping's move count now (0 without Block stepping). */
+  const blockMoves = useCallback(
+    (): number => blockTargetRef?.current?.moves() ?? 0,
+    [blockTargetRef],
+  );
+  const setCurrentHighlight = useCallback(
+    (id: string): void => {
+      currentMarkRef.current = { kind: "highlight", id, blockMoves: blockMoves() };
+    },
+    [blockMoves],
+  );
+  const endCurrentHighlight = useCallback((): void => {
+    currentMarkRef.current = { kind: "ended", blockMoves: blockMoves() };
+  }, [blockMoves]);
   // Issue #197/#220 — the armed slot-hold gesture, all read at EVENT time
   // (the listeners register once per article mount):
   //   armedSlotRef — the slot (0-based) a digit press armed for the current
@@ -246,12 +404,11 @@ export function useSelectionToolbar({
   const armedKeyReleasedRef = useRef(false);
   const holdCancelledRef = useRef(false);
   const pointerDownRef = useRef(false);
-  // Issue #220 — the live-paint slot as STATE (refs alone never re-render,
-  // so the root class + tint could not appear). Non-null exactly while the
-  // sweep should paint: armed AND pointer down. The tint itself is computed
-  // at render time from the CURRENT slots/bases, so a theme or slot edit
-  // mid-hold re-derives like every other paint site.
-  const [paintSlot, setPaintSlot] = useState<number | null>(null);
+  // Issue #220 — the live-paint slot (view.paintSlot) is non-null exactly
+  // while the sweep should paint: armed AND pointer down. Issue #177: it
+  // rides the view store, so a hold starting or ending re-renders only the
+  // toolbar host that applies the paint, never the article route.
+  const setPaintSlot = useCallback((paintSlot: number | null) => view.set({ paintSlot }), [view]);
   // Issue #195 — the slot configuration the creation routes read at event
   // time. The defaults keep the hook's unit harness (and any caller without
   // settings) byte-compatible with the pre-slot behavior.
@@ -271,24 +428,17 @@ export function useSelectionToolbar({
     (): HighlightSlotPreset => slotPreset(slotAt(defaultHighlightSlotIndex)),
     [slotAt, defaultHighlightSlotIndex],
   );
-  // Issue #220 — the armed-hold live paint value (render-derived): the same
-  // derivation the eventual mark uses, so the release is seamless.
-  const heldSlotTint =
-    paintSlot !== null ? slotSelectionTint(slots[paintSlot] ?? slots[0]!, highlightBases) : null;
-  // Event-time mirrors for the window keydown listener (registered once per
-  // article mount — NO state deps; the Tab branches read refs at EVENT time,
+  // Event-time reads for the window listeners (registered once per article
+  // mount — NO state deps; the Tab branches read the store at EVENT time,
   // never a stale closure).
-  const captureOkRef = useRef(false);
-  captureOkRef.current = captureResult?.ok === true;
-  const toolbarRectActiveRef = useRef<DOMRect | null>(null);
-  toolbarRectActiveRef.current = selectionRect;
+  const isCaptureOk = useCallback(() => view.getSnapshot().captureResult?.ok === true, [view]);
+  const isToolbarRectActive = useCallback(() => view.getSnapshot().selectionRect !== null, [view]);
 
   /** The exact trio every clear-branch clears. */
   const clearToolbarState = useCallback(() => {
-    setSelectionRect(null);
-    setCaptureResult(null);
+    view.set({ selectionRect: null, captureResult: null });
     lastValidRangeRef.current = null;
-  }, []);
+  }, [view]);
 
   /** Issue #220 — disarm the armed hold + its live paint. Shared by the
    * consumed-creation, keyup, blur, and article-reset paths. */
@@ -297,7 +447,7 @@ export function useSelectionToolbar({
     armedKeyCodeRef.current = null;
     armedKeyReleasedRef.current = false;
     setPaintSlot(null);
-  }, []);
+  }, [setPaintSlot]);
 
   // Article mount/swap reset: a stale rect/capture/saved Range from the
   // previous article must never flash (or resurrect a detached selection)
@@ -315,8 +465,10 @@ export function useSelectionToolbar({
   // turns, mode switches — are scrolling to the grace, and it survives
   // scrolling by contract.
   useEffect(() => {
-    setGrace(null);
-  }, [article]);
+    updateGrace(null);
+    // Issue #261 — the current highlight belongs to its article too.
+    currentMarkRef.current = null;
+  }, [article, updateGrace]);
 
   // Plan 13-11 (G6 — truth 4, the Tab-past exit): stable focus-exit
   // dismissal passed to SelectionToolbar as onFocusExit (the focusout
@@ -390,30 +542,30 @@ export function useSelectionToolbar({
       clearToolbarState();
       return;
     }
-    setSelectionRect(range.getBoundingClientRect());
     // Plan 13-11 (G6): persist the valid Range for the keyboard
     // activation path's restore branch. Cloned — the live Range mutates
     // with the selection.
     lastValidRangeRef.current = range.cloneRange();
+    // Issue #261 — a new selection ends the current highlight.
+    endCurrentHighlight();
     // Enriched capture result (capture + D5-13 overlap check — no
     // highlight created).
     const api = highlightApiRef.current;
-    if (api) {
-      setCaptureResult(api.captureCurrentSelection(articleNode));
-    }
-  }, [readingRootRef, highlightApiRef, clearToolbarState]);
+    view.set({
+      selectionRect: range.getBoundingClientRect(),
+      ...(api ? { captureResult: api.captureCurrentSelection(articleNode) } : {}),
+    });
+  }, [readingRootRef, highlightApiRef, clearToolbarState, view, endCurrentHighlight]);
 
   // Issue #220 — the undo-grace expiry: one timer per grace target; a newer
   // creation replaces the target (new object identity → fresh full window).
   useEffect(() => {
-    if (grace === null) return;
-    const timer = window.setTimeout(() => {
-      setGrace(null);
-    }, GRACE_MS);
+    if (grace === null || grace.saving) return;
+    const timer = window.setTimeout(() => updateGrace(null), GRACE_MS);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [grace]);
+  }, [grace, updateGrace]);
 
   // Issue #220 — "a dialog opening retires the grace": modal dialogs trap
   // focus (showModal moves it in synchronously), so the FIRST focus landing
@@ -426,22 +578,28 @@ export function useSelectionToolbar({
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (target instanceof Element && target.closest("dialog[open]") !== null) {
-        dialogGenerationRef.current += 1;
-        setGrace(null);
+        updateGrace(null);
+        // Issue #261 — opening any panel ends the current highlight.
+        endCurrentHighlight();
       }
     };
     document.addEventListener("focusin", onFocusIn, true);
     return () => {
       document.removeEventListener("focusin", onFocusIn, true);
     };
-  }, [article, articleEl]);
+  }, [article, articleEl, endCurrentHighlight, updateGrace]);
 
-  /** Issue #220 — arm the undo grace for a fresh creation. A newer creation
-   * replaces the target (and restarts the window). */
-  const armGrace = useCallback((id: string, dialogGeneration: number) => {
-    if (dialogGeneration !== dialogGenerationRef.current) return;
-    setGrace({ id });
-  }, []);
+  /** Issue #220 — arm the undo grace for a creation as it is shown. A newer
+   * creation replaces the target. */
+  const armGrace = useCallback((id: string) => updateGrace({ id, saving: true }), [updateGrace]);
+  /** Issue #309 — the creation's save finished: its undo window starts now,
+   * unless the grace was used, retired or replaced while saving. */
+  const startGraceWindow = useCallback(
+    (id: string) => {
+      if (graceRef.current?.id === id) updateGrace({ id, saving: false });
+    },
+    [updateGrace],
+  );
 
   /**
    * H/N shortcuts (UI-SPEC §Interaction 33) + the toolbar buttons' +
@@ -466,10 +624,14 @@ export function useSelectionToolbar({
    * selection.
    */
   const runCreation = useCallback(
-    async (withNote: boolean, preset: HighlightSlotPreset): Promise<void> => {
+    async (
+      withNote: boolean,
+      preset: HighlightSlotPreset,
+      armUndo = true,
+    ): Promise<string | null> => {
       const api = highlightApiRef.current;
       const readingRoot = readingRootRef.current;
-      if (!api || !readingRoot || pendingSavesRef.current > 0) return;
+      if (!api || !readingRoot || pendingSavesRef.current > 0) return null;
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
         const active = document.activeElement;
@@ -482,23 +644,33 @@ export function useSelectionToolbar({
           selection.removeAllRanges();
           selection.addRange(lastValidRangeRef.current);
         } else {
-          return;
+          return null;
         }
       }
-      const dialogGeneration = dialogGenerationRef.current;
       const result: CreateFromSelectionResult = await api.createHighlightFromSelection(
         readingRoot,
         preset,
+        armUndo,
+        // Issue #313 — all of this happens as the highlight is shown, not when
+        // its save finishes: by then the selection may be the reader's next.
+        (id) => {
+          // Clear the selection so the <mark> renders cleanly, then the toolbar
+          // state so it dismisses on highlight creation (UI-SPEC §Interaction
+          // 25). Runs BEFORE any focus move (Enter does not move focus), so the
+          // focus-exit dismissal can only ever be a no-op after this.
+          window.getSelection()?.removeAllRanges();
+          clearToolbarState();
+          // Issue #198 — New slot ("+") arms no undo grace: Settings takes over
+          // at once (the reader deletes the highlight from the panel if unwanted).
+          if (armUndo) armGrace(id);
+          // Issue #261 — the highlight just made is the current highlight (a
+          // panel opening next — N, New slot's Settings — ends it at once).
+          setCurrentHighlight(id);
+        },
       );
-      if (!result.ok) return; // invalid selection — toolbar shows the hint
-      // Clear the selection so the <mark> renders cleanly, then the toolbar
-      // state so it dismisses on highlight creation (UI-SPEC §Interaction
-      // 25). Runs BEFORE any focus move (Enter does not move focus), so the
-      // focus-exit dismissal can only ever be a no-op after this.
-      window.getSelection()?.removeAllRanges();
-      clearToolbarState();
-      armGrace(result.highlightId, dialogGeneration);
-      if (withNote) {
+      if (!result.ok) return null; // invalid selection — toolbar shows the hint
+      startGraceWindow(result.highlightId);
+      if (withNote && undoneWhileSavingRef.current !== result.highlightId) {
         // N: open the note popover for the new highlight. Strictly ordered:
         // state-clear → toolbar unmount → popover opens — any focusout the
         // unmount dispatches is an idempotent no-op, never a double-dismiss.
@@ -507,9 +679,129 @@ export function useSelectionToolbar({
         // highlight survives — exactly the panel anchor's contract).
         api.setOpenPopoverFor(result.highlightId);
       }
+      return result.highlightId;
     },
-    [highlightApiRef, readingRootRef, clearToolbarState, armGrace],
+    [
+      highlightApiRef,
+      readingRootRef,
+      clearToolbarState,
+      armGrace,
+      startGraceWindow,
+      setCurrentHighlight,
+    ],
   );
+
+  /**
+   * Issue #211 — the highlight keys over Block stepping's current block when
+   * NOTHING is selected. The same creation body as the selection routes
+   * (createHighlightAt shares createHighlightFromSelection's overlap
+   * refusal, in-flight guard and preset), then the same aftermath: the
+   * toolbar state clears, the undo grace arms, and N opens the note.
+   * Returns false when there is no current block to act on, so the caller
+   * falls through to the ordinary (selection-dependent) behavior.
+   */
+  const runBlockCreation = useCallback(
+    (withNote: boolean, preset: HighlightSlotPreset): boolean => {
+      const api = highlightApiRef.current;
+      const stop = blockTargetRef?.current?.current() ?? null;
+      if (!api || !stop || pendingSavesRef.current > 0) return false;
+      void (async () => {
+        const result = await api.createHighlightAt(stop, preset, true, (id) => {
+          clearToolbarState();
+          armGrace(id);
+          setCurrentHighlight(id); // issue #261
+        });
+        if (!result.ok) return; // refused (overlap) — announced by the overlay
+        startGraceWindow(result.highlightId);
+        if (withNote && undoneWhileSavingRef.current !== result.highlightId)
+          api.setOpenPopoverFor(result.highlightId);
+      })();
+      return true;
+    },
+    [
+      highlightApiRef,
+      blockTargetRef,
+      clearToolbarState,
+      armGrace,
+      startGraceWindow,
+      setCurrentHighlight,
+    ],
+  );
+  /**
+   * Issue #261 — plain N with nothing selected: open the current
+   * highlight's annotation panel with the note ready to write. Returns
+   * false when there is no current highlight, so the caller falls through
+   * to the block creation and then the ordinary behavior.
+   */
+  const openCurrentHighlightNote = useCallback((): boolean => {
+    const api = highlightApiRef.current;
+    if (!api) return false;
+    const id = resolveCurrentHighlight(currentMarkRef.current, {
+      blockMoves: blockMoves(),
+      isLive: (candidate) => isLiveHighlight(api, candidate),
+      blockHighlightId: () => {
+        const stop = blockTargetRef?.current?.current() ?? null;
+        if (!stop) return null;
+        return highlightOnBlock(placedHighlights(api), stop);
+      },
+    });
+    if (id === null) return false;
+    api.setOpenPopoverFor(id);
+    return true;
+  }, [highlightApiRef, blockTargetRef, blockMoves]);
+  /** Enter on a block that carries a highlight opens that highlight's
+   * annotation panel (the first in reading order, as N chooses). Returns false
+   * when the current block carries none: Enter then selects the block. */
+  const openBlockHighlight = useCallback((): boolean => {
+    const api = highlightApiRef.current;
+    const stop = blockTargetRef?.current?.current() ?? null;
+    if (!api || !stop) return false;
+    const id = highlightOnBlock(placedHighlights(api), stop);
+    const rect = id === null ? null : visibleHighlightRect(id);
+    if (id === null || rect === null) return false;
+    api.setControlsFor({ id, rect, focus: true });
+    return true;
+  }, [highlightApiRef, blockTargetRef]);
+  /** A slot tap on a block that is highlighted whole re-slots that highlight.
+   * Returns false for any other block, a partly highlighted one included: a
+   * digit never recolors a phrase inside the block. */
+  const applySlotToBlock = useCallback(
+    (slot: HighlightSlot, index: number): boolean => {
+      const api = highlightApiRef.current;
+      const stop = blockTargetRef?.current?.current() ?? null;
+      if (!api || !stop) return false;
+      const id = highlightCoveringBlock(placedHighlights(api), stop);
+      if (id === null) return false;
+      void api.applyHighlightSlot(id, slot).then(
+        () => announceRef.current?.(`${slotLabel(slot, index)} applied.`),
+        () => announceRef.current?.("Couldn't apply slot. Try again."),
+      );
+      return true;
+    },
+    [highlightApiRef, blockTargetRef],
+  );
+  /** Issue #211 — "nothing selected": no live selection and no toolbar
+   * (focus moving into the toolbar collapses the live selection in
+   * Gecko/WebKit; the mounted toolbar still owns the keys then). */
+  const nothingSelected = useCallback((): boolean => {
+    const selection = window.getSelection();
+    const live = selection !== null && !selection.isCollapsed && selection.rangeCount > 0;
+    return !live && !isToolbarRectActive();
+  }, [isToolbarRectActive]);
+  const runBlockCreationRef = useRef(runBlockCreation);
+  runBlockCreationRef.current = runBlockCreation;
+  const openBlockHighlightRef = useRef(openBlockHighlight);
+  openBlockHighlightRef.current = openBlockHighlight;
+  const applySlotToBlockRef = useRef(applySlotToBlock);
+  applySlotToBlockRef.current = applySlotToBlock;
+  const openCurrentHighlightNoteRef = useRef(openCurrentHighlightNote);
+  openCurrentHighlightNoteRef.current = openCurrentHighlightNote;
+  const nothingSelectedRef = useRef(nothingSelected);
+  nothingSelectedRef.current = nothingSelected;
+  const defaultPresetRef = useRef(defaultPreset);
+  defaultPresetRef.current = defaultPreset;
+  const slotAtRef = useRef(slotAt);
+  slotAtRef.current = slotAt;
 
   /** Stable `() => void` wrappers for the toolbar buttons + keydown refs. */
   const handleHighlight = useCallback(() => {
@@ -533,6 +825,16 @@ export function useSelectionToolbar({
     },
     [slotAt, runCreation],
   );
+  /**
+   * Issue #198 — the toolbar's New slot ("+"): save the highlight NOW with
+   * the new slot's payload (a copy of the default at this moment) through
+   * the same creation path, with no undo grace. Resolves the new
+   * highlight's id, or null when nothing was saved.
+   */
+  const createWithNewSlot = useCallback(
+    (slot: HighlightSlot): Promise<string | null> => runCreation(false, slotPreset(slot), false),
+    [runCreation],
+  );
   const handleHighlightRef = useRef(handleHighlight);
   handleHighlightRef.current = handleHighlight;
   const handleHighlightAndNoteRef = useRef(handleHighlightAndNote);
@@ -547,16 +849,18 @@ export function useSelectionToolbar({
   // Issue #220 — retire the grace when an edit (note, tags, color, or
   // deletion) targets ITS highlight. Wired from ArticleView to the overlay's
   // onHighlightEdited notification; only the matching id clears (an edit to
-  // an OLDER highlight never retires a newer creation's grace). Functional
-  // update — no stale-closure read.
-  const retireGraceFor = useCallback((id: string): void => {
-    setGrace((prev) => (prev !== null && prev.id === id ? null : prev));
-  }, []);
+  // an OLDER highlight never retires a newer creation's grace).
+  const retireGraceFor = useCallback(
+    (id: string): void => {
+      if (graceRef.current?.id === id) updateGrace(null);
+    },
+    [updateGrace],
+  );
 
   useEffect(() => {
     if (!article || !articleEl) return;
     const onKey = (event: KeyboardEvent) => {
-      if (isFormField(event.target)) return;
+      if (keyIsTaken(event)) return;
       const key = event.key;
       // Keyboard selection shaping must invalidate pending pointer feedback.
       if (
@@ -600,11 +904,26 @@ export function useSelectionToolbar({
         // open dialog, never reaches here: modal dialogs trap focus, so the
         // isFormField bail above already handed them the key (dismiss +
         // save), and the focusin effect retired the grace at open.
+        // A refusal on screen is the topmost layer and offers nothing to
+        // save: Escape takes only it away. Undoing here would delete the
+        // very highlight the refusal is about.
+        if (isToolbarRectActive() && !isCaptureOk()) {
+          event.preventDefault();
+          dismissFromFocusExit();
+          window.getSelection()?.removeAllRanges();
+          document.body.focus();
+          return;
+        }
         // Rung 2 — the undo grace: delete the just-created, UNEDITED
         // highlight (one shot).
+        // Each rung that acts claims the key (preventDefault), so the
+        // ladder's last rung — leaving full-page reading (issue #195) —
+        // never fires on the same press.
         const g = graceRef.current;
         if (g !== null) {
-          setGrace(null); // consume first — one shot, never a repeat
+          event.preventDefault();
+          updateGrace(null); // consume first — one shot, never a repeat
+          if (g.saving) undoneWhileSavingRef.current = g.id;
           // Issue #174 — deleteHighlight RETHROWS after routing a failed
           // write to StorageBanner (the optimistic removal rolls back, so
           // the mark stays); the no-op catch keeps the fire-and-forget
@@ -618,7 +937,8 @@ export function useSelectionToolbar({
         // return focus to the reading context (body — where focus rests
         // during ordinary keyboard reading; when the reader had Tabbed into
         // the toolbar, unmounting it already drops focus to body).
-        if (toolbarRectActiveRef.current !== null) {
+        if (isToolbarRectActive()) {
+          event.preventDefault();
           dismissFromFocusExit();
           window.getSelection()?.removeAllRanges();
           document.body.focus();
@@ -629,16 +949,22 @@ export function useSelectionToolbar({
         // highlight is never what a mid-hold Escape means — and with the
         // ladder above, a live grace would already have fired).
         if (armedSlotRef.current !== null && pointerDownRef.current) {
+          event.preventDefault();
           holdCancelledRef.current = true;
         }
         // Otherwise nothing.
         return;
       }
-      // Enter/Space on a focused <mark> (D5-10 / UI-SPEC §Interaction 29)
+      // Enter on a focused <mark> (D5-10 / UI-SPEC §Interaction 29)
       // exposes the lightweight highlight controls via setControlsFor —
-      // issue #175: keyboard activation moves focus INTO the controls (the
-      // focus flag), the writing-only editor stays one step away.
-      if (key === "Enter" || key === " ") {
+      // keyboard activation moves focus INTO the controls (the focus flag),
+      // the writing-only editor stays one step away. Space is deliberately
+      // NOT an activation key here (GitHub issue #175): closing the panel
+      // returns focus to the mark, and the reader's next Space must only
+      // turn the page (PageTurnControls) or scroll natively (scrolling
+      // mode) — never also reopen the panel. The mark is not a button, so
+      // Enter is its whole activation contract.
+      if (key === "Enter") {
         const target = event.target as HTMLElement | null;
         const mark = target?.closest?.("mark.highlight[data-highlight-id]") as HTMLElement | null;
         if (mark) {
@@ -671,9 +997,20 @@ export function useSelectionToolbar({
             articleNode.contains(activeEl) &&
             activeEl.closest("a, button, input, textarea, select, summary, [contenteditable]") ===
               null);
-        if (inReadingContext && captureOkRef.current && toolbarRectActiveRef.current !== null) {
+        if (inReadingContext && isCaptureOk() && isToolbarRectActive()) {
           event.preventDefault();
           handleHighlightRef.current();
+        } else if (
+          inReadingContext &&
+          !event.repeat &&
+          nothingSelectedRef.current() &&
+          (openBlockHighlightRef.current() || blockTargetRef?.current?.selectText() === true)
+        ) {
+          // Issue #211 — Enter with nothing selected selects the current
+          // block's text; the keyboard selection mounts the toolbar at once
+          // (selectionchange), and a second Enter commits the default slot
+          // through the branch above, as for any selection.
+          event.preventDefault();
         }
       }
       // Plan 13-11 (G6 — Flow C2 Tab routing): a plain Tab from the reading
@@ -702,12 +1039,7 @@ export function useSelectionToolbar({
           active === document.body ||
           (activeEl !== null && articleNode !== null && articleNode.contains(activeEl));
         const insideToolbar = activeEl !== null && activeEl.closest(".selection-toolbar") !== null;
-        if (
-          captureOkRef.current &&
-          toolbarRectActiveRef.current !== null &&
-          inReadingContext &&
-          !insideToolbar
-        ) {
+        if (isCaptureOk() && isToolbarRectActive() && inReadingContext && !insideToolbar) {
           const toolbarBtn = document.querySelector<HTMLElement>(".selection-toolbar button");
           if (toolbarBtn) {
             event.preventDefault();
@@ -732,10 +1064,36 @@ export function useSelectionToolbar({
       // H/N highlight the current selection (UI-SPEC §Interaction 33) — the
       // explicit default slot's payload rides the ONE creation path (#195).
       // No preventDefault — no native default action worth suppressing.
+      // Issue #211 — with NOTHING selected they act on Block stepping's
+      // current block instead (whole block, same creation path).
       if (key === "h" || key === "H") {
-        handleHighlightRef.current();
+        if (!(
+          noModifiers(event) &&
+          nothingSelectedRef.current() &&
+          runBlockCreationRef.current(false, defaultPresetRef.current())
+        )) {
+          handleHighlightRef.current();
+        }
       } else if (key === "n" || key === "N") {
-        handleHighlightAndNoteRef.current();
+        // Issue #261 — the current highlight comes first: plain N with
+        // nothing selected opens its note (ahead of block stepping's
+        // N-creates, which would refuse the overlap anyway).
+        if (
+          noModifiers(event) &&
+          !event.shiftKey &&
+          nothingSelectedRef.current() &&
+          openCurrentHighlightNoteRef.current()
+        ) {
+          event.preventDefault();
+          return;
+        }
+        if (!(
+          noModifiers(event) &&
+          nothingSelectedRef.current() &&
+          runBlockCreationRef.current(true, defaultPresetRef.current())
+        )) {
+          handleHighlightAndNoteRef.current();
+        }
       }
     };
     // Registered on window (shortcuts from anywhere in the app while an
@@ -745,8 +1103,9 @@ export function useSelectionToolbar({
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-    // dismissFromFocusExit is stable — listed for the exhaustive-deps rule.
-    // NO state deps: the Tab branches read refs at event time.
+    // dismissFromFocusExit and the store readers are stable — listed for
+    // the exhaustive-deps rule. NO state deps: the Tab branches read refs
+    // and the view store at event time.
   }, [
     article,
     articleEl,
@@ -754,6 +1113,11 @@ export function useSelectionToolbar({
     highlightApiRef,
     dismissFromFocusExit,
     clearToolbarState,
+    isCaptureOk,
+    isToolbarRectActive,
+    setPaintSlot,
+    blockTargetRef,
+    updateGrace,
   ]);
 
   // Issue #220 — the armed hold's release semantics: a digit keyup disarms
@@ -801,12 +1165,18 @@ export function useSelectionToolbar({
         const armedTap = armedSlotRef.current;
         const modifiedRelease = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey;
         const canCommitTap =
-          !modifiedRelease &&
-          !holdCancelledRef.current &&
-          toolbarRectActiveRef.current !== null &&
-          captureOkRef.current;
+          !modifiedRelease && !holdCancelledRef.current && isToolbarRectActive() && isCaptureOk();
         disarmHold(); // consumed either way — the digit is physically up
-        if (canCommitTap) commitSlotRef.current?.(armedTap);
+        if (canCommitTap) {
+          commitSlotRef.current?.(armedTap);
+        } else if (!modifiedRelease && !holdCancelledRef.current && nothingSelectedRef.current()) {
+          // Issue #211 — a tap with NOTHING selected is a slot tap on Block
+          // stepping's current block (a no-op when stepping is off).
+          const slot = slotAtRef.current(armedTap);
+          if (!applySlotToBlockRef.current(slot, armedTap)) {
+            runBlockCreationRef.current(false, slotPreset(slot));
+          }
+        }
       }
     };
     const onWindowBlur = () => {
@@ -819,7 +1189,7 @@ export function useSelectionToolbar({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onWindowBlur);
     };
-  }, [article, articleEl, disarmHold]);
+  }, [article, articleEl, disarmHold, isCaptureOk, isToolbarRectActive]);
 
   // Issue #197/#220 — the pointer gesture boundary. Down: open the gesture
   // (re-arming after a cancel; a slot armed before the press paints the
@@ -925,11 +1295,13 @@ export function useSelectionToolbar({
       // Copy boundaries before awaiting: DOM Range objects remain live.
       const { startContainer, startOffset, endContainer, endOffset } = range;
       const generation = generationRef.current;
-      const dialogGeneration = dialogGenerationRef.current;
       pendingSavesRef.current += 1;
       void (async () => {
         try {
-          const result = await api.createHighlightFromSelection(root, preset);
+          const result = await api.createHighlightFromSelection(root, preset, true, armGrace);
+          // Before the checks below: a newer gesture or selection leaves the
+          // grace alone, so its window must start either way.
+          if (result.ok) startGraceWindow(result.highlightId);
           if (!result.ok || generation !== generationRef.current) {
             // A failed armed save (the pre-save capture re-validation raced
             // a DOM change): re-publish the live selection state unless a
@@ -959,7 +1331,7 @@ export function useSelectionToolbar({
           }
           clearToolbarState();
           disarmHold();
-          armGrace(result.highlightId, dialogGeneration);
+          setCurrentHighlight(result.highlightId); // issue #261
         } finally {
           pendingSavesRef.current -= 1;
           armedSaveInFlightRef.current = false;
@@ -1004,6 +1376,9 @@ export function useSelectionToolbar({
     syncToolbarFromSelection,
     disarmHold,
     armGrace,
+    startGraceWindow,
+    setPaintSlot,
+    setCurrentHighlight,
   ]);
 
   // UI-SPEC §Interaction 24: selectionchange tracking for the toolbar.
@@ -1032,14 +1407,15 @@ export function useSelectionToolbar({
   }, [article, articleEl, syncToolbarFromSelection]);
 
   return {
-    selectionRect,
-    captureResult,
+    view,
     slots,
-    heldSlotTint,
     handleHighlight,
     handleActivateSlot,
     retireGraceFor,
     handleHighlightAndNote,
+    createWithNewSlot,
     dismissFromFocusExit,
+    setCurrentHighlight,
+    endCurrentHighlight,
   };
 }

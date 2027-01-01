@@ -8,7 +8,7 @@
 // reader who only reads never loads it. Once loaded it stays for the tab:
 // initBotId wraps window.fetch (non-ingest requests pass through untouched)
 // and BotID's challenge script, fetched on the first protected request,
-// stays in the page (ADR 0023). In builds where the check is off
+// stays in the page (ADR 0033). In builds where the check is off
 // (`__BOT_CHECK__`, decided by scripts/lib/bot-check.mjs) the import is dead
 // code and never ships.
 

@@ -55,7 +55,11 @@ import {
   seedNoteRecord,
   drawerTrigger,
   wipeDatabase,
+  annotationAction,
+  SHEET_VIEWPORT,
 } from "./_fixtures";
+
+test.use({ viewport: SHEET_VIEWPORT });
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 
@@ -65,8 +69,8 @@ test.beforeEach(async ({ page }) => {
 
 /** True when the reader is currently in `mode` (per the mode toggle). */
 async function inMode(page: Page, mode: "paginated" | "scrolling"): Promise<boolean> {
-  const label = await modeToggle(page).getAttribute("aria-label");
-  return label?.endsWith(mode) ?? false;
+  const pressed = await modeToggle(page).getAttribute("aria-pressed");
+  return pressed === String(mode === "paginated");
 }
 
 /**
@@ -289,8 +293,8 @@ test.describe("issue #190 — overlap creation refusal + preservation", () => {
     const itemB = drawer.locator('li[data-highlight-id="seed-overlap-b"]');
     await expect(itemA).toHaveCount(1);
     await expect(itemB).toHaveCount(1);
-    await expect(itemA.locator(".drawer-entry-action-delete")).toBeEnabled();
-    await expect(itemB.locator(".drawer-entry-action-delete")).toBeEnabled();
+    await expect(itemA.locator(".hn-open")).toBeEnabled();
+    await expect(itemB.locator(".hn-open")).toBeEnabled();
     await expect(itemA).toContainText("Note on the first overlapping record.");
     await expect(itemB).toContainText("Note on the second overlapping record.");
 
@@ -299,10 +303,12 @@ test.describe("issue #190 — overlap creation refusal + preservation", () => {
     // note, and the destructive control is the only way the row goes. Only A
     // (and its own note, the D5-12 cascade) goes; B and B's note are
     // untouched.
-    await itemA.locator(".drawer-entry-action-delete").click();
+    // ADR 0025 — Delete lives in the annotation panel, opened from the row.
+    await itemA.locator(".hn-open").click();
+    await (await annotationAction(page, "Delete")).click();
     const confirm = page.locator("#highlight-popover .highlight-popover-confirm");
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText("The note attached to it will also be removed.");
+    await expect(confirm).toContainText("Delete highlight and note?");
     await confirm.locator(".highlight-popover-destructive").click();
     await expect(itemA).toHaveCount(0);
     await expect(itemB).toHaveCount(1);

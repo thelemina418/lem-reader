@@ -9,7 +9,7 @@
 // Issue #67 (locked IA, variant A) — the control is now an ICON button (the
 // check-circle glyph) in the row's right-aligned action cluster; the aria-label
 // template `${label}: ${title}` is UNCHANGED (every e2e contract
-// matches `/^Mark as read:/` etc. against the accessible name, never the
+// matches `/^Mark finished:/` etc. (issue #259 — once `/^Mark as read:/`) against the accessible name, never the
 // visible text — the name flips to the TARGET action at click time and
 // stays there through the pending window), and `disabled` carries the
 // pending state.
@@ -21,44 +21,37 @@
 // sighted readers get the spinner, screen readers get a stable name + busy
 // state + the disabled semantics.
 //
-// Issue #246 — the ONE correction control generalized to the collection
-// detail rows: `labels` renames the action pair (the collections rows read
-// "Mark finished" / "Mark unfinished" — the shared completion vocabulary,
-// not the library row's read/unread) and `variant="text"` renders the row's
-// quiet-text action shape (the membership controls' register) instead of the
-// icon glyph. Defaults keep every existing mount byte-identical; the
-// optimistic/pending/error discipline is THE SAME machinery (REUSE, DO NOT
-// FORK — one correction control, every surface).
+// Issue #246 — the ONE correction control generalized to the list entry
+// rows: `labels` renames the action pair (list entries read "Mark finished" /
+// "Mark unfinished" — the shared completion vocabulary, not the library
+// row's read/unread). The glyph, optimistic/pending/error discipline are
+// THE SAME machinery (REUSE, DO NOT FORK — one correction control, every
+// surface); the list rows dropped their quiet-text variant for this glyph
+// so both row families share one look.
+//
+// Issue #259 — the library rows read the same pair: "Mark as read / Mark as
+// unread" said unread where it meant unfinished (the place is kept).
+// "Mark finished" / "Mark unfinished" is now the ONE action pair, so the
+// `labels` prop is gone; returning a reading to unread is the separate
+// Mark unread (CONTEXT.md), offered from the ⋯ menu.
 import { useEffect, useState } from "react";
 import { CheckIcon, SpinnerIcon, UndoIcon } from "../../ui/icons";
 // Issue #98 — the ONE polite status-region primitive.
 import { StatusRegion } from "../../ui/StatusRegion";
 
-/** The action-pair vocabulary (issue #246 — default stays the library row's
- * read/unread pair; the collection rows pass the finished/unfinished pair). */
-export interface ReadingStateLabels {
-  readonly mark: string;
-  readonly unmark: string;
-}
-
-const LIBRARY_LABELS: ReadingStateLabels = { mark: "Mark as read", unmark: "Mark as unread" };
+/** The ONE action pair (issue #246; issue #259 made it every surface's). */
+const MARK = "Mark finished";
+const UNMARK = "Mark unfinished";
 
 /** Keep storage failures local and keep curation separate from card navigation. */
 export function ReadingStateButton({
   title,
   isRead,
   onChange,
-  labels = LIBRARY_LABELS,
-  variant = "icon",
 }: {
   title: string;
   isRead: boolean;
   onChange: (read: boolean) => Promise<void>;
-  /** Issue #246 — the visible + spoken action pair (defaults unchanged). */
-  labels?: ReadingStateLabels;
-  /** "icon" (default) — the library row's glyph button; "text" — the
-   * collections row's quiet-text button. */
-  variant?: "icon" | "text";
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
@@ -74,8 +67,8 @@ export function ReadingStateButton({
       setOptimisticRead(null);
     }
   }, [isRead, optimisticRead]);
-  const label = effectiveRead ? labels.unmark : labels.mark;
-  // THE one write path (both variants): optimistic flip, honest failure
+  const label = effectiveRead ? UNMARK : MARK;
+  // THE one write path: optimistic flip, honest failure
   // revert, pending release — the Quick 260909-ahy discipline.
   const handleClick = async () => {
     setPending(true);
@@ -92,34 +85,16 @@ export function ReadingStateButton({
   };
   return (
     <div className="reading-state-control">
-      {/* One button, two renders: the icon variant keeps the library row's
-          glyph + tooltip; the text variant renders the collections row's
-          quiet label. The accessible-name template is IDENTICAL — every
-          surface's e2e contracts match `${label}: ${title}`. */}
       <button
         type="button"
-        className={
-          variant === "icon"
-            ? "btn btn-icon reading-state-button"
-            : "btn btn-quiet collection-entry-completion"
-        }
+        className="btn btn-icon reading-state-button"
         disabled={pending}
         aria-busy={pending || undefined}
         aria-label={`${label}: ${title}`}
-        title={variant === "icon" ? label : undefined}
+        title={label}
         onClick={handleClick}
       >
-        {variant === "icon" ? (
-          pending ? (
-            <SpinnerIcon />
-          ) : effectiveRead ? (
-            <UndoIcon />
-          ) : (
-            <CheckIcon />
-          )
-        ) : (
-          label
-        )}
+        {pending ? <SpinnerIcon /> : effectiveRead ? <UndoIcon /> : <CheckIcon />}
       </button>
       {error && (
         // Issue #98 (decision #96) — the polite register app-wide: the ONE

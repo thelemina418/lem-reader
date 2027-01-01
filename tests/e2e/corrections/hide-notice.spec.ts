@@ -79,7 +79,7 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
     page,
   }) => {
     await openReader(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: paginated");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "true");
     await expect(notice(page, VIDEO)).toHaveCount(1);
     // Prose offers no hide control: every Hide on the page belongs to a notice.
     const hides = readingText(page).getByRole("button", { name: /hide/i });
@@ -110,12 +110,12 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
       id: "harbour-notices-long",
       provenance: { ...ARTICLE.provenance, title: "A Long Day at the Harbour" },
       blocks: [
-        ...Array.from({ length: 40 }, (_, i) =>
+        ...Array.from({ length: 38 }, (_, i) =>
           para(`Paragraph ${i + 1}: the tide turns and the boats swing slowly on their moorings.`),
         ),
         { kind: "unsupported", originalKind: "embedded-video", plainDescription: VIDEO },
         ...Array.from({ length: 40 }, (_, i) =>
-          para(`Paragraph ${i + 41}: the tide turns and the boats swing slowly on their moorings.`),
+          para(`Paragraph ${i + 39}: the tide turns and the boats swing slowly on their moorings.`),
         ),
       ],
     };
@@ -127,6 +127,11 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
     const pageRegion = page.getByRole("region", { name: /^Page \d+$/ });
     const where = await pageRegion.getAttribute("aria-label");
     const firstLine = (await pageRegion.locator("p").first().textContent())!.slice(0, 14);
+    // The case under test is a notice in the middle of its page. A notice
+    // that opens its page is a different case: hiding it lets the passage
+    // after it pull back onto the previous page.
+    expect(firstLine).toMatch(/^Paragraph \d+:/);
+    await expect(pageRegion.getByText("Paragraph 38:"), "the notice is mid-page").toBeVisible();
 
     await hideNotice(page, VIDEO);
     await expect(status(page, HIDDEN)).toHaveCount(1);
@@ -140,7 +145,7 @@ test.describe("Hide an unsupported notice from reading (#124)", () => {
   }) => {
     await openReader(page);
     await switchMode(page);
-    await expect(modeToggle(page)).toHaveAttribute("aria-label", "Reading mode: scrolling");
+    await expect(modeToggle(page)).toHaveAttribute("aria-pressed", "false");
 
     await hideNotice(page, VIDEO);
     await expect(status(page, HIDDEN)).toHaveCount(1);

@@ -60,3 +60,33 @@ describe("mapReasonToCopy PDF entries (11-04 Task 2)", () => {
     }
   });
 });
+
+// Issue #235 / ADR 0028 — every byte-cap check names the size and the limit,
+// in the shape of the page cap's detail. Sizes round to whole MB; a size that
+// would round to the limit shows one decimal, so it never reads as equal.
+describe("pdfTooLargeDetail (issue #235)", () => {
+  const MB = 1024 * 1024;
+
+  it("names the size and the 100 MB limit in whole MB", async () => {
+    const { pdfTooLargeDetail } = await import("../../src/ingestion/ingestCopy");
+    expect(pdfTooLargeDetail(140 * MB)).toBe("This PDF is 140 MB; the limit is 100 MB.");
+    expect(pdfTooLargeDetail(Math.round(123.6 * MB))).toBe(
+      "This PDF is 124 MB; the limit is 100 MB.",
+    );
+  });
+
+  it("shows one decimal when the size would round to the limit", async () => {
+    const { pdfTooLargeDetail } = await import("../../src/ingestion/ingestCopy");
+    expect(pdfTooLargeDetail(100 * MB + 1)).toBe("This PDF is 100.1 MB; the limit is 100 MB.");
+    expect(pdfTooLargeDetail(Math.round(100.3 * MB))).toBe(
+      "This PDF is 100.3 MB; the limit is 100 MB.",
+    );
+  });
+
+  it("follows the refusal copy as one sentence pair", async () => {
+    const { pdfTooLargeCopy } = await import("../../src/ingestion/ingestCopy");
+    expect(pdfTooLargeCopy(140 * MB)).toBe(
+      "This PDF is too long or too large to read here. This PDF is 140 MB; the limit is 100 MB.",
+    );
+  });
+});

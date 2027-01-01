@@ -39,7 +39,7 @@
 //     re-declares the v4 schema) before seedRows — otherwise seedRows'
 //     raw indexedDB.open recreates a store-less v1 DB whose open connection
 //     blocks Dexie's upgrade forever.
-//   - Rows seed AFTER the reload and BEFORE the hash-only #/annotations goto
+//   - Rows seed AFTER the reload and BEFORE the hash-only #/notebook goto
 //     (same-document navigation mounts ReviewView, whose load effect reads
 //     the seeded rows — the proven 10-03 shape).
 //
@@ -60,6 +60,8 @@ import {
   type SeedRows,
 } from "../portability/_portability";
 import { graphemeLength } from "../../../src/content/normalizeText";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const A_ID = "review-alpha-corpus";
 const B_ID = "review-zeta-corpus";
@@ -161,18 +163,17 @@ test.beforeEach(async ({ page }) => {
 
 /** Reload-boot the app so Dexie re-declares the v4 schema after the wipe
  * (the 10-03 schema-declaring reload), seed the corpus, then open
- * #/annotations and wait for the panel h1. */
+ * #/notebook and wait for the panel h1. */
 async function seedCorpusAndOpenReview(page: Page, rows: SeedRows = CORPUS_ROWS): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // A fixture row renders only once listArticles() has completed — the
   // deterministic "Dexie is open + schema declared" signal (the library is
   // a fixtures ∪ ingested union, so it is never empty).
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, rows);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 /** The grouped section for one article title (h2 = provenance.title; these
@@ -283,7 +284,7 @@ test.describe("RECV-01.b review-panel listing (10-04 cross-article + filters + s
     await input.fill(TITLE_B);
     await input.press("Enter");
 
-    await expect(page).toHaveURL(new RegExp(`#\\/annotations\\?article=`));
+    await expect(page).toHaveURL(new RegExp(`#\\/notebook\\?article=`));
     await expect(sectionByTitle(page, TITLE_B)).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: TITLE_A, exact: true })).toHaveCount(
       0,
@@ -294,17 +295,17 @@ test.describe("RECV-01.b review-panel listing (10-04 cross-article + filters + s
   test("confidence filter composes with AND semantics", async ({ page }) => {
     await seedCorpusAndOpenReview(page);
 
-    const confidence = page.getByLabel("Anchor confidence", { exact: true });
+    const confidence = page.getByLabel("Placement", { exact: true });
     // All corpus rows are confident — "Confident" is a first-class option
     // and keeps every row (documents the option, not just the default).
-    await confidence.selectOption({ label: "Confident" });
+    await confidence.selectOption({ label: "Exact" });
     await expect(page.locator(".review-row")).toHaveCount(3);
 
     // Compose: tag "essay" (keeps only A's rows) ∧ confidence "Ambiguous"
     // (keeps only ambiguous rows) — no seeded row satisfies BOTH, so zero
     // rows render (the no-match empty copy is owned by empty-states.spec).
     await page.getByRole("button", { name: `Filter by article tag: ${TAG_A}` }).click();
-    await confidence.selectOption({ label: "Ambiguous" });
+    await confidence.selectOption({ label: "Uncertain" });
     await expect(page.locator(".review-row")).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
   });
@@ -353,7 +354,7 @@ test.describe("POLISH-10 (D21-07) review-block token conformance (21-03)", () =>
     await seedCorpusAndOpenReview(page);
 
     // Section heading: the global h2 register — the 20px override was
-    // deleted (conform; the .continue-reading-strip h2 no-override
+    // deleted (conform; the .library-section-heading no-override
     // precedent, resolves RESEARCH A5). Computed-style assertions,
     // sub-pixel tolerance only.
     const h2 = await page

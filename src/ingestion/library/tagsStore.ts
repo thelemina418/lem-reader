@@ -154,29 +154,12 @@ export async function setArticleTags(articleId: string, tags: string[]): Promise
   broadcastTagsChanged();
 }
 
-/**
- * `setBookTags` — write the tag array for one Book by id (D12-04 — tags live
- * on the Book record, NOT per-chapter). Adopted here from booksStore (issue
- * #75 review) so tagsStore is the ONE tag-write seam for the namespaces it
- * owns (article + book rows; highlight + article-note annotation tags write
- * through their own record seams but route their casings through the ONE
- * routeToStoredCasing above). Identical discipline, one universe read.
- * Idempotent primary-key update; a non-existent id is a no-op.
- */
-export async function setBookTags(id: string, tags: string[]): Promise<void> {
-  const routed = await routeToStoredCasing(tags);
-  await db.books.update(id, { tags: routed });
-  // Same post-commit invalidation as setArticleTags (book tags ride the
-  // same library chip strip).
-  broadcastTagsChanged();
-}
-
 const pendingHighlightTagWrites = new Map<string, Promise<void>>();
 
 /**
  * `setHighlightTags` — write the tag array for one HighlightRecord by id
  * (issue #116 — the per-highlight annotation-tag namespace). The SAME
- * `routeToStoredCasing` discipline as setArticleTags/setBookTags: the input
+ * `routeToStoredCasing` discipline as setArticleTags: the input
  * normalizes (trim, drop empties, case-insensitive dedupe) and resolves
  * against the EXISTING library vocabulary (article + book rows) so a tag the
  * library already knows keeps its stored casing; an unknown tag is a new

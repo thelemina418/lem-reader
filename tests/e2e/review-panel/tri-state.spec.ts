@@ -39,6 +39,8 @@ import { resolveQuoteSelector } from "../../../src/content/normalizeText";
 // The SHIPPED excerpt derivation — the aria-label excerpt is asserted
 // through the same pure helper the row renders with (REUSE-DO-NOT-FORK).
 import { firstFragmentExcerpt } from "../../../src/annotations/excerpt";
+import { LIBRARY_HEADING } from "../_library";
+import { gotoThenReload } from "../_navigation";
 
 const ARTICLE_ID = "review-tri-state-corpus";
 const TITLE = "Tern Lightkeeper Logbook";
@@ -102,15 +104,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** The listing.spec.ts seed shape: schema-declaring reload after the wipe,
- * seed, then hash-navigate to #/annotations. */
+ * seed, then hash-navigate to #/notebook. */
 async function seedAndOpenReview(page: Page): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
   await seedRows(page, CORPUS_ROWS);
-  await page.goto(`${BASE}/#/annotations`);
-  await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+  await page.goto(`${BASE}/#/notebook`);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
 }
 
 test.describe("RECV-01.e review-panel tri-state (10-04 honest surfacing)", () => {
@@ -121,7 +122,7 @@ test.describe("RECV-01.e review-panel tri-state (10-04 honest surfacing)", () =>
 
     // The ambiguous row renders its badge (exact D10-07 copy; the badge
     // lives on the card's foot line — inside the li.review-item).
-    await expect(page.locator(".review-badge-ambiguous")).toHaveText("Uncertain anchor");
+    await expect(page.locator(".review-badge-ambiguous")).toHaveText("Uncertain placement");
     // The confident row renders NO badge at all (scoped to its card).
     const confidentRow = page.locator("section.review-section li.review-item", {
       hasText: EXCERPT_CONFIDENT,
@@ -129,7 +130,9 @@ test.describe("RECV-01.e review-panel tri-state (10-04 honest surfacing)", () =>
     await expect(confidentRow.first()).toBeVisible();
     await expect(confidentRow.first().locator(".review-badge")).toHaveCount(0);
     // The legend line under the filter row is visible.
-    await expect(page.locator(".review-legend")).toHaveText("No badge means anchored confidently.");
+    await expect(page.locator(".review-legend")).toHaveText(
+      "Marks without a badge are exactly where you left them.",
+    );
   });
 
   test("orphan tail: 'Annotations without an article' carries the ghost row, no jump affordance", async ({
@@ -194,7 +197,7 @@ test.describe("RECV-01.e review-panel tri-state (10-04 honest surfacing)", () =>
   }) => {
     await seedAndOpenReview(page);
 
-    const confidence = page.getByLabel("Anchor confidence", { exact: true });
+    const confidence = page.getByLabel("Placement", { exact: true });
     // The default is "all"…
     await expect(confidence).toHaveValue("all");
     // …and BOTH unresolved rows stay visible under it (SC#4 — never

@@ -1,18 +1,16 @@
 // src/settings/customTheme.ts
-// The custom-theme color domain (issue #86, decision #73; issue #120): TWO
-// independently saved custom slots — Custom light and Custom dark — each
-// carrying the reader-editable tokens and the DERIVED tokens that are never
+// The custom-theme color domain (issue #86, decision #73; issues #120/#171):
+// each custom theme version carries the reader-editable tokens and the DERIVED tokens that are never
 // stored unless edited (issue #118 added the four named highlight fills;
 // issue #146 added the Wayfinder chrome). All math is pure and deterministic
 // — the same token set always resolves to the same palette, in tests and in
 // the browser.
 //
-// Slots (issue #120): each slot's matching PRESET names its disposition —
-// Custom light seeds/resets from the light preset, Custom dark from the
-// dark preset — so a slot's light/dark coherence holds by construction.
-// There is NO automatic system-theme switching: both slots are selected
-// manually, exactly like the three presets. The pre-#120 ONE-slot record
-// migrates at the settings-entry seams (src/settings/settingsMigration.ts).
+// Versions (issue #171): every named custom theme carries a Light and a
+// Dark version record, each seeded from a built-in palette (its
+// `baseTheme`) and edited independently — this module resolves ONE version
+// record at a time; the named-theme operations (duplicate, rename, delete,
+// fallback) live in src/settings/customThemes.ts.
 //
 // Derivation contract (decision #73, from the #86 build ticket):
 //   --ink-soft         from ink — ink's hue/chroma, lightness walked toward
@@ -82,55 +80,12 @@
 // Security (the applyTheme.ts posture): these functions map validated hex
 // tokens through closed math to hex output — no string reaches CSS that did
 // not round-trip through the hex grammar.
-import type {
-  CustomTheme,
-  CustomThemeSlot,
-  CustomThemeTokens,
-  ReaderSettings,
-} from "../content/schema";
+import type { CustomThemeTokens, CustomThemeVersion, HighlightColor } from "../content/schema";
 
-/** The three preset themes a custom theme can be seeded from / reset to. */
-export type CustomBaseTheme = CustomTheme["baseTheme"];
-
-/** Issue #120 — the preset each custom slot seeds from / resets to (its
- * MATCHING preset — the slot's name names its disposition). */
-export const SLOT_BASE_THEME: Record<CustomThemeSlot, CustomBaseTheme> = {
-  "custom-light": "light",
-  "custom-dark": "dark",
-};
-
-/** Issue #120 — the theme literal of an active custom slot, or undefined
- * for a preset theme (the ONE switch over the two slots; every consumer
- * derives from here). */
-export function activeSlotOf(theme: ReaderSettings["theme"]): CustomThemeSlot | undefined {
-  return theme === "custom-light"
-    ? "custom-light"
-    : theme === "custom-dark"
-      ? "custom-dark"
-      : undefined;
-}
-
-/** The slot record currently ACTIVE in `s` (undefined for a preset theme —
- * or for a slot that carries no record, which the schema's superRefine
- * makes unrepresentable while active). */
-export function activeSlotTheme(
-  s: Pick<ReaderSettings, "theme" | "customLightTheme" | "customDarkTheme">,
-): CustomTheme | undefined {
-  return s.theme === "custom-light"
-    ? s.customLightTheme
-    : s.theme === "custom-dark"
-      ? s.customDarkTheme
-      : undefined;
-}
-
-/** The settings patch that stores `record` in `slot` (typed so the
- * computed-key union never widens to string index signatures). */
-export function slotThemePatch(
-  slot: CustomThemeSlot,
-  record: CustomTheme,
-): Partial<ReaderSettings> {
-  return slot === "custom-light" ? { customLightTheme: record } : { customDarkTheme: record };
-}
+/** The hand-authored palettes a custom theme's version can be seeded from /
+ * reset to (issue #171: every built-in version — a custom theme can be
+ * duplicated from any built-in theme). */
+export type CustomBaseTheme = CustomThemeVersion["baseTheme"];
 
 /** The CSS custom properties applyTheme owns while a custom slot is active
  * (issue #120 — theme "custom-light"/"custom-dark"). The
@@ -211,15 +166,50 @@ export const PRESET_SEEDS: Record<CustomBaseTheme, CustomThemeTokens> = {
     accent: "#7cc7a1",
     hairline: "#2c3630",
   },
+  // Issue #171 — every other built-in version, so a custom theme can be
+  // duplicated from any theme (same byte-match drift guard).
+  "paper-dark": {
+    surface: "#1e1a14",
+    surfaceRaised: "#28231b",
+    ink: "#ebe2cf",
+    accent: "#8cc6a2",
+    hairline: "#3a3328",
+  },
+  "marxism-light": {
+    surface: "#f8f3f1",
+    surfaceRaised: "#f0e8e4",
+    ink: "#241a17",
+    accent: "#a01c2e",
+    hairline: "#e2d4cf",
+  },
+  "marxism-dark": {
+    surface: "#1b1d1f",
+    surfaceRaised: "#25282b",
+    ink: "#eceeee",
+    accent: "#e57373",
+    hairline: "#363a3d",
+  },
+  "high-contrast-light": {
+    surface: "#fcfbf8",
+    surfaceRaised: "#f1f0ec",
+    ink: "#0e100f",
+    accent: "#0d4a34",
+    hairline: "#636963",
+  },
+  "high-contrast-dark": {
+    surface: "#0c0e0d",
+    surfaceRaised: "#171a18",
+    ink: "#f4f6f2",
+    accent: "#9ee0bb",
+    hairline: "#8a948c",
+  },
 };
 
-/** Issue #120 — a slot's FIRST activation (or post-Reset re-activation)
- * seeds from its MATCHING preset (SLOT_BASE_THEME), and "Reset to base
- * colors" restores the slot's own seeded base. The pre-#120 "seed from the
- * then-active preset" behavior narrowed to this deterministic rule: a slot
- * labeled light/dark must START light/dark for its disposition to mean
- * anything; the reader then edits any of the five tokens freely. */
-export function seedCustomTheme(base: CustomBaseTheme): CustomTheme {
+/** A version record seeded from a built-in palette's five tokens — what a
+ * duplicate of a built-in theme starts from (issue #171), and what "Reset
+ * to base colors" restores (the version's own `baseTheme`). Chrome tokens
+ * start derived (derive-until-edited). */
+export function seedCustomTheme(base: CustomBaseTheme): CustomThemeVersion {
   return { baseTheme: base, tokens: { ...PRESET_SEEDS[base] } };
 }
 
@@ -333,7 +323,10 @@ export const AA_NON_TEXT_RATIO = 3;
  * action, #164): a hair over AA so engine rounding on computed colors
  * cannot re-land the pair under it. */
 const FIX_TARGET_RATIO = 4.8;
-const FOCUS_TARGET_RATIO = 3.3;
+/** The focus ring's walk margin over its 3:1 floor (3.3:1); issue #170's
+ * stricter non-text walks keep the same margin over their floor. */
+const NON_TEXT_TARGET_MARGIN = 1.1;
+const FOCUS_TARGET_RATIO = AA_NON_TEXT_RATIO * NON_TEXT_TARGET_MARGIN;
 /** Ink-soft target: the preset ink-soft band (7.02/7.26/8.06:1 — POLISH-11's
  * placeholder pair); the walk stops before AA can be undercut. */
 const INK_SOFT_TARGET = 6.5;
@@ -474,6 +467,43 @@ function walkAwayFrom(hex: string, againstHex: string, target: number): string {
     : darkerExtreme;
 }
 
+/**
+ * Issue #168 — a reader-chosen non-text color made visible on one surface:
+ * the SAME walk the focus ring takes (hue and chroma kept, lightness walked
+ * away from the surface until it clears 3:1 with the focus ring's margin).
+ * Issue #170: `minimum` is the palette's non-text floor (High Contrast
+ * passes 4.5); the walk keeps the same 10% margin over it. The original hex
+ * returns unchanged when it already clears the margined target. Lowercase
+ * out.
+ */
+export function nonTextColorOn(
+  hex: string,
+  surfaceHex: string,
+  minimum: number = AA_NON_TEXT_RATIO,
+): string {
+  return walkAwayFrom(
+    hex.toLowerCase(),
+    surfaceHex.toLowerCase(),
+    minimum * NON_TEXT_TARGET_MARGIN,
+  );
+}
+
+/** Issue #168 — the progress ribbon's seed for a named highlight color: the
+ * named hue (NAMED_HIGHLIGHT_HUES) at a mid lightness and a ribbon-strength
+ * chroma, before the nonTextColorOn walk fits it to the surface. "default"
+ * (Neutral) is the warm marker family at a quiet chroma. */
+const RIBBON_SEED_L = 0.62;
+const RIBBON_SEED_C = 0.13;
+const RIBBON_NEUTRAL_C = 0.03;
+export function namedRibbonSeed(name: HighlightColor): string {
+  const hue = name === "default" ? NAMED_HIGHLIGHT_HUES.yellow : NAMED_HIGHLIGHT_HUES[name];
+  return okLchToHex({
+    L: RIBBON_SEED_L,
+    C: name === "default" ? RIBBON_NEUTRAL_C : RIBBON_SEED_C,
+    h: (hue * Math.PI) / 180,
+  });
+}
+
 /** Find the nearest same-hue metal that clears both paper grounds. Unlike
  * one-ground contrast, this predicate can have several passing intervals.
  * Search the lightness range rather than assuming monotonicity. If the
@@ -559,7 +589,8 @@ function markerLightnessPair(
 
 /**
  * Issue #196 — the custom highlight color's READABLE rendering in one theme.
- * Preserve the source hex exactly when ink contrast clears AA. Otherwise
+ * Preserve the source hex exactly when ink contrast clears `minimum` (AA,
+ * or 7:1 under High Contrast — issue #170). Otherwise
  * seek the nearest readable lightness, preserving hue and reducing chroma
  * only to fit sRGB. Named markers retain their separate calm banding.
  *
@@ -573,14 +604,15 @@ export function readableHighlightTint(
   chosenHex: string,
   surfaceHex: string,
   inkHex: string,
+  minimum: number = AA_TEXT_RATIO,
 ): string {
   // The source color is authoritative whenever it is already readable.
   // Surface remains in the public signature for the shared theme adapter;
   // unlike named markers, custom colors no longer normalize against it.
   void surfaceHex;
-  if (contrastRatio(chosenHex, inkHex) >= AA_TEXT_RATIO) return chosenHex.toLowerCase();
+  if (contrastRatio(chosenHex, inkHex) >= minimum) return chosenHex.toLowerCase();
   const chosen = hexToOkLch(chosenHex);
-  const target = AA_TEXT_RATIO * 1.02;
+  const target = minimum * 1.02;
   const candidate = (L: number): string => {
     const inGamut = (C: number) =>
       okLabToLinear({ L, a: C * Math.cos(chosen.h), b: C * Math.sin(chosen.h) }).every(
@@ -625,7 +657,9 @@ export function readableHighlightTint(
   if (lighter && darker) return lighter.travel <= darker.travel ? lighter.hex : darker.hex;
   if (lighter) return lighter.hex;
   if (darker) return darker.hex;
-  // At least one neutral extreme always clears AA for any sRGB ink.
+  // At least one neutral extreme always clears AA for any sRGB ink; a
+  // stricter `minimum` an ink cannot reach gets the better extreme (best
+  // effort — High Contrast's inks sit near the lightness ends, so 7:1 holds).
   return contrastRatio("#ffffff", inkHex) >= contrastRatio("#000000", inkHex)
     ? "#ffffff"
     : "#000000";

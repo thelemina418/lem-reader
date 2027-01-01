@@ -46,7 +46,7 @@ interface DeleteCollectionConfirmProps {
  * highlights, notes, and shared completion records"). */
 function preservationLine(entryCount: number): string {
   if (entryCount === 0) {
-    return "This collection is empty — deleting it removes only the collection itself.";
+    return "This list is empty — deleting it removes only the list itself.";
   }
   const readings = entryCount === 1 ? "reading" : "readings";
   const verb = entryCount === 1 ? "stays" : "stay";
@@ -156,14 +156,12 @@ export function DeleteCollectionConfirm({
       aria-describedby="delete-collection-body"
     >
       <div className="delete-collection-confirm-inner">
-        <h2 id="delete-collection-title">Delete collection</h2>
+        <h2 id="delete-collection-title">Delete list</h2>
         <p id="delete-collection-body">
-          Delete {collection?.name ?? "this collection"}?{" "}
+          Delete {collection?.name ?? "this list"}?{" "}
           {preservationLine(collection?.entries.length ?? 0)}
         </p>
-        <StatusRegion>
-          {writeError && <p>Couldn't delete this collection. Try again.</p>}
-        </StatusRegion>
+        <StatusRegion>{writeError && <p>Couldn't delete this list. Try again.</p>}</StatusRegion>
         <div className="dialog-actions delete-collection-confirm-actions">
           {/* Destructive action — Pitfall 8: deleteCollection fires ONLY in
               onDestructiveClick above. The label names the outcome. */}
@@ -172,7 +170,7 @@ export function DeleteCollectionConfirm({
             className="btn btn-destructive delete-collection-destructive"
             onClick={onDestructiveClick}
           >
-            Delete collection
+            Delete list
           </BusyButton>
           {/* Cancel — names the actual outcome: the reader keeps the
               collection. Carries [data-initial-focus] (Pitfall 8). */}
@@ -185,7 +183,7 @@ export function DeleteCollectionConfirm({
             }}
             data-initial-focus
           >
-            Keep collection
+            Keep list
           </button>
         </div>
       </div>

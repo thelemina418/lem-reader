@@ -17,6 +17,8 @@ import {
   seedRows,
 } from "./portability/_portability";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
 
@@ -79,6 +81,12 @@ test.describe("Reduced motion (A11Y-06)", () => {
 
   test("opening the panel does not animate (the gate wins)", async ({ page }) => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
+    // Issue #205 — the reader's loading card is the one sanctioned exception
+    // (a gentle opacity breath, no movement: reader-loading-card.spec.ts).
+    // Sample the reading view itself, once the open has finished.
+    await expect(page.locator(".page-fragment")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".reader-cover")).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator(".reader-loading-card")).toHaveCount(0);
     // The animation-name on every element is "none" under the gate.
     const before = await page.evaluate(() => {
       const all = Array.from(document.querySelectorAll("*"));
@@ -99,7 +107,7 @@ test.describe("Reduced motion (A11Y-06)", () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────
-  // Plan 10-06 (RECV-01.i): the #/annotations route under reduced motion. The
+  // Plan 10-06 (RECV-01.i): the #/notebook route under reduced motion. The
   // review block ships NO transition/animation properties (the 10-02/10-05
   // additive CSS is tokens-only), so the global gate is trivially
   // satisfied — assert it in this spec's own idiom (no element on the
@@ -109,9 +117,8 @@ test.describe("Reduced motion (A11Y-06)", () => {
   test("review panel renders + operates under reduced-motion (RECV-01.i)", async ({ page }) => {
     // The beforeEach wipe left the page against a deleted DB — re-mount
     // so Dexie re-declares its schema before seeding (the 10-03 fix).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "rm-review-corpus",
@@ -126,8 +133,8 @@ test.describe("Reduced motion (A11Y-06)", () => {
       articles: [article],
       highlights: [highlightRow("rm-review-corpus", anchor, "hl-rm-review-1")],
     });
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(page.getByRole("link", { name: /^Go to highlight:/ }).first()).toBeVisible();
     // The spec's own idiom (see "opening the panel does not animate"): NO
     // element on the route declares an animation name under the gate.
@@ -138,7 +145,7 @@ test.describe("Reduced motion (A11Y-06)", () => {
     );
     expect(
       animated,
-      "no element on #/annotations should declare an animation under reduced-motion",
+      "no element on #/notebook should declare an animation under reduced-motion",
     ).toBe(false);
     // Operable: the confident row's jump link opens the article.
     const rowButton = page.getByRole("link", { name: /^Go to highlight:/ }).first();

@@ -43,7 +43,7 @@ import {
   waitForTurnAcknowledged,
 } from "./_harness";
 import { BASE } from "../_base";
-import { openSettingsPanel, expandSettingsGroup } from "../settings";
+import { openSettingsPanel, showSettingsGroup } from "../settings";
 import { installFakeSpeech } from "../readaloud/_speech";
 import { playAndAwaitProbe } from "../readaloud/_harness";
 
@@ -242,7 +242,7 @@ test.describe("long-work orientation (issue #236)", () => {
     // repaginate: font size 18 → 24 through the shipped settings control.
     await markPaginationEpoch(page);
     await openSettingsPanel(page);
-    await expandSettingsGroup(page, "Reading");
+    await showSettingsGroup(page, "Text");
     const slider = page.getByRole("slider", { name: "Text size" });
     await slider.focus();
     await slider.press("ArrowUp");

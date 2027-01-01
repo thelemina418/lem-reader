@@ -491,9 +491,10 @@ describe("epubToBooks — 20-06 container extraction", () => {
     }
   });
 
-  it("covers are NEVER extracted — a cover meta + real unreferenced cover image yields zero assets (D20-03)", async () => {
+  it("a declared cover is never a CHAPTER asset — a cover meta + real unreferenced cover image yields zero chapter assets (D20-03; the cover rides result.cover, issue #207)", async () => {
     const result = await epubToBooks(coverMetaBook());
     expect(result.chapters.length).toBe(1);
+    expect(result.cover?.assetId).toBe(EXPECTED_PNG_ASSET_ID);
     for (const draft of result.chapters) {
       expect((draft as ChapterDraft).assets.length).toBe(0);
       expect((draft as ChapterDraft).figureRefusedCount).toBe(0);

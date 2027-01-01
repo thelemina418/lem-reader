@@ -93,7 +93,8 @@ function samplePreferences() {
     size: 18 as const,
     measure: 64 as const,
     spacing: "comfortable" as const,
-    theme: "sepia" as const,
+    theme: "paper" as const,
+    appearance: "light" as const,
     readingMode: "paginated" as const,
   };
 }
@@ -267,7 +268,7 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
     if (result.success) expect(result.data.articles[0]!.blocks.at(-1)).toEqual(card);
   });
 
-  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and schemaVersion 15", () => {
+  it("rejects a malformed corrections record (CorrectionsRecordSchema composition) and a version past the writers", () => {
     const bad = ExportBundleSchema.safeParse({
       ...sampleBundle(),
       schemaVersion: 12,
@@ -275,19 +276,23 @@ describe("ExportBundleSchema (D9-04 envelope)", () => {
       corrections: [{ ...correctionsRecord(), corrections: [{ kind: "rewrite" }] }],
     });
     expect(bad.success).toBe(false);
-    const v15 = ExportBundleSchema.safeParse({
+    const newer = ExportBundleSchema.safeParse({
       ...sampleBundle(),
-      schemaVersion: 15,
+      schemaVersion: BUNDLE_WRITER_VERSION + 1,
       starterRemoved: true,
     });
-    expect(v15.success).toBe(false);
+    expect(newer.success).toBe(false);
   });
 
   // Issue #144 — records gain an optional textId an older build would strip
   // at parse (breaking its manifest recompute), so writers emit 14 and older
   // builds refuse calmly as "made by a newer version".
-  it("writes v14 and keeps a record's textId through the parse", () => {
-    expect(BUNDLE_WRITER_VERSION).toBe(14);
+  // Issue #169 moved the writer version to 15 (theme families), #171 to 16
+  // (named custom themes), #208 to 17 (PDF books, heading renames), #234 to
+  // 18 (kept PDFs and the Printed pages choices), #243 to 19 (the Library
+  // name), #259 to 20 (completion rows' Mark unread stamp).
+  it("writes v21 and keeps a record's textId through the parse", () => {
+    expect(BUNDLE_WRITER_VERSION).toBe(21);
     const bundle = sampleBundle();
     const result = ExportBundleSchema.safeParse({
       ...bundle,

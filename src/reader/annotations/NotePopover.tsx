@@ -8,6 +8,8 @@ import { useHighlightOverlay } from "./HighlightOverlay";
 // adds the Copy action's clipboard derivation (the same verification gate;
 // paragraph breaks for multi-block spans).
 import { firstFragmentExcerpt, passagePlainText } from "../../annotations/excerpt";
+import { quoteText } from "../../annotations/skips";
+import { quoteMarkdown } from "../../portability/markdown";
 // Issue #175 — the shared mark-resolution helpers (the post-delete focus
 // target walk — the ONE copy, shared with HighlightControls).
 import {
@@ -40,11 +42,24 @@ import { hasNoteContent } from "../../annotations/noteText";
 // Issue #222 — the ONE color control: one wrapping row of slot pills (the named
 // color picker is gone — the slots are THE color vocabulary).
 import { HighlightSlotEntry } from "./HighlightSlotEntry";
+// CONTEXT.md "Slot tap" — the ONE digit→slot vocabulary (0 names slot 10).
+import { slotIndexFromDigit } from "./useSelectionToolbar";
+// Issue #198 — Edit slots… / New slot… (the ONE Settings-launch seam).
+import { useSlotEditing } from "./useSlotEditing";
 import { TagEntry } from "../TagEntry";
 import { effectiveZoom } from "./anchorPosition";
 import { marginNoteTopFor } from "./MarginNotes";
-import { AnnotationIconButton } from "./AnnotationIconButton";
-import { CloseIcon, CopyIcon, EditIcon, PlusIcon, TrashIcon } from "../../ui/icons";
+import { dockedEntryTopFor, dockedPanelLeft } from "./HighlightsAndNotes";
+import { ActionButton } from "../../ui/ActionButton";
+import {
+  AdjustIcon,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  EditIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../../ui/icons";
 
 /** Issue #176 — the ONE measure-and-choose step shared by the open path and
  *  the viewport-change reposition (they must never drift): read the open
@@ -61,40 +76,53 @@ function placeEditor(
   // must use the resulting box, rather than the previous session's height.
   dlg.style.maxHeight = `${Math.max(viewport.height - 2 * NOTE_EDITOR_EDGE_GUTTER, 0) / effectiveZoom()}px`;
   const box = dlg.getBoundingClientRect();
+  const panelLeft = dockedPanelLeft();
   return {
     placement: chooseNoteEditorPlacement(
       anchorRect,
       { width: box.width, height: box.height },
-      viewport,
+      // Highlights and notes docked in the margin keeps its place: the editor
+      // uses what is left beside it.
+      panelLeft === null ? viewport : { ...viewport, width: panelLeft - viewport.left },
       visibleReadingColumnRect(),
       // Issue #127 — open in the margin note's place when one is shown.
       marginNoteTopFor(highlightId),
+      dockedEntryTopFor(highlightId),
     ),
     viewportHeight: viewport.height,
   };
 }
 
-/** Float the inline tag field's suggestions inside the visible viewport
- *  (position: fixed escapes the panel's scroll clip). Prefer the space above
- *  the field so the list covers writing rather than Done; fall back below
- *  when above is the smaller side, scrolling the list within its side. */
-function placeTagSuggestions(list: HTMLElement, input: HTMLElement): void {
+/** Float the tags line's suggestions inside the visible viewport
+ *  (position: fixed escapes the panel's scroll clip), never over the tag
+ *  chips or the slot row (issue #262): below the whole tags line — covering
+ *  the footer is fine — or, when the list fits only above, above the slot
+ *  row (over the writing). With room on neither side it takes the larger
+ *  one and scrolls within it. The list spans the line's width, not the
+ *  field's, so a short field at the end of a line still reads its options. */
+export function placeTagSuggestions(list: HTMLElement, input: HTMLElement): void {
   const viewport = currentViewportRect();
   const edge = NOTE_EDITOR_EDGE_GUTTER;
   const gap = 4;
   const zoom = effectiveZoom();
-  const anchor = input.getBoundingClientRect();
+  const line = input.closest<HTMLElement>(".annotation-panel-tags-line") ?? input;
+  const lineRect = line.getBoundingClientRect();
+  const slotRow = line.parentElement?.querySelector<HTMLElement>(".annotation-panel-organization");
+  const topOfProtected = Math.min(lineRect.top, slotRow?.getBoundingClientRect().top ?? Infinity);
   list.style.maxHeight = "none";
   const natural = list.getBoundingClientRect().height;
-  const aboveSpace = Math.max(0, anchor.top - viewport.top - edge - gap);
-  const belowSpace = Math.max(0, viewport.top + viewport.height - anchor.bottom - edge - gap);
-  const above = natural <= aboveSpace || aboveSpace >= belowSpace;
-  const space = above ? aboveSpace : belowSpace;
+  const belowSpace = Math.max(0, viewport.top + viewport.height - lineRect.bottom - edge - gap);
+  const aboveSpace = Math.max(0, topOfProtected - viewport.top - edge - gap);
+  const below = natural <= belowSpace || (natural > aboveSpace && belowSpace >= aboveSpace);
+  const space = below ? belowSpace : aboveSpace;
   const height = Math.min(natural, space);
   list.style.maxHeight = `${space / zoom}px`;
-  list.style.left = `${anchor.left / zoom}px`;
-  list.style.width = `${anchor.width / zoom}px`;
-  list.style.top = `${(above ? anchor.top - gap - height : anchor.bottom + gap) / zoom}px`;
+  // The line's cells inset their drawn shapes 6px (app.css); the list
+  // takes the same column as the chips and the field.
+  const inset = Math.min(6, lineRect.width / 4);
+  list.style.left = `${(lineRect.left + inset) / zoom}px`;
+  list.style.width = `${(lineRect.width - inset * 2) / zoom}px`;
+  list.style.top = `${(below ? lineRect.bottom + gap : topOfProtected - gap - height) / zoom}px`;
 }
 
 /** Excerpt cap for the dialog's accessible description (UI-SPEC §Interaction
@@ -128,12 +156,35 @@ export const NOTE_RECOVERED_DRAFT_COPY = "Recovered draft";
  *  WITH the next step (native selection + copy stays available — passage
  *  metadata is never claimed copied when the clipboard failed). */
 export const COPY_OK_COPY = "Copied.";
+const COPIED_TIP_MS = 4000;
 export const COPY_FAILED_COPY = "Couldn't copy. Select the highlighted text and copy it manually.";
 
 /** A rejected pill removal: the tag stays (the write rolled back), and the
  *  failure is announced rather than swallowed — the tag field's own commit
  *  failure carries the same register. */
 export const TAG_REMOVE_FAILED_COPY = "Couldn't remove tag. Try again.";
+
+/** Issue #261 — focus the note with the caret at its end. */
+function focusNoteAtEnd(textarea: HTMLTextAreaElement | null): void {
+  if (!textarea) return;
+  textarea.focus();
+  const end = textarea.value.length;
+  textarea.setSelectionRange(end, end);
+}
+
+/** Issue #261 — a field the panel's N must type into rather than act on. */
+/** The panel's letter keys and the footer button each one presses. */
+const PANEL_KEY_BUTTONS: Record<string, string> = {
+  a: "button.annotation-panel-adjust",
+  c: "button.annotation-panel-copy",
+  d: "button.annotation-panel-delete",
+  delete: "button.annotation-panel-delete",
+};
+
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.closest("input, textarea, select") !== null;
+}
 
 export function NotePopover(): React.ReactElement | null {
   const {
@@ -162,32 +213,33 @@ export function NotePopover(): React.ReactElement | null {
     // Issue #196 — the active-theme base pair for the custom-color tints
     // (swatch + picker pill; same derivation as every other paint site).
     bases,
+    // Issue #258 — Adjust: Highlight adjusting begins in the reading.
+    adjustAvailable,
+    beginAdjusting,
   } = useHighlightOverlay();
 
   const [panelFor, setPanelFor] = useState<string | null>(null);
   const [noteExpanded, setNoteExpanded] = useState(false);
-  // The inline tag field: + Tag swaps the slot row for the field in the
-  // same footprint (+ Tag itself stays, keeping the tab order writing →
-  // field → + Tag → pills); Escape, the field's × and an empty blur swap
-  // it back.
+  // Issue #262 — ONE tags line: the chips, then + Tag at the end. + Tag
+  // becomes the field in that same spot (after the last chip); the slot row
+  // above stays put and usable. Escape (once the draft is clear), an empty
+  // blur and an outside tap turn the field back into + Tag. Tab order runs
+  // slots → chips → field → footer.
   const [tagFieldOpen, setTagFieldOpen] = useState(false);
   const [tagRemoveFailed, setTagRemoveFailed] = useState(false);
   const tagFieldOpenRef = useRef(false);
   tagFieldOpenRef.current = tagFieldOpen;
   const addTagRef = useRef<HTMLButtonElement>(null);
   const tagFieldRef = useRef<HTMLDivElement>(null);
-  // The slot row's height when + Tag opened the field: the field holds that
-  // footprint (the row can wrap to two lines on narrow sheets) so opening and
-  // closing never move the panel or the footer.
-  const organizationRef = useRef<HTMLDivElement>(null);
-  const [tagFieldMinHeight, setTagFieldMinHeight] = useState<number | null>(null);
+  const tagsLineRef = useRef<HTMLDivElement>(null);
   const pillRowRef = useRef<HTMLUListElement>(null);
-  // One Escape press closes the field; a WebKit `cancel` from the same press
-  // must not then also dismiss the panel. Scoped to that press: every new
-  // Escape keydown clears it first (document capture), so a quick next press
-  // — even one sent from <body> while focus is still moving to + Tag — always
-  // reaches guarded dismissal.
-  const escapeClosedTagFieldRef = useRef(false);
+  // One Escape press closes the field (or cancels the inline delete
+  // confirmation); a WebKit `cancel` from the same press must not then also
+  // dismiss the panel. Scoped to that press: every new Escape keydown clears
+  // it first (document capture), so a quick next press — even one sent from
+  // <body> while focus is still moving to + Tag — always reaches guarded
+  // dismissal.
+  const escapeHandledRef = useRef(false);
   // Escape returns focus to + Tag only when it was inside the field: an
   // Escape pressed while writing the note leaves the caret in the note.
   const focusInTagField = () => tagFieldRef.current?.contains(document.activeElement) ?? false;
@@ -195,6 +247,33 @@ export function NotePopover(): React.ReactElement | null {
     setTagFieldOpen(false);
     if (restoreFocus) requestAnimationFrame(() => addTagRef.current?.focus());
   }, []);
+  const tagDraftIsEmpty = () =>
+    (tagFieldRef.current?.querySelector<HTMLInputElement>("input")?.value ?? "").trim().length ===
+    0;
+  // Touch: tapping a non-focusable spot (the panel's padding, the passage
+  // behind the sheet) does not blur the input on iOS, so an outside press
+  // closes an empty field directly. Focus goes where the press sends it;
+  // when it lands nowhere (a bare spot, or a button Safari won't focus) it
+  // stays in the panel on + Tag. The suggestion list lives inside the line,
+  // so picking from it never counts as outside.
+  useEffect(() => {
+    if (!tagFieldOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Node ? event.target : null;
+      if (target && tagsLineRef.current?.contains(target)) return;
+      if (!tagDraftIsEmpty()) return;
+      closeTagField(false);
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const panel = popoverRef.current;
+        if (panel?.open && (!active || active === document.body || active === panel)) {
+          addTagRef.current?.focus();
+        }
+      });
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [tagFieldOpen, closeTagField]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
   const [session, setSession] = useState(0);
@@ -217,7 +296,6 @@ export function NotePopover(): React.ReactElement | null {
   // focus to <body> — the article top). The close listener prefers this over
   // the trigger and clears it after use.
   const listOriginRef = useRef<{ id: string; actionIndex: number } | null>(null);
-  const [confirmHeight, setConfirmHeight] = useState<number | null>(null);
   const focusRestoreRef = useRef<HTMLElement | null>(null);
 
   // Issue #175 — the honest-failure register for a rejected delete: the
@@ -266,8 +344,8 @@ export function NotePopover(): React.ReactElement | null {
   // no visible anchor — drawer paths on scrolled-away passages, jsdom unit
   // renders). Chosen ONCE at open (pre-paint, so no centered frame ever
   // flashes); re-run only by the viewport-change listeners below. The
-  // confirm view inherits the session's placement (same footprint — no
-  // reposition between the edit and confirm views).
+  // inline delete confirmation (issue #176 of this repo) changes only the
+  // action row, so the panel keeps its placement and size.
   const [placement, setPlacement] = useState<NoteEditorPlacement | null>(null);
   // The session's viewport height (issue #176): the dialog's inline
   // max-height is derived from it so the editor stays bounded by the
@@ -286,7 +364,11 @@ export function NotePopover(): React.ReactElement | null {
   // Existing entry points feed one session. Expanded sections never create
   // a second dialog or an extra dismissal layer.
   const activeId = openPopoverFor ?? confirmDeleteFor ?? controlsFor?.id ?? panelFor;
+  // The inline delete confirmation: the action row asks "Delete highlight
+  // and note?" while the note, color and tags stay in view.
   const isConfirm = confirmDeleteFor !== null;
+  const isConfirmRef = useRef(isConfirm);
+  isConfirmRef.current = isConfirm;
 
   // Find the resolved highlight for the open dialog.
   const resolved = activeId ? (highlights.find((h) => h.record.id === activeId) ?? null) : null;
@@ -295,21 +377,24 @@ export function NotePopover(): React.ReactElement | null {
   const noteVisible = noteExpanded || openPopoverFor !== null || hasNoteContent(noteText);
   // Plan 19-02 (D19-10): the excerpt derives from the FIRST FRAGMENT of the
   // stored quote via the shared pure helper — cap unchanged (200). It feeds
-  // the dialog's accessible description in BOTH views (visually hidden).
-  const excerpt = firstFragmentExcerpt(resolved?.record.quote.exact ?? "", EXCERPT_MAX_CHARS);
+  // the accessible description of the dialog and of the inline delete
+  // confirmation (visually hidden).
+  const excerpt = firstFragmentExcerpt(
+    resolved ? quoteText(resolved.record) : "",
+    EXCERPT_MAX_CHARS,
+  );
   const isUnresolved = resolved?.status === "ambiguous" || resolved?.status === "orphan";
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
-    if (!textarea || !noteVisible || isConfirm) return;
+    if (!textarea || !noteVisible) return;
     // A closed dialog is display:none, so scrollHeight reads 0 and the field
     // would collapse to its minimum. Measure only inside the open dialog; the
     // session bump after showModal re-runs this for every reopen.
     if (!popoverRef.current?.open) return;
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
-    // Keep remounts the writing view without changing its text or visibility.
-  }, [noteText, noteVisible, isConfirm, session]);
+  }, [noteText, noteVisible, session]);
 
   // Sync the dialog's visibility with the editor states. Native <dialog> +
   // showModal gives VoiceOver the modal-dialog accessibility context (focus
@@ -395,9 +480,9 @@ export function NotePopover(): React.ReactElement | null {
     const dlg = popoverRef.current;
     if (!dlg?.open) return;
     if (initialFocusRef.current === "note") {
-      const textarea = dlg.querySelector<HTMLTextAreaElement>("textarea");
-      textarea?.focus();
-      textarea?.select();
+      // Issue #261 — the caret lands at the end of the note, never over a
+      // select-all the next keystroke would replace.
+      focusNoteAtEnd(dlg.querySelector<HTMLTextAreaElement>("textarea"));
     } else
       // Add note while writing is hidden, otherwise Done — never a
       // destructive or clipboard action as the landing spot.
@@ -559,7 +644,7 @@ export function NotePopover(): React.ReactElement | null {
       // the sheet before its footer becomes stranded below the fold.
       panel
         .querySelectorAll(
-          ".highlight-popover-note, .annotation-panel-organization, .annotation-panel-tags, .annotation-panel-footer",
+          ".highlight-popover-note, .annotation-panel-organization, .annotation-panel-tags-line, .annotation-panel-footer",
         )
         .forEach((element) => boxObserver.observe(element));
     }
@@ -576,7 +661,7 @@ export function NotePopover(): React.ReactElement | null {
   const placementMode = placement?.mode;
   useLayoutEffect(() => {
     const dlg = popoverRef.current;
-    if (!activeId || !dlg?.open || isConfirm) return;
+    if (!activeId || !dlg?.open) return;
     const chosen = placeEditor(dlg, anchorRectRef.current, activeId);
     // Structural expansion grows above the control bar. Preserve passage
     // visibility and viewport bounds when there is insufficient headroom.
@@ -591,15 +676,7 @@ export function NotePopover(): React.ReactElement | null {
     panelBottomRef.current = next.top + dlg.getBoundingClientRect().height;
     setPlacement(next.mode === "center" ? null : next);
     setViewportHeight(chosen.viewportHeight);
-  }, [
-    activeId,
-    session,
-    noteExpanded,
-    isConfirm,
-    placementMode,
-    placement?.width,
-    retainBottomEdge,
-  ]);
+  }, [activeId, session, noteExpanded, placementMode, placement?.width, retainBottomEdge]);
 
   /** Close the dialog (the guarded dismissal's success path, Keep, and the
    *  post-delete close route through here). The actual hide + focus-restore
@@ -620,8 +697,9 @@ export function NotePopover(): React.ReactElement | null {
    *   - A failed write keeps the editor + draft on screen with the
    *     honest-failure line + Retry (the register renders them) and moves
    *     focus to Retry — the reader asked to leave and was refused.
-   *   - Escape/outside-click also save and close from confirmation;
-   *     only the explicit Delete action removes the highlight.
+   *   - Outside click also saves and closes from the inline delete
+   *     confirmation (Escape there cancels the confirmation instead); only
+   *     the explicit Delete action removes the highlight.
    *   - The workingRef latch makes rapid repeated actions single-shot: a
    *     double-Done or Escape spam during the awaited write is one write,
    *     one close.
@@ -644,34 +722,52 @@ export function NotePopover(): React.ReactElement | null {
     }
   }, [ensureNoteSaved]);
 
-  const requestDismiss = useCallback(async (): Promise<void> => {
-    if (workingRef.current) return;
+  const requestDismiss = useCallback(async (): Promise<boolean> => {
+    if (workingRef.current) return false;
     if (sessionIdRef.current === null) {
       handleClose();
-      return;
+      return true;
     }
     const ok = await guardedSave();
     if (ok) {
       dismissalPendingRef.current = false;
       handleClose();
+      return true;
     } else {
       dismissalPendingRef.current = true;
       // Focus moves to Retry — AFTER the register's re-render mounts it (the
       // requestDismiss resumption runs before React flushes the "error"
       // phase, so the querySelector-focus below would miss).
       focusRetryOnRenderRef.current = true;
+      return false;
     }
   }, [guardedSave, handleClose]);
+
+  // Issue #198 — Edit slots… / New slot… close the panel the normal way (the
+  // guarded dismissal saves first), THEN continue — after the close event
+  // has returned focus to the reading place, so Settings captures that place
+  // as its own return target. A refused dismissal (the save failed) keeps
+  // the panel open and drops the continuation: the reader's next action is
+  // theirs (Retry completes only the close).
+  const afterCloseRef = useRef<(() => void) | null>(null);
+  const dismissThen = async (after: () => void): Promise<void> => {
+    afterCloseRef.current = after;
+    if (!(await requestDismiss())) afterCloseRef.current = null;
+  };
+  const slotEditing = useSlotEditing();
 
   // Issue #177 — move focus to the Retry control once the failed write's
   // re-render has mounted it (the reader asked to leave and was refused —
   // the next action is theirs). Consumed once per failure.
   const focusRetryOnRenderRef = useRef(false);
+  // Waits for the busy register to release too: a write that fails inside
+  // a longer action (the delete's pre-flush) renders "error" while Retry is
+  // still disabled, and a disabled button cannot take focus.
   useEffect(() => {
-    if (noteSavePhase !== "error" || !focusRetryOnRenderRef.current) return;
+    if (noteSavePhase !== "error" || working || !focusRetryOnRenderRef.current) return;
     focusRetryOnRenderRef.current = false;
     popoverRef.current?.querySelector<HTMLButtonElement>(".highlight-popover-retry")?.focus();
-  }, [noteSavePhase]);
+  }, [noteSavePhase, working]);
 
   /**
    * Issue #177 — Retry: re-attempt the save for THIS session's highlight
@@ -696,6 +792,22 @@ export function NotePopover(): React.ReactElement | null {
   // requestDismiss without re-binding on every render.
   const requestDismissRef = useRef(requestDismiss);
   requestDismissRef.current = requestDismiss;
+
+  /** Keep (and Escape) leave the inline confirmation: the panel returns to
+   *  its normal action row with focus on Delete. A confirmation opened
+   *  straight from a list (the drawer's Delete — no panel session behind
+   *  it) dismisses instead, returning focus to that list action. */
+  const keepHighlight = (): void => {
+    if (workingRef.current) return;
+    if (!controlsFor && !openPopoverFor) {
+      void requestDismissRef.current();
+      return;
+    }
+    setConfirmDeleteFor(null);
+    requestAnimationFrame(() => deleteButtonRef.current?.focus());
+  };
+  const keepHighlightRef = useRef(keepHighlight);
+  keepHighlightRef.current = keepHighlight;
 
   // Register the `close` + `cancel` event listeners (with cleanup). Native
   // <dialog> fires `close` on EVERY close path: the guarded dismissal's
@@ -766,19 +878,28 @@ export function NotePopover(): React.ReactElement | null {
         if (!restoreTo.hasAttribute("tabindex")) restoreTo.setAttribute("tabindex", "-1");
         restoreTo.focus();
       }
+      // Issue #198 — the Edit slots… / New slot… continuation, once.
+      const after = afterCloseRef.current;
+      afterCloseRef.current = null;
+      after?.();
     };
     const handleCancelEvent = (event: Event) => {
       event.preventDefault();
-      // Escape layer: an open tag field closes before the panel does.
-      if (escapeClosedTagFieldRef.current) return;
+      // Escape layers: an open tag field closes, then an inline delete
+      // confirmation cancels, before the panel does.
+      if (escapeHandledRef.current) return;
       if (tagFieldOpenRef.current) {
         closeTagField(focusInTagField());
+        return;
+      }
+      if (isConfirmRef.current) {
+        keepHighlightRef.current();
         return;
       }
       void requestDismissRef.current();
     };
     const handleEscapePress = (event: KeyboardEvent) => {
-      if (event.key === "Escape") escapeClosedTagFieldRef.current = false;
+      if (event.key === "Escape") escapeHandledRef.current = false;
     };
     dlg.addEventListener("close", handleCloseEvent);
     dlg.addEventListener("cancel", handleCancelEvent);
@@ -790,15 +911,79 @@ export function NotePopover(): React.ReactElement | null {
     };
   }, [flushNoteSave, setOpenPopoverFor, setConfirmDeleteFor, setControlsFor, closeTagField]);
 
-  /** Escape layer between the picker's own layers (suggestions, then
-   *  uncommitted text — they stop propagation when they act) and guarded
-   *  panel dismissal: close the open tag field and return to + Tag. */
+  /** Escape layers between the picker's own layer (uncommitted text — it
+   *  stops propagation when it acts) and guarded
+   *  panel dismissal: close the open tag field and return to + Tag; else
+   *  cancel an inline delete confirmation (Keep's path). */
   const handleDialogKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
-    if (event.key !== "Escape" || event.defaultPrevented || !tagFieldOpenRef.current) return;
-    event.preventDefault();
-    escapeClosedTagFieldRef.current = true;
-    closeTagField(focusInTagField());
+    // CONTEXT.md "Annotation panel" — each action has a plain key, live only
+    // outside a text field (note, tag input, slot name types as usual) and
+    // never during the delete confirmation (only an explicit Delete answers
+    // it, so a repeated D or Delete cannot confirm).
+    const letterKey =
+      !event.defaultPrevented &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !isTextEntry(event.target) &&
+      !isConfirmRef.current;
+    const plainKey = letterKey && !event.shiftKey;
+    // Issue #261 — N goes to the note: shown if hidden (Add note's path),
+    // focused, caret at the end; no "n" is typed.
+    if (plainKey && (event.key === "n" || event.key === "N") && !isUnresolved) {
+      event.preventDefault();
+      revealNote();
+      return;
+    }
+    // Shift+C copies for a writing tool: the passage as a Markdown quotation
+    // with its source and note.
+    if (letterKey && event.shiftKey && event.key.toLowerCase() === "c" && !event.repeat) {
+      event.preventDefault();
+      void handleCopy("markdown");
+      return;
+    }
+    // A slot's digit (a slot tap) and A / C / D / Delete press the very
+    // button they name, so each key does exactly what its button does and
+    // only while that button is offered (absent or disabled: nothing).
+    const target = plainKey && !event.repeat ? panelKeyTarget(event.key) : null;
+    if (target) {
+      event.preventDefault();
+      target.click();
+      return;
+    }
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (tagFieldOpenRef.current) {
+      event.preventDefault();
+      escapeHandledRef.current = true;
+      closeTagField(focusInTagField());
+    } else if (isConfirmRef.current) {
+      event.preventDefault();
+      escapeHandledRef.current = true;
+      keepHighlight();
+    }
   };
+
+  /** The enabled button a panel key presses, or null (no such button). */
+  function panelKeyTarget(key: string): HTMLButtonElement | null {
+    const root = popoverRef.current;
+    if (!root) return null;
+    const slotIndex = slotIndexFromDigit(key);
+    const button =
+      slotIndex !== null
+        ? (root.querySelectorAll<HTMLButtonElement>(".highlight-slot-choice")[slotIndex] ?? null)
+        : root.querySelector<HTMLButtonElement>(PANEL_KEY_BUTTONS[key.toLowerCase()] ?? ":not(*)");
+    return button && !button.disabled ? button : null;
+  }
+
+  /** Show the note (if hidden) and move focus into it, caret at the end —
+   *  Add note and the panel's N share it. The rAF waits for the reveal's
+   *  render (a hidden field cannot take focus). */
+  function revealNote(): void {
+    setNoteExpanded(true);
+    requestAnimationFrame(() =>
+      focusNoteAtEnd(popoverRef.current?.querySelector<HTMLTextAreaElement>("textarea") ?? null),
+    );
+  }
 
   /** Pill removal moves focus to the next pill, else the previous, else the
    *  tag entry point (the open field's input, or + Tag). Focus lands after
@@ -854,19 +1039,22 @@ export function NotePopover(): React.ReactElement | null {
     void requestDismissRef.current();
   };
 
-  // Confirm-view initial focus (D5-12, mirrors WipeConfirm Pitfall 8): move
+  // Confirmation initial focus (D5-12, mirrors WipeConfirm Pitfall 8): move
   // focus to the non-destructive Keep button ([data-initial-focus]) so an
-  // accidental Enter keeps the highlight. A useEffect (not a click-handler
-  // rAF) so focus runs AFTER React commits the confirm view AND after the
-  // browser settles the modal focus relocation (a rAF form raced WebKit's
-  // modal focus management and left focus on the dialog).
+  // accidental Enter keeps the highlight. Keep sits inside the labelled
+  // confirmation group, so focus arriving there announces the question and
+  // the passage context. A useEffect (not a click-handler rAF) so focus runs
+  // AFTER React commits the confirmation AND after the browser settles the
+  // modal focus relocation (a rAF form raced WebKit's modal focus management
+  // and left focus on the dialog).
   useEffect(() => {
     if (!isConfirm) return;
     const keepBtn = popoverRef.current?.querySelector<HTMLButtonElement>("[data-initial-focus]");
     keepBtn?.focus();
   }, [isConfirm]);
 
-  /** Run the delete from the confirm view: capture the passage block, run
+  /** Run the delete from the inline confirmation (or straight away for a
+   *  highlight without a note): capture the passage block, run
    *  the write, route the honest failure / successful close. */
   const performDelete = async () => {
     if (!activeId || workingRef.current) return;
@@ -912,9 +1100,12 @@ export function NotePopover(): React.ReactElement | null {
    *  permission denied, engine rejection) shows the failure line with the
    *  next step — never a success claim. The dialog stays open either way;
    *  focus remains where the reader left it (the Copy button). */
-  const handleCopy = async (): Promise<void> => {
+  const handleCopy = async (format: "plain" | "markdown" = "plain"): Promise<void> => {
     if (!resolved) return;
-    const text = passagePlainText(resolved.record.quote.exact, article, resolved.resolvedPosition);
+    const text =
+      format === "markdown"
+        ? quoteMarkdown(article, resolved.record, noteText)
+        : passagePlainText(resolved.record, article, resolved.resolvedPosition);
     const attempt = ++copyAttemptRef.current;
     setCopyStatus({ phase: "idle", attempt });
     try {
@@ -929,6 +1120,16 @@ export function NotePopover(): React.ReactElement | null {
       }
     }
   };
+
+  // "Copied" floats over the Copy button for a moment, then its name returns.
+  useEffect(() => {
+    if (copyStatus.phase !== "copied") return;
+    const timer = window.setTimeout(
+      () => setCopyStatus((s) => (s === copyStatus ? { ...s, phase: "idle" } : s)),
+      COPIED_TIP_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
 
   // The <dialog> is always mounted (showModal requires the element to be in
   // the DOM). Until showModal() runs it is display:none (native dialog UA
@@ -976,7 +1177,6 @@ export function NotePopover(): React.ReactElement | null {
                 maxWidth: `${Math.min(380, Math.max(0, currentViewportRect().width - 2 * NOTE_EDITOR_EDGE_GUTTER) / zoom)}px`,
               }
             : {}),
-          ...(isConfirm && confirmHeight !== null ? { height: `${confirmHeight}px` } : {}),
           maxHeight: `${availableHeight! / zoom}px`,
           "--effective-zoom": zoom,
         } as React.CSSProperties)
@@ -986,235 +1186,126 @@ export function NotePopover(): React.ReactElement | null {
       ref={popoverRef}
       id="highlight-popover"
       className="highlight-popover annotation-panel"
-      aria-label={isConfirm ? "Delete highlight" : "Highlight"}
+      aria-label="Highlight"
       aria-describedby={excerpt.length > 0 ? "highlight-popover-excerpt" : undefined}
       data-placement={anchored ? placement.mode : undefined}
       style={placementStyle}
       onClick={handleBackdropClick}
       onKeyDown={handleDialogKeyDown}
     >
-      {resolved &&
-        (isConfirm ? (
-          <div className="highlight-popover-confirm">
-            <p className="highlight-popover-confirm-prompt">Delete this highlight?</p>
-            {/* Cascade-honest copy (issue #174, the D10-12 register): the
-                confirm step is only reachable when a nonempty note exists,
-                so the note consequence is always true here. */}
-            <p className="highlight-popover-confirm-cascade">
-              The note attached to it will also be removed.
-            </p>
-            {/* Issue #175 — the excerpt is visually-hidden context (the
-                dialog's accessible description), never a visual repetition
-                of the quotation. */}
-            {excerpt.length > 0 && (
-              <p
-                className="highlight-popover-excerpt visually-hidden"
-                id="highlight-popover-excerpt"
-              >
-                <span className="visually-hidden">Highlighted text:</span> {excerpt}
-              </p>
-            )}
-            {/* Issue #174 — the honest-failure line (always-mounted live
-                region; idle it renders no children). */}
-            <StatusRegion>
-              {deleteFailed && <p>{DELETE_FAILED_COPY}</p>}
-              {noteSavePhase === "error" && <p>{NOTE_SAVE_FAILED_COPY}</p>}
-            </StatusRegion>
-            <div className="dialog-actions highlight-popover-actions">
-              {noteSavePhase === "error" && (
-                <BusyButton
-                  className="btn btn-quiet highlight-popover-retry"
-                  busy={working}
-                  onClick={() => void handleRetry()}
-                >
-                  Retry
-                </BusyButton>
-              )}
-              <button
-                type="button"
-                className="btn btn-destructive highlight-popover-destructive"
-                onClick={() => void performDelete()}
-                disabled={working}
-              >
-                Delete
-              </button>
-              {/* Non-destructive default focus (Pitfall 8 — mirrors WipeConfirm).
-                  An accidental Enter keeps the highlight. Keep restores the
-                  intact editing view, or returns to a direct list trigger. */}
-              <button
-                type="button"
-                className="btn btn-quiet highlight-popover-cancel"
-                disabled={working}
-                onClick={() => {
-                  if (!controlsFor && !openPopoverFor) {
-                    void requestDismissRef.current();
-                    return;
-                  }
-                  setConfirmDeleteFor(null);
-                  requestAnimationFrame(() => deleteButtonRef.current?.focus());
-                }}
-                data-initial-focus
-              >
-                Keep
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* The SR-only passage context block
+      {resolved && (
+        <>
+          {/* The SR-only passage context block
                 (the dialog's accessible description, aria-describedby above)
                 keeps VoiceOver announcing the highlighted text when the
                 editor opens (ACPT-02 finding #5), while nothing repeats the
                 quotation visually. The visually-hidden "Highlighted text:"
                 prefix lives INSIDE the <p> so the description is a single,
                 unambiguous string. */}
-            {excerpt.length > 0 && (
-              <p
-                className="highlight-popover-excerpt visually-hidden"
-                id="highlight-popover-excerpt"
-              >
-                <span className="visually-hidden">Highlighted text:</span> {excerpt}
-              </p>
-            )}
-            <div className="highlight-popover-note" hidden={!noteVisible}>
-              {/* Issue #178 — the recovered-draft marker: visible (calm
+          {excerpt.length > 0 && (
+            <p className="highlight-popover-excerpt visually-hidden" id="highlight-popover-excerpt">
+              <span className="visually-hidden">Highlighted text:</span> {excerpt}
+            </p>
+          )}
+          <div className="highlight-popover-note" hidden={!noteVisible}>
+            {/* Issue #178 — the recovered-draft marker: visible (calm
                   quiet-line styling, the popover's saved-line register) and
                   announced through the existing persistent status region so a
                   screen reader hears that this session edits restored
                   writing. Cleared when the recovered text lands. */}
-              {recoveredDraft && (
-                <p className="highlight-popover-recovered">{NOTE_RECOVERED_DRAFT_COPY}</p>
-              )}
-              <label className="visually-hidden" htmlFor="highlight-popover-textarea">
-                Note
-              </label>
-              <textarea
-                id="highlight-popover-textarea"
-                className="highlight-popover-textarea"
-                value={noteText}
-                ref={textareaRef}
-                placeholder="Write a note…"
-                onChange={(e) => {
-                  if (activeId) {
-                    // A new edit after a failed dismissal is a decision to
-                    // stay — Retry no longer completes the interrupted close.
-                    dismissalPendingRef.current = false;
-                    updateNote(activeId, e.currentTarget.value);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  // Cmd/Ctrl+Enter saves and closes (the guarded Done path:
-                  // the awaited flush must land before the close — no edit
-                  // lost, no close that implies a save that failed). Plain
-                  // Enter/Shift+Enter keep native textarea behavior.
-                  // The isComposing guard keeps the shortcut from firing when
-                  // Enter CONFIRMS an IME composition (the confirming keyDown
-                  // reports isComposing=true — save-and-close mid-composition
-                  // would discard the in-flight text).
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void requestDismissRef.current();
-                  }
-                }}
-                rows={1}
-                // Keep native showModal from opening the mobile keyboard on
-                // ordinary mark activation. Explicit note entry still focuses
-                // writing immediately; the field joins tab order after open.
-                inert={openPopoverFor === null && panelFor !== activeId}
-                disabled={isUnresolved}
-              />
-            </div>
-            <div
-              ref={organizationRef}
-              className="annotation-panel-organization"
-              style={
-                tagFieldOpen && tagFieldMinHeight !== null
-                  ? { minHeight: `${tagFieldMinHeight}px` }
+            {recoveredDraft && (
+              <p className="highlight-popover-recovered">{NOTE_RECOVERED_DRAFT_COPY}</p>
+            )}
+            <label className="visually-hidden" htmlFor="highlight-popover-textarea">
+              Note
+            </label>
+            <textarea
+              id="highlight-popover-textarea"
+              className="highlight-popover-textarea"
+              value={noteText}
+              ref={textareaRef}
+              placeholder="Write a note…"
+              onChange={(e) => {
+                if (activeId) {
+                  // A new edit after a failed dismissal is a decision to
+                  // stay — Retry no longer completes the interrupted close.
+                  dismissalPendingRef.current = false;
+                  updateNote(activeId, e.currentTarget.value);
+                }
+              }}
+              onKeyDown={(e) => {
+                // Cmd/Ctrl+Enter saves and closes (the guarded Done path:
+                // the awaited flush must land before the close — no edit
+                // lost, no close that implies a save that failed). Plain
+                // Enter/Shift+Enter keep native textarea behavior.
+                // The isComposing guard keeps the shortcut from firing when
+                // Enter CONFIRMS an IME composition (the confirming keyDown
+                // reports isComposing=true — save-and-close mid-composition
+                // would discard the in-flight text).
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void requestDismissRef.current();
+                }
+              }}
+              rows={1}
+              // Keep native showModal from opening the mobile keyboard on
+              // ordinary mark activation. Explicit note entry still focuses
+              // writing immediately; the field joins tab order after open.
+              inert={openPopoverFor === null && panelFor !== activeId}
+              // While the inline delete confirmation is open the note stays
+              // in view but read-only: the reader sees exactly what Delete
+              // removes, and Keep returns the same text, editable again.
+              readOnly={isConfirm}
+              disabled={isUnresolved}
+            />
+          </div>
+          <div className="annotation-panel-organization">
+            <HighlightSlotEntry
+              key={`${activeId}-${session}`}
+              compact
+              slots={highlightSlots}
+              bases={bases}
+              onApply={(slot) => applyHighlightSlot(resolved.record.id, slot)}
+              // Issue #198 — absent without a Settings to open.
+              slotsFull={slotEditing?.atMax}
+              onEditSlots={slotEditing ? () => void dismissThen(slotEditing.editSlots) : undefined}
+              onNewSlot={
+                slotEditing
+                  ? () => {
+                      const highlightId = resolved.record.id;
+                      void dismissThen(
+                        () =>
+                          void slotEditing.newSlot(
+                            () => Promise.resolve(highlightId),
+                            applyHighlightSlot,
+                          ),
+                      );
+                    }
                   : undefined
               }
-              onBlur={(event) => {
-                // Focus leaving the field and + Tag closes an empty field.
-                // Blur never commits and never discards: uncommitted text
-                // keeps the field open for the reader to finish or clear.
-                if (!tagFieldOpenRef.current) return;
-                if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                const draft =
-                  tagFieldRef.current?.querySelector<HTMLInputElement>("input")?.value ?? "";
-                if (draft.trim().length === 0) closeTagField(false);
-              }}
-            >
-              {tagFieldOpen ? (
-                <div ref={tagFieldRef} className="annotation-panel-tag-field">
-                  <TagEntry
-                    key={`${activeId}-${session}`}
-                    recordId={resolved.record.id}
-                    tags={highlightTags}
-                    saveTags={(next) => updateHighlightTags(resolved.record.id, next)}
-                    inputId="highlight-tags-input"
-                    dismissSuggestionsOnEscape
-                    clearDraftOnEscape
-                    showSelectedChips={false}
-                    focusOnMount
-                    syncTags
-                    hideLegend
-                    placeSuggestions={placeTagSuggestions}
-                  />
-                  <button
-                    type="button"
-                    className="highlight-controls-button annotation-panel-tag-field-close"
-                    aria-label="Done adding tags"
-                    // Safari never focuses a clicked button: pressing it would
-                    // blur the empty field to nowhere, close it before this
-                    // click lands, and drop focus. Keep focus where it is; the
-                    // click closes the field and returns focus to + Tag.
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => closeTagField(true)}
-                  >
-                    <CloseIcon />
-                  </button>
-                </div>
-              ) : (
-                <HighlightSlotEntry
-                  key={`${activeId}-${session}`}
-                  compact
-                  slots={highlightSlots}
-                  bases={bases}
-                  onApply={(slot) => applyHighlightSlot(resolved.record.id, slot)}
-                />
-              )}
-              <button
-                ref={addTagRef}
-                type="button"
-                className="highlight-controls-button annotation-panel-add-tag"
-                aria-label="Add tag"
-                aria-expanded={tagFieldOpen}
-                // While the field is open, a press must not blur it closed
-                // first (Safari focuses nothing on click); the click refocuses
-                // the input.
-                onMouseDown={(event) => {
-                  if (tagFieldOpen) event.preventDefault();
-                }}
-                onClick={() => {
-                  if (tagFieldOpen) {
-                    // Already open: + Tag returns to the field's input.
-                    tagFieldRef.current?.querySelector<HTMLInputElement>("input")?.focus();
-                    return;
-                  }
-                  const row = organizationRef.current;
-                  setTagFieldMinHeight(
-                    row ? row.getBoundingClientRect().height / effectiveZoom() : null,
-                  );
-                  setTagFieldOpen(true);
-                }}
-              >
-                <PlusIcon />
-                Tag
-              </button>
-            </div>
-            {/* Always mounted (hidden at zero) so the placement observer
-                sees the row appear and re-pins the panel above its growth. */}
+            />
+          </div>
+          {/* Issue #262 — the ONE tags line: chips first, + Tag (or, once
+              pressed, the field in its place) after the last chip. It wraps
+              only when the chips don't fit, and is always mounted so the
+              placement observer re-pins the panel as it grows. */}
+          <div
+            ref={tagsLineRef}
+            className="annotation-panel-tags-line"
+            onBlur={(event) => {
+              // Focus leaving the line closes an empty field. Blur never
+              // commits and never discards: uncommitted text keeps the field
+              // open for the reader to finish or clear.
+              if (!tagFieldOpenRef.current) return;
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+              if (tagDraftIsEmpty()) closeTagField(false);
+            }}
+          >
+            {/* role="list" keeps list semantics through display: contents
+                (the chips join the line's own wrapping flow). */}
             <ul
               className="annotation-panel-tags"
+              role="list"
               aria-label="Highlight tags"
               ref={pillRowRef}
               hidden={highlightTags.length === 0}
@@ -1233,77 +1324,184 @@ export function NotePopover(): React.ReactElement | null {
                 </li>
               ))}
             </ul>
-            <StatusRegion>
-              {deleteFailed && <p>{DELETE_FAILED_COPY}</p>}
-              {tagRemoveFailed && <p>{TAG_REMOVE_FAILED_COPY}</p>}
-            </StatusRegion>
-            <div
-              className="highlight-controls-actions annotation-panel-footer"
-              role="group"
-              aria-label="Highlight controls"
-            >
-              {/* Two pinned groups: Copy + Delete at the inline start, Add
-                  note + Done at the inline end. Add note leaving (writing
-                  opened) leaves its gap empty — no other control moves. */}
+            {tagFieldOpen ? (
+              <div ref={tagFieldRef} className="annotation-panel-tag-field">
+                <TagEntry
+                  key={`${activeId}-${session}`}
+                  recordId={resolved.record.id}
+                  tags={highlightTags}
+                  saveTags={(next) => updateHighlightTags(resolved.record.id, next)}
+                  inputId="highlight-tags-input"
+                  // Escape clears typed text first (the list goes with it);
+                  // the next Escape closes the field (handleDialogKeyDown).
+                  clearDraftOnEscape
+                  showSelectedChips={false}
+                  focusOnMount
+                  syncTags
+                  hideLegend
+                  placeSuggestions={placeTagSuggestions}
+                />
+              </div>
+            ) : (
+              <button
+                ref={addTagRef}
+                type="button"
+                className="highlight-controls-button annotation-panel-add-tag"
+                aria-label="Add tag"
+                onClick={() => setTagFieldOpen(true)}
+              >
+                <PlusIcon />
+                Tag
+              </button>
+            )}
+          </div>
+          <StatusRegion>
+            {deleteFailed && <p>{DELETE_FAILED_COPY}</p>}
+            {tagRemoveFailed && <p>{TAG_REMOVE_FAILED_COPY}</p>}
+          </StatusRegion>
+          <div
+            className="highlight-controls-actions annotation-panel-footer"
+            role="group"
+            aria-label="Highlight controls"
+          >
+            {isConfirm ? (
+              // The inline delete confirmation: the action row itself asks,
+              // so the note, color and tags stay in view and the panel
+              // keeps its size. Reachable only with a nonempty note, so the
+              // question names the note (the cascade-honest register of
+              // issue #174). The excerpt describes the group, so focus
+              // arriving on Keep announces the question with its passage
+              // (issue #175).
+              <div
+                className="annotation-panel-confirm highlight-popover-confirm"
+                role="group"
+                aria-labelledby="highlight-popover-confirm-prompt"
+                aria-describedby={excerpt.length > 0 ? "highlight-popover-excerpt" : undefined}
+              >
+                <p
+                  id="highlight-popover-confirm-prompt"
+                  className="highlight-popover-confirm-prompt"
+                >
+                  Delete highlight and note?
+                </p>
+                <div className="annotation-panel-confirm-actions">
+                  {noteSavePhase === "error" && (
+                    <BusyButton
+                      className="btn btn-quiet highlight-popover-retry"
+                      busy={working}
+                      onClick={() => void handleRetry()}
+                    >
+                      Retry
+                    </BusyButton>
+                  )}
+                  {/* Non-destructive default focus (Pitfall 8 — mirrors
+                      WipeConfirm): an accidental Enter keeps the highlight. */}
+                  <button
+                    type="button"
+                    className="btn btn-quiet highlight-popover-cancel"
+                    disabled={working}
+                    onClick={keepHighlight}
+                    data-initial-focus
+                  >
+                    Keep
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-destructive highlight-popover-destructive"
+                    onClick={() => void performDelete()}
+                    disabled={working}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Two pinned groups: Copy + Delete at the inline start, Add
+                 note + Done at the inline end. Add note leaving (writing
+                 opened) leaves its gap empty — no other control moves. */
               <div className="annotation-panel-footer-start">
-                <AnnotationIconButton
+                {/* Issue #258 — Copy and Adjust are icon-only (each name
+                    floats on hover/focus) so the 380px footer keeps one row
+                    with Adjust added; Delete keeps its caption. */}
+                <ActionButton
                   label="Copy highlight"
+                  text="Copy"
+                  icon={copyStatus.phase === "copied" ? <CheckIcon /> : <CopyIcon />}
+                  tip={copyStatus.phase === "copied" ? "Copied" : undefined}
+                  compact
+                  className="annotation-panel-copy"
+                  shortcut="C"
+                  keyshortcuts="C Shift+C"
                   disabled={working}
                   onActivate={() => void handleCopy()}
-                >
-                  <CopyIcon />
-                </AnnotationIconButton>
-                <AnnotationIconButton
+                />
+                {/* Issue #258 — Adjust closes the panel the normal way (the
+                    guarded dismissal saves the note first), then the
+                    highlight enters adjusting in the reading. Only a placed
+                    highlight on a reading surface can be adjusted. */}
+                {adjustAvailable && !isUnresolved && (
+                  <ActionButton
+                    label="Adjust highlight"
+                    text="Adjust"
+                    icon={<AdjustIcon />}
+                    compact
+                    className="annotation-panel-adjust"
+                    shortcut="A"
+                    disabled={working}
+                    onActivate={() => {
+                      const highlightId = resolved.record.id;
+                      void dismissThen(() => beginAdjusting(highlightId));
+                    }}
+                  />
+                )}
+                <ActionButton
                   label="Delete highlight"
+                  text="Delete"
+                  icon={<TrashIcon />}
                   className="annotation-panel-delete"
+                  shortcut="D"
+                  keyshortcuts="D Delete"
                   buttonRef={deleteButtonRef}
                   disabled={working}
                   onActivate={() => {
                     setDeleteFailed(false);
-                    if (hasNoteContent(noteText)) {
-                      setConfirmHeight(
-                        (popoverRef.current?.getBoundingClientRect().height ?? 240) /
-                          effectiveZoom(),
-                      );
-                      setConfirmDeleteFor(activeId);
-                    } else void performDelete();
+                    if (hasNoteContent(noteText)) setConfirmDeleteFor(activeId);
+                    else void performDelete();
                   }}
-                >
-                  <TrashIcon />
-                </AnnotationIconButton>
+                />
               </div>
-              {/* Success belongs to the modal's live region: the article-level
-                announcement is inert while showModal keeps the editor open. */}
-              <StatusRegion>
-                {recoveredDraft && (
-                  <span className="visually-hidden">{NOTE_RECOVERED_DRAFT_COPY}</span>
-                )}
-                {noteSavePhase === "error" && <p>{NOTE_SAVE_FAILED_COPY}</p>}
-                {working && <p className="highlight-popover-saved">Saving…</p>}
-                {copyStatus.phase === "copied" && (
-                  <p key={copyStatus.attempt} className="highlight-popover-saved">
-                    {COPY_OK_COPY}
-                  </p>
-                )}
-                {copyStatus.phase === "failed" && (
-                  <p key={copyStatus.attempt}>{COPY_FAILED_COPY}</p>
-                )}
-              </StatusRegion>
+            )}
+            {/* Success belongs to the modal's live region: the article-level
+                announcement is inert while showModal keeps the editor open.
+                Always mounted; while confirming, only the honest failure
+                line speaks (the confirmation fills the row). */}
+            <StatusRegion>
+              {recoveredDraft && (
+                <span className="visually-hidden">{NOTE_RECOVERED_DRAFT_COPY}</span>
+              )}
+              {noteSavePhase === "error" && <p>{NOTE_SAVE_FAILED_COPY}</p>}
+              {!isConfirm && working && <p className="highlight-popover-saved">Saving…</p>}
+              {!isConfirm && copyStatus.phase === "copied" && (
+                <p key={copyStatus.attempt} className="visually-hidden">
+                  {COPY_OK_COPY}
+                </p>
+              )}
+              {!isConfirm && copyStatus.phase === "failed" && (
+                <p key={copyStatus.attempt}>{COPY_FAILED_COPY}</p>
+              )}
+            </StatusRegion>
+            {!isConfirm && (
               <div className="annotation-panel-footer-end">
                 {!noteVisible && (
-                  <AnnotationIconButton
+                  <ActionButton
                     label="Add note"
+                    text="Note"
+                    icon={<EditIcon />}
                     align="end"
                     className="annotation-panel-add-note"
-                    onActivate={() => {
-                      setNoteExpanded(true);
-                      requestAnimationFrame(() =>
-                        popoverRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus(),
-                      );
-                    }}
-                  >
-                    <EditIcon />
-                  </AnnotationIconButton>
+                    shortcut="N"
+                    onActivate={revealNote}
+                  />
                 )}
                 {noteSavePhase === "error" && (
                   <BusyButton
@@ -1322,9 +1520,10 @@ export function NotePopover(): React.ReactElement | null {
                   Done
                 </BusyButton>
               </div>
-            </div>
-          </>
-        ))}
+            )}
+          </div>
+        </>
+      )}
     </dialog>
   );
 }

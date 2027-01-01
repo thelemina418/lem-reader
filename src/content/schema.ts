@@ -475,6 +475,19 @@ export const OutlineChapterSchema = z.object({
 });
 export type OutlineChapter = z.infer<typeof OutlineChapterSchema>;
 
+/** Issue #191 — a PDF outline entry whose destination landed on no block
+ * (the shape a landed entry extends with its block index — issue #208):
+ * the outline's own title and its depth in the outline tree (top level = 0).
+ * Kept so the publisher's entry is never dropped without trace. */
+export const UnplacedOutlineEntrySchema = z.object({
+  title: z.string().max(1000),
+  depth: z.number().int().min(0).max(64),
+});
+export type UnplacedOutlineEntry = z.infer<typeof UnplacedOutlineEntrySchema>;
+/** The most unplaced entries an article keeps (a bomb-stopper far above any
+ * real book's bookmarks; ingest keeps the first this many). */
+export const MAX_UNPLACED_OUTLINE_ENTRIES = 5000;
+
 export const IngestionMetaSchema = z.object({
   source: ArticleSourceSchema,
   // D7-08 + D8-15: origin discriminator widens additively. "upload" covers
@@ -506,6 +519,24 @@ export const IngestionMetaSchema = z.object({
   // Additive-optional (Pitfall 9): absent = no usable outline, and every
   // non-PDF source.
   outlineChapters: z.array(OutlineChapterSchema).optional(),
+  // Issue #191 — the PDF outline's entries (any depth) whose destination
+  // landed on no block, in outline order. Ingest evidence: nothing records
+  // the publisher's entry otherwise. Additive-optional (Pitfall 9): absent =
+  // every entry landed, no outline, and every non-PDF source.
+  unplacedOutlineEntries: z
+    .array(UnplacedOutlineEntrySchema)
+    .max(MAX_UNPLACED_OUTLINE_ENTRIES)
+    .optional(),
+  // Issue #234 / ADR 0027 — the 1-based PDF page each block came from, one
+  // entry per block of the STORED (uncorrected) article, in block order.
+  // Ingest evidence: Printed pages use it to keep the reader's place when
+  // they switch between the text and the PDF's own pages. Reprocessing
+  // re-derives it (adoptCandidate takes the fresh ingestionMeta whole);
+  // corrections never rewrite it (they layer over the original, ADR 0014).
+  // Positions ON the page stay out of the text model. Additive-optional
+  // (Pitfall 9): absent = a PDF added before #234 (it gains the evidence
+  // only through reprocessing) and every non-PDF source.
+  blockPages: z.array(z.number().int().min(1)).optional(),
   // Phase 12 (Plan 12-01 Task 2) — ARCHITECTURE L401-402: epub-chapter
   // articles carry their book + position within it. Additive-optional;
   // existing rows parse unchanged (absent fields — Pitfall 9 backward-compat,
@@ -591,6 +622,19 @@ export const ArticleSchema = z.object({
   // only the reader-override keys), and the v3 Dexie `addedAt` index
   // (db.ts) already reserved the slot.
   addedAt: z.string().datetime().optional(),
+  // Issue #234 (ADR 0027, CONTEXT.md "Printed pages") — the reader turned on
+  // Printed pages for this PDF article: Keepbook keeps its PDF (the
+  // keptFiles store, keyed by this id) and offers its own pages beside the
+  // text. A reader choice, never guessed: Reprocessing carries it over
+  // (READER_OWNED) and it travels in export/import with the kept file. Set
+  // only on a standalone PDF article; a PDF book's chapters are covered by
+  // the book's own flag. Additive-optional (Pitfall 9): absent = off.
+  printedPages: z.literal(true).optional(),
+  // Issue #234 (ADR 0027) — the view this article was last read in, so it
+  // opens there again: "printed-pages" while Printed pages are on (for this
+  // article, or for its PDF book). Absent = the text. A reader choice like
+  // printedPages above. Additive-optional (Pitfall 9).
+  lastView: z.literal("printed-pages").optional(),
 });
 
 // Inferred types — also re-exported from types.ts. Schemas are the single
@@ -601,6 +645,64 @@ export type CanonicalArticle = z.infer<typeof ArticleSchema>;
 export type InlineRun = z.infer<typeof InlineRun>;
 
 // ── Book (Phase 12 — ING-05, Option A: one article per chapter + thin record) ─
+
+/** Issue #208 — one chapter start of a PDF book: the block it starts at,
+ * found by its text (the quote of the whole block, the highlight shape —
+ * never a block index, so the choice survives Reprocessing), the chapter's
+ * name, whether the reader left the chapter out, and whether the start
+ * block is the chapter's own title heading (shown as the chapter's title,
+ * not repeated in its text — the D11-09 doubled-title rule). */
+export const PdfChapterStartSchema = z.object({
+  quote: z.object({
+    prefix: z.string(),
+    exact: z.string().min(1),
+    suffix: z.string(),
+  }),
+  title: z.string().min(1).max(1000),
+  leftOut: z.boolean().optional(),
+  titleBlock: z.boolean().optional(),
+});
+export type PdfChapterStart = z.infer<typeof PdfChapterStartSchema>;
+
+/** Issue #208 — the most chapter starts a choice holds (a bomb-stopper:
+ * far above any real book's chapter count). */
+export const MAX_CHAPTER_CHOICES = 2000;
+
+/** Issue #208 (ADR 0023) — the reader's chapter choice for a book.
+ *   - "pdf": the "Chapters from" level chosen in review, every chapter
+ *     start in book order, and the pages before the first start (the
+ *     opening chapter, present only when the first start is not the
+ *     document's first block).
+ *   - "epub": per chapter, found by its source document's fingerprint
+ *     (the chapter article's provenance.originalHtmlHash), a name the
+ *     reader gave it and whether they left it out. An EPUB's chapters are
+ *     its own documents, so where they begin is not a choice. */
+export const ChapterChoiceSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("pdf"),
+    level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    opening: z
+      .object({
+        title: z.string().min(1).max(1000),
+        leftOut: z.boolean().optional(),
+      })
+      .optional(),
+    starts: z.array(PdfChapterStartSchema).max(MAX_CHAPTER_CHOICES),
+  }),
+  z.object({
+    kind: z.literal("epub"),
+    chapters: z
+      .array(
+        z.object({
+          source: z.string().min(1),
+          title: z.string().min(1).max(1000).optional(),
+          leftOut: z.boolean().optional(),
+        }),
+      )
+      .max(MAX_CHAPTER_CHOICES),
+  }),
+]);
+export type ChapterChoice = z.infer<typeof ChapterChoiceSchema>;
 
 /** BookSchema — the thin book record grouping epub-chapter articles
  * (ARCHITECTURE Pattern 4; shape per 12-RESEARCH.md L565-577 lifted verbatim
@@ -621,10 +723,68 @@ export const BookSchema = z.object({
   publishedDate: z.string().optional(), // dc:date (raw OPF string; publisher formats vary — not datetime-refined)
   identifier: z.string().optional(), // dc:identifier (ISBN/UUID — traceability only)
   skippedChapterCount: z.number().int().min(0).default(0), // D12-11 disclosure derives from this
-  source: z.literal("epub-upload"),
+  // Issue #208 — "pdf-upload": a PDF the reader chose to add as a book
+  // (CONTEXT.md "Book"). Additive enum widening; EPUB books are unchanged.
+  source: z.enum(["epub-upload", "pdf-upload"]),
   originalFileHash: z.string(), // sha256 of the EPUB bytes
   tags: z.array(z.string().min(1)).default([]).optional(), // D12-04 — tags live on the Book record
   addedAt: z.string().datetime(), // library default-sort + continue-strip ordering stamp
+  // Issue #207 (CONTEXT.md "Cover") — the book's cover image: the assetRef
+  // BODY (img-<12hex>) of an asset row owned by the BOOK (articleId = the
+  // book id), captured at ingest from the cover the EPUB declares.
+  // Additive-optional (Pitfall 9): books added before #207, and books that
+  // declare no cover, omit it and show a typeset cover instead.
+  coverAssetId: z
+    .string()
+    .regex(/^img-[a-z0-9]{12}$/)
+    .optional(),
+  // Issue #208 (ADR 0023) — the reader's chapter choice made in Contents
+  // review: where a PDF book's chapters begin, which chapters were left
+  // out, and the names given to them. A reader choice, not ingest evidence:
+  // Reprocessing carries it over, like the display title. Additive-optional
+  // (Pitfall 9): books added before #208, and books added without review
+  // changes, may omit it.
+  chapterChoice: ChapterChoiceSchema.optional(),
+  // Issue #220 (#180) — reader-owned display overrides for the book, the
+  // article readerTitle/readerAuthor/readerPublishedAt mechanism mirrored:
+  // additive-optional (Pitfall 9 — older rows parse unchanged), layered OVER
+  // the ingested title/authors/publishedDate, which are never overwritten.
+  // min(1) makes a blank override unrepresentable: an absent key means the
+  // ingested value. readerAuthor is ONE free-text line (the ingested
+  // authors[] stays the list). readerPublishedAt is ISO datetime like the
+  // article's; the ingested publishedDate stays the raw OPF string. Read
+  // them only through effectiveMetadata's effectiveBook* derivation.
+  readerTitle: z.string().min(1).optional(),
+  readerAuthor: z.string().min(1).optional(),
+  readerPublishedAt: z.string().datetime().optional(),
+  // Reader-chosen cover (CONTEXT.md "Cover"): the assetRef BODY of a
+  // picture the reader uploaded and cropped in Reading details, stored as
+  // an asset of the BOOK beside the ingested cover. Layered OVER
+  // coverAssetId (ADR 0014 — the ingested cover is never replaced, so "Use
+  // the book's own cover" can always bring it back). Reprocessing and
+  // export/import carry it like the other reader overrides. Read it only
+  // through effectiveMetadata's bookCoverAssetIds.
+  readerCoverAssetId: z
+    .string()
+    .regex(/^img-[a-z0-9]{12}$/)
+    .optional(),
+  // Issue #225 (#191) — a PDF book's unplaced outline entries: the outline
+  // entries (any depth) whose destination landed on no block, in outline
+  // order, as the PDF's ingest recorded them. Ingest evidence about the
+  // whole source file, so it lives on the book row, not on a chapter; book
+  // Reprocessing re-derives it from the fresh ingest and never carries a
+  // saved value over. Additive-optional (Pitfall 9): absent = every entry
+  // landed, no outline, every EPUB book, and PDF books added before #225.
+  unplacedOutlineEntries: z
+    .array(UnplacedOutlineEntrySchema)
+    .max(MAX_UNPLACED_OUTLINE_ENTRIES)
+    .optional(),
+  // Issue #234 (ADR 0027) — Printed pages are on for this PDF book: ONE kept
+  // PDF for the whole book (the keptFiles store, keyed by this id), and
+  // each chapter shows the pages its text spans. A reader choice: book
+  // Reprocessing carries it over. Additive-optional (Pitfall 9): absent =
+  // off (and every EPUB book).
+  printedPages: z.literal(true).optional(),
 });
 export type Book = z.infer<typeof BookSchema>;
 
@@ -744,6 +904,14 @@ export const CompletionRecordSchema = z.object({
   finished: z.boolean(),
   source: z.enum(["reading", "reader"]),
   updatedAt: z.string().datetime(), // the arbitration stamp against newer reading signals
+  // Issue #259 (CONTEXT.md "Mark unread") — when the reader last returned
+  // this reading to unread. Time read from visits begun before it no longer
+  // counts toward in progress (reading stats keep it). Absent when the
+  // reading was never marked unread. Only article targets carry it (a book's
+  // Mark unread stamps each chapter's article row). Every completion write
+  // carries it forward, and import keeps the later of two stamps, so a
+  // newer finished/unfinished signal never revives time the reader gave up.
+  markedUnreadAt: z.string().datetime().optional(),
 });
 export type CompletionRecord = z.infer<typeof CompletionRecordSchema>;
 
@@ -786,8 +954,23 @@ export type CollectionActiveEntry = z.infer<typeof CollectionActiveEntrySchema>;
 // parses byte-unchanged — NO schemaVersion bump. An absent chrome token is
 // DERIVED at apply time (src/settings/customTheme.ts, derive-until-edited);
 // only an edited token is stored.
+// Issue #171 — a custom theme can be duplicated from ANY built-in version,
+// so baseTheme widens from the three original presets to every hand-authored
+// palette (an additive widening: every earlier record still parses). It
+// names the palette "Reset to base colors" restores, and — for the two High
+// Contrast palettes — the stricter contrast targets the version keeps.
+export const CUSTOM_THEME_BASE_PALETTES = [
+  "sepia",
+  "light",
+  "dark",
+  "paper-dark",
+  "marxism-light",
+  "marxism-dark",
+  "high-contrast-light",
+  "high-contrast-dark",
+] as const;
 const CustomThemeRecordSchema = z.object({
-  baseTheme: z.enum(["sepia", "light", "dark"]),
+  baseTheme: z.enum(CUSTOM_THEME_BASE_PALETTES),
   tokens: z.object({
     surface: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     surfaceRaised: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -811,6 +994,50 @@ const CustomThemeRecordSchema = z.object({
       .regex(/^#[0-9a-fA-F]{6}$/)
       .optional(),
   }),
+});
+
+// Issue #171 (ADR 0022, GLOSSARY "Custom theme") — the reader's NAMED custom
+// themes: each has a stable identity, a name, and BOTH a Light and a Dark
+// version (the version record above, edited independently — neither is
+// derived from the other). They are library content (ADR 0018, amended):
+// they ride the settings record beside the highlight slots, which are the
+// library content that record already carries, and travel with it through
+// export/import (ADR 0012's "importing replaces the whole list"). Which
+// custom theme a device SHOWS is a device setting (customThemeId below).
+
+/** The built-in theme families (everything but "custom"), in picker order. */
+export const BUILT_IN_THEMES = ["reading-room", "paper", "marxism", "high-contrast"] as const;
+export type BuiltInTheme = (typeof BUILT_IN_THEMES)[number];
+
+/** How many custom themes a library keeps at most — the picker stays a
+ * calm list; Duplicate is unavailable at the cap (never a silent drop). */
+export const MAX_CUSTOM_THEMES = 20;
+
+/** A custom theme's stable identity. The "ct-" prefix keeps every id
+ * disjoint from the built-in family names, so `duplicatedFrom` can name
+ * either without a tag. */
+export const CustomThemeIdSchema = z
+  .string()
+  .max(64)
+  .regex(/^ct-[A-Za-z0-9_-]+$/);
+
+/** Issue #171 — the identity the ONE custom theme migrated from the
+ * pre-#171 Custom light / Custom dark records carries. Deterministic so the
+ * store, the mirror and an import all mint the SAME id (the legacySlotId
+ * discipline); themes the reader creates mint random ids (newCustomThemeId
+ * in src/settings/customThemes.ts). */
+export const LEGACY_CUSTOM_THEME_ID = "ct-custom";
+
+export const CustomThemeSchema = z.object({
+  id: CustomThemeIdSchema,
+  // A visible name; the editor trims it and refuses an empty one.
+  name: z.string().min(1).max(40),
+  // The theme this one was duplicated from — a built-in family or another
+  // custom theme's id. Deleting the active custom theme falls back to it
+  // (when it still exists), else to Reading Room.
+  duplicatedFrom: z.union([z.enum(BUILT_IN_THEMES), CustomThemeIdSchema]),
+  light: CustomThemeRecordSchema,
+  dark: CustomThemeRecordSchema,
 });
 
 // ── Reader settings (Phase 4 — STATE-04, the D-08 composite record) ──────────
@@ -924,12 +1151,56 @@ export function defaultHighlightSlots(): HighlightSlot[] {
   return shipped.map((slot, i) => ({ id: legacySlotId(i), ...slot }));
 }
 
+/** Issue #168 — the progress ribbon's retired thickness steps, thinnest
+ * first (issue #196 replaced them with progressRibbonThicknessPx; a stored
+ * step still reads). */
+export const PROGRESS_RIBBON_THICKNESSES = ["thin", "medium", "bold"] as const;
+/** Issue #196 — the progress ribbon's edge of the reading view. */
+export const PROGRESS_RIBBON_PLACEMENTS = ["top", "bottom"] as const;
+/** Issue #206 — what the reader's page indicator shows (CONTEXT.md
+ * "Progress measure"): the page in the chapter, the chapter in the book,
+ * book progress, or the pages left in the chapter. */
+export const PROGRESS_MEASURES = [
+  "page-in-chapter",
+  "chapter-in-book",
+  "book-progress",
+  "pages-left",
+] as const;
+/** Issue #207 — how the library shows books (CONTEXT.md "Shelf"): as
+ * covers on the shelf, or as rows among the articles. */
+export const BOOKS_SHOWN_AS = ["covers", "rows"] as const;
+/** Issue #244 — the shelf's cover size steps (CONTEXT.md "Shelf"), smallest
+ * to largest; the widths live in src/ingestion/library/shelfCoverSize.ts. */
+export const SHELF_COVER_SIZES = [1, 2, 3, 4, 5] as const;
+/** Issue #241 — the orders a library section offers (CONTEXT.md "Library
+ * section"). "recently-opened" is the stored name of the order the reader
+ * sees as "Recently read" (stored values keep their names, the ADR 0020
+ * discipline). Books have no source, so only articles order by it. */
+export const BOOK_SORTS = ["recently-opened", "recently-added", "title", "author"] as const;
+export const ARTICLE_SORTS = [...BOOK_SORTS, "source"] as const;
+/** Issue #241 — the library sections the reader can collapse. */
+export const LIBRARY_SECTION_IDS = ["continue-reading", "books", "articles"] as const;
+/** The reader bar's look (CONTEXT.md "Reader bar"): on the page, or on a band. */
+export const READER_BAR_LOOKS = ["page", "band"] as const;
+/** Where Block stepping puts the current block when a step scrolls the
+ * reading (CONTEXT.md "Block stepping"): always in the middle of the
+ * screen, or near the edge it came in from, a screenful at a time. */
+export const BLOCK_STEP_SCROLLS = ["center", "screenful"] as const;
+/** Issue #208 — when the Add dialog opens Contents review for a PDF or
+ * EPUB before saving it: every time, when its headings are uncertain, or
+ * never (it stays offered). */
+export const REVIEW_CONTENTS_CHOICES = ["always", "when-uncertain", "never"] as const;
+/** Issue #197 — how a read-aloud marker (Spoken word / Spoken sentence) is
+ * drawn: a fill, an underline, or both. The spoken word ALWAYS keeps an
+ * underline (WCAG 1.4.1) — its "fill" is a fill plus a thin underline. */
+export const SPOKEN_MARKER_STYLES = ["fill", "underline", "fill-underline"] as const;
+
 const ReaderSettingsObjectSchema = z.object({
   // STATE-04 migration hook: Phase 4 (Plan 04-02, D4-12) bumped the canonical
   // write version from 1 → 2 when readingMode was added. Issue #40 bumps the
   // canonical write version 2 → 3 when the read-aloud preferences (voice +
   // rate, below) were added. Issue #115 bumps the canonical write version
-  // 3 → 4 when the library sort preference (librarySort, below) was added.
+  // 3 → 4 when the library sort preference (librarySort — replaced in issue #241, see below) was added.
   // Issue #120 bumps the canonical write version 4 → 5 when the ONE custom
   // theme slot split into the TWO independent custom-light/custom-dark slots
   // (the legacy shape itself migrates pre-parse at every settings-entry seam
@@ -948,15 +1219,25 @@ const ReaderSettingsObjectSchema = z.object({
   // an ordered 1..10 list with stable identities and the default became an
   // identity (defaultHighlightSlotId) instead of a position index (the
   // pre-#41 shape migrates pre-parse — src/settings/settingsMigration.ts).
-  // The union accepts ALL NINE literals so that an existing v1 row (no
+  // Issue #169 bumps the canonical write version 9 → 10 when the flat theme
+  // list split into a theme FAMILY plus a REQUIRED appearance — a
+  // non-additive change (old theme values left the enum), so an older build
+  // must refuse a v10 row rather than half-read it (the #120 precedent; the
+  // legacy values migrate pre-parse — src/settings/settingsMigration.ts).
+  // Issue #171 bumps the canonical write version 10 → 11 when the two
+  // Custom light / Custom dark records became a list of NAMED custom themes
+  // (customThemes + customThemeId) — non-additive (the two record keys left
+  // the schema; they merge pre-parse into one theme named "Custom").
+  // The union accepts ALL TEN literals so that an existing v1 row (no
   // readingMode field), a v2 row (no voice/rate fields), a v3 row (no
   // librarySort field), a v4 row (the pre-#120 custom-theme shape), a
   // v5 row (no openAfterAdd field), a v6 row (no highlightSlots /
   // defaultHighlightSlot fields), and a v7 row (slots without
   // customColorActive — migrated pre-parse), and a v8 row (id-less slots +
-  // a default index — migrated pre-parse) hydrate on read — Pitfall 9 (NO
+  // a default index — migrated pre-parse), and a v9 row (a flat pre-#169
+  // theme — migrated pre-parse) hydrate on read — Pitfall 9 (NO
   // Dexie store change; the settings store is key-value, Dexie is opaque to
-  // the value shape). v10 and above forward-reject (V5 boundary discipline
+  // the value shape). v11 and above forward-reject (V5 boundary discipline
   // preserved).
   schemaVersion: z.union([
     z.literal(1),
@@ -968,6 +1249,8 @@ const ReaderSettingsObjectSchema = z.object({
     z.literal(7),
     z.literal(8),
     z.literal(9),
+    z.literal(10),
+    z.literal(11),
   ]),
   font: z.enum(["serif", "sans", "dyslexic"]),
   size: z.union([z.literal(16), z.literal(18), z.literal(20), z.literal(22), z.literal(24)]),
@@ -992,45 +1275,43 @@ const ReaderSettingsObjectSchema = z.object({
     z.literal(88),
   ]),
   spacing: z.enum(["compact", "comfortable", "spacious"]),
-  // Issue #86 (decision #73) — the enum widened ADDITIVELY with "custom" (no
-  // schemaVersion bump; the readingMode/voice .default() hydration
-  // discipline: a v3 row parses unchanged). "custom" without a valid
-  // customTheme fails the superRefine below → the existing honest corrupt
-  // routing — never a silent fallback to a preset.
-  // Issue #120 — "custom" SPLITS into the two independently saved, manually
-  // selected slots "custom-light" and "custom-dark" (each seeds/resets from
-  // its MATCHING preset — light/dark — so a slot's disposition is coherent
-  // by construction; there is still NO automatic system-theme switching).
-  // The legacy "custom" literal left the enum: rows carrying it are mapped
-  // pre-parse by migrateReaderSettings at every settings-entry seam (see
-  // above), so the honest corrupt routing only ever sees canonical shapes.
-  // The specialty presets ("trans-light" / "bi-dark" — ADR 0006, and
-  // "marxism-light" / "marxism-dark" — ADR 0007) widen the enum ADDITIVELY
-  // too (the same no-bump discipline): hand-authored [data-theme]
-  // palettes in app.css — no stored token record, no superRefine rule (a
-  // preset needs nothing beyond its name).
-  theme: z.enum([
-    "sepia",
-    "light",
-    "dark",
-    "trans-light",
-    "bi-dark",
-    "marxism-light",
-    "marxism-dark",
-    "custom-light",
-    "custom-dark",
-  ]),
-  // Issue #120 — the TWO custom slots. Each is the SAME record shape issue
-  // #86 stored (baseTheme names the preset the slot was seeded from / resets
-  // to; the FIVE reader-editable tokens). Everything else in the palette is
-  // DERIVED at apply time (src/settings/customTheme.ts) and never stored.
-  // Additive optionals: records without either field parse unchanged; hex
-  // strings are strict 6-digit so derivation math and round-trips stay
-  // exact. A legacy `customTheme` record rides into its disposition slot
-  // (dark-seeded → custom-dark, otherwise custom-light) via
-  // migrateReaderSettings; the OTHER slot starts from its matching preset.
-  customLightTheme: CustomThemeRecordSchema.optional(),
-  customDarkTheme: CustomThemeRecordSchema.optional(),
+  // Issue #169 (ADR 0022) — `theme` is a FAMILY that ships a Light and a
+  // Dark version; `appearance` (below) picks which one shows. The flat
+  // pre-#169 palette list ("sepia" / "light" / "dark" / "trans-light" /
+  // "bi-dark" / "marxism-light" / "marxism-dark" / "custom-light" /
+  // "custom-dark" — and the pre-#120 "custom") left the enum: rows carrying
+  // them are mapped pre-parse by migrateReaderSettings at every
+  // settings-entry seam (src/settings/settingsMigration.ts), so the honest
+  // corrupt routing only ever sees canonical shapes. The family → palette
+  // resolution lives in ONE place (src/settings/themeResolution.ts).
+  // Reading Room is the old Daylight/Night pair, Paper the old Warm paper.
+  // Trans / Bi pride (ADR 0006) are retired for now (see retiredThemeNotice).
+  // Issue #170 adds High Contrast — an additive widening (no stored row
+  // carried it before, so no migration seam changes).
+  theme: z.enum(["reading-room", "paper", "marxism", "high-contrast", "custom"]),
+  // Issue #169 — Light / Dark / Match system ("system" follows the
+  // device's prefers-color-scheme live). REQUIRED, no hydration default: a
+  // migrated pre-#169 row arrives with its old version PINNED (never
+  // "system"); only DEFAULT_SETTINGS (a brand-new reader) starts on
+  // "system". Kept beside theme so the two read as one choice.
+  appearance: z.enum(["light", "dark", "system"]),
+  // Issue #171 — the reader's named custom themes (library content — see
+  // CustomThemeSchema) and the device's choice among them. The pre-#171
+  // `customLightTheme` / `customDarkTheme` records (issue #120's two slots,
+  // Custom's Light and Dark versions under #169) merge pre-parse into ONE
+  // theme named "Custom" (src/settings/settingsMigration.ts). Both keys are
+  // ADDITIVE OPTIONALS with no hydration default: a library without custom
+  // themes stores neither, so its rows and export blocks stay byte-stable.
+  // Each version record keeps the issue #86/#146 shape: the five seeds plus
+  // any edited chrome token; everything else is DERIVED at apply time
+  // (src/settings/customTheme.ts) and never stored.
+  customThemes: z.array(CustomThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
+  // The custom theme this device shows while `theme` is "custom" (a device
+  // setting, like `theme` itself). A reference the list no longer holds
+  // (the theme was deleted underneath it — by an import or, later, sync) is
+  // NOT corrupt: it settles to the documented fallback at every read seam
+  // (settleCustomThemeChoice in src/settings/customThemes.ts).
+  customThemeId: CustomThemeIdSchema.optional(),
   // Additive preference: older records omit this and retain instant turns.
   animatePageTurns: z.boolean().optional(),
   // D4-12 — readingMode preference. PROJECT.md: "Pagination is the distinctive
@@ -1058,16 +1339,10 @@ const ReaderSettingsObjectSchema = z.object({
   speechNoticeDismissed: z.boolean().default(false),
   voice: z.string().min(1).optional(),
   rate: z.number().min(0.5).max(3).default(1),
-  // Issue #115 — the library list sort preference (the v3 → v4 bump). The
-  // LibraryView toolbar's sort control writes through SettingsContext.update;
-  // the choice survives visits (Dexie + the localStorage mirror) and travels
-  // in the export/import bundle's ALWAYS-present preferences block (D9-12 —
-  // ReaderSettingsSchema composition, the voice/rate mechanism). .default(
-  // "recently-added") hydrates v1..v3 rows (Pitfall 9): the shipped pre-#115
-  // order IS Recently added (issue #114), so the default changes nothing for
-  // existing readers. Closed enum (T-02-01): an out-of-union value fails
-  // parse → the honest corrupt routing, never a silent fallback order.
-  librarySort: z.enum(["recently-added", "title", "recently-opened"]).default("recently-added"),
+  // Issue #115's single `librarySort` (the v3 → v4 bump) left the schema in
+  // issue #241: each library section sorts on its own (bookSort /
+  // articleSort, below). A stored or exported `librarySort` maps pre-parse
+  // onto articleSort (src/settings/settingsMigration.ts).
   // Issue #163 — the remembered "Open after adding" add-dialog checkbox (the
   // v5 → v6 bump). Checked: a successful ingestion opens the saved item
   // immediately (a book at its first readable chapter). Unchecked: the add
@@ -1123,13 +1398,209 @@ const ReaderSettingsObjectSchema = z.object({
   // Kept LAST so the export-era key order of older blocks is a prefix of
   // this one (the manifest legacy-shape tolerance in ExportImportService).
   showMarginNotes: z.boolean().default(true),
+  // Issue #168 — the reader's progress ribbon (GLOSSARY "Progress ribbon"):
+  // thickness, color source, and visibility. Device settings, unchanged by
+  // theme changes. ADDITIVE OPTIONALS with NO hydration default and NO
+  // schemaVersion bump: a row or export block from before the ribbon
+  // settings parses byte-unchanged (no key is minted, so the manifest's
+  // claimed preferences hash still matches), and absence READS as the
+  // shipped default (Medium, Theme default, shown — resolveProgressRibbon in
+  // src/settings/progressRibbon.ts is the one place absence is interpreted).
+  // Kept after showMarginNotes so every older block's key order stays a
+  // prefix of this one.
+  progressRibbonThickness: z.enum(PROGRESS_RIBBON_THICKNESSES).optional(),
+  // "theme" paints the theme's own --progress-fill; a highlight color name
+  // paints that named color; "custom" paints progressRibbonCustomColor.
+  // Every non-theme color is lightness-walked to 3:1 against the active
+  // surface at apply time — the stored value is the reader's pick.
+  progressRibbonColor: z.enum(["theme", ...HIGHLIGHT_COLOR_NAMES, "custom"] as const).optional(),
+  // The custom hex is a DORMANT memory (the issue #222 slot discipline):
+  // choosing another color keeps it, so Custom reactivates the same hex.
+  progressRibbonCustomColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  progressRibbonVisible: z.boolean().optional(),
+  // The reader-menu consolidation — "Show the correction button": whether
+  // the header carries the Correction view toggle. A device setting in the
+  // ribbon mould: an ADDITIVE OPTIONAL with no hydration default and no
+  // schemaVersion bump, and absence READS as off (hidden), for new and
+  // existing readers alike. The C shortcut opens the view either way, and
+  // the toggle always shows while the view is up (the visible way out).
+  showCorrectionButton: z.boolean().optional(),
+  // Issue #169 — a reader whose stored theme was a retired one (Trans pride
+  // "trans-light" / Bi pride "bi-dark", ADR 0006 superseded for now by ADR
+  // 0022) is migrated to Reading Room Light / Dark and sees ONE calm notice
+  // saying so. Set ONLY by migrateReaderSettings; dismissing the notice
+  // deletes the key, and the next save persists that it has been seen.
+  // Optional, no default: absent means "nothing to tell".
+  retiredThemeNotice: z.enum(["trans-light", "bi-dark"]).optional(),
+  // The remembered "Review details after adding" add-dialog checkbox: a
+  // successful article save opens Reading details on the new article
+  // before its landing (then "Open after adding" decides the landing). The
+  // showCorrectionButton mould: an ADDITIVE OPTIONAL with no hydration
+  // default and no schemaVersion bump, absence READS as off. Kept LAST so
+  // every older block's key order stays a prefix of this one.
+  reviewDetailsAfterAdd: z.boolean().optional(),
+  // Issue #196 — the ribbon thickness slider (GLOSSARY "Progress ribbon"):
+  // whole pixels in the 2–32px range (src/settings/tokens.ts
+  // PROGRESS_RIBBON_THICKNESS_RANGE). The ribbon mould: an ADDITIVE
+  // OPTIONAL with no hydration default and no schemaVersion bump. Absence
+  // READS the legacy progressRibbonThickness step (Thin 2 / Medium 4 / Bold
+  // 6), else 4 — resolveProgressRibbon is the one place it is interpreted —
+  // so older rows and exports stay byte-unchanged. Kept after
+  // reviewDetailsAfterAdd so every older block's key order stays a prefix.
+  progressRibbonThicknessPx: z.number().int().min(2).max(32).optional(),
+  // Issue #196 — which edge the ribbon sits on: "top" (under the header) or
+  // "bottom" (the viewport's very edge, below the read-aloud transport).
+  // Same mould; absence READS as "top".
+  progressRibbonPlacement: z.enum(PROGRESS_RIBBON_PLACEMENTS).optional(),
+  // Issue #197 — the read-aloud markers' looks (CONTEXT.md "Spoken word",
+  // "Spoken sentence"): style and color for each, plus whether the Spoken
+  // sentence shows for a word-level voice. Device settings in the ribbon
+  // mould: ADDITIVE OPTIONALS with no hydration default and no
+  // schemaVersion bump, so older rows and export blocks stay byte-unchanged.
+  // Absence READS as the shipped look (spoken word: fill + underline in the
+  // theme's colors; spoken sentence: hidden, a theme fill) —
+  // resolveSpokenMarkers in src/settings/spokenMarkers.ts is the one place
+  // absence is interpreted. Colors use the ribbon's vocabulary: "theme", a
+  // highlight color name, or "custom" (the hex beside it, a dormant memory).
+  // Kept LAST so every older block's key order stays a prefix of this one.
+  spokenWordStyle: z.enum(SPOKEN_MARKER_STYLES).optional(),
+  spokenWordColor: z.enum(["theme", ...HIGHLIGHT_COLOR_NAMES, "custom"] as const).optional(),
+  spokenWordCustomColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  spokenSentenceVisible: z.boolean().optional(),
+  spokenSentenceStyle: z.enum(SPOKEN_MARKER_STYLES).optional(),
+  spokenSentenceColor: z.enum(["theme", ...HIGHLIGHT_COLOR_NAMES, "custom"] as const).optional(),
+  spokenSentenceCustomColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  // Issue #206 — the progress measure the page indicator shows (CONTEXT.md
+  // "Progress measure"), chosen by pressing the indicator or in Settings and
+  // remembered across books. A device setting in the ribbon mould: an
+  // ADDITIVE OPTIONAL with no hydration default and no schemaVersion bump,
+  // so older rows and export blocks stay byte-unchanged. Absence READS as
+  // "page-in-chapter" (the indicator's shipped "3 of 10") —
+  // src/reader/progressMeasure.ts is the one place absence is interpreted.
+  // Kept LAST so every older block's key order stays a prefix of this one.
+  progressMeasure: z.enum(PROGRESS_MEASURES).optional(),
+  // Issue #207 — how the library shows books (CONTEXT.md "Shelf"): covers
+  // on the shelf or rows among the articles. A device setting in the
+  // progressMeasure mould: an ADDITIVE OPTIONAL with no hydration default
+  // and no schemaVersion bump. Absence READS as "covers"
+  // (src/ingestion/library/booksShownAs.ts is the one place absence is
+  // interpreted). Kept LAST so every older block's key order stays a prefix.
+  booksShownAs: z.enum(BOOKS_SHOWN_AS).optional(),
+  // Issue #208 — "Review contents before adding" (CONTEXT.md "Contents
+  // review"): a device setting in the booksShownAs mould — an ADDITIVE
+  // OPTIONAL with no hydration default and no schemaVersion bump. Absence
+  // READS as "when-uncertain" (src/ingestion/contents/reviewContentsChoice.ts
+  // is the one place absence is interpreted). Kept LAST.
+  reviewContents: z.enum(REVIEW_CONTENTS_CHOICES).optional(),
+  // Issue #211 — Block stepping (CONTEXT.md "Block stepping"): whether it
+  // is on, toggled by B while reading or in Settings. A device setting in
+  // the reviewContents mould — an ADDITIVE OPTIONAL with no hydration
+  // default and no schemaVersion bump; absence READS as off. Kept LAST.
+  blockStepping: z.boolean().optional(),
+  // ADR 0025 — whether Highlights and notes sits open in the margin
+  // (CONTEXT.md "Highlights and notes"). A device setting in the
+  // blockStepping mould — an ADDITIVE OPTIONAL with no hydration default and
+  // no schemaVersion bump; absence READS as closed. Kept LAST.
+  highlightsAndNotesDocked: z.boolean().optional(),
+  // Whether Highlights and notes shortens its entries (CONTEXT.md
+  // "Highlights and notes"). A device setting in the blockStepping mould;
+  // absence READS as full text.
+  highlightsAndNotesCompact: z.boolean().optional(),
+  // The reader bar's look (CONTEXT.md "Reader bar"): "page" sets the way
+  // back, the title and the reading tools on the reading area's own ground;
+  // "band" ("On a bar") keeps them on an enamel board under the header. A device setting
+  // in the blockStepping mould — an ADDITIVE OPTIONAL with no hydration
+  // default and no schemaVersion bump; absence READS as "page"
+  // (src/reader/readerBarLook.ts is the one place absence is interpreted).
+  // Kept LAST.
+  readerBarLook: z.enum(READER_BAR_LOOKS).optional(),
+  // Where Block stepping puts the current block when a step scrolls
+  // (CONTEXT.md "Block stepping"). A device setting in the blockStepping
+  // mould — an ADDITIVE OPTIONAL with no hydration default and no
+  // schemaVersion bump; absence READS as "screenful"
+  // (src/reader/blockStepScroll.ts is the one place absence is
+  // interpreted). Kept LAST.
+  blockStepScroll: z.enum(BLOCK_STEP_SCROLLS).optional(),
+  // Issue #241 — each library section's order (CONTEXT.md "Library
+  // section"), chosen in the section's header. They belong to the library,
+  // so they travel in the preferences block like librarySort did. ADDITIVE
+  // OPTIONALS with no hydration default and no schemaVersion bump; absence
+  // READS as "recently-added" (src/ingestion/library/librarySections.ts is
+  // the one place absence is interpreted). Closed enums (T-02-01): an
+  // out-of-union value — a migrated librarySort included — fails parse, the
+  // honest corrupt routing. Kept LAST.
+  bookSort: z.enum(BOOK_SORTS).optional(),
+  articleSort: z.enum(ARTICLE_SORTS).optional(),
+  // Issue #241 — which library sections are collapsed: a device setting in
+  // the booksShownAs mould (an ADDITIVE OPTIONAL, no hydration default, no
+  // schemaVersion bump). Absence READS as none collapsed. Kept LAST.
+  collapsedLibrarySections: z
+    .array(z.enum(LIBRARY_SECTION_IDS))
+    .max(LIBRARY_SECTION_IDS.length)
+    .optional(),
+  // Issue #244 — the shelf's cover size (CONTEXT.md "Shelf"), a step from
+  // the Books section header's slider: a device setting in the booksShownAs
+  // mould (an ADDITIVE OPTIONAL, no hydration default, no schemaVersion
+  // bump). Absence READS as the middle step, the shelf's original size
+  // (src/ingestion/library/shelfCoverSize.ts is the one place absence is
+  // interpreted). Closed set (T-02-01): an out-of-range step fails parse.
+  // Kept LAST.
+  shelfCoverSize: z
+    .union([
+      z.literal(SHELF_COVER_SIZES[0]),
+      z.literal(SHELF_COVER_SIZES[1]),
+      z.literal(SHELF_COVER_SIZES[2]),
+      z.literal(SHELF_COVER_SIZES[3]),
+      z.literal(SHELF_COVER_SIZES[4]),
+    ])
+    .optional(),
 });
 
-// Issue #86 (decision #73), extended by issue #120 — the cross-field rules:
-// an active custom slot REQUIRES its record (the record schema above already
-// rejects invalid hex / base themes). A "custom-light" row without
-// customLightTheme — or a "custom-dark" row without customDarkTheme — is
-// treated as corrupt at every read seam (settingsStore / settingsMirror /
+/** Issue #168 — the progress ribbon's thickness steps (px values live in
+ * src/settings/tokens.ts PROGRESS_RIBBON_THICKNESS_PX). */
+export type ProgressRibbonThickness = (typeof PROGRESS_RIBBON_THICKNESSES)[number];
+/** Issue #196 — the ribbon's edge ("top" or "bottom"). */
+export type ProgressRibbonPlacement = (typeof PROGRESS_RIBBON_PLACEMENTS)[number];
+/** Issue #206 — the page indicator's progress measure. */
+export type ProgressMeasure = (typeof PROGRESS_MEASURES)[number];
+/** Issue #207 — the library's book display ("covers" or "rows"). */
+export type BooksShownAs = (typeof BOOKS_SHOWN_AS)[number];
+/** Issue #244 — a shelf cover size step. */
+export type ShelfCoverSize = (typeof SHELF_COVER_SIZES)[number];
+/** Issue #241 — a Books section order. */
+export type BookSort = (typeof BOOK_SORTS)[number];
+/** Issue #241 — an Articles section order (the book orders plus Source). */
+export type ArticleSort = (typeof ARTICLE_SORTS)[number];
+/** Issue #241 — a collapsible library section. */
+export type LibrarySectionId = (typeof LIBRARY_SECTION_IDS)[number];
+/** The reader bar's look ("page" or "band"). */
+export type ReaderBarLook = (typeof READER_BAR_LOOKS)[number];
+/** Where a Block stepping step scrolls the current block to. */
+export type BlockStepScroll = (typeof BLOCK_STEP_SCROLLS)[number];
+/** Issue #208 — when Contents review opens before adding. */
+export type ReviewContentsChoice = (typeof REVIEW_CONTENTS_CHOICES)[number];
+/** Issue #168 — the ribbon's color source ("theme", a highlight color, or
+ * "custom"). */
+export type ProgressRibbonColor = NonNullable<ReaderSettings["progressRibbonColor"]>;
+/** Issue #197 — a read-aloud marker's style (see SPOKEN_MARKER_STYLES). */
+export type SpokenMarkerStyle = (typeof SPOKEN_MARKER_STYLES)[number];
+/** Issue #197 — a read-aloud marker's color source ("theme", a highlight
+ * color, or "custom") — the ribbon's vocabulary. */
+export type SpokenMarkerColor = NonNullable<ReaderSettings["spokenWordColor"]>;
+
+// Issue #86 (decision #73), extended by issues #120/#169/#171 — the
+// cross-field rules: an active Custom theme REQUIRES a customThemeId (the
+// record schema above already rejects invalid hex / base themes). A
+// "custom" row without one is treated as corrupt at every read seam (settingsStore / settingsMirror /
 // the bundle's preferences block) — the honest routing, never a silent
 // preset fallback. The wrap is ZodEffects: every existing import site
 // safeParses THIS name (the object schema stays module-private — unexported
@@ -1152,26 +1623,56 @@ export const ReaderSettingsSchema = ReaderSettingsObjectSchema.superRefine((s, c
       message: "defaultHighlightSlotId must name an existing highlight slot",
     });
   }
-  if (s.theme === "custom-light" && s.customLightTheme === undefined) {
+  // Issue #168 — a Custom ribbon color without its hex is corrupt data
+  // (the customColorActive rule), never a silent fall back to the theme.
+  if (s.progressRibbonColor === "custom" && s.progressRibbonCustomColor === undefined) {
     ctx.addIssue({
       code: "custom",
-      path: ["customLightTheme"],
-      message: 'theme "custom-light" requires a valid customLightTheme record',
+      path: ["progressRibbonCustomColor"],
+      message: 'progressRibbonColor "custom" requires a progressRibbonCustomColor',
     });
   }
-  if (s.theme === "custom-dark" && s.customDarkTheme === undefined) {
+  // Issue #197 — the same rule for each read-aloud marker's Custom color.
+  if (s.spokenWordColor === "custom" && s.spokenWordCustomColor === undefined) {
     ctx.addIssue({
       code: "custom",
-      path: ["customDarkTheme"],
-      message: 'theme "custom-dark" requires a valid customDarkTheme record',
+      path: ["spokenWordCustomColor"],
+      message: 'spokenWordColor "custom" requires a spokenWordCustomColor',
+    });
+  }
+  if (s.spokenSentenceColor === "custom" && s.spokenSentenceCustomColor === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["spokenSentenceCustomColor"],
+      message: 'spokenSentenceColor "custom" requires a spokenSentenceCustomColor',
+    });
+  }
+  // Issue #171 — custom theme identities are unique (the slot rule), and
+  // an active Custom theme names WHICH custom theme shows.
+  const themeIds = (s.customThemes ?? []).map((t) => t.id);
+  if (new Set(themeIds).size !== themeIds.length) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["customThemes"],
+      message: "custom theme identities must be unique",
+    });
+  }
+  if (s.theme === "custom" && s.customThemeId === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["customThemeId"],
+      message: 'theme "custom" requires a customThemeId',
     });
   }
 });
 export type ReaderSettings = z.infer<typeof ReaderSettingsSchema>;
-/** The two independently saved custom slots (issue #120). */
-export type CustomThemeSlot = "custom-light" | "custom-dark";
-export type CustomTheme = z.infer<typeof CustomThemeRecordSchema>;
-export type CustomThemeTokens = CustomTheme["tokens"];
+/** One version (Light or Dark) of a custom theme: the base palette it was
+ * seeded from and the reader-editable tokens. */
+export type CustomThemeVersion = z.infer<typeof CustomThemeRecordSchema>;
+export type CustomThemeTokens = CustomThemeVersion["tokens"];
+/** Issue #171 — a named custom theme with both versions (GLOSSARY "Custom
+ * theme"). */
+export type CustomTheme = z.infer<typeof CustomThemeSchema>;
 
 // ── Reading location (Phase 2 — STATE-01, D-05 substrate, D-06 key) ──────────
 // Persisted at the compound [articleId+revision] key. graphemeOffset is into
@@ -1222,7 +1723,10 @@ export const HighlightRecordSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string(),
   articleId: z.string().regex(/^[a-z0-9-]+$/), // reuse LocationRecord regex (D-06)
-  revision: z.number().int().min(1), // revision AT CREATION TIME (orphan detection)
+  // The revision the passage was chosen on — at creation, or at the last
+  // Highlight adjusting (issue #258 restamps the text stamp with the new
+  // selectors; createdAt is kept). Orphan detection.
+  revision: z.number().int().min(1),
   fingerprint: TextFingerprintSchema,
   textId: TextIdSchema,
   position: TextPositionSelectorSchema, // D5-03: grapheme range (primary anchor)
@@ -1265,8 +1769,38 @@ export const HighlightRecordSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
+  // Skipped sections (CONTEXT.md): stretches inside the passage that aren't
+  // part of it, as grapheme offsets into `quote.exact`, in order and apart.
+  // Absent when there are none.
+  skips: z
+    .array(TextPositionSelectorSchema)
+    .min(1)
+    .refine((skips) =>
+      skips.every((s, i) => s.end > s.start && s.start > (i === 0 ? 0 : skips[i - 1]!.end)),
+    )
+    .optional(),
 });
 export type HighlightRecord = z.infer<typeof HighlightRecordSchema>;
+
+/** Bookmark (CONTEXT.md) — a place the reader marked, with an optional note.
+ * It marks a block, by that block's opening words: the same text anchor a
+ * highlight has, so it is found again after corrections, reprocessing and an
+ * import exactly as a highlight is, or listed as one that couldn't be placed. */
+export const BookmarkRecordSchema = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().min(1),
+  articleId: z.string().regex(/^[a-z0-9-]+$/),
+  revision: z.number().int().min(1),
+  fingerprint: TextFingerprintSchema,
+  textId: TextIdSchema,
+  position: TextPositionSelectorSchema,
+  quote: TextQuoteSelectorSchema,
+  /** Plain text, never HTML; empty when there is no note. */
+  note: z.string(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type BookmarkRecord = z.infer<typeof BookmarkRecordSchema>;
 
 // ── Corrections (spec #68, ADR 0014 — a layer over the preserved original) ──
 // One record per article, in its own table (never on the article row). The
@@ -1404,6 +1938,18 @@ export const MoveWordsCorrectionSchema = z.object({
   direction: z.enum(["next", "previous"]),
 });
 
+/** Issue #208 (ADR 0023) — give a heading new words: the Contents review's
+ * "Rename". The one correction that changes text, and only a heading's
+ * text: the heading is found by its old words, and its marks give way to
+ * the plain new words. A heading holding a footnote reference can't be
+ * renamed (its note needs somewhere to return to). */
+export const RenameHeadingCorrectionSchema = z.object({
+  kind: z.literal("rename-heading"),
+  ...correctionBase,
+  target: BlockTargetSchema,
+  text: z.string().trim().min(1).max(1000),
+});
+
 /** Issue #73 — make the selected words their own paragraph (the words
  * before and after keep the block's type). */
 export const OwnParagraphCorrectionSchema = z.object({
@@ -1421,6 +1967,7 @@ export const CorrectionSchema = z.discriminatedUnion("kind", [
   SetTypeCorrectionSchema,
   MoveWordsCorrectionSchema,
   OwnParagraphCorrectionSchema,
+  RenameHeadingCorrectionSchema,
 ]);
 export type Correction = z.infer<typeof CorrectionSchema>;
 
@@ -1585,3 +2132,20 @@ export const SubscriptionRecordSchema = z.object({
   lastFetchedAt: z.string().datetime().optional(), // ISO-8601 — issue #123
 });
 export type SubscriptionRecord = z.infer<typeof SubscriptionRecordSchema>;
+
+/** Issue #243 (CONTEXT.md "Library name") — the name the reader gives their
+ * library: the library page's masthead and its browser-tab title. */
+export const DEFAULT_LIBRARY_NAME = "My library";
+/** The longest Library name the reader can save — room for a real name on
+ * one or two masthead lines, short enough to stay a name. */
+export const LIBRARY_NAME_MAX_LENGTH = 60;
+
+/** LibraryName — a stored or exported Library name: already trimmed, never
+ * blank, within the cap. The default is never stored: an unnamed library
+ * has no record at all (the default is the record's absence). */
+export const LibraryNameSchema = z
+  .string()
+  .min(1)
+  .max(LIBRARY_NAME_MAX_LENGTH)
+  .refine((name) => name.trim() === name, { message: "Library name must be trimmed" });
+export type LibraryName = z.infer<typeof LibraryNameSchema>;

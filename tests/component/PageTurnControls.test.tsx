@@ -149,6 +149,29 @@ describe("PageTurnControls — form-field/dialog bail (T-04-10, A11Y-01)", () =>
     expect(surface.turn).not.toHaveBeenCalled();
   });
 
+  // Issue #206 — Space on the focused page indicator presses it (the
+  // browser's button activation); it never turns the page. Arrow keys from
+  // the indicator still turn.
+  it("Space on the focused page indicator does not turn the page; ArrowRight still does", () => {
+    const surface = makeSurface();
+    render(
+      <div>
+        <button type="button" className="page-indicator" data-testid="indicator">
+          3 of 10
+        </button>
+        <PageTurnControls enabled={true} surfaceRef={surface.ref} articleEl={document.body} />
+      </div>,
+    );
+    const indicator = screen.getByTestId("indicator");
+    indicator.focus();
+    const space = fireEvent.keyDown(indicator, { key: " ", bubbles: true, cancelable: true });
+    expect(surface.turn).not.toHaveBeenCalled();
+    // Not default-prevented: the button's own activation goes ahead.
+    expect(space).toBe(true);
+    fireEvent.keyDown(indicator, { key: "ArrowRight", bubbles: true, cancelable: true });
+    expect(surface.turn).toHaveBeenCalledWith("next");
+  });
+
   it("bails when the key lands inside a contenteditable element", () => {
     const surface = makeSurface();
     render(

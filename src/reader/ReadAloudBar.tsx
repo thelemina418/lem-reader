@@ -1,14 +1,16 @@
 // src/reader/ReadAloudBar.tsx
 // Issue #40 — the minimal speakable path's transport bar: a fixed compact
 // bar at the bottom of the reader with Play / Pause / Stop as REAL buttons.
-// Issue #90 — the bar QUIETS when idle: a stopped reader shows the read-aloud
-// ENTRY as one quiet affordance ("Read aloud"), rendered chrome-less (no
-// pill fill/hairline — no card-within-a-card; the button free-floats). The
-// pill WRAPPER stays mounted so the primary keeps its DOM position across
-// the idle→active flip (a remount would drop the reader's focus). The full
-// transport (skips, jump, Stop, follow level, rate) exists only while a
-// session does. Keyboard access and SR discoverability are unchanged — the
-// entry is a real, always visible, focusable button (never hover-only).
+// Issue #90 — the bar QUIETS when idle; the reader-band critique finished
+// the thought: a stopped reader sees NO bar at all. The read-aloud ENTRY is
+// the band's "Read aloud" tool (Header — a real, always reachable button
+// with aria-pressed), so nothing floats over the page: the idle button used
+// to cover prose in scrolling mode and spend the bottom band on every
+// paginated page. The transport (primary Pause/Play/Retry, skips, jump,
+// Stop, follow level, speed, voice) mounts only while a session exists, and
+// the entry button the reader pressed stays mounted in the band (no focus
+// movement on play). When the session ends with focus inside the bar, the
+// route's onSessionEndFocus returns focus to the band entry — never <body>.
 //
 // Expanded-band reservation: the fixed bar paints over article text wherever
 // the reader scrolls or paginates content under it. While a session exists
@@ -16,12 +18,11 @@
 // custom property on <body> (ResizeObserver — wrap-count aware), and app.css
 // spends that height so text never hides: scrolling mode pads the bottom of
 // the scroll flow; paginated mode shrinks the page surface so the engine
-// repaginates the band away. Idle clears the property — the bare entry's
-// 48px band already fits inside both modes' calm bottom insets.
+// repaginates the band away. Idle clears the property (no bar is mounted).
 //
 // Acceptance contract:
 //   - The primary button's NAME carries the state as visible text —
-//     "Read aloud" when stopped, "Pause" while playing, "Play" while paused
+//     "Pause" while playing, "Play" while paused, "Retry" when failed
 //     — never color (native button text = the accessible name; no
 //     aria-label duplication).
 //   - While a session exists, the follow level is visible as TEXT on the bar
@@ -71,7 +72,7 @@
 //     announcements (this component's visually-hidden region; annotation and
 //     export regions stay separate — the D9-06 pattern).
 //   - No focus movement on play; no global hotkeys; no click-word-to-start.
-//     The only start is the entry button. All controls are native buttons,
+//     The only start is the band's entry button. All controls are native buttons,
 //     so Tab order cycles through the bar and back into the page without
 //     trapping (O1).
 //
@@ -137,6 +138,12 @@ interface ReadAloudBarProps {
   /** Primary press: Play when stopped/paused, Pause when playing. */
   onPrimary: () => void;
   onStop: () => void;
+  /**
+   * The session ended (Stop, completion, refusal) while focus was inside the
+   * bar: the bar unmounts, so the route returns focus to the band's Read
+   * aloud entry instead of letting it fall to <body>.
+   */
+  onSessionEndFocus?: () => void;
   /**
    * Issue #166 — the seek control's wiring. `progress` is the hook's display
    * mirror of the listened position (null until the session's first progress
@@ -248,6 +255,7 @@ export function ReadAloudBar({
   onVoiceChange,
   onPrimary,
   onStop,
+  onSessionEndFocus,
   progress,
   totalGraphemes,
   onSeek,
@@ -346,38 +354,49 @@ export function ReadAloudBar({
       document.body.style.removeProperty(READALOUD_HEIGHT_VAR);
     };
   }, [sessionActive]);
+  // Focus custody across the session end: the bar unmounts when the session
+  // does, and removing a focused element drops focus to <body> without a
+  // blur event. Track whether focus is inside (focusin/focusout bubble
+  // through React's onFocus/onBlur); when the session ends with focus still
+  // inside, hand it back to the band entry through the route.
+  const focusInsideRef = useRef(false);
+  const onSessionEndFocusRef = useRef(onSessionEndFocus);
+  onSessionEndFocusRef.current = onSessionEndFocus;
+  useEffect(() => {
+    if (sessionActive || !focusInsideRef.current) return;
+    focusInsideRef.current = false;
+    onSessionEndFocusRef.current?.();
+  }, [sessionActive]);
   return (
     <>
-      <div className={sessionActive ? "readaloud-bar readaloud-bar--expanded" : "readaloud-bar"}>
-        {/* The pill wrapper is STRUCTURAL and always mounted: the primary
-            button keeps the same DOM position across the idle→active flip,
-            so the button a reader just pressed is never remounted under it
-            (remounting would drop its focus — the no-focus-movement rule).
-            Idle it renders chrome-LESS (.readaloud-cluster--idle: no fill,
-            no hairline) — the entry reads as one free-floating quiet button,
-            no card-within-a-card. */}
+      {sessionActive && (
         <div
-          className={
-            sessionActive ? "readaloud-cluster" : "readaloud-cluster readaloud-cluster--idle"
-          }
-          ref={clusterRef}
+          className="readaloud-bar readaloud-bar--expanded"
+          onFocus={() => {
+            focusInsideRef.current = true;
+          }}
+          onBlur={(event) => {
+            const next = event.relatedTarget as Node | null;
+            if (!next || !event.currentTarget.contains(next)) focusInsideRef.current = false;
+          }}
         >
-          {/* The primary carries the state as its name: the idle reader sees
-              the read-aloud ENTRY ("Read aloud" — issue #90's quiet
-              affordance), a live session sees Pause/Play. It stays ENABLED
-              when speech is unavailable: pressing it announces the calm
-              refusal through the transport region (the honesty constraint —
-              never a silent dead-end control). */}
-          <button type="button" className="btn btn-quiet readaloud-btn" onClick={onPrimary}>
-            {continuationPending ? "Pause" : PRIMARY_LABELS[state]}
-          </button>
-          {/* Issue #167 — the failure explanation as VISIBLE calm text (the
+          {/* The pill: mounted only with the session (the band's Read aloud
+            entry starts it), so it always wears its raised fill. */}
+          <div className="readaloud-cluster" ref={clusterRef}>
+            {/* The primary carries the state as its name: Pause/Play/Retry.
+              (The idle ENTRY is the band's Read aloud tool; a refusal from
+              it is announced through the transport region below, which
+              stays mounted while idle — never a silent dead end.) */}
+            <button type="button" className="btn btn-quiet readaloud-btn" onClick={onPrimary}>
+              {continuationPending ? "Pause" : PRIMARY_LABELS[state]}
+            </button>
+            {/* Issue #167 — the failure explanation as VISIBLE calm text (the
               honest-failure contract): what happened, and the two things the
               reader can do about it (try another voice / Retry), stated once
               on the bar itself — not only in the hidden status region. The
               ONE polite region announces the same line. */}
-          {failureActive && failure && <p className="readaloud-failure">{failure}</p>}
-          {/* Issue #166 — the seek control: ARTICLE-position currency (a
+            {failureActive && failure && <p className="readaloud-failure">{failure}</p>}
+            {/* Issue #166 — the seek control: ARTICLE-position currency (a
               percent of the article's text), never a duration — the platform
               gives no reliable audio time, so none is implied. A native
               range input: keyboard operable for free (arrows/Home/End),
@@ -386,84 +405,88 @@ export function ReadAloudBar({
               commit on release; keyboard commits per change. Percent 100
               routes through the route's at-end→finish seam. Retired while
               failed (issue #167) — a dead slider would lie. */}
-          {playbackActive && onSeek && !!totalGraphemes && (
-            <input
-              type="range"
-              className="readaloud-seek"
-              aria-label={SEEK_LABEL}
-              aria-valuetext={seekValueText(seekPercent)}
-              min={0}
-              max={100}
-              step={1}
-              value={seekPercent}
-              onChange={(e) => {
-                const picked = e.currentTarget.valueAsNumber;
-                if (scrubPercent !== null) setScrubPercent(picked);
-                else {
-                  if (document.activeElement === e.currentTarget) setKeyboardPercent(picked);
-                  commitSeek(picked);
-                }
-              }}
-              onPointerDown={(e) => {
-                setKeyboardPercent(null);
-                setScrubPercent(e.currentTarget.valueAsNumber);
-              }}
-              onPointerUp={commitScrub}
-              onPointerCancel={commitScrub}
-              onBlur={() => {
-                commitScrub();
-                setKeyboardPercent(null);
-              }}
-            />
-          )}
-          {/* Passage steps (issue #166) — previous/next passage, the
+            {playbackActive && onSeek && !!totalGraphemes && (
+              <input
+                type="range"
+                className="readaloud-seek"
+                aria-label={SEEK_LABEL}
+                aria-valuetext={seekValueText(seekPercent)}
+                min={0}
+                max={100}
+                step={1}
+                value={seekPercent}
+                onChange={(e) => {
+                  const picked = e.currentTarget.valueAsNumber;
+                  if (scrubPercent !== null) setScrubPercent(picked);
+                  else {
+                    if (document.activeElement === e.currentTarget) setKeyboardPercent(picked);
+                    commitSeek(picked);
+                  }
+                }}
+                onPointerDown={(e) => {
+                  setKeyboardPercent(null);
+                  setScrubPercent(e.currentTarget.valueAsNumber);
+                }}
+                onPointerUp={commitScrub}
+                onPointerCancel={commitScrub}
+                onBlur={() => {
+                  commitScrub();
+                  setKeyboardPercent(null);
+                }}
+              />
+            )}
+            {/* Passage steps (issue #166) — previous/next passage, the
               utterance-sized navigation step either direction. */}
-          {playbackActive &&
-            PASSAGE_CONTROLS.map(({ key, label }) => {
-              const onPassage = passageHandlers[key];
-              return onPassage ? (
-                <button
-                  key={key}
-                  type="button"
-                  className="btn btn-quiet readaloud-btn"
-                  onClick={onPassage}
-                >
-                  {label}
-                </button>
-              ) : null;
-            })}
-          {/* Skip controls (issue #43, O3) — see SKIP_CONTROLS. */}
-          {playbackActive &&
-            SKIP_CONTROLS.map(({ key, label }) => {
-              const onSkip = skipHandlers[key];
-              return onSkip ? (
-                <button
-                  key={key}
-                  type="button"
-                  className="btn btn-quiet readaloud-btn"
-                  onClick={onSkip}
-                >
-                  {label}
-                </button>
-              ) : null;
-            })}
-          {/* Jump to spoken position — visible only while a session exists
+            {playbackActive &&
+              PASSAGE_CONTROLS.map(({ key, label }) => {
+                const onPassage = passageHandlers[key];
+                return onPassage ? (
+                  <button
+                    key={key}
+                    type="button"
+                    className="btn btn-quiet readaloud-btn"
+                    onClick={onPassage}
+                  >
+                    {label}
+                  </button>
+                ) : null;
+              })}
+            {/* Skip controls (issue #43, O3) — see SKIP_CONTROLS. */}
+            {playbackActive &&
+              SKIP_CONTROLS.map(({ key, label }) => {
+                const onSkip = skipHandlers[key];
+                return onSkip ? (
+                  <button
+                    key={key}
+                    type="button"
+                    className="btn btn-quiet readaloud-btn"
+                    onClick={onSkip}
+                  >
+                    {label}
+                  </button>
+                ) : null;
+              })}
+            {/* Jump to spoken position — visible only while a session exists
               (playing/paused); the marker may be out of view after manual
               navigation, and this restores orientation focus-free. */}
-          {playbackActive && onJumpToSpoken && (
-            <button type="button" className="btn btn-quiet readaloud-btn" onClick={onJumpToSpoken}>
-              Jump to spoken position
-            </button>
-          )}
-          {/* Stop exists only while a session does (issue #90): an idle
+            {playbackActive && onJumpToSpoken && (
+              <button
+                type="button"
+                className="btn btn-quiet readaloud-btn"
+                onClick={onJumpToSpoken}
+              >
+                Jump to spoken position
+              </button>
+            )}
+            {/* Stop exists only while a session does (issue #90): an idle
               reader has nothing to stop, so the disabled shell is retired —
               the collapsed bar is the entry button alone. */}
-          {sessionActive && (
-            <button type="button" className="btn btn-quiet readaloud-btn" onClick={onStop}>
-              Stop
-            </button>
-          )}
-          {/* The status text pair (O1, gated to the session by #90): follow
+            {sessionActive && (
+              <button type="button" className="btn btn-quiet readaloud-btn" onClick={onStop}>
+                Stop
+              </button>
+            )}
+            {/* The status text pair (O1, gated to the session by #90): follow
               level in plain language (the floor until a session's probe
               resolves — always present mid-session, never stale) and the
               speed — EDITABLE since issue #165: a native select over the
@@ -475,25 +498,27 @@ export function ReadAloudBar({
               #167) — the floor value would be noise next to the failure
               line; the speed select STAYS (a changed speed is what Retry
               picks up). */}
-          {playbackActive && <span className="readaloud-follow">{FOLLOW_LABELS[followLevel]}</span>}
-          {sessionActive && onRateChange && (
-            <select
-              className="readaloud-rate readaloud-speed"
-              aria-label="Read-aloud speed"
-              value={rate}
-              onChange={(e) => onRateChange(Number(e.currentTarget.value))}
-            >
-              {RATE_STEPS.map((step) => (
-                <option key={step} value={step}>
-                  {formatRate(step)}×
-                </option>
-              ))}
-              {(RATE_STEPS as readonly number[]).includes(rate) || (
-                <option value={rate}>{formatRate(rate)}×</option>
-              )}
-            </select>
-          )}
-          {/* Issue #165 — the voice ONE action away: the anchored popover
+            {playbackActive && (
+              <span className="readaloud-follow">{FOLLOW_LABELS[followLevel]}</span>
+            )}
+            {sessionActive && onRateChange && (
+              <select
+                className="readaloud-rate readaloud-speed"
+                aria-label="Read-aloud speed"
+                value={rate}
+                onChange={(e) => onRateChange(Number(e.currentTarget.value))}
+              >
+                {RATE_STEPS.map((step) => (
+                  <option key={step} value={step}>
+                    {formatRate(step)}×
+                  </option>
+                ))}
+                {(RATE_STEPS as readonly number[]).includes(rate) || (
+                  <option value={rate}>{formatRate(rate)}×</option>
+                )}
+              </select>
+            )}
+            {/* Issue #165 — the voice ONE action away: the anchored popover
               (the same probed filtered list Reading settings renders).
               Session-gated like every transport control — INCLUDING failed
               (issue #167): picking another voice from the failure state is
@@ -502,20 +527,21 @@ export function ReadAloudBar({
               bar box (a fragment sibling below) because .readaloud-bar is
               pointer-events:none — CSS inheritance, not the top layer,
               governs it. */}
-          {sessionActive && onVoiceChange && (
-            <button
-              type="button"
-              ref={voiceTriggerRef}
-              className="btn btn-quiet readaloud-btn readaloud-voice-trigger"
-              aria-haspopup="dialog"
-              aria-expanded={voiceOpen}
-              onClick={() => setVoiceOpen(true)}
-            >
-              Voice
-            </button>
-          )}
+            {sessionActive && onVoiceChange && (
+              <button
+                type="button"
+                ref={voiceTriggerRef}
+                className="btn btn-quiet readaloud-btn readaloud-voice-trigger"
+                aria-haspopup="dialog"
+                aria-expanded={voiceOpen}
+                onClick={() => setVoiceOpen(true)}
+              >
+                Voice
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {/* The ONE polite transport live region (visually hidden, the ONE
           StatusRegion primitive — issue #98). The jump notice takes
           precedence while fresh — it is the feedback for the reader's LAST

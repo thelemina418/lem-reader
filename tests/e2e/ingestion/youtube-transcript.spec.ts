@@ -30,6 +30,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { openAddDialog, awaitAutoOpened } from "../library/add-dialog";
 import { selectRangeInBlock, announcementRegion } from "../annotations/_fixtures";
 import { BASE } from "../_base";
+import { LIBRARY_HEADING } from "../_library";
 
 // ── transcript-article builder (ArticleSchema-valid envelopes) ──────────────
 
@@ -216,7 +217,7 @@ function mockIngest(
 
 async function libraryRowCount(page: Page): Promise<number> {
   await page.goto(`${BASE}/#/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
   // Issue #98 ride-along (test-only): the h1 paints while the library
   // snapshot load is still in flight, so an immediate .library-row count
   // races the rows (observed as alternating N4/N5 webkit failures under
@@ -267,7 +268,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, WATCH_URL);
 
     // Issue #112 — the save lands on the result screen; "Open article"
@@ -298,12 +299,12 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     // any text article (flow N1 tail).
     await expect(page.locator(".page-fragment").first()).toBeVisible();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByLabel("Page 2")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel("Page 2", { exact: true })).toBeVisible({ timeout: 10_000 });
     // The per-turn location save is debounced (SAVE_DEBOUNCE_MS 1200) — let
     // it fire before leaving, exactly as a human-paced page turn would.
     await page.waitForTimeout(1_400);
     await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     const row = page.locator(".library-row", { hasText: CHAPTERED.provenance.title });
     await expect(row.locator(".library-progress-label")).toContainText(/% read$/);
     await row.locator("a.library-card-link").click();
@@ -322,12 +323,12 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, WATCH_URL);
     await awaitAutoOpened(page, /#\/article\/yt-e2e-chaptered$/);
 
     await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
 
     const row = page.locator(".library-row", { hasText: CHAPTERED.provenance.title });
     // Accessible name = the video title (the row link).
@@ -344,8 +345,10 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     await expect(row.locator(".library-card-meta .meta").first()).toHaveText("Calm Signal");
 
     // The finished state rides the ordinary row control (no special-casing,
-    // chaptered or not — issue #17).
-    await row.getByRole("button", { name: `Mark as read: ${CHAPTERED.provenance.title}` }).click();
+    // chaptered or not — issue #17). All keeps the finished row listed (the
+    // Unfinished landing drops it).
+    await page.getByRole("link", { name: /^All \(/ }).click();
+    await row.getByRole("button", { name: `Mark finished: ${CHAPTERED.provenance.title}` }).click();
     await expect(row.locator(".finished-mark")).toHaveText("Finished");
     await page.reload();
     await expect(row.locator(".finished-mark")).toHaveText("Finished");
@@ -365,7 +368,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
 
     // Chaptered: the creator chapters are h2 heading entries in the TOC.
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, CHAPTERED_URL);
     await awaitAutoOpened(page, /#\/article\/yt-e2e-chaptered$/);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 10_000 });
@@ -390,7 +393,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
 
     // Chapterless: the panel honestly offers only "Top of article".
     await page.getByRole("button", { name: "Back to library" }).click();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, PLAIN_URL);
     await awaitAutoOpened(page, /#\/article\/yt-e2e-plain$/);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 10_000 });
@@ -430,7 +433,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     const rowsBefore = await libraryRowCount(page);
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
 
     const dialog = page.locator("dialog.add-dialog");
     for (const refusal of refusals) {
@@ -470,7 +473,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     const rowsBefore = await libraryRowCount(page);
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, BOT_URL);
 
     const dialog = page.locator("dialog.add-dialog");
@@ -479,8 +482,8 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     );
     await expect(dialog).toBeVisible();
     // Issue #84 — the swap is IN PLACE: the picker + source forms hide
-    // (mount-preserving), the status card sits ABOVE the swapped flow in
-    // the one-anatomy order, and the stacked second action row is gone.
+    // (mount-preserving), the status sits in the actions row below the
+    // swapped flow, and the stacked second action row is gone.
     await expect(dialog.locator("fieldset.add-source-picker")).toBeHidden();
     await expect(dialog.locator(".add-source-content")).toBeHidden();
     await expect(dialog.locator(".add-transcript-actions")).toHaveCount(0);
@@ -491,10 +494,11 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
         return !!(
           status &&
           form &&
-          status.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
+          status.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_PRECEDING &&
+          status.parentElement?.classList.contains("add-dialog-actions")
         );
       }),
-      "the status card must precede the transcript flow in DOM order",
+      "the status sits in the actions row, after the transcript flow",
     ).toBe(true);
     // The shared bottom submit flipped to the transcript target (#84).
     const addTranscript = dialog.locator("button.add-dialog-submit");
@@ -551,7 +555,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, BOT_URL);
 
     const dialog = page.locator("dialog.add-dialog");
@@ -607,7 +611,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, BOT_URL);
 
     const dialog = page.locator("dialog.add-dialog");
@@ -650,7 +654,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, ASR_URL);
 
     // Ingest succeeds — "Open article" opens the reader like any
@@ -682,7 +686,7 @@ test.describe("YouTube ingest end-to-end (issue #41, flow N)", () => {
     });
 
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await addByUrl(page, WATCH_URL);
     await awaitAutoOpened(page, /#\/article\/yt-e2e-chaptered$/);
     await expect(page.locator(".page-fragment").first()).toBeVisible();

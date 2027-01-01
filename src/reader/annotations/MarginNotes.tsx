@@ -16,7 +16,7 @@
 // Placement re-runs (one rAF-coalesced pass) on scroll, resize, page turns
 // and any change to the reading surface — the geometry decisions are the
 // pure rules in marginNoteLayout.ts.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { hasNoteContent } from "../../annotations/noteText";
 import { useHighlightOverlay } from "./HighlightOverlay";
 import { visibleMarkForId } from "./highlightMarks";
@@ -49,6 +49,75 @@ export function marginNoteTopFor(highlightId: string): number | null {
   return rect.height > 0 ? rect.top : null;
 }
 
+/** Floating chrome outside the reading flow: its mounting, unmounting and
+ *  content changes never move a passage, so they never re-place notes. */
+const FLOATING_CHROME = ".selection-toolbar";
+
+function insideFloatingChrome(node: Node): boolean {
+  const el = node instanceof Element ? node : node.parentElement;
+  return el?.closest(FLOATING_CHROME) != null;
+}
+
+/** Issue #177 — whether a mutation batch can have moved the reading surface.
+ *  Only the selection toolbar mounting/unmounting (every new selection
+ *  while one is up) or changing inside is excluded: re-placing notes then is
+ *  pure cost (notes × marks getClientRects plus forced layouts). */
+export function mutationsMayMoveText(records: MutationRecord[]): boolean {
+  return records.some((record) => {
+    if (insideFloatingChrome(record.target)) return false;
+    if (record.type !== "childList") return true;
+    const changed = [...record.addedNodes, ...record.removedNodes];
+    return changed.length === 0 || !changed.every((node) => insideFloatingChrome(node));
+  });
+}
+
+/** A list or dialog scrolling by itself: the reading under it stayed put. */
+export function scrolledOutsideReading(event: Event): boolean {
+  return (
+    event.type === "scroll" &&
+    event.target instanceof Element &&
+    event.target.closest(".hn-panel, dialog") !== null
+  );
+}
+
+/** Runs `refresh` (one rAF-coalesced pass) whenever a passage can have moved:
+ *  scrolling, resizing, page turns, font settling, typography. Returns the
+ *  stop function. */
+export function watchReading(refresh: () => void): () => void {
+  let frame: number | null = null;
+  const schedule = () => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      refresh();
+    });
+  };
+  const onScroll = (event: Event) => {
+    if (!scrolledOutsideReading(event)) schedule();
+  };
+  const vv = window.visualViewport;
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("resize", schedule);
+  vv?.addEventListener("resize", schedule);
+  const mutations = new MutationObserver((records) => {
+    if (mutationsMayMoveText(records)) schedule();
+  });
+  const main = document.getElementById("main") ?? document.body;
+  mutations.observe(main, { childList: true, subtree: true, characterData: true });
+  const resizes = new ResizeObserver(schedule);
+  for (const body of document.querySelectorAll(".article-body")) resizes.observe(body);
+  void document.fonts?.ready.then(schedule);
+  return () => {
+    window.removeEventListener("scroll", onScroll, { capture: true });
+    window.removeEventListener("resize", schedule);
+    vv?.removeEventListener("resize", schedule);
+    mutations.disconnect();
+    resizes.disconnect();
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+  };
+}
+
 /** The first laid-out line of a highlight's marks (skipping the hidden
  *  measurement clone), optionally within a page's vertical bounds. */
 function firstLineOnSurface(highlightId: string, page: DOMRect | null): DOMRect | null {
@@ -64,11 +133,15 @@ function firstLineOnSurface(highlightId: string, page: DOMRect | null): DOMRect 
   return null;
 }
 
-export function MarginNotes({ mode }: MarginNotesProps): React.ReactElement | null {
+// Issue #177 — memoized: `mode` is its only prop and everything else comes
+// from the overlay context, so a route re-render that changes neither (a
+// selection toolbar coming or going, say) no longer re-renders every note.
+export const MarginNotes = memo(function MarginNotes({
+  mode,
+}: MarginNotesProps): React.ReactElement | null {
   const { highlights, setControlsFor, openPopoverFor, confirmDeleteFor, controlsFor } =
     useHighlightOverlay();
   const layerRef = useRef<HTMLDivElement | null>(null);
-  const frameRef = useRef<number | null>(null);
   const pairedRef = useRef<string | null>(null);
 
   // Hidden blocks and orphaned highlights render no visible mark, so they
@@ -84,7 +157,6 @@ export function MarginNotes({ mode }: MarginNotesProps): React.ReactElement | nu
   const activeId = openPopoverFor ?? confirmDeleteFor ?? controlsFor?.id ?? null;
 
   const place = useCallback(() => {
-    frameRef.current = null;
     const layer = layerRef.current;
     if (!layer) return;
     const column = visibleReadingColumnRect();
@@ -166,41 +238,14 @@ export function MarginNotes({ mode }: MarginNotesProps): React.ReactElement | nu
     });
   }, [mode]);
 
-  const schedule = useCallback(() => {
-    if (frameRef.current !== null) return;
-    frameRef.current = requestAnimationFrame(place);
-  }, [place]);
-
   // Re-place after every render that changes the notes, and on anything
   // that can move the passage under them.
   useLayoutEffect(() => {
     place();
   }, [place, notes, activeId]);
 
-  useEffect(() => {
-    if (notes.length === 0) return;
-    const vv = window.visualViewport;
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    window.addEventListener("resize", schedule);
-    vv?.addEventListener("resize", schedule);
-    // Page turns, font settling and typography changes all rewrite or
-    // reflow the reading surface.
-    const mutations = new MutationObserver(schedule);
-    const main = document.getElementById("main") ?? document.body;
-    mutations.observe(main, { childList: true, subtree: true, characterData: true });
-    const resizes = new ResizeObserver(schedule);
-    for (const body of document.querySelectorAll(".article-body")) resizes.observe(body);
-    void document.fonts?.ready.then(schedule);
-    return () => {
-      window.removeEventListener("scroll", schedule, { capture: true });
-      window.removeEventListener("resize", schedule);
-      vv?.removeEventListener("resize", schedule);
-      mutations.disconnect();
-      resizes.disconnect();
-      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-    };
-  }, [notes.length, schedule]);
+  const any = notes.length > 0;
+  useEffect(() => (any ? watchReading(place) : undefined), [any, place]);
 
   // Pairing: hovering or focusing the note or its highlight emphasises both.
   useEffect(() => {
@@ -281,4 +326,4 @@ export function MarginNotes({ mode }: MarginNotesProps): React.ReactElement | nu
       ))}
     </div>
   );
-}
+});

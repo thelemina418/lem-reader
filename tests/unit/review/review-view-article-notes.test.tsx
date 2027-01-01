@@ -33,7 +33,6 @@ vi.mock("../../../src/ingestion/library/tagsStore", () => ({
   loadTagStats: vi.fn().mockResolvedValue([]),
   routeToStoredCasing: vi.fn(async (tags: string[]) => tags),
   setArticleTags: vi.fn().mockResolvedValue(undefined),
-  setBookTags: vi.fn().mockResolvedValue(undefined),
   setHighlightTags: vi.fn(async (_id: string, tags: string[]) => tags),
 }));
 vi.mock("../../../src/persistence/notesStore", () => ({
@@ -156,8 +155,11 @@ function makeSnapshot(): LibrarySnapshot {
     notes: [],
     articleNotes: [savedNote],
     readingSessions: [],
+    timeReadSecondsByArticleId: new Map(),
+    inProgressSecondsByArticleId: new Map(),
     completionByTargetKey: new Map(),
     collectionCount: 0,
+    collections: [],
   };
 }
 

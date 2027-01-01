@@ -24,7 +24,7 @@
 // measurement body render inside it (one map per open article = the two
 // bodies share identical figure resolution; measurement sees the same
 // reserved geometry the visible page will).
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { CanonicalArticle } from "../types";
 import { fixtureAssetRegistry } from "../../fixtures/figure-assets";
 import { bulkGetAssets } from "../../persistence/assetsStore";
@@ -36,6 +36,10 @@ import { referencedAssetIds } from "./referencedAssets";
 const EMPTY_URLS: ReadonlyMap<string, string> = new Map();
 
 const AssetUrlContext = createContext<ReadonlyMap<string, string> | null>(null);
+/** Issue #205 — whether the open article's asset resolution has finished
+ * (every referenced asset resolved, or found missing). Outside a provider
+ * there is nothing to wait for. */
+const AssetsResolvedContext = createContext(true);
 
 /**
  * AssetProvider — resolves every figure asset ref of `article` into a
@@ -54,6 +58,11 @@ export function AssetProvider({
   children: React.ReactNode;
 }) {
   const [urls, setUrls] = useState<ReadonlyMap<string, string>>(EMPTY_URLS);
+  // Issue #205 — the article whose resolution has finished. An article
+  // without asset refs is resolved from the first render (no wait at all).
+  const [resolvedFor, setResolvedFor] = useState<CanonicalArticle | null>(null);
+  const hasRefs = useMemo(() => referencedAssetIds(article.blocks).length > 0, [article]);
+  const resolved = resolvedFor === article || !hasRefs;
 
   useEffect(() => {
     let revoked = false;
@@ -89,7 +98,11 @@ export function AssetProvider({
       if (revoked) return;
       setUrls(map);
     };
-    void resolve();
+    void resolve()
+      .catch(() => undefined)
+      .then(() => {
+        if (!revoked) setResolvedFor(article);
+      });
     return () => {
       revoked = true;
       for (const url of created) {
@@ -98,7 +111,20 @@ export function AssetProvider({
     };
   }, [article]);
 
-  return <AssetUrlContext.Provider value={urls}>{children}</AssetUrlContext.Provider>;
+  return (
+    <AssetUrlContext.Provider value={urls}>
+      <AssetsResolvedContext.Provider value={resolved}>{children}</AssetsResolvedContext.Provider>
+    </AssetUrlContext.Provider>
+  );
+}
+
+/**
+ * Issue #205 — true once the open article's figure URLs are settled, so a
+ * measurement projection can wait for its images to exist (and decode)
+ * before its first pass. Always true outside a provider.
+ */
+export function useAssetsResolved(): boolean {
+  return useContext(AssetsResolvedContext);
 }
 
 /**

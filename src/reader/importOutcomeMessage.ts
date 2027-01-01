@@ -16,6 +16,7 @@ export function importOutcomeMessage(
     | "highlightsToWrite"
     | "notesToWrite"
     | "articleNotesToWrite"
+    | "bookmarksToWrite"
     | "locationsToWrite"
     | "collectionsToWrite"
     | "skipped"
@@ -29,9 +30,10 @@ export function importOutcomeMessage(
     plan.skipped.highlights +
     plan.skipped.notes +
     plan.skipped.articleNotes +
+    plan.skipped.bookmarks +
     plan.skipped.locations +
     plan.skipped.collections;
-  let message = `Imported ${counted(plan.articlesToWrite.length, "article", "articles")}, ${counted(plan.highlightsToWrite.length, "highlight", "highlights")}, ${counted(plan.notesToWrite.length, "note", "notes")}, ${counted(plan.articleNotesToWrite.length, "article note", "article notes")}, ${counted(plan.locationsToWrite.length, "reading position", "reading positions")}, and ${counted(plan.collectionsToWrite.length, "collection", "collections")}.`;
+  let message = `Imported ${counted(plan.articlesToWrite.length, "article", "articles")}, ${counted(plan.highlightsToWrite.length, "highlight", "highlights")}, ${counted(plan.notesToWrite.length, "note", "notes")}, ${counted(plan.articleNotesToWrite.length, "article note", "article notes")}, ${plan.bookmarksToWrite.length > 0 ? `${counted(plan.bookmarksToWrite.length, "bookmark", "bookmarks")}, ` : ""}${counted(plan.locationsToWrite.length, "reading position", "reading positions")}, and ${counted(plan.collectionsToWrite.length, "list", "lists")}.`;
   if (skipped > 0) {
     message += ` ${counted(skipped, "item", "items")} ${skipped === 1 ? "was" : "were"} skipped.`;
   }
@@ -43,8 +45,8 @@ export function importOutcomeMessage(
   if (plan.localCollectionsBrokenByImport > 0) {
     message += ` ${counted(
       plan.localCollectionsBrokenByImport,
-      "collection",
-      "collections",
+      "list",
+      "lists",
     )} ${plan.localCollectionsBrokenByImport === 1 ? "now points" : "now point"} at readings this import changed.`;
   }
   // Spec #68 / #77 — imported corrections that don't fit their winning

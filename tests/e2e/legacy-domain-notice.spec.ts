@@ -12,6 +12,7 @@ import { openArticle, pressTab, seedHighlightRecord, wipeDatabase } from "./anno
 import { focusWalkStart } from "./_keyboard";
 import { seedStoreRows } from "./library/seedStoreRows";
 import { BASE } from "./_base";
+import { LIBRARY_HEADING } from "./_library";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const NOTICE_HEADING = "Lem Reader is now Keepbook, at a new address: reader.thelemina.dev";
@@ -49,7 +50,7 @@ async function forceLegacy(page: Page): Promise<void> {
  * article, then reload so the snapshot reads it. */
 async function seedReaderArticle(page: Page): Promise<void> {
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedStoreRows(page, "articles", [READER_ARTICLE]);
   await page.reload();
   await expect(page.locator(".library-list")).toContainText(READER_ARTICLE.provenance.title);
@@ -179,7 +180,7 @@ test.describe("Legacy (forced through the test seam)", () => {
     await expect(dismiss).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator(".legacy-notice")).toHaveCount(0);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeFocused();
     await page.reload();
     await libraryReady(page);
     await expect(page.locator(".library-list")).toContainText(READER_ARTICLE.provenance.title);

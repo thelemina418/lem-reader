@@ -159,7 +159,9 @@ _layers onto_ is:
   `role="status"` live region announces "Section: {heading}." on heading change
   (debounced, no flood), and READ-05 (no page-number/percentage identity text).
 - **Keyboard shortcuts** (D4-06 keyboard bundle): **M** (mode toggle), **H**
-  (highlight), and the settings gear all reachable by keyboard.
+  (highlight), **D** (switch between the theme's Light and Dark versions —
+  issue #169; announced "Dark appearance." / "Light appearance."), and the
+  settings gear all reachable by keyboard.
 
 > This protocol does **not** re-prove what those automated specs assert; it adds
 > the screen-reader verification layer on top of verified automated behavior.
@@ -293,7 +295,12 @@ ANNO-01.)
 > selection, but screen readers intercept bare single letters for their own
 > navigation (see the note above), so H/N are documented as keyboard/mouse
 > conveniences and are intentionally NOT part of this SR flow. The toolbar
-> buttons are the equivalent SR path for both actions.
+> buttons are the equivalent SR path for both actions. With nothing
+> selected, **N** opens the **current highlight**'s note (the highlight just
+> made, or the one highlight stepping landed on; `CONTEXT.md`), and inside
+> the open annotation panel **N** (focus outside a text field) shows and
+> focuses the note. Add note and Highlight + note carry
+> `aria-keyshortcuts="N"`.
 
 > **NVDA Native Selection Mode (required at C1):** **WHY** — by default on
 > every NVDA since 2024.1 (the per-document toggle; NVDA 2026.3 adds a
@@ -384,12 +391,12 @@ automated substrate.)
 views, narrow by search and by tag, and reach an article from every filtered
 list. (Substrate: `reading-views.spec.ts`, `search-tag-filter.spec.ts`.)
 
-| #   | Keyboard sequence                                                                                                                | Expected outcome (role + name + state)                                                                                                                                                                                                                               |
-| --- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1  | From `#/`, **Tab** to the "Library views" **navigation** and activate a view link (e.g. **Unread (N)**) with **Enter**           | The view switches. The activated link carries `aria-current="page"`. The **heading level 1** "Saved articles" remains; the article list re-renders with that view's membership. Empty views show their calm empty-state **heading level 2** (e.g. "Nothing unread"). |
-| G2  | **Tab** to the **searchbox** "Search your library", type a title fragment                                                        | The list narrows live to matching rows; each row remains a **link** whose accessible name contains the article title. Clearing the query restores the list. A non-matching query shows the no-matches state with its "Clear search and filters" **button** present.  |
-| G3  | **Tab** to a tag chip (a **button** whose accessible name contains the tag) inside the "Filter by tag" group and press **Enter** | The chip's `aria-pressed` state becomes `"true"`; the list narrows to articles carrying that tag. Activating again returns `aria-pressed` to `"false"` and restores the list.                                                                                        |
-| G4  | **Tab** to an article row **link** and press **Enter**                                                                           | The reader opens at that article (heading level 1 = the article title).                                                                                                                                                                                              |
+| #   | Keyboard sequence                                                                                                                | Expected outcome (role + name + state)                                                                                                                                                                                                                                                              |
+| --- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | From `#/`, **Tab** to the "Library views" **navigation** and activate a view link (e.g. **Unread (N)**) with **Enter**           | The view switches. The activated link carries `aria-current="page"`. The **heading level 1** naming the library ("My library" until renamed) remains; the article list re-renders with that view's membership. Empty views show their calm empty-state **heading level 2** (e.g. "Nothing unread"). |
+| G2  | **Tab** to the **searchbox** "Search your library", type a title fragment                                                        | The list narrows live to matching rows; each row remains a **link** whose accessible name contains the article title. Clearing the query restores the list. A non-matching query shows the no-matches state with its "Clear search and filters" **button** present.                                 |
+| G3  | **Tab** to a tag chip (a **button** whose accessible name contains the tag) inside the "Filter by tag" group and press **Enter** | The chip's `aria-pressed` state becomes `"true"`; the list narrows to articles carrying that tag. Activating again returns `aria-pressed` to `"false"` and restores the list.                                                                                                                       |
+| G4  | **Tab** to an article row **link** and press **Enter**                                                                           | The reader opens at that article (heading level 1 = the article title).                                                                                                                                                                                                                             |
 
 **Pass criterion:** every view/filter control is reachable + operable by
 keyboard; view/filter state is conveyed beyond color (aria-current,

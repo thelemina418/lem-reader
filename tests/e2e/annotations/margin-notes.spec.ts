@@ -23,6 +23,7 @@ import {
   noteTextarea,
   drawerTrigger,
 } from "./_fixtures";
+import { showSettingsGroup } from "../settings";
 
 const FIXTURE = FIXTURES[0]!; // essay-long-form
 
@@ -68,12 +69,7 @@ async function columnBox(page: Page) {
 
 async function setMarginNotes(page: Page, on: boolean): Promise<void> {
   await page.getByRole("button", { name: "Reading settings", exact: true }).click();
-  const group = page
-    .locator("details.settings-group")
-    .filter({ has: page.locator("summary", { hasText: /^Highlights$/ }) });
-  if (!(await group.evaluate((el) => (el as HTMLDetailsElement).open))) {
-    await group.locator("summary").click();
-  }
+  await showSettingsGroup(page, "Highlights");
   const box = page.getByRole("checkbox", { name: "Show notes in the margin" });
   if (on) await box.check();
   else await box.uncheck();
@@ -175,9 +171,12 @@ test.describe("Issue #127 — margin notes", () => {
     await expect(note).toHaveAttribute("data-margin-paired", "");
   });
 
-  test("clicking a note opens the annotation panel in the note's place; the drawer hides notes", async ({
+  test("clicking a note opens the annotation panel in the note's place; the docked panel stands in for notes", async ({
     page,
   }) => {
+    // Narrow enough that every engine must slide the column to fit the panel:
+    // at 1440 Firefox's slightly narrower column leaves room without it.
+    await page.setViewportSize({ width: 1400, height: 900 });
     await openArticle(page, FIXTURE);
     const block = await findFirstBlockWithText(page, 60);
     await highlightWithNote(page, block, 0, 18, "Open me.");
@@ -194,11 +193,21 @@ test.describe("Issue #127 — margin notes", () => {
     await expect(dialog).not.toBeVisible();
     await expect(notes(page)).toHaveCount(1);
 
+    // ADR 0025 — at this width Highlights and notes docks in the margin band
+    // and stands in for the margin notes. The text column slides over to keep
+    // the next-page button clear, its size unchanged; closing the panel
+    // brings the column and the notes back.
+    const column = await columnBox(page);
     await drawerTrigger(page).click();
-    await expect(page.getByRole("dialog", { name: /Highlights and notes/ })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: /Highlights and notes/ })).toBeVisible();
     await expect(page.locator(".margin-note")).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    const docked = (await columnBox(page))!;
+    expect(docked).toEqual({ ...column, x: docked.x });
+    expect(docked.x).toBeLessThan(column!.x);
+    await drawerTrigger(page).click();
+    await expect(page.getByRole("complementary", { name: /Highlights and notes/ })).toHaveCount(0);
     await expect(notes(page)).toHaveCount(1);
+    expect(await columnBox(page)).toEqual(column);
   });
 
   test("the setting and a narrow viewport remove notes without moving the text column", async ({

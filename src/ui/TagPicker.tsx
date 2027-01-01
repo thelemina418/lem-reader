@@ -26,11 +26,13 @@
 // both pick paths work from a bare focus (the issue #75 review's
 // ArrowUp-asymmetry fix) — Enter picks, Tab moves on (the listbox is
 // never a trap), Escape is NOT intercepted by default — the host
-// popover/dialog owns dismissal. Hosts that keep the field permanently
-// visible (issue #207 — the annotation panel) layer Escape ONE LAYER PER
-// PRESS through dismissSuggestionsOnEscape (dismiss an open list) +
-// clearDraftOnEscape (otherwise clear uncommitted draft text); only when
-// both layers are idle does the key reach the host dialog. Focus
+// popover/dialog owns dismissal. Hosts that keep the field in view
+// (issue #207 — Reading details, the article note editor) layer Escape ONE
+// LAYER PER PRESS through dismissSuggestionsOnEscape (dismiss an open
+// list) + clearDraftOnEscape (otherwise clear uncommitted draft text); the
+// annotation panel (issue #262) uses clearDraftOnEscape alone, so the list
+// closes with the draft. Only when the layers are idle does the key reach
+// the host dialog. Focus
 // management is the house explicit pattern: an
 // explicitly-opened popover may move focus via focusOnMount, but the
 // picker NEVER focuses itself on mount (the reader's TagEntry is inert at

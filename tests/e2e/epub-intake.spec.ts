@@ -56,6 +56,7 @@ import {
 // The location-lifecycle readiness helpers (waitForLocationSaved /
 // locationSaveMarker / restoredScrollY) — one home for epub + pdf intake.
 import { locationSaveMarker, waitForLocationSaved, restoredScrollY } from "./location-readiness";
+import { readingDetailsDialog, readingDetailsTagInput, saveReadingDetails } from "./readingDetails";
 import {
   validBookEpub3,
   mixedAdmissionBook,
@@ -86,6 +87,9 @@ import { EPUB_MAX_BYTES } from "../../src/ingestion/types";
 // reach the 98% offset, so the finished state is seeded, not scrolled).
 import { normalizeText, graphemeClusters } from "../../src/content/normalizeText";
 import type { CanonicalArticle } from "../../src/content/types";
+import { showBooksAsRows } from "./library/booksAsRows";
+import { seedTimeRead } from "./library/seedStoreRows";
+import { LIBRARY_HEADING, chooseRowRemove } from "./_library";
 
 /** Baseline top-level rows after the wipe: the fresh-library starter
  * corpus (src/fixtures `fixtures` = libraryFixtures). The 7-article
@@ -148,7 +152,7 @@ async function uploadValidBook(page: Page): Promise<void> {
  */
 async function reloadLibrary(page: Page): Promise<void> {
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await expect(page.locator(".library-list > li").first()).toBeVisible({
@@ -277,6 +281,8 @@ async function readArticleRow(page: Page, articleId: string): Promise<CanonicalA
 
 test.beforeEach(async ({ page }) => {
   await wipeDatabase(page);
+  // Issue #207 — this spec proves the book ROW; books default to covers.
+  await showBooksAsRows(page);
 });
 
 test.describe("ING-05 — EPUB book intake (SC#1)", () => {
@@ -284,7 +290,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await uploadValidBook(page);
     await reloadLibrary(page);
@@ -294,7 +300,8 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS + 1);
     await expect(bookRow(page)).toHaveCount(1);
     await expect(
-      bookRow(page).getByRole("heading", { level: 2, name: "The Synthetic Book" }),
+      // h3 under the Books section's h2 (issue #241).
+      bookRow(page).getByRole("heading", { level: 3, name: "The Synthetic Book" }),
     ).toBeVisible();
 
     // T-12-15 — real disclosure semantics BEFORE expanding: collapsed
@@ -310,9 +317,9 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await expect(bookRow(page).locator(".book-chapter-list > li")).toHaveCount(4);
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS + 1);
 
-    // The sub-rows reuse the LibraryRow anatomy at h3 (heading order).
+    // The sub-rows reuse the LibraryRow anatomy one level below (h4).
     await expect(
-      bookRow(page).getByRole("heading", { level: 3, name: "Chapter 1. Loomings" }),
+      bookRow(page).getByRole("heading", { level: 4, name: "Chapter 1. Loomings" }),
     ).toBeVisible();
 
     // No skip disclosure on the clean book (D12-11 — absent at 0).
@@ -336,7 +343,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expandBook(page);
     await bookRow(page).locator(".book-toggle").click();
     await expect(bookRow(page).locator(".book-toggle")).toHaveAttribute("aria-expanded", "false");
@@ -347,7 +354,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // mixedAdmissionBook: 2 readerable chapters + 1 pure-image plate →
     // skippedCount 1. Issue #163: the book success CLOSES onto the library
@@ -388,24 +395,21 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await uploadValidBook(page);
     await reloadLibrary(page);
 
-    // Tag the book via the expanded TagEntry (D12-04 — tags live on the
-    // Book), now hosting the shared TagPicker (issue #75): type + Enter
-    // commits (no Add button).
-    await expandBook(page);
-    const bookTagInput = bookRow(page).locator("input#tag-entry-input");
+    // Tag the book in its Reading details (issue #221 — D12-04: tags live
+    // on the Book; the row shows them read-only). Type + Enter commits the
+    // draft tag; Save writes it with the rest in the dialog's one put.
+    await bookRow(page).locator(".library-row-edit").click();
+    const dialog = readingDetailsDialog(page);
+    await expect(dialog).toBeVisible();
+    const bookTagInput = readingDetailsTagInput(page);
     await bookTagInput.fill("essays");
     await bookTagInput.press("Enter");
+    await saveReadingDetails(page);
     await expect(
-      bookRow(page).locator(".tag-picker-chips .tag-picker-pill").filter({
-        hasText: "essays",
-      }),
+      bookRow(page).locator(".tag-chip-readonly").filter({ hasText: "essays" }),
     ).toBeVisible();
-    // 12-06 (Rule 1 flake fix): the chip renders from TagEntry's LOCAL
-    // mirror while the setBookTags write is still in flight; reloading
-    // immediately can race the commit and lose the chip on the remount.
-    // Issue #185 round 5: observe the books-row write itself instead of a
-    // guessed 600ms — the poll returns when the row's tags carry "essays"
-    // (quiet: immediate; contended: as long as the write takes).
+    // Issue #185 round 5: observe the books-row write itself — the poll
+    // returns when the row's tags carry "essays".
     await expect
       .poll(
         async () => {
@@ -415,7 +419,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
         },
         {
           timeout: 10_000,
-          message: 'the setBookTags write never landed "essays" on the books row',
+          message: 'the Reading details save never landed "essays" on the books row',
         },
       )
       .toBe(true);
@@ -482,18 +486,22 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await waitForLocationSaved(page, chapterId, saveMarker);
     const scrollYBefore = await page.evaluate(() => window.scrollY);
     expect(scrollYBefore, "expected to have scrolled inside chapter 2").toBeGreaterThan(200);
+    // Issue #240 — a shallow scroll can legitimately save offset 0 (block
+    // granularity), and opening is not reading: the chapter enters
+    // Continue reading through real reading — here 31 s of Time read.
+    await seedTimeRead(page, chapterId, 31);
 
     // Back to the library → exactly ONE strip entry, the BOOK-level
-    // "BookTitle — Chapter N of M" label (D12-02 — chapters never
+    // title + "Chapter N of M" card (D12-02; issue #242 — chapters never
     // double-list individually).
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const stripRows = page.locator(".continue-reading-row");
     await expect(stripRows).toHaveCount(1);
     const bookEntry = stripRows.filter({
-      hasText: "The Synthetic Book — Chapter 2 of 4",
+      hasText: /The Synthetic Book[\s\S]*Chapter 2 of 4/,
     });
     await expect(bookEntry).toBeVisible();
 
@@ -559,8 +567,9 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
       { chapterId, total },
     );
 
-    // Remount — D12-03: the book hairline = chapters-finished ratio, 1 of 4
-    // → scaleX(0.25) on the card's ProgressHairline fill.
+    // Remount — issue #206: the book hairline = book progress (text read);
+    // the synthetic book's four chapters are equal in length, so finishing
+    // one of them → scaleX(0.25) on the card's ProgressHairline fill.
     await reloadLibrary(page);
     const fill = bookRow(page).locator(".book-card .progress-hairline-fill");
     await expect(fill).toBeVisible();
@@ -640,12 +649,11 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expandBook(page);
-    // Issue #67 — the remove trigger is the row action cluster's trash
-    // icon (the shared .library-row-remove aria-label template); the
-    // chapter sub-rows carry no cluster, so this locates exactly one.
-    await bookRow(page).locator(".library-row-remove").click();
+    // Issue #245 — Remove sits in the book row's own ⋯ menu (the helper
+    // opens the book's menu, never a chapter sub-row's).
+    await chooseRowRemove(bookRow(page));
 
     const dialog = page.locator("dialog.book-remove-confirm");
     await expect(dialog).toBeVisible();
@@ -680,7 +688,7 @@ test.describe("ING-05 — EPUB book intake (SC#1)", () => {
 
   test("dedupe-refuse: re-uploading identical EPUB bytes stays ONE book", async ({ page }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // First upload — book-level dedupe key = content-hash book id.
     await uploadValidBook(page);
@@ -1093,17 +1101,20 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await waitForLocationSaved(page, chapter3Id, saveMarker);
     const scrollYCh3 = await page.evaluate(() => window.scrollY);
     expect(scrollYCh3).toBeGreaterThan(150);
+    // Issue #240 — real reading (31 s of Time read; the shallow scroll may
+    // save offset 0) puts the book in Continue reading.
+    await seedTimeRead(page, chapter3Id, 31);
 
-    // The strip entry reads "BookTitle — Chapter 3 of 4" and Resume opens
+    // The strip card reads the title + "Chapter 3 of 4" and Resume opens
     // chapter 3 AT the saved offset (the 12-05 resume tolerances).
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const stripRows = page.locator(".continue-reading-row");
     await expect(stripRows).toHaveCount(1);
     const ch3Entry = stripRows.filter({
-      hasText: "The Synthetic Book — Chapter 3 of 4",
+      hasText: /The Synthetic Book[\s\S]*Chapter 3 of 4/,
     });
     await expect(ch3Entry).toBeVisible();
     await ch3Entry.locator("a").click();
@@ -1118,7 +1129,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     const chapter1Id = await openChapterByTitle(page, "Chapter 1. Loomings");
     expect(chapter1Id).toMatch(/-c00$/);
     const reskimMarker = await locationSaveMarker(page);
@@ -1128,16 +1139,16 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await page.evaluate(() => {
       window.location.hash = "#/";
     });
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.locator(".continue-reading-row")).toHaveCount(1);
     const ch1Entry = page
       .locator(".continue-reading-row")
-      .filter({ hasText: "The Synthetic Book — Chapter 1 of 4" });
+      .filter({ hasText: /The Synthetic Book[\s\S]*Chapter 1 of 4/ });
     await expect(ch1Entry).toBeVisible();
     // The first-unfinished reading (Chapter 3) is NOT what resumes.
     await expect(
       page.locator(".continue-reading-row").filter({
-        hasText: "The Synthetic Book — Chapter 3 of 4",
+        hasText: /The Synthetic Book[\s\S]*Chapter 3 of 4/,
       }),
     ).toHaveCount(0);
     await ch1Entry.locator("a").click();
@@ -1165,7 +1176,8 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     expect(chapterIds).toHaveLength(4);
     await seedFinishedLocation(page, chapterIds[0]!);
 
-    // D12-03 — 1 of 4 finished → the book hairline reads scaleX(0.25).
+    // Issue #206 — one of four equal-length chapters finished → a quarter
+    // of the book's text → the book hairline reads scaleX(0.25).
     await reloadLibrary(page);
     const fill = bookRow(page).locator(".book-card .progress-hairline-fill");
     await expect(fill).toBeVisible();
@@ -1174,7 +1186,7 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     await expect(
       page
         .locator(".continue-reading-row")
-        .filter({ hasText: "The Synthetic Book — Chapter 1 of 4" }),
+        .filter({ hasText: /The Synthetic Book[\s\S]*Chapter 1 of 4/ }),
     ).toBeVisible();
 
     // Finish ALL FOUR → the book leaves the continue strip (FINISHED state,
@@ -1182,6 +1194,8 @@ test.describe("ING-05 — cross-chapter navigation, resume, progress (SC#3)", ()
     for (const id of chapterIds.slice(1)) {
       await seedFinishedLocation(page, id);
     }
+    // A finished book lives in All (the Unfinished landing at #/ drops it).
+    await page.goto(`${BASE}/#/all`);
     await reloadLibrary(page);
     // Finished book: leaves the continue strip (FINISHED_THRESHOLD
     // convention) but stays in the library — the D8-12/D12 algebra swaps
@@ -1203,7 +1217,7 @@ test.describe("ING-05 — refusal no-side-effect gates", () => {
     page,
   }) => {
     await page.goto(`${BASE}/#/`);
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     // The 11-05 fixtures-baseline pattern: row count BEFORE any refusal.
     await expect(page.locator(".library-list > li")).toHaveCount(BASELINE_ROWS);
     // The 11-04 earliest-enforcement proof: zero /api/ingest requests for

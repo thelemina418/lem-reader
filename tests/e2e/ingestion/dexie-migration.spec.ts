@@ -24,6 +24,8 @@
 // fixtures are bundled JSON).
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
+import { LIBRARY_HEADING } from "../_library";
 
 /**
  * Representative v1.0 row shapes — the exact schemas written by Phase 2/5
@@ -278,7 +280,7 @@ test.beforeEach(async ({ page }) => {
   // blocks indefinitely and the DB stays at v3 — see the seedV1Snapshot
   // comment for the full recovery story).
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
     timeout: 10_000,
   });
   await page.evaluate(async () => {
@@ -332,7 +334,7 @@ test.describe("v1 → v3 Dexie migration snapshot (07-07 SC#5)", () => {
     // Wait for the SPA to mount (which constructs Dexie) by waiting for the
     // list heading. The mount triggers the upgrade chain synchronously in
     // the Dexie constructor's open.
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     // Give Dexie's async open + any migration microtasks a moment to settle.
@@ -489,9 +491,8 @@ test.describe("v3 → v4 Dexie migration snapshot (08-02 SC#5 + Pitfall 9)", () 
     //    LibraryView load effect. The reload mirrors the openLibrary helper in
     //    tests/e2e/library/progress-recent.spec.ts (the proven seed-then-read
     //    pattern).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await page.waitForTimeout(500);
@@ -639,9 +640,8 @@ test.describe("v5 rows hydrate overrides without a write-back (17-05 META-04 + 1
     //    v3→v4 describe's seed-then-read pattern). Phase 17 added NO version
     //    block, so Dexie opens at v5 exactly as before; the only Phase 17
     //    change is the ArticleSchema optional fields on the read path.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await page.waitForTimeout(500);
@@ -724,9 +724,8 @@ test.describe("v5 rows hydrate overrides without a write-back (17-05 META-04 + 1
       });
     }, FORWARD_ROW);
 
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible({
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible({
       timeout: 10_000,
     });
     await page.waitForTimeout(500);

@@ -79,12 +79,14 @@ import { setHighlightColor } from "../../persistence/highlightsStore";
 // the explicit default slot; a slot activation passes that slot). The
 // additive apply-to-existing union lives here too — ONE seam, ONE write
 // order, ONE compensating rollback.
-import { activeCustomColor, applySlotWrites } from "../../annotations/highlightSlots";
+import { activeCustomColor, applySlotWrites, swapSlotTags } from "../../annotations/highlightSlots";
 import type { HighlightSlotPreset } from "../../annotations/highlightSlots";
 import type { HighlightSlot } from "../../content/schema";
 import { normalizeTags } from "../../ingestion/library/tagText";
 import { classifyStorageError } from "../../persistence/errors";
 import { textStamp } from "../../content/sameText";
+// Issue #258 — Highlight adjusting: the same highlight over a new passage.
+import { reextentRecord } from "../../annotations/adjust";
 
 /** D5-02 tri-state — drives Plan 05-04 ambiguous/orphan surfacing. */
 export type HighlightStatus = "confident" | "ambiguous" | "orphan";
@@ -142,6 +144,10 @@ export interface ResolvedHighlight {
   status: HighlightStatus;
   resolvedPosition: TextPositionSelector | null;
   note: NoteRecord | null;
+  /** The skipped sections as the adjusting handles have them now, in article
+   *  offsets. Read through
+   *  skips.ts `resolvedSkips`. */
+  liveSkips?: readonly TextPositionSelector[];
 }
 
 export type AnnotationStorageState = "ok" | "unavailable" | "corrupt" | "unupgradeable";
@@ -154,6 +160,8 @@ export interface UseAnnotationStateCallbacks {
    * one announcement per creation, naming the grace) / "Highlight deleted."
    */
   onStatusAnnounce?: (message: string) => void;
+  /** The reader's slots: applying one takes the old slot's tags away. */
+  highlightSlots?: readonly HighlightSlot[];
   /**
    * Storage-error classification callback (STATE-05). The caller routes the
    * reason to the EXISTING StorageBanner — no new surface. Reading continues
@@ -184,6 +192,12 @@ export interface UseAnnotationStateResult {
   createHighlight: (
     position: TextPositionSelector,
     preset?: HighlightSlotPreset,
+    /** Issue #198 — false for a creation that gets no undo grace (the
+     * toolbar's New slot): the announcement then does not offer Escape. */
+    undoable?: boolean,
+    /** Issue #309 — called with the new id as the highlight is shown, before
+     * its save finishes. The undo grace starts here, not at the save. */
+    onShown?: (id: string) => void,
   ) => Promise<string | null>;
   /**
    * Delete a highlight + cascade-delete its note atomically (D5-12). The
@@ -304,8 +318,9 @@ export interface UseAnnotationStateResult {
   updateHighlightColor: (id: string, color: HighlightColor, customColor?: string) => Promise<void>;
   /**
    * Issue #195 — the ONE slot-application seam for an EXISTING highlight:
-   * the slot's color replaces the record's color and the slot's tags JOIN
-   * the existing ones (never remove — the mergeSlotTags union). Both the
+   * the slot's color replaces the record's color, the old slot's tags leave
+   * when the highlight clearly carried one, and the slot's tags join the rest
+   * (swapSlotTags). The slot tap on a highlighted block, the
    * selection toolbar's saved-state apply and the annotation panel's
    * "Apply slot" route through here, so the write order (tags, then color)
    * and the failure contract live in exactly one place: each write rolls
@@ -316,6 +331,21 @@ export interface UseAnnotationStateResult {
    * rethrown for the host's inline status.
    */
   applyHighlightSlot: (id: string, slot: HighlightSlot) => Promise<void>;
+  /**
+   * Issue #258 — Highlight adjusting's Done: move a highlight to a new
+   * passage. The SAME record is rewritten (id, note, tags, color, custom
+   * color, createdAt kept; only the selectors and their text stamp change —
+   * reextentRecord), so export and every reader of the row see an ordinary
+   * highlight edit. The caller has already applied the adjusting rules
+   * (src/annotations/adjust.ts). The shared commitHighlightEdit contract:
+   * optimistic in memory, rolled back to the prior passage on a failed
+   * write, routed to StorageBanner and rethrown.
+   */
+  adjustHighlight: (
+    id: string,
+    position: TextPositionSelector,
+    skips?: readonly TextPositionSelector[],
+  ) => Promise<void>;
   storageState: AnnotationStorageState;
 }
 
@@ -345,6 +375,9 @@ export function useAnnotationState(
   // Retain the last tag edit identity after it settles. Slot compensation
   // must not overwrite a newer tag edit, including one already persisted.
   const latestTagEdits = useRef(new Map<string, symbol>());
+  // Issue #309 — new highlights whose first save is still running. Deleting
+  // one takes it out, so the finished save doesn't announce it as saved.
+  const firstSaves = useRef(new Set<string>());
 
   // Ref-stable callbacks so the load effect doesn't re-run on callback identity
   // drift (mirrors SettingsContext.tsx L67-68 pendingRef pattern).
@@ -445,6 +478,8 @@ export function useAnnotationState(
     async (
       position: TextPositionSelector,
       preset?: HighlightSlotPreset,
+      undoable = true,
+      onShown?: (id: string) => void,
     ): Promise<string | null> => {
       // crypto.randomUUID() per RESEARCH.md Open Question #2 (no collision
       // with fn-N footnote ids which match /^fn-\d+$/).
@@ -493,12 +528,18 @@ export function useAnnotationState(
         note: null,
       };
       setHighlights((prev) => [resolved, ...prev]);
+      firstSaves.current.add(id);
+      onShown?.(id);
       try {
         await saveHighlight(record);
+        if (!firstSaves.current.has(id)) return id; // deleted meanwhile
         // Issue #220 — one polite announcement per creation, on EVERY path
         // (gesture, slot pill, H, N — all funnel through this ONE creation
         // seam). It names the undo grace; the toolbar itself auto-dismisses.
-        callbacksRef.current.onStatusAnnounce?.("Highlight saved. Press Escape to undo.");
+        // Issue #198 — a creation with no grace never promises one.
+        callbacksRef.current.onStatusAnnounce?.(
+          undoable ? "Highlight saved. Press Escape to undo." : "Highlight saved.",
+        );
         return id;
       } catch (e) {
         // STATE-05: classify + route to StorageBanner. The in-memory highlight
@@ -508,6 +549,8 @@ export function useAnnotationState(
         setStorageState(reason);
         callbacksRef.current.onStorageError?.(reason);
         return id;
+      } finally {
+        firstSaves.current.delete(id);
       }
     },
     [article],
@@ -527,6 +570,9 @@ export function useAnnotationState(
     const previous = highlightsRef.current;
     const index = previous.findIndex((h) => h.record.id === id);
     const removed = index >= 0 ? previous[index] : undefined;
+    // Still being saved (#309)? IndexedDB runs the queued writes in order, so
+    // the save cannot bring the row back after the deletion below.
+    firstSaves.current.delete(id);
     // Optimistic remove from in-memory state.
     setHighlights((prev) => prev.filter((h) => h.record.id !== id));
     try {
@@ -1087,11 +1133,20 @@ export function useAnnotationState(
   const applyHighlightSlot = useCallback(
     async (id: string, slot: HighlightSlot): Promise<void> => {
       // The two writes each retire the creation's undo grace themselves.
-      const previousTags = highlightsRef.current.find((h) => h.record.id === id)?.record.tags ?? [];
+      const record = highlightsRef.current.find((h) => h.record.id === id)?.record;
+      const previousTags = record?.tags ?? [];
       let tagEdit = latestTagEdits.current.get(id);
       await applySlotWrites({
         existingTags: previousTags,
-        slot,
+        nextTags: swapSlotTags(
+          {
+            tags: previousTags,
+            color: record?.color ?? "default",
+            customColor: record?.customColor,
+          },
+          slot,
+          callbacksRef.current.highlightSlots ?? [],
+        ),
         writeTags: (tags) => {
           const write = updateHighlightTags(id, tags);
           // Capture the edit-generation the moment the write STARTS (the
@@ -1105,6 +1160,56 @@ export function useAnnotationState(
       });
     },
     [updateHighlightTags, updateHighlightColor],
+  );
+
+  // Issue #258 — Highlight adjusting's Done (see the interface doc).
+  const adjustHighlight = useCallback(
+    async (
+      id: string,
+      position: TextPositionSelector,
+      skips: readonly TextPositionSelector[] = [],
+    ): Promise<void> => {
+      const previous = highlightsRef.current.find((h) => h.record.id === id);
+      if (!previous) return;
+      // An adjustment is an edit: it retires the creation's undo grace (the
+      // grace must never delete a passage the reader has since reshaped).
+      callbacksRef.current.onHighlightEdited?.(id);
+      const record = reextentRecord(article, previous.record, position, skips);
+      // Only the passage moves: the optimistic write and its rollback carry
+      // the selector fields alone, so a concurrent tag/color/note edit on the
+      // same highlight is never overwritten by either.
+      const passageOf = (h: ResolvedHighlight, from: ResolvedHighlight): ResolvedHighlight => ({
+        ...h,
+        status: from.status,
+        resolvedPosition: from.resolvedPosition,
+        record: {
+          ...h.record,
+          revision: from.record.revision,
+          fingerprint: from.record.fingerprint,
+          textId: from.record.textId,
+          position: from.record.position,
+          quote: from.record.quote,
+          skips: from.record.skips,
+        },
+      });
+      // Adjusted on the text being read: confident by construction.
+      const moved: ResolvedHighlight = {
+        ...previous,
+        record,
+        status: "confident",
+        resolvedPosition: record.position,
+      };
+      await commitHighlightEdit({
+        key: `position:${id}`,
+        applyOptimistic: (prev) => prev.map((h) => (h.record.id === id ? passageOf(h, moved) : h)),
+        seam: () => saveHighlight(record),
+        rollback: () =>
+          setHighlights((prev) =>
+            prev.map((h) => (h.record.id === id ? passageOf(h, previous) : h)),
+          ),
+      });
+    },
+    [article, commitHighlightEdit],
   );
 
   // Referentially stable result: HighlightOverlayProvider memoizes its
@@ -1129,6 +1234,7 @@ export function useAnnotationState(
       updateHighlightTags,
       updateHighlightColor,
       applyHighlightSlot,
+      adjustHighlight,
       storageState,
     }),
     [
@@ -1144,6 +1250,7 @@ export function useAnnotationState(
       updateHighlightTags,
       updateHighlightColor,
       applyHighlightSlot,
+      adjustHighlight,
       storageState,
     ],
   );

@@ -40,9 +40,11 @@ import { ArticleSchema } from "../../../src/content/schema";
 import type { CanonicalArticle } from "../../../src/content/schema";
 import { normalizeText, graphemeClusters } from "../../../src/content/normalizeText";
 import { BASE } from "../_base";
+import { gotoThenReload } from "../_navigation";
 // Issue #185 round 6 — observable restore readiness for the READNAV-03
 // "let the 30% restore settle" sites (was a guessed 1500ms sleep each).
 import { restoredScrollY } from "../location-readiness";
+import { LIBRARY_HEADING } from "../_library";
 
 /**
  * Node-built schema-valid standalones seeded as ARTICLE ROWS (the
@@ -217,9 +219,8 @@ async function openLibraryWith(
   page: Page,
   seeds: Array<{ article: CanonicalArticle; total: number; ratio: number; savedAt: string }>,
 ): Promise<void> {
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
   await seedArticleRows(
     page,
     seeds.map((seed) => seed.article),
@@ -227,9 +228,8 @@ async function openLibraryWith(
   for (const seed of seeds) {
     await seedLocation(page, seed.article.id, Math.floor(seed.total * seed.ratio), seed.savedAt);
   }
-  await page.goto(`${BASE}/#/`);
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+  await gotoThenReload(page, `${BASE}/#/`);
+  await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 }
 
 /** The library row for a fixture id, found by its launch link (title text
@@ -246,15 +246,21 @@ function rowGeometry(page: Page) {
   return page.evaluate(() => {
     const header = document.querySelector<HTMLElement>(".app-header");
     const start = document.querySelector<HTMLElement>(".header-start");
+    // Issue #212 — the Reader's band has no inline-end controls (its tools
+    // live in the reader bar); the row's end stands in for them.
     const controls = document.querySelector<HTMLElement>(".header-controls");
-    if (!header || !start || !controls) return null;
+    if (!header || !start) return null;
+    const bar = document.querySelector<HTMLElement>(".reader-bar");
     return {
       scrollHeight: header.scrollHeight,
       clientHeight: header.clientHeight,
       scrollWidth: header.scrollWidth,
       clientWidth: header.clientWidth,
       startRight: start.getBoundingClientRect().right,
-      controlsLeft: controls.getBoundingClientRect().left,
+      controlsLeft: (controls ?? header).getBoundingClientRect()[controls ? "left" : "right"],
+      barScrollWidth: bar?.scrollWidth ?? 0,
+      barClientWidth: bar?.clientWidth ?? 0,
+      barHeight: bar?.getBoundingClientRect().height ?? 0,
     };
   });
 }
@@ -266,10 +272,10 @@ function primaryMenuButton(page: Page) {
 
 /** The widths of the 320–810 acceptance sweep (#82): the tightest bands
  * on both sides of the ≤639px collapses (the wordmark clip and, since
- * issue #19, the narrow Menu). 639 is the last width with the Menu, 640
- * the first where the destination links sit inline and the row must
- * still hold. */
-const SWEEP_WIDTHS = [320, 375, 420, 421, 450, 461, 480, 639, 640, 810] as const;
+ * issue #19, the narrow Menu). 639/640 straddle the wordmark clip; since
+ * #167 799 is the last width with the Menu and 800 the first where the
+ * destination links sit inline and the row must still hold. */
+const SWEEP_WIDTHS = [320, 375, 420, 421, 450, 461, 480, 639, 640, 799, 800, 810] as const;
 
 test.describe("Read nav (#82 — the shell Read destination over the shared resume-target derivation)", () => {
   test.beforeEach(async ({ page }) => {
@@ -302,15 +308,13 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     // Boot once AFTER the wipe (real reload — Dexie recreates the
     // schema), seed scrolling mode + the article row + a 30% location,
     // then reload into the Library.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_A]);
     await seedLocation(page, A_ID, Math.floor(TOTAL_A * 0.3), "2026-01-03T00:00:00.000Z");
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await readLink(page).click();
     await expect(page).toHaveURL(new RegExp(`#/article/${A_ID}$`));
@@ -369,12 +373,12 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     const read = readLink(page);
     await expect(read).toHaveAttribute("href", `#/article/${A_ID}`);
 
-    // Mark the target (A) read via its library row action; the finished
-    // mark proves the invalidation reload has landed (the ordering gate
-    // for the pointer assertion below).
+    // Mark the target (A) read via its library row action; the row leaving
+    // the Unfinished landing proves the invalidation reload has landed (the
+    // ordering gate for the pointer assertion below).
     const rowA = libraryRowFor(page, A_ID);
-    await rowA.getByRole("button", { name: /^Mark as read:/ }).click();
-    await expect(rowA.locator(".finished-mark")).toBeVisible();
+    await rowA.getByRole("button", { name: /^Mark finished:/ }).click();
+    await expect(rowA).toHaveCount(0);
 
     // The SAME derivation now yields B — no reload needed (the snapshot
     // broadcast re-runs AppInner's derivation).
@@ -383,8 +387,8 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     // Finishing the last unfinished article leaves no target: Read is
     // hidden ENTIRELY (count 0 — never a disabled shell).
     const rowB = libraryRowFor(page, B_ID);
-    await rowB.getByRole("button", { name: /^Mark as read:/ }).click();
-    await expect(rowB.locator(".finished-mark")).toBeVisible();
+    await rowB.getByRole("button", { name: /^Mark finished:/ }).click();
+    await expect(rowB).toHaveCount(0);
     await expect(readLink(page)).toHaveCount(0);
   });
 
@@ -400,8 +404,8 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     await page.reload();
     await expect(read).toHaveAttribute("href", `#/article/${A_ID}`);
 
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     await expect(read).toHaveAttribute("href", `#/article/${A_ID}`);
   });
 
@@ -433,7 +437,7 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
       ).toBeLessThanOrEqual(libGeom!.controlsLeft + 0.5);
     }
 
-    // The Reader is the worst case (five 44px article-scoped controls);
+    // The Reader: its band holds the brand and the nav (issue #212 moved the tools to the reader bar);
     // reading the TARGET also puts the link at weight 600 (aria-current)
     // — the widest cell of the sweep.
     await page.goto(`${BASE}/#/article/${A_ID}`);
@@ -453,19 +457,28 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
       expect(geom!.startRight, `reader: groups never overlap at ${width}px`).toBeLessThanOrEqual(
         geom!.controlsLeft + 0.5,
       );
+      // Issue #212 — the reader bar holds its tools in one 48px row too.
+      expect(geom!.barHeight, `reader bar: one 48px row at ${width}px`).toBe(48);
+      expect(geom!.barScrollWidth, `reader bar: no overflow at ${width}px`).toBeLessThanOrEqual(
+        geom!.barClientWidth + 1,
+      );
     }
 
-    // The narrow-menu polarity (issue #19): below 640px the destinations
-    // sit behind the Menu disclosure (closed → the links are not rendered
-    // in the band); at 640px+ the Menu button is gone and the links sit
-    // inline.
+    // The narrow-menu polarity (issue #19, threshold raised by #167): below
+    // 800px the destinations sit behind the Menu disclosure; at 800px+ the
+    // Menu button is gone and the links sit inline. The reader-band
+    // critique keeps "you are here" in the folded band: the CURRENT
+    // destination (Read — the open article is the target) stays visible as
+    // the lit board beside the Menu; the others wait in the panel.
     const menu = primaryMenuButton(page);
-    for (const width of [320, 461, 639] as const) {
+    const libraryLink = primaryNav(page).getByRole("link", { name: "Library", exact: true });
+    for (const width of [320, 461, 639, 640, 799] as const) {
       await page.setViewportSize({ width, height: 640 });
       await expect(menu, `reader: Menu shown at ${width}px`).toBeVisible();
-      await expect(readLink(page), `reader: links behind the Menu at ${width}px`).toBeHidden();
+      await expect(readLink(page), `reader: the lit board stays at ${width}px`).toBeVisible();
+      await expect(libraryLink, `reader: other links behind the Menu at ${width}px`).toBeHidden();
     }
-    for (const width of [640, 810] as const) {
+    for (const width of [800, 810] as const) {
       await page.setViewportSize({ width, height: 640 });
       await expect(menu, `reader: no Menu at ${width}px`).toBeHidden();
       await expect(readLink(page), `reader: links inline at ${width}px`).toBeVisible();
@@ -481,7 +494,8 @@ test.describe("Read nav (#82 — the shell Read destination over the shared resu
     await openLibraryWith(page, [
       { article: ARTICLE_A, total: TOTAL_A, ratio: 0.3, savedAt: "2026-01-03T00:00:00.000Z" },
     ]);
-    await page.setViewportSize({ width: 640, height: 640 });
+    // The first width where the destinations sit inline (#167).
+    await page.setViewportSize({ width: 800, height: 640 });
 
     const isWebKit = test.info().project.name === "webkit";
     if (!isWebKit) {
@@ -570,14 +584,12 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // Boot once AFTER the wipe (real reload — Dexie recreates the schema),
     // seed scrolling mode + the article row — NO location seed: the
     // progress must come from the REAL in-reader save path.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_A]);
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     // Baseline (the issue repro, step 3's nav shape): nothing opened →
     // the shell nav is Library/Highlights only.
@@ -608,15 +620,18 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // Return to the Library via the hash nav (the repro's flow — no
     // reload, no seeded shortcut).
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expectNoReload(page, "back on Library");
 
     // The shell Read destination persisted the journey: present, pointing
     // at the article the READER advanced — and the library surfaces agree
     // (switcher count + the rail entry, the repro's step-3 observations).
+    // Issue #240 — In progress is no longer a view: the rail is the
+    // in-progress surface, and the switcher agrees the article is not
+    // finished.
     await expect(readLink(page)).toBeVisible();
     await expect(readLink(page)).toHaveAttribute("href", `#/article/${A_ID}`);
-    await expect(switcherLink(page, "In progress (1)")).toBeVisible();
+    await expect(switcherLink(page, "Finished (0)")).toBeVisible();
     await expect(railCardFor(page, A_ID)).toBeVisible();
   });
 
@@ -627,16 +642,14 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
     // Two in-progress seeds (the READNAV-05 shape): A most recent → the
     // target; B older → the roll destination. Both rows seeded before the
     // reload; every PROGRESS move below happens in-reader.
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await seedScrollingMode(page);
     await seedArticleRows(page, [ARTICLE_B, ARTICLE_A]);
     await seedLocation(page, B_ID, Math.floor(TOTAL_B * 0.2), "2026-01-02T00:00:00.000Z");
     await seedLocation(page, A_ID, Math.floor(TOTAL_A * 0.3), "2026-01-03T00:00:00.000Z");
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
 
     await expect(readLink(page)).toHaveAttribute("href", `#/article/${A_ID}`);
 
@@ -679,7 +692,7 @@ test.describe("Read nav live roll (#102 — in-reader writes invalidate the shel
 
     // Back on the Library the derivation agrees: nothing unfinished.
     await primaryNav(page).getByRole("link", { name: "Library" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Saved articles" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: LIBRARY_HEADING })).toBeVisible();
     await expect(readLink(page)).toHaveCount(0);
     await expect(switcherLink(page, "Finished (2)")).toBeVisible();
     await expectNoReload(page, "library agrees");

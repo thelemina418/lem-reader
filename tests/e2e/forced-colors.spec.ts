@@ -1,4 +1,4 @@
-import { expandSettingsGroup } from "./settings";
+import { showSettingsGroup } from "./settings";
 // tests/e2e/forced-colors.spec.ts
 // A11Y-05 — under forced-colors (Windows High Contrast mode), state and meaning
 // must survive without relying on color alone (UI-SPEC §Color contrast contract
@@ -18,6 +18,8 @@ import {
   seedRows,
 } from "./portability/_portability";
 import { BASE } from "./_base";
+import { gotoThenReload } from "./_navigation";
+import { LIBRARY_HEADING } from "./_library";
 
 const FIRST_FIXTURE = "essay-long-form";
 
@@ -72,9 +74,8 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     // Re-mount after the beforeEach wipe (the 10-03 fix — the schema must be
     // re-declared before raw rows can be seeded).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     const article = makeArticle({
       id: "fc-reading-controls",
       title: "The Signal Lamp Register",
@@ -111,7 +112,6 @@ test.describe("Forced colors (A11Y-05)", () => {
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(toggle).toHaveAttribute("aria-label", "Reading mode: scrolling");
   });
 
   test("every panel control has a visible focus outline when focused (UI-SPEC §Interaction 4)", async ({
@@ -119,7 +119,7 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
+    await showSettingsGroup(page, "Theme");
     const dlg = page.locator("dialog.settings-panel");
     await expect(dlg).toBeVisible();
 
@@ -167,20 +167,21 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     await page.goto(`${BASE}/#/article/${FIRST_FIXTURE}`);
     await page.getByRole("button", { name: "Reading settings" }).click();
-    await expandSettingsGroup(page, "Appearance");
-    // The default-selected theme radio is "Daylight" — its checked state
-    // conveys selection independent of the marker color.
-    const daylight = page.getByRole("radio", { name: "Daylight" });
-    await expect(daylight).toBeChecked();
+    await showSettingsGroup(page, "Theme");
+    // A new reader's appearance is "Match system" (#169) — its checked
+    // state conveys selection independent of the marker color.
+    const matchSystem = page.getByRole("radio", { name: "Match system" });
+    await expect(matchSystem).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Reading Room", exact: true })).toBeChecked();
 
-    // Selecting "Night" updates the checked state.
-    await page.getByRole("radio", { name: "Night", exact: true }).click();
-    await expect(page.getByRole("radio", { name: "Night", exact: true })).toBeChecked();
-    await expect(daylight).not.toBeChecked();
+    // Selecting "Dark" updates the checked state.
+    await page.getByRole("radio", { name: "Dark", exact: true }).click();
+    await expect(page.getByRole("radio", { name: "Dark", exact: true })).toBeChecked();
+    await expect(matchSystem).not.toBeChecked();
   });
 
   // ───────────────────────────────────────────────────────────────────────
-  // Plan 10-06 (RECV-01.i): the #/annotations route under forced-colors. Rows
+  // Plan 10-06 (RECV-01.i): the #/notebook route under forced-colors. Rows
   // (quote, note preview) + tri-state badges must stay legible and the
   // panel operable without color alone: the seeded confident row's jump
   // button still works, row text keeps a non-transparent forced color,
@@ -192,9 +193,8 @@ test.describe("Forced colors (A11Y-05)", () => {
   }) => {
     // The beforeEach wipe left the page against a deleted DB — re-mount
     // so Dexie re-declares its schema before seeding (the 10-03 fix).
-    await page.goto(`${BASE}/#/`);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Saved articles" })).toBeVisible();
+    await gotoThenReload(page, `${BASE}/#/`);
+    await expect(page.getByRole("heading", { name: LIBRARY_HEADING })).toBeVisible();
     await expect(page.getByText("Getting started with Keepbook").first()).toBeVisible();
     const article = makeArticle({
       id: "fc-review-corpus",
@@ -235,11 +235,11 @@ test.describe("Forced colors (A11Y-05)", () => {
         },
       ],
     });
-    await page.goto(`${BASE}/#/annotations`);
-    await expect(page.getByRole("heading", { level: 1, name: "Annotations" })).toBeVisible();
+    await page.goto(`${BASE}/#/notebook`);
+    await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
     // The emulation is genuinely active on this page (not just configured).
     const forced = await page.evaluate(() => window.matchMedia("(forced-colors: active)").matches);
-    expect(forced, "forced-colors emulation must be active on #/annotations").toBe(true);
+    expect(forced, "forced-colors emulation must be active on #/notebook").toBe(true);
     // Row + badge text keeps a non-transparent forced color — the text
     // survives the palette override (legibility signal, not a specific
     // engine color value).
