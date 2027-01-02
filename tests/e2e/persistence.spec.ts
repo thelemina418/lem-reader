@@ -198,7 +198,7 @@ test.describe("STATE-02 + Pitfall 4 persistence", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
     // The storage-failure banner copy must NOT appear (STATE-05 happy path).
-    await expect(page.getByText("Your reading settings can't be saved right now.")).toHaveCount(0);
+    await expect(page.getByText("Your changes can't be saved right now.")).toHaveCount(0);
 
     // The wipe-confirm dialog must NOT auto-open.
     await expect(page.locator("dialog.wipe-confirm")).not.toBeVisible();

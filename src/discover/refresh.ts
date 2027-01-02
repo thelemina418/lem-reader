@@ -22,6 +22,12 @@
 //      feed's own name/description DO refresh — the row mirrors the feed.
 //   5. No background polling lives here — the Discover surface calls this
 //      exactly when the reader opens Discover or requests Refresh/Retry.
+//   6. A run never hammers /api/ingest (review P2): refreshSubscriptions
+//      fetches REFRESH_CONCURRENCY feeds at a time, and once the server
+//      rate-limits the run it sends nothing more — every unsent feed reports
+//      the same wait. Feed lookups have their own server allowance
+//      (server/ingestGuard.ts FEED_RATE_LIMITS), so a refresh never spends
+//      the reader's article adds.
 import { discoverFeed, IngestionError } from "../ingestion/IngestionClient";
 import { updateSubscription } from "../persistence/subscriptionsStore";
 import { SubscriptionRecordSchema } from "../content/schema";
@@ -33,7 +39,7 @@ import { mergeFeedItems } from "./timeline";
  * SubscribeOutcome shape — never throws for policy reasons). */
 export type RefreshOutcome =
   | { outcome: "refreshed"; subscription: SubscriptionRecord }
-  | { outcome: "failed"; reason: IngestionFailureReason }
+  | { outcome: "failed"; reason: IngestionFailureReason; retryAfterSeconds?: number }
   | { outcome: "removed" };
 
 /**
@@ -63,8 +69,45 @@ export async function refreshSubscription(record: SubscriptionRecord): Promise<R
     return { outcome: "refreshed", subscription: updated };
   } catch (e) {
     if (e instanceof IngestionError) {
-      return { outcome: "failed", reason: e.reason };
+      return e.retryAfterSeconds === undefined
+        ? { outcome: "failed", reason: e.reason }
+        : { outcome: "failed", reason: e.reason, retryAfterSeconds: e.retryAfterSeconds };
     }
     return { outcome: "failed", reason: "server-error" };
   }
+}
+
+/** How many feeds one refresh run fetches at the same time. */
+export const REFRESH_CONCURRENCY = 4;
+
+/**
+ * refreshSubscriptions — refresh every record, REFRESH_CONCURRENCY at a time,
+ * outcomes in the records' order. After the first rate-limited outcome no
+ * further request is sent: the remaining feeds fail with that same reason
+ * and wait, so the stale state says when to try again.
+ */
+export async function refreshSubscriptions(
+  records: readonly SubscriptionRecord[],
+): Promise<RefreshOutcome[]> {
+  const outcomes: RefreshOutcome[] = new Array<RefreshOutcome>(records.length);
+  let next = 0;
+  let rateLimited: RefreshOutcome | null = null;
+  const worker = async () => {
+    while (next < records.length) {
+      const index = next++;
+      const record = records[index];
+      if (record === undefined) continue;
+      if (rateLimited !== null) {
+        outcomes[index] = rateLimited;
+        continue;
+      }
+      const outcome = await refreshSubscription(record);
+      outcomes[index] = outcome;
+      if (outcome.outcome === "failed" && outcome.reason === "rate-limited") {
+        rateLimited ??= outcome;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(REFRESH_CONCURRENCY, records.length) }, worker));
+  return outcomes;
 }

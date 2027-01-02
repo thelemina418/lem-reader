@@ -29,7 +29,7 @@ export type SubscribeOutcome =
   | { outcome: "subscribed"; subscription: SubscriptionRecord }
   | { outcome: "already-subscribed" }
   | { outcome: "invalid-url" }
-  | { outcome: "refused"; reason: IngestionFailureReason };
+  | { outcome: "refused"; reason: IngestionFailureReason; retryAfterSeconds?: number };
 
 /**
  * subscribeToFeed — validate → fetch → dedupe → save. The raw input is
@@ -48,7 +48,9 @@ export async function subscribeToFeed(rawUrl: string): Promise<SubscribeOutcome>
     feed = await discoverFeed(normalized);
   } catch (e) {
     if (e instanceof IngestionError) {
-      return { outcome: "refused", reason: e.reason };
+      return e.retryAfterSeconds === undefined
+        ? { outcome: "refused", reason: e.reason }
+        : { outcome: "refused", reason: e.reason, retryAfterSeconds: e.retryAfterSeconds };
     }
     return { outcome: "refused", reason: "server-error" };
   }

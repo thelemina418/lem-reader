@@ -46,9 +46,11 @@ interface HeaderProps {
    * data-destination styling hook on .app-header (the ≤420px staged Reader
    * collapse). Lists carry NO shell-nav link — the measured 320–810px row
    * budget (READNAV-07) pins the link set; they live on the library page's
-   * lists strip (#246).
+   * lists strip (#246). The about pages (issue #161 — privacy, terms,
+   * support) carry no shell-nav link either; they are reached from the
+   * settings panel's About list.
    */
-  destination: "library" | "discover" | "annotations" | "reader";
+  destination: "library" | "discover" | "annotations" | "about" | "reader";
   /**
    * Issue #82 (decision #68) — the resume target for the shell Read
    * destination, derived in App from the ONE LibrarySnapshot through the

@@ -67,6 +67,7 @@ import type { Block, CanonicalArticle } from "../content/types";
 import type { Correction } from "../content/schema";
 import { referencedAssetIds } from "../content/assets/referencedAssets";
 import { isAddressOf, preQueryHashId } from "../content/articleIdentity";
+import { requestPersistentStorageOnce } from "../persistence/persistentStorage";
 // Issue #112 — the saved-result screen's "ingestion limits" copy is the ONE
 // extraction-note derivation set (the same sentences ArticleView renders):
 // this module derives them once at save time so the dialog never re-reads
@@ -197,6 +198,9 @@ export type AddToLibraryOutcome =
        * existingArticleId: it lets a collection import reference the
        * existing book; it never re-saves or overwrites. */
       existingBookId?: string;
+      /** Issue #157 — a `rate-limited` refusal's wait before retrying, in
+       * seconds, so the copy can say when to try again. */
+      retryAfterSeconds?: number;
     };
 
 /**
@@ -253,8 +257,14 @@ function withTags<T extends { tags?: string[] }>(record: T, tags: readonly strin
 /** outcomeOfThrow — what a throw anywhere in the add flow means to the reader. */
 function outcomeOfThrow(
   e: unknown,
-): AddToLibraryFailure | { outcome: "refused"; reason: IngestionFailureReason } {
-  if (e instanceof IngestionError) return { outcome: "refused", reason: e.reason };
+):
+  | AddToLibraryFailure
+  | { outcome: "refused"; reason: IngestionFailureReason; retryAfterSeconds?: number } {
+  if (e instanceof IngestionError) {
+    return e.retryAfterSeconds === undefined
+      ? { outcome: "refused", reason: e.reason }
+      : { outcome: "refused", reason: e.reason, retryAfterSeconds: e.retryAfterSeconds };
+  }
   if (isIndexedDbFailure(e)) return { outcome: "failed", cause: "storage" };
   return { outcome: "refused", reason: "server-error" };
 }
@@ -272,27 +282,41 @@ export async function addToLibrary(
   tags: readonly string[] = [],
 ): Promise<AddToLibraryOutcome> {
   try {
-    if (input.kind === "prepared") {
-      return await savePrepared(input.prepared, input.edits, tags, input.printedPages === true);
+    const outcome = await addInput(input, tags);
+    // Issue #155 (review P6) — once something is saved, ask the browser to
+    // keep the library. Firefox prompts here, in context, not at app start.
+    if (outcome.outcome === "saved-article" || outcome.outcome === "saved-book") {
+      void requestPersistentStorageOnce();
     }
-    if (input.kind === "file" && /\.epub$/i.test(input.file.name)) {
-      return await addEpubBook(input.file, tags);
-    }
-    if (input.kind === "file" && input.asBook === true && /\.pdf$/i.test(input.file.name)) {
-      const prepared = await prepareFile(input.file, true);
-      if (prepared.outcome !== "prepared") return prepared;
-      return await savePrepared(prepared.prepared, NO_EDITS, tags, input.printedPages === true);
-    }
-    if (input.kind === "file" && input.printedPages === true && /\.pdf$/i.test(input.file.name)) {
-      const bytes = new Uint8Array(await input.file.arrayBuffer());
-      const result = await ingestPdf(bytesToBase64(bytes), input.file.name);
-      const kept = await printedPagesSave(result.article, bytes);
-      return await saveArticle({ ...result, article: kept.article }, tags, [], kept.row);
-    }
-    return await saveArticle(await ingestArticleInput(input), tags);
+    return outcome;
   } catch (e) {
     return outcomeOfThrow(e);
   }
+}
+
+/** addInput — the one dispatch over what the reader offered; throws on failure. */
+async function addInput(
+  input: AddToLibraryInput,
+  tags: readonly string[],
+): Promise<AddToLibraryOutcome> {
+  if (input.kind === "prepared") {
+    return await savePrepared(input.prepared, input.edits, tags, input.printedPages === true);
+  }
+  if (input.kind === "file" && /\.epub$/i.test(input.file.name)) {
+    return await addEpubBook(input.file, tags);
+  }
+  if (input.kind === "file" && input.asBook === true && /\.pdf$/i.test(input.file.name)) {
+    const prepared = await prepareFile(input.file, true);
+    if (prepared.outcome !== "prepared") return prepared;
+    return await savePrepared(prepared.prepared, NO_EDITS, tags, input.printedPages === true);
+  }
+  if (input.kind === "file" && input.printedPages === true && /\.pdf$/i.test(input.file.name)) {
+    const bytes = new Uint8Array(await input.file.arrayBuffer());
+    const result = await ingestPdf(bytesToBase64(bytes), input.file.name);
+    const kept = await printedPagesSave(result.article, bytes);
+    return await saveArticle({ ...result, article: kept.article }, tags, [], kept.row);
+  }
+  return await saveArticle(await ingestArticleInput(input), tags);
 }
 
 /**

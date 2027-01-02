@@ -129,10 +129,13 @@ import { LoadingAnnouncement } from "../../ui/loading/LoadingAnnouncement";
 import { LoadingCard } from "../../ui/loading/LoadingCard";
 import { useLoadingCard } from "../../ui/loading/useLoadingCard";
 import { onLegacyDomain } from "../../channel/channel";
-import { holdsReaderContent } from "./readerContent";
+import { backupItemCount, holdsReaderContent } from "./readerContent";
 import { LegacyDomainNotice } from "./LegacyDomainNotice";
 import { RetiredThemeNotice } from "./RetiredThemeNotice";
 import { dismissLegacyNotice, isLegacyNoticeDismissed } from "./legacyNoticeDismissal";
+import { BackupReminder } from "./BackupReminder";
+import { isBackupReminderDue, snoozeBackupReminder } from "./backupReminderPolicy";
+import { readPersistentStorage } from "../../persistence/persistentStorage";
 // Issue #245 — the affected-collections disclosure feed: the delete-time
 // reference query + the complete book-deletion shape, asked BEFORE either
 // destructive dialog opens so the reader consents to a named consequence.
@@ -238,7 +241,8 @@ interface LibraryViewProps {
    * leaves the Library destination or reopens the dialog. */
   savedNotice: string | null;
   /** Issue #46 — opens Settings with focus on "Export library bundle" (the
-   * Legacy-domain notice's action; never starts an export itself). */
+   * Legacy-domain notice's and the #156 back-up reminder's action; never
+   * starts an export itself). */
   onOpenExport: () => void;
 }
 
@@ -387,6 +391,34 @@ export function LibraryView({
     !legacyNoticeDismissed &&
     onLegacyDomain() &&
     holdsReaderContent(snapshot);
+  // Issue #156 — the back-up reminder: due by the origin-only reminder
+  // record (growth since the last export, or time) × this visit's "Not now".
+  // It waits for #155's persisted state so its wording is settled before the
+  // polite region announces it, and stands aside while the Legacy-domain
+  // notice — itself an export prompt — shows. It only READS the state
+  // (review P6): the request itself follows a save and never comes from
+  // here. Re-read when the library changes, since a save may have just
+  // been granted persistence.
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void readPersistentStorage().then((value) => {
+      if (live) setPersisted(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [snapshot]);
+  const [backupSnoozed, setBackupSnoozed] = useState(false);
+  const backupReminderDue = useMemo(
+    () =>
+      status === "ready" &&
+      persisted !== null &&
+      !backupSnoozed &&
+      !showLegacyNotice &&
+      isBackupReminderDue(backupItemCount(snapshot)),
+    [status, persisted, backupSnoozed, showLegacyNotice, snapshot],
+  );
   // Issue #241 — the section orders and collapsed sections. The context
   // hydrates from the localStorage mirror on first paint and Dexie on
   // mount; changes write through SettingsContext.update (debounced Dexie
@@ -1099,6 +1131,19 @@ export function LibraryView({
           }}
         />
       )}
+      {/* Issue #156 — the back-up reminder, in the same Library-only slot.
+          Its polite region is always mounted (empty until due). "Not now"
+          snoozes it and moves focus to the h1, as the Legacy notice does. */}
+      <BackupReminder
+        due={backupReminderDue}
+        persisted={persisted === true}
+        onExport={onOpenExport}
+        onDismiss={() => {
+          snoozeBackupReminder();
+          setBackupSnoozed(true);
+          h1Ref.current?.focus();
+        }}
+      />
       {/* Issue #169 — the one-time retired-theme notice (Trans / Bi pride
           moved to Reading Room): same place and register as the
           Legacy-domain notice. Dismiss clears the settings flag (persisted

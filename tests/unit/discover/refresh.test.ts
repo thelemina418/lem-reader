@@ -17,7 +17,11 @@ vi.mock("../../../src/persistence/subscriptionsStore", () => ({
 
 import { discoverFeed, IngestionError } from "../../../src/ingestion/IngestionClient";
 import { updateSubscription } from "../../../src/persistence/subscriptionsStore";
-import { refreshSubscription } from "../../../src/discover/refresh";
+import {
+  REFRESH_CONCURRENCY,
+  refreshSubscription,
+  refreshSubscriptions,
+} from "../../../src/discover/refresh";
 import type { FeedPreview } from "../../../src/ingestion/types";
 import type { SubscriptionRecord } from "../../../src/content/schema";
 
@@ -112,4 +116,71 @@ it("does not report a deleted subscription as refreshed", async () => {
   vi.mocked(discoverFeed).mockResolvedValue(feedPreview({}));
   vi.mocked(updateSubscription).mockResolvedValueOnce(false);
   expect(await refreshSubscription(RECORD)).toEqual({ outcome: "removed" });
+});
+
+// Review P2 — opening Discover must never hammer /api/ingest: refreshes run a
+// few at a time, and once the server says "slow down" the rest of the run
+// is not sent; each unsent feed reports the same wait.
+describe("refreshSubscriptions (review P2)", () => {
+  const records = (n: number): SubscriptionRecord[] =>
+    Array.from({ length: n }, (_, i) => ({
+      ...RECORD,
+      id: `sub-${i}`,
+      feedUrl: `https://f${i}.example.com/feed.xml`,
+    }));
+
+  it("carries the server's wait on a rate-limited refresh", async () => {
+    vi.mocked(discoverFeed).mockRejectedValue(
+      new IngestionError("rate-limited", undefined, { retryAfterSeconds: 30 }),
+    );
+    expect(await refreshSubscription(RECORD)).toEqual({
+      outcome: "failed",
+      reason: "rate-limited",
+      retryAfterSeconds: 30,
+    });
+  });
+
+  it("refreshes at most REFRESH_CONCURRENCY feeds at once, outcomes in order", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    vi.mocked(discoverFeed).mockImplementation(async (url) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      return feedPreview({ url, title: url });
+    });
+
+    const outcomes = await refreshSubscriptions(records(10));
+
+    expect(REFRESH_CONCURRENCY).toBe(4);
+    expect(peak).toBeLessThanOrEqual(REFRESH_CONCURRENCY);
+    expect(discoverFeed).toHaveBeenCalledTimes(10);
+    expect(
+      outcomes.map((o) => (o.outcome === "refreshed" ? o.subscription.title : o.outcome)),
+    ).toEqual(Array.from({ length: 10 }, (_, i) => `https://f${i}.example.com/feed.xml`));
+  });
+
+  it("stops sending once the server rate-limits the run", async () => {
+    vi.mocked(discoverFeed).mockImplementation(async (url) => {
+      if (url === "https://f1.example.com/feed.xml") {
+        throw new IngestionError("rate-limited", undefined, { retryAfterSeconds: 50 });
+      }
+      await new Promise((r) => setTimeout(r, 1));
+      return feedPreview({ url });
+    });
+
+    const outcomes = await refreshSubscriptions(records(12));
+
+    // The first wave of four was already in flight; nothing after it is sent.
+    expect(discoverFeed).toHaveBeenCalledTimes(REFRESH_CONCURRENCY);
+    expect(outcomes[1]).toEqual({
+      outcome: "failed",
+      reason: "rate-limited",
+      retryAfterSeconds: 50,
+    });
+    for (const outcome of outcomes.slice(REFRESH_CONCURRENCY)) {
+      expect(outcome).toEqual({ outcome: "failed", reason: "rate-limited", retryAfterSeconds: 50 });
+    }
+  });
 });

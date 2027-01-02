@@ -4,6 +4,10 @@ A calm, booklike reader for web articles and documents: long-form content is nor
 
 ## Language
 
+**About page**:
+A static page about Keepbook itself rather than the reader's library: the privacy policy (#/privacy), the terms of use (#/terms) and support (#/support), with the accessibility statement to join them. Reached from the About list at the foot of Reading settings, which every destination can open; it has no shell-nav link.
+_Avoid_: legal page (support and the accessibility statement are not legal text), info page
+
 **Article address**:
 The cleaned form of the URL a URL article was saved from: lowercase host, no default port, fragment or tracking parameters, and the remaining query parameters sorted. Two saves with the same article address are the same article; distinct article addresses never share an id (ADR 0021).
 _Avoid_: canonical URL (the page's own declared link), source URL
@@ -92,6 +96,10 @@ _Avoid_: highlight note (when no passage is attached), article tag
 A label attached to an individual highlight or article note, independent of the article's tags.
 _Avoid_: article tag (when the label belongs to an annotation)
 
+**Offline launch**:
+The installed app opening with no network: the library and saved articles are already on the device, and the service worker supplies the app itself and its fonts. Adding an article still needs the network and says so. A new version takes over at the next launch, never during an open session (ADR 0032).
+_Avoid_: offline mode (there is no mode to switch), sync
+
 **Starter article**:
 Getting Started with Keepbook, the optional introductory article supplied with a new library.
 _Avoid_: permanent fixture, mandatory tutorial
@@ -132,6 +140,10 @@ _Avoid_: no results (when filters are the cause), empty state
 The deliberate choice to render nothing at zero for incidental chrome (rail, stats line, tag filter, lists strip, nav destinations). Silence is the empty state; no backfill copy.
 _Avoid_: hidden state, missing empty state
 
+**Share landing**:
+Opening Keepbook from another app's share sheet (the Web Share Target, a GET to the app root carrying `share-title`, `share-text` and `share-url`). A share carrying an http(s) link opens Add to Library with that link filled in and focus on Add; the reader confirms, so a share is never added unasked, and the add then follows the same ingest guards and refusals as a pasted link. A share with no usable link lands on the library with a calm notice, never an error.
+_Avoid_: share route, share handler
+
 **Refusal**:
 Ingest declining content it was offered — only when there is nothing reliable to show (no extractable text), the content cannot be reached, or safety forbids it — with a calm reason and the reader's input preserved. A no, not a failure. Readable text with rough edges is never refused; it is admitted flagged.
 _Avoid_: error (for ingest declines), rejection
@@ -143,6 +155,10 @@ _Avoid_: partial success, best-effort, degraded (as reader-facing words), warnin
 **Error**:
 An operation that failed — loading, saving, importing. Named honestly as a failure of the reader, with a next step, never blamed on the content or the reader.
 _Avoid_: refusal (for operation failures)
+
+**Error report**:
+The record of a failure sent for the maintainers to see: an uncaught error in the app, or an ingest request that ended in a server error. Built only from an allowlist of fields — build version, where the failure came from, the kind of error and positions in the app's own code — so it never holds an article's URL, title, text, highlights or notes (docs/error-reports.md). A refusal is never an error report.
+_Avoid_: crash log, telemetry, analytics (error reports are none of these)
 
 **Status region**:
 The one polite, atomic live-region card that carries loading, error, and announcement copy on a surface. One per surface seam; it pre-exists so announcements are heard.
@@ -259,6 +275,10 @@ _Avoid_: content order, stream order (that is how the file stores text), layout 
 **Embed card**:
 What the article shows in place of embedded content from another service — a video, a social post — captured when the article was added: what it is, who made it, its text or title, and a way to open the original. Nothing from the other service is loaded while reading. A card that could not capture the content says so on itself.
 _Avoid_: embed (for what the reader sees), widget, player, preview
+
+**Back-up reminder**:
+The calm note at the top of Library that asks a reader whose library lives only in this browser to export a backup. It appears only when a backup matters — the library has grown since the last export, or time has passed — never on a reader's first day and never while reading. "Not now" snoozes it; a finished library export resets it.
+_Avoid_: backup nag, backup alert, sync prompt (there is no sync)
 
 **Contents entry**:
 One row in the reader's Contents: a heading within the article that is open, the single top row that returns to its start (labeled "Top of chapter" when the article is a chapter of a larger work, since it never leaves that chapter for the work's beginning), or a chapter: one of the book's chapters when the open article is a chapter of a book, or one of the article's own chapters when it carries them. A book's Contents lists its chapters in book order with the open chapter's headings nested beneath it; other chapters show only their title, and a chapter that did not import is left out. The open chapter's own row is its top row. An article that is not a book but carries its author's own chapters (from a PDF outline or the publisher's index) lists those chapters in order, every one with its headings nested beneath it; a chapter's row stands for its own printed heading, and headings before the first chapter stay at the top level. Chapters that are only the article's headings, and reading parts, never add rows. Choosing a chapter opens it at its start, never at the reader's saved place in it — Contents shows where things are, while the Library's chapter rows are where reading resumes. Choosing a heading brings it into view just below the reader bar when scrolling; in pages it turns to the page holding the heading and marks it there — page breaks never move to suit a jump, and only a chapter's start is sure to begin a page. The reader's current place is marked on one row only: the heading they are in, or the chapter they are in before its first heading. In pages, the page after a jump counts as the place jumped to, even when an earlier section starts higher on the same page; turning the page returns to the usual rule. Every entry stays in the list at once, fully expanded, however many there are.

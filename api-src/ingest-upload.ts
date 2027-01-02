@@ -17,7 +17,11 @@
 //
 // Same bundling discipline as api-src/ingest.ts (scripts/build-api.mjs).
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { UPLOAD_RATE_LIMITS, createRateLimiter, guardUploadRequest } from "../server/ingestGuard";
 import { stagedUploadTokenPolicy } from "../server/stagedUpload";
+
+/** One limiter per function instance (issue #157, docs/ingest-limits.md). */
+const limiter = createRateLimiter(UPLOAD_RATE_LIMITS);
 
 /** How long a signed upload token stays usable. */
 const TOKEN_LIFETIME_MS = 10 * 60 * 1000;
@@ -39,6 +43,12 @@ export default {
     }
     if (request.method !== "POST" || !stagingAvailable()) {
       return Response.json({ error: "Staged uploads are not available." }, { status: 404 });
+    }
+    // Issue #157 — a token stores up to 100 MB for up to a day, so it is given
+    // only to the app's own page, and only so often.
+    const refusal = guardUploadRequest(request, { limiter, now: Date.now });
+    if (refusal) {
+      return Response.json(refusal.body, { status: refusal.status, headers: refusal.headers });
     }
     let body: HandleUploadBody;
     try {

@@ -364,6 +364,7 @@ have specific reviewed rationales, enforced by `test:e2e:coverage`.
 | `ingestion/happy-path.spec.ts`                      | All three  | Preserve browser integration; conservative default.                                                                          |
 | `ingestion/ssrf-matrix.spec.ts`                     | Chromium   | APIRequestContext checks the Node endpoint; no browser page is used.                                                         |
 | `ingestion/youtube-transcript.spec.ts`              | All three  | Preserve browser integration; conservative default.                                                                          |
+| `installable/offline-launch.spec.ts`                | All three  | Service worker caching and offline emulation differ per engine; builds and serves production output itself (#159).           |
 | `library/add-entry-highlights.spec.ts`              | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/add-result.spec.ts`                        | All three  | Preserve browser integration; conservative default.                                                                          |
 | `library/book-add-result.spec.ts`                   | All three  | Preserve browser integration; conservative default.                                                                          |

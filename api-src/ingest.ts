@@ -65,11 +65,43 @@
 //
 // Deploys run from .github/workflows/deploy.yml (Next on push to main,
 // Production promoted on release); see ops/release/README.md.
+//
+// ABUSE GUARD (issue #157): before the body is read, server/ingestGuard.ts
+// refuses requests from other origins, clients over the documented rate
+// limit (429 + Retry-After) and — when the build switched it on — requests
+// Vercel BotID classifies as bots. Limits and the human setup steps:
+// docs/ingest-limits.md.
 import { del, get } from "@vercel/blob";
+import { checkBotId } from "botid/server";
+import { reportIngestFailure } from "../server/errorReporting";
 import { capResponseSize, handleIngestBody } from "../server/ingestAdapter";
+import {
+  bodyFitsBucket,
+  createIngestLimiters,
+  guardIngestRequest,
+  ingestBucketOf,
+  type BotVerdict,
+} from "../server/ingestGuard";
 import { MAX_FUNCTION_RESPONSE_BYTES } from "../server/limits";
 import type { StagedUploadStore } from "../server/stagedUpload";
 import type { IngestionResponse } from "../src/ingestion/types";
+
+/**
+ * Build-time switch (scripts/lib/bot-check.mjs, define-replaced by
+ * scripts/build-api.mjs). Undefined outside the bundle (unit tests), where the
+ * check stays off.
+ */
+declare const __BOT_CHECK__: boolean | undefined;
+const botCheckEnabled = typeof __BOT_CHECK__ !== "undefined" && __BOT_CHECK__;
+
+/** One limiter per bucket per function instance (Fluid Compute reuses instances). */
+const limiters = createIngestLimiters();
+
+async function botCheck(): Promise<BotVerdict> {
+  if (!botCheckEnabled) return { isBot: false };
+  const { isBot } = await checkBotId();
+  return { isBot };
+}
 
 /** The staged-upload store on Vercel Blob (private store, uncached reads). */
 const blobStagedUploads: StagedUploadStore = {
@@ -84,6 +116,15 @@ const blobStagedUploads: StagedUploadStore = {
 
 export default {
   fetch: async (request: Request): Promise<Response> => {
+    const refusal = await guardIngestRequest(request, {
+      limiters,
+      now: Date.now,
+      botCheck,
+    });
+    if (refusal) {
+      return Response.json(refusal.body, { status: refusal.status, headers: refusal.headers });
+    }
+
     let body: unknown;
     try {
       body = await request.json();
@@ -92,7 +133,21 @@ export default {
         status: 400,
       });
     }
-    const result = await handleIngestBody(body, { signal: request.signal }, blobStagedUploads);
+    // A request that spent the feed allowance must be a feed lookup, so the
+    // header cannot buy extra article adds (server/ingestGuard.ts).
+    if (!bodyFitsBucket(ingestBucketOf(request), body)) {
+      return Response.json(
+        { ok: false, reason: "request-unverified" } satisfies IngestionResponse,
+        { status: 403 },
+      );
+    }
+    // Issue #164 — server-error failures are logged as an allowlisted
+    // report (server/errorReporting.ts), never with the request or message.
+    const result = await handleIngestBody(
+      body,
+      { signal: request.signal, onServerError: reportIngestFailure },
+      blobStagedUploads,
+    );
     // Vercel refuses a response over 4.5MB, which the reader could only see as
     // the generic error; refuse an oversized result with its own reason.
     const { status, json } = capResponseSize(body, result, MAX_FUNCTION_RESPONSE_BYTES);

@@ -9,8 +9,10 @@
 // 52–64 (role="status" + aria-live="polite" + .status card styling). NON-
 // modal: this banner does NOT trap focus and does NOT block reading. The
 // dismiss × button records a session-scoped "don't show again" flag in
-// App.tsx (D2-13). Copy is verbatim UI-SPEC §Copywriting lines 325–327 —
-// never leaks jargon like "database" / "IndexedDB" / "corrupt" (T-02-07).
+// App.tsx (D2-13). Copy started as UI-SPEC §Copywriting lines 325–327 and
+// was widened in issue #155: the same storage failure also stops articles,
+// highlights and notes from saving, so the banner names them too. It never
+// leaks jargon like "database" / "IndexedDB" / "corrupt" (T-02-07).
 interface StorageBannerProps {
   /** Invoked when the reader dismisses the banner (× button). */
   onDismiss: () => void;
@@ -24,10 +26,10 @@ export function StorageBanner({ onDismiss }: StorageBannerProps) {
   return (
     <StatusRegion className="storage-banner">
       <div className="storage-banner-main">
-        <h2>Your reading settings can&apos;t be saved right now.</h2>
+        <h2>Your changes can&apos;t be saved right now.</h2>
         <p>
-          Local storage is unavailable, so changes won&apos;t be kept after you close this tab. You
-          can keep reading.
+          Local storage is unavailable. New articles, highlights, notes and reading settings may not
+          be kept after you close this tab. You can keep reading.
         </p>
       </div>
       <button

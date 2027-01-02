@@ -48,6 +48,7 @@ import { dexieLibrarySource } from "../ingestion/LibrarySource";
 import { db } from "../persistence/db";
 import type { AssetRecordRow, KeptFileRecordRow, LocationRecordRow } from "../persistence/db";
 import { listBooks } from "../persistence/booksStore";
+import { requestPersistentStorageOnce } from "../persistence/persistentStorage";
 import { loadAllHighlights } from "../persistence/highlightsStore";
 import { loadAllNotes } from "../persistence/notesStore";
 import { loadAllArticleNotes } from "../persistence/articleNotesStore";
@@ -81,6 +82,7 @@ import type {
   ValidatedImportKeptFile,
 } from "./conflicts";
 import { loadAllAssets } from "../persistence/assetsStore";
+import { backupItemCount } from "../ingestion/library/readerContent";
 import { loadAllKeptFiles, pdfFingerprint } from "../persistence/keptFilesStore";
 import { bookCoverAssetIds } from "../ingestion/library/effectiveMetadata";
 
@@ -118,6 +120,11 @@ export interface ExportBuild {
   /** How many article rows the bundle carries (the same `articles` array
    * the envelope was parsed from — Dexie rows, fixtures never ride). */
   articleCount: number;
+  /** Issue #156 — the back-up reminder's item count over the same rows
+   * (`backupItemCount`: articles other than the starter, highlights,
+   * highlight notes and article notes), so a finished export resets the
+   * reminder against exactly what it carried. */
+  backupItemCount: number;
 }
 
 export async function buildBundle(): Promise<ExportBuild> {
@@ -352,7 +359,11 @@ export async function buildBundle(): Promise<ExportBuild> {
     ...assetEntries,
     ...keptFileEntries,
   });
-  return { bytes, articleCount: articles.length };
+  return {
+    bytes,
+    articleCount: articles.length,
+    backupItemCount: backupItemCount({ articles, highlights, notes, articleNotes }),
+  };
 }
 
 // ── Import validation side (PORT-02, pre-write) ──────────────────────────────
@@ -1241,4 +1252,7 @@ export async function applyImport(plan: ResolvedImportPlan): Promise<void> {
       applyPuts,
     );
   }
+  // Issue #155 (review P6) — an imported library is a save: once the
+  // transaction has committed, ask the browser to keep it.
+  void requestPersistentStorageOnce();
 }

@@ -42,7 +42,8 @@ On every push to `main`, serialized in the `deploy-next` concurrency group
 
 1. `npm ci`, then `vercel pull --environment=production`.
 2. `npm run build:api`, then `vercel build --prod` on the runner.
-3. Refuses to deploy if the output has no `api/ingest` function.
+3. Refuses to deploy if the output has no `api/ingest` or `api/report` function
+   (`api/report` receives error reports, issue #164).
 4. `vercel deploy --prebuilt --prod --skip-domain --meta gitSha=<sha>`: a
    production-target deployment that leaves the Production domains alone and
    records its commit.

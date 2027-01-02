@@ -35,6 +35,9 @@ import { preloadLibraryName } from "./ingestion/library/libraryName";
 // Type-only (erased — no fetch): the tag-stats shape for the memo below.
 import type { TagStat } from "./ingestion/library/tagStats";
 import type { CollectionImportDestination } from "./routes/collections/importIntoCollection";
+// Issue #160 — the share-target landing reader (a few hundred bytes, no
+// dependencies), read once on mount.
+import { readSharedLink, sharedLinkCleanUrl, SHARE_NO_URL_NOTICE } from "./ingestion/shareTarget";
 import type { ReviewDetailsRequest } from "./ingestion/AddDialog";
 import type { CanonicalArticle } from "./content/types";
 import type { Book } from "./content/schema";
@@ -54,12 +57,18 @@ const ReviewView = lazy(() =>
 const DiscoverView = lazy(() =>
   import("./routes/discover/DiscoverView").then((m) => ({ default: m.DiscoverView })),
 );
+// Issue #161 — the about pages (privacy, terms, support), lazy like every
+// other route view.
+const AboutPage = lazy(() =>
+  import("./routes/about/AboutPage").then((m) => ({ default: m.AboutPage })),
+);
 // Issue #207 — the book page (#/book/<id>), lazy like every other route view.
 const BookView = lazy(() => import("./routes/BookView").then((m) => ({ default: m.BookView })));
 const AddDialog = lazy(() =>
   import("./ingestion/AddDialog").then((m) => ({ default: m.AddDialog })),
 );
 import { SkipLink } from "./a11y/SkipLink";
+import { aboutPageForHash, type AboutPageSlug } from "./routes/about/aboutPages";
 import { Header } from "./reader/Header";
 // Issue #101 follow-up: the panel STAYS statically mounted (settings is a
 // core control surface — the perf harness's warm trigger drives its size
@@ -136,6 +145,9 @@ type View =
   // Issue #121 — the Discover destination: the closed-literal #/discover
   // route (no query grammar — a subscription is not URL-scoped state).
   | { name: "discover" }
+  // Issue #161 — the about pages (privacy, terms, support): closed-literal
+  // routes owned by the ONE ABOUT_PAGES table.
+  | { name: "about"; page: AboutPageSlug }
   // Issue #207 — the book page (CONTEXT.md "Book page"): #/book/<id>, the id
   // in the validated-record charset, consumed only as a lookup key.
   | { name: "book"; id: string };
@@ -234,6 +246,12 @@ function parseHash(): View {
   if (window.location.hash === "#/feed" || window.location.hash === "#/discover") {
     return { name: "discover" };
   }
+  // Issue #161 — the about pages, matched === against the ABOUT_PAGES
+  // table's literals; anything else falls through to the list fallback.
+  const aboutPage = aboutPageForHash(window.location.hash);
+  if (aboutPage !== null) {
+    return { name: "about", page: aboutPage };
+  }
   // Issue #246 — a list, in place on the library page: canonical
   // #/lists/<id>; the former #/collections/<id> is a legacy alias
   // (canonicalLegacyHash rewrites the URL). The id charset is the
@@ -306,6 +324,10 @@ function StorageRecoverySurfaces() {
   useEffect(() => {
     if (storageState === "ok") setBannerDismissed(false);
   }, [storageState]);
+
+  // Issue #155 — the persistent-storage request is NOT made here: it follows
+  // the first successful save (addToLibrary, applyImport), so Firefox's
+  // permission prompt appears in context rather than at app start.
 
   const showBanner = storageState === "unavailable" && !bannerDismissed;
 
@@ -429,10 +451,14 @@ function AppInner() {
   // collection page's "Import into collection"; null for the ordinary
   // library add from either Add trigger). The SAME dialog serves both.
   const [addDestination, setAddDestination] = useState<CollectionImportDestination | null>(null);
+  // Issue #160 — the link a share-target landing fills into the Add
+  // dialog's URL field (null for every ordinary open).
+  const [addSharedUrl, setAddSharedUrl] = useState<string | null>(null);
   const openAddSession = useCallback((destination: CollectionImportDestination | null) => {
     setAddDialogReady(true);
     setAddSavedNotice(null);
     setAddDestination(destination);
+    setAddSharedUrl(null);
     setAddOpen(true);
   }, []);
   const openAdd = useCallback(() => openAddSession(null), [openAddSession]);
@@ -500,6 +526,30 @@ function AppInner() {
     setReviewDetails(null);
     if (current !== null) landAfterAdd(current.request);
   };
+
+  // Issue #160 — the Web Share Target landing (a GET to "/" carrying
+  // share-* parameters). The parameters leave the address bar first, so a
+  // reload or a bookmark never shares again. A usable link opens the
+  // ordinary Add dialog with the link filled in and focus on Add: the
+  // reader confirms, and the add runs through the same ingest guards and
+  // refusal copy as a pasted link. Not auto-submitted, because any page can
+  // link to this address and must not be able to add to a library unasked.
+  // A share with no usable link lands on a calm library notice.
+  useEffect(() => {
+    const shared = readSharedLink(window.location.search);
+    if (shared.kind === "none") return;
+    const { pathname, search, hash } = window.location;
+    history.replaceState(history.state, "", sharedLinkCleanUrl(pathname, search, hash));
+    if (shared.kind === "no-url") {
+      setAddSavedNotice(SHARE_NO_URL_NOTICE);
+      return;
+    }
+    setAddDialogReady(true);
+    setAddSavedNotice(null);
+    setAddDestination(null);
+    setAddSharedUrl(shared.url);
+    setAddOpen(true);
+  }, []);
 
   useEffect(() => {
     // Plan 15-03 (D15-11..14 / Pitfall 3) — the app owns scroll on Back.
@@ -608,7 +658,9 @@ function AppInner() {
         ? "annotations"
         : view.name === "discover"
           ? "discover"
-          : "reader";
+          : view.name === "about"
+            ? "about"
+            : "reader";
 
   // Issue #82 (decision #68) — the shell Read destination. AppInner
   // consumes the ONE LibrarySnapshot (the same read model every surface
@@ -695,6 +747,7 @@ function AppInner() {
             onQuietSave={handleQuietSave}
             tagStats={addTagStats}
             destination={addDestination}
+            sharedUrl={addSharedUrl}
             onReviewDetails={handleReviewDetails}
           />
         </Suspense>
@@ -736,6 +789,8 @@ function AppInner() {
           <ReviewView hasAppHistory={hasAppHistory} scopedArticleId={view.articleId} />
         ) : view.name === "discover" ? (
           <DiscoverView hasAppHistory={hasAppHistory} />
+        ) : view.name === "about" ? (
+          <AboutPage page={view.page} hasAppHistory={hasAppHistory} />
         ) : view.name === "book" ? (
           <BookView key={view.id} bookId={view.id} hasAppHistory={hasAppHistory} />
         ) : (

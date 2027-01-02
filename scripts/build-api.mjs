@@ -1,9 +1,10 @@
 // scripts/build-api.mjs — esbuild driver for the Vercel /api functions.
 //
 // Bundles each api-src entry → api/<name>.js (gitignored) as ONE
-// self-contained ESM file: api-src/ingest.ts → api/ingest.js, and the
+// self-contained ESM file: api-src/ingest.ts → api/ingest.js, the
 // staged-upload token route api-src/ingest-upload.ts → api/ingest-upload.js
-// (ADR 0026). Debug session vercel-ingest-500 (2026-08-21, fix 2):
+// (ADR 0026), and the first-party error-report endpoint api-src/report.ts →
+// api/report.js (issue #164). Debug session vercel-ingest-500 (2026-08-21, fix 2):
 //   - fix 1 (--packages=external) crashed in prod with ERR_REQUIRE_ESM:
 //     @vercel/nft's traced node_modules subset let CJS html-encoding-sniffer
 //     require() the ESM-only @exodus/bytes/encoding-lite.js subpath. Bundling
@@ -32,8 +33,14 @@ import { readFileSync } from "node:fs";
 import { createRequire as nodeCreateRequire, isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveBotCheck } from "./lib/bot-check.mjs";
+import { resolveCommitSha } from "./lib/commit-sha.mjs";
 
 const require = nodeCreateRequire(import.meta.url);
+
+// Issue #164 — error reports from the functions carry the build version,
+// single-sourced the same way vite.config.ts does for the app.
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf-8"));
 
 const computedStylePath = require.resolve("jsdom/lib/jsdom/living/css/helpers/computed-style.js");
 const stylesheetPath = path.resolve(
@@ -154,7 +161,7 @@ function assertSelfContained(outfile) {
   }
 }
 
-const ENTRIES = ["ingest", "ingest-upload"];
+const ENTRIES = ["ingest", "ingest-upload", "report"];
 
 await build({
   entryPoints: Object.fromEntries(ENTRIES.map((name) => [name, `api-src/${name}.ts`])),
@@ -167,6 +174,13 @@ await build({
     js: "import { createRequire as __nodeRequireFactory } from 'module'; const require = __nodeRequireFactory(import.meta.url);",
   },
   outdir: "api",
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_COMMIT__: JSON.stringify(resolveCommitSha()),
+    // Issue #157 — the BotID switch, decided once per build (the client
+    // bundle reads the same decision in vite.config.ts).
+    __BOT_CHECK__: JSON.stringify(resolveBotCheck()),
+  },
   plugins: [jsdomDefaultStylesheetPlugin, cssTreeJsonInlinePlugin, jsdomSyncXhrWorkerPlugin],
   logLevel: "info",
 });

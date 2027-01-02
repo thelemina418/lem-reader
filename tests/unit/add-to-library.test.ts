@@ -31,10 +31,12 @@ vi.mock("../../src/ingestion/IngestionClient", () => ({
   browserPreferredLanguages: vi.fn(),
   IngestionError: class IngestionError extends Error {
     readonly reason: string;
-    constructor(reason: string, message?: string) {
+    readonly retryAfterSeconds: number | undefined;
+    constructor(reason: string, message?: string, options: { retryAfterSeconds?: number } = {}) {
       super(message ?? reason);
       this.name = "IngestionError";
       this.reason = reason;
+      this.retryAfterSeconds = options.retryAfterSeconds;
     }
   },
 }));
@@ -55,6 +57,12 @@ vi.mock("../../src/persistence/booksStore", () => ({
   saveBook: vi.fn(),
 }));
 
+// Review P6 (#155) — the persistent-storage request follows the first save.
+vi.mock("../../src/persistence/persistentStorage", () => ({
+  requestPersistentStorageOnce: vi.fn(async () => "granted"),
+}));
+
+import { requestPersistentStorageOnce } from "../../src/persistence/persistentStorage";
 import {
   browserPreferredLanguages,
   ingestUrl,
@@ -88,6 +96,7 @@ const hasBookMock = vi.mocked(hasBook);
 const saveBookMock = vi.mocked(saveBook);
 
 beforeEach(() => {
+  vi.mocked(requestPersistentStorageOnce).mockClear();
   ingestUrlMock.mockReset();
   ingestHtmlMock.mockReset();
   ingestMarkdownMock.mockReset();
@@ -671,6 +680,16 @@ describe("addToLibrary — refusal mapping (never throws for policy)", () => {
     expect(outcome).toEqual({ outcome: "refused", reason: "ssrf-blocked-metadata" });
   });
 
+  // Issue #157 — the rate-limit wait reaches the dialog so it can say when.
+  it("a rate-limited refusal carries the server's retry wait", async () => {
+    ingestUrlMock.mockRejectedValue(
+      new IngestionError("rate-limited", undefined, { retryAfterSeconds: 90 }),
+    );
+    const outcome = await addToLibrary({ kind: "url", url: "https://example.com/a" });
+
+    expect(outcome).toEqual({ outcome: "refused", reason: "rate-limited", retryAfterSeconds: 90 });
+  });
+
   it("an epub refusal passes its typed reason through", async () => {
     ingestEpubMock.mockRejectedValue(new IngestionError("epub-unreadable"));
     const outcome = await addToLibrary({
@@ -733,4 +752,26 @@ it("refuses when a concurrent insert wins after the initial existence check", as
     existingArticleId: "ingested-id",
   });
   expect(saveMock).not.toHaveBeenCalled();
+});
+
+// Review P6 (#155) — Firefox shows a permission prompt for persist(), so the
+// app asks only once something is saved: the prompt then appears in context.
+describe("addToLibrary — persistent storage follows the first save (#155)", () => {
+  it("asks the browser to keep the library after an article is saved", async () => {
+    ingestUrlMock.mockResolvedValue(articleSuccess());
+    await addToLibrary({ kind: "url", url: "https://example.com/a" });
+    expect(requestPersistentStorageOnce).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(requestPersistentStorageOnce).mock.invocationCallOrder[0]!).toBeGreaterThan(
+      saveMock.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("does not ask when nothing was saved", async () => {
+    ingestUrlMock.mockRejectedValue(new IngestionError("fetch-failed"));
+    await addToLibrary({ kind: "url", url: "https://example.com/a" });
+    hasMock.mockResolvedValue(true);
+    ingestUrlMock.mockResolvedValue(articleSuccess());
+    await addToLibrary({ kind: "url", url: "https://example.com/a" });
+    expect(requestPersistentStorageOnce).not.toHaveBeenCalled();
+  });
 });
