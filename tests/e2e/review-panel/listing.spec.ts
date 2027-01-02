@@ -321,6 +321,10 @@ test.describe("RECV-01.b review-panel listing (10-04 cross-article + filters + s
     // The default is pinned, not assumed.
     await expect(sort).toHaveValue("date");
 
+    // The list is empty and not busy while the Notebook is still opening, so
+    // wait for its rows before the first read of the order.
+    await expect(sectionByTitle(page, TITLE_B)).toBeVisible();
+
     // Date (default): sections by newest entry createdAt — B's single
     // corpus-newest highlight puts B first. B's title is alpha-LATER, so
     // this ordering is deliberately NOT alpha order.
